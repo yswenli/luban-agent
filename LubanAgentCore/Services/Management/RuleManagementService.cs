@@ -38,22 +38,19 @@ public sealed class RuleManagementService : IRuleManagementService
 
     private readonly ConfigManager _config;
     private readonly RuleEngine _engine;
-    private readonly IWorkspaceManager _workspaces;
 
     /// <summary>
     /// 创建规则管理服务
     /// </summary>
-    public RuleManagementService(ConfigManager config, RuleEngine engine, IWorkspaceManager workspaces)
+    public RuleManagementService(ConfigManager config, RuleEngine engine)
     {
         _config = config;
         _engine = engine;
-        _workspaces = workspaces;
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<RuleInfo>> ListAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<RuleInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
     {
-        var workspaceRoot = _workspaces.CurrentWorkspace?.RootPath;
         var files = ScanRuleFiles(workspaceRoot);
         var configRules = _config.CustomRules.ToDictionary(r => r.Id, StringComparer.OrdinalIgnoreCase);
         var items = new List<RuleInfo>();
@@ -186,7 +183,7 @@ public sealed class RuleManagementService : IRuleManagementService
     }
 
     /// <inheritdoc />
-    public Task SetEnabledAsync(string id, bool enabled, CancellationToken ct = default)
+    public Task SetEnabledAsync(string id, bool enabled, string? workspaceRoot = null, CancellationToken ct = default)
     {
         var safeId = EnsureSafeName(id, nameof(id));
 
@@ -194,7 +191,7 @@ public sealed class RuleManagementService : IRuleManagementService
         {
             _config.SetCustomRuleEnabled(safeId, enabled);
         }
-        else if (ScanRuleFiles(_workspaces.CurrentWorkspace?.RootPath).ContainsKey(safeId))
+        else if (ScanRuleFiles(workspaceRoot).ContainsKey(safeId))
         {
             throw new NotSupportedException(
                 $"文件型规则 '{safeId}' 不支持在此启用/禁用，请在该规则文件里修改 Enabled 字段");

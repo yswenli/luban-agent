@@ -79,7 +79,7 @@ public sealed class HttpLlmWikiManagementService(AgentServerClient client) : ILl
     }
 
     /// <inheritdoc />
-    public Task<WikiStatus> GetStatusAsync(string? workspaceId = null, CancellationToken ct = default)
+    public Task<WikiStatus> GetStatusAsync(string workspaceId, CancellationToken ct = default)
         => client.GetAsync<WikiStatus>(
             AgentApiRoutes.LlmWiki.Status,
             new Dictionary<string, string?> { ["workspaceId"] = workspaceId },

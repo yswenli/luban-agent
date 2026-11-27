@@ -127,9 +127,9 @@ public partial class InputBox : UserControl
         _skillCatalog = services.GetService<ISkillCatalogService>();
 
         // 工作区切换后让 @ 技能候选失效，下次输入 @ 时按新工作区重新加载
-        if (services.GetService<IWorkspaceManager>() is { } workspaces)
+        if (services.GetService<CodexWorkspaceSelection>() is { } selection)
         {
-            workspaces.CurrentWorkspaceChanged += _ =>
+            selection.Changed += _ =>
                 Dispatcher.UIThread.Post(() =>
                 {
                     _skillsLoaded = false;

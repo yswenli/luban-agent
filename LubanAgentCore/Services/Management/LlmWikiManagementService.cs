@@ -118,17 +118,14 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     }
 
     /// <inheritdoc />
-    public async Task<WikiStatus> GetStatusAsync(string? workspaceId = null, CancellationToken ct = default)
+    public async Task<WikiStatus> GetStatusAsync(string workspaceId, CancellationToken ct = default)
     {
-        var id = string.IsNullOrEmpty(workspaceId)
-            ? _workspaces.CurrentWorkspace?.WorkspaceId
-            : workspaceId;
-        if (string.IsNullOrEmpty(id))
-            throw new InvalidOperationException("请先使用 /work -switch 切换工作区");
+        if (string.IsNullOrEmpty(workspaceId))
+            throw new InvalidOperationException("必须指定工作区");
 
-        var stats = await RequireWiki().GetStatsAsync(ct, id);
-        var files = await _files.GetByWorkspaceAsync(id);
-        var chunks = await _chunks.CountByWorkspaceAsync(id);
+        var stats = await RequireWiki().GetStatsAsync(ct, workspaceId);
+        var files = await _files.GetByWorkspaceAsync(workspaceId);
+        var chunks = await _chunks.CountByWorkspaceAsync(workspaceId);
 
         return new WikiStatus(stats.PageCount, stats.LastRebuildSummary, files.Count, chunks);
     }

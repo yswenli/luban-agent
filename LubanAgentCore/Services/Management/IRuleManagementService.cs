@@ -39,7 +39,9 @@ namespace LubanAgentCore.Services.Management;
 public interface IRuleManagementService
 {
     /// <summary>三个来源合并后的规则列表。</summary>
-    Task<IReadOnlyList<RuleInfo>> ListAsync(CancellationToken ct = default);
+    /// <param name="workspaceRoot">工作区根；为 null 时只合并全局与 config 来源，不猜工作区。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task<IReadOnlyList<RuleInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>新增 config 自定义规则；Id 重复时抛异常（消息面向用户）。</summary>
     Task AddAsync(CustomRuleConfig rule, CancellationToken ct = default);
@@ -51,7 +53,11 @@ public interface IRuleManagementService
     Task DeleteAsync(string id, ManagedOrigin origin, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>启用/停用（内置走禁用表，自定义走配置项；文件型不支持）。</summary>
-    Task SetEnabledAsync(string id, bool enabled, CancellationToken ct = default);
+    /// <param name="id">规则 Id。</param>
+    /// <param name="enabled">是否启用。</param>
+    /// <param name="workspaceRoot">工作区根；用于判定该条目是否为工作区文件型，为 null 时不判定。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task SetEnabledAsync(string id, bool enabled, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>列出文件型规则 Id（文件名去扩展名），按名称排序。</summary>
     IReadOnlyList<string> ListFileIds(string? workspaceRoot);

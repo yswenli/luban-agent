@@ -24,6 +24,7 @@ public class InitCommand : CommandBase
 {
     private readonly IAgentsMdInitializer _initializer;
     private readonly IWorkspaceManager _workspaceManager;
+    private readonly CliWorkspaceSelection _selection;
     private readonly ILuBanAgentFactory _agentFactory;
     private readonly SpinnerService _spinner;
     private readonly IAgentReloadTrigger? _reloadTrigger;
@@ -45,6 +46,7 @@ public class InitCommand : CommandBase
     /// <param name="configuration">应用配置</param>
     /// <param name="initializer">AGENTS.md 初始化服务</param>
     /// <param name="workspaceManager">工作区管理器</param>
+    /// <param name="selection">CLI 工作区选中态（当前工作区）</param>
     /// <param name="agentFactory">Agent 工厂（取自根容器，携带工作区 AllowedRoots）</param>
     /// <param name="spinner">会话级加载指示器</param>
     /// <param name="writer">TUI 输出写入器</param>
@@ -55,6 +57,7 @@ public class InitCommand : CommandBase
         IConfiguration configuration,
         IAgentsMdInitializer initializer,
         IWorkspaceManager workspaceManager,
+        CliWorkspaceSelection selection,
         ILuBanAgentFactory agentFactory,
         SpinnerService spinner,
         ITuiOutputWriter writer,
@@ -64,6 +67,7 @@ public class InitCommand : CommandBase
     {
         _initializer = initializer ?? throw new ArgumentNullException(nameof(initializer));
         _workspaceManager = workspaceManager ?? throw new ArgumentNullException(nameof(workspaceManager));
+        _selection = selection ?? throw new ArgumentNullException(nameof(selection));
         _agentFactory = agentFactory ?? throw new ArgumentNullException(nameof(agentFactory));
         _spinner = spinner ?? throw new ArgumentNullException(nameof(spinner));
         _reloadTrigger = reloadTrigger;
@@ -108,7 +112,10 @@ public class InitCommand : CommandBase
     {
         try
         {
-            var workspace = _workspaceManager.CurrentWorkspace;
+            var workspaceId = _selection.WorkspaceId;
+            var workspace = string.IsNullOrEmpty(workspaceId)
+                ? null
+                : await _workspaceManager.GetWorkspaceAsync(workspaceId);
             if (workspace is null)
             {
                 Writer.WriteError("当前没有工作区，请先使用 work -new 或 work -switch 选择工作区");

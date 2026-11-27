@@ -51,6 +51,7 @@ global using LubanAgentCore.Connectors.AliyunDevOps;
 global using LubanAgentCore.Hosting;
 global using LubanAgentCore.Infrastructure;
 global using LubanAgentCore.Models;
+global using LubanAgentCore.Plugins;
 global using LubanAgentCore.Services;
 global using LubanAgentCore.Utils;
 global using Microsoft.Extensions.DependencyInjection;

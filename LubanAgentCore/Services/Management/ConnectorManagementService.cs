@@ -30,8 +30,8 @@ namespace LubanAgentCore.Services.Management;
 /// 探测走 <see cref="ConnectorInstanceHost"/>（实例化 + 初始化 + 数暴露面）。
 /// </summary>
 /// <remarks>
-/// 连接器的启用状态只能落在工作区（<c>config.json</c> 只表达「可用性」），故写操作必须先选中工作区；
-/// 未选中工作区时直接抛异常，不做隐式回落，避免把启用状态写到用户级目录。
+/// 连接器的启用状态只能落在工作区（<c>config.json</c> 只表达「可用性」），故写操作必须显式传入工作区根；
+/// 根为空时直接抛异常，不做隐式回落，避免把启用状态写到用户级目录。
 /// </remarks>
 public sealed class ConnectorManagementService : IConnectorManagementService
 {
@@ -41,7 +41,6 @@ public sealed class ConnectorManagementService : IConnectorManagementService
     private readonly ConnectorFactoryRegistry _factories;
     private readonly ConnectorInstanceHost _host;
     private readonly IConnectorConfigWriter _writer;
-    private readonly IWorkspaceManager _workspaces;
     private readonly IAppConfigReader _configReader;
     private readonly IConfiguration _configuration;
     private readonly IAgentReloadTrigger? _reloadTrigger;
@@ -54,7 +53,6 @@ public sealed class ConnectorManagementService : IConnectorManagementService
     /// <param name="factories">连接器工厂表（单例）</param>
     /// <param name="host">连接器实例宿主（单例）</param>
     /// <param name="writer">连接器配置写入器（工作区声明落盘）</param>
-    /// <param name="workspaces">工作区管理器</param>
     /// <param name="configReader">config.json 读取器（连接器声明）</param>
     /// <param name="configuration">宿主配置（appsettings 层，可选参数覆盖）</param>
     /// <param name="reloadTrigger">Agent 重载触发器（可选）</param>
@@ -64,7 +62,6 @@ public sealed class ConnectorManagementService : IConnectorManagementService
         ConnectorFactoryRegistry factories,
         ConnectorInstanceHost host,
         IConnectorConfigWriter writer,
-        IWorkspaceManager workspaces,
         IAppConfigReader configReader,
         IConfiguration configuration,
         IAgentReloadTrigger? reloadTrigger = null,
@@ -74,7 +71,6 @@ public sealed class ConnectorManagementService : IConnectorManagementService
         _factories = factories;
         _host = host;
         _writer = writer;
-        _workspaces = workspaces;
         _configReader = configReader;
         _configuration = configuration;
         _reloadTrigger = reloadTrigger;
@@ -82,11 +78,11 @@ public sealed class ConnectorManagementService : IConnectorManagementService
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<ConnectorStatus>> ListAsync(CancellationToken ct = default)
-        => Task.FromResult(_registry.GetStates(_workspaces.CurrentWorkspace?.RootPath));
+    public Task<IReadOnlyList<ConnectorStatus>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
+        => Task.FromResult(_registry.GetStates(workspaceRoot));
 
     /// <inheritdoc />
-    public async Task AddAsync(ConnectorConfig config, CancellationToken ct = default)
+    public async Task AddAsync(ConnectorConfig config, string? workspaceRoot = null, CancellationToken ct = default)
     {
         ArgumentNullException.ThrowIfNull(config);
 
@@ -100,7 +96,7 @@ public sealed class ConnectorManagementService : IConnectorManagementService
         if (!_factories.Has(config.Provider))
             throw new InvalidOperationException($"提供方 '{config.Provider}' 未注册，请先安装对应连接器。");
 
-        var root = RequireWorkspaceRoot();
+        var root = RequireWorkspaceRoot(workspaceRoot);
 
         var entry = new ConnectorWorkspaceEntry
         {
@@ -117,10 +113,10 @@ public sealed class ConnectorManagementService : IConnectorManagementService
     }
 
     /// <inheritdoc />
-    public async Task DeleteAsync(string name, CancellationToken ct = default)
+    public async Task DeleteAsync(string name, string? workspaceRoot = null, CancellationToken ct = default)
     {
         var safeName = EnsureSafeName(name, nameof(name));
-        var root = RequireWorkspaceRoot();
+        var root = RequireWorkspaceRoot(workspaceRoot);
 
         var result = await _writer.DeleteAsync(safeName, root, ct).ConfigureAwait(false);
         if (!result.IsSuccess)
@@ -130,10 +126,10 @@ public sealed class ConnectorManagementService : IConnectorManagementService
     }
 
     /// <inheritdoc />
-    public async Task SetEnabledAsync(string name, bool enabled, CancellationToken ct = default)
+    public async Task SetEnabledAsync(string name, bool enabled, string? workspaceRoot = null, CancellationToken ct = default)
     {
         var safeName = EnsureSafeName(name, nameof(name));
-        var root = RequireWorkspaceRoot();
+        var root = RequireWorkspaceRoot(workspaceRoot);
 
         // 保留既有声明的 provider / settings，只改启用标记（文件不存在时写「仅启用状态」条目）
         var existing = ReadWorkspaceEntry(root, safeName);
@@ -146,10 +142,10 @@ public sealed class ConnectorManagementService : IConnectorManagementService
     }
 
     /// <inheritdoc />
-    public async Task<ConnectorTestResult> TestAsync(string name, CancellationToken ct = default)
+    public async Task<ConnectorTestResult> TestAsync(string name, string? workspaceRoot = null, CancellationToken ct = default)
     {
         var safeName = EnsureSafeName(name, nameof(name));
-        var root = _workspaces.CurrentWorkspace?.RootPath;
+        var root = workspaceRoot;
         var declared = FindDeclaration(safeName, root);
 
         if (declared is null)
@@ -207,12 +203,12 @@ public sealed class ConnectorManagementService : IConnectorManagementService
         _reloadTrigger?.RequestReload();
     }
 
-    private string RequireWorkspaceRoot()
+    private static string RequireWorkspaceRoot(string? workspaceRoot)
     {
-        var root = _workspaces.CurrentWorkspace?.RootPath;
+        var root = workspaceRoot;
         if (string.IsNullOrWhiteSpace(root))
             throw new InvalidOperationException(NoWorkspaceMessage);
-        return root;
+        return root!;
     }
 
     /// <summary>读取工作区连接器声明文件；不存在或无法解析时返回 null。</summary>

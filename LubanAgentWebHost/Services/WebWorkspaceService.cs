@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Services
 *文件名： WebWorkspaceService
-*描述：工作区业务：列表 / 当前 / 创建 / 切换 / 删除 / 重命名 / 授权 / 配置目录
+*描述：工作区业务：列表 / 最近活跃 / 创建 / 删除 / 重命名 / 授权 / 配置目录
 *
 *****************************************************************************/
 
@@ -78,6 +78,29 @@ public static class WebWorkspaceService
             .SearchByNameAsync(keyword.Trim())
             .ConfigureAwait(false);
         return WebApi.OkJson(workspaces.Select(WorkspaceMapping.ToDto).ToList());
+    });
+
+    /// <summary>标记工作区为最近活跃（刷新 LastActiveAt，不改变任何选中态）。</summary>
+    /// <param name="payload">包装后的 <see cref="WorkspaceIdRequest"/> JSON。</param>
+    /// <returns>标记结果。</returns>
+    public static Task<ActionResult> TouchAsync(string payload) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!WebApi.TryReadPayload<WorkspaceIdRequest>(payload, out var input)
+            || string.IsNullOrWhiteSpace(input?.WorkspaceId))
+        {
+            return WebApi.FailJson(400, "workspaceId 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var manager = scope.GetRequiredService<IWorkspaceManager>();
+        var workspace = await manager.GetWorkspaceAsync(input!.WorkspaceId.Trim()).ConfigureAwait(false);
+        if (workspace is null)
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
+        await manager.TouchAsync(workspace.WorkspaceId).ConfigureAwait(false);
+        return WebApi.OkJson(new { touched = true });
     });
 
     /// <summary>允许的工作区根目录（机器级；登录用户可读，用于新建时的提示）。</summary>

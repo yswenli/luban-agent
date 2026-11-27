@@ -28,6 +28,7 @@ public partial class Sidebar : UserControl
     private ListBox? _pluginEntryListBox;
     private IWorkspaceManager? _workspaceManager;
     private IChatSessionService? _sessionService;
+    private CodexWorkspaceSelection? _selection;
     private DiContainer? _services;
     private AgentPluginHost? _pluginHost;
 
@@ -264,6 +265,7 @@ public partial class Sidebar : UserControl
         _services = services;
         _workspaceManager = services.GetRequiredService<IWorkspaceManager>();
         _sessionService = services.GetRequiredService<IChatSessionService>();
+        _selection = services.GetService<CodexWorkspaceSelection>();
         EnsurePluginHost(services);
 
         // 首条消息的自动命名完成时重建会话列表，标题立即反映到侧边栏
@@ -311,7 +313,7 @@ public partial class Sidebar : UserControl
         _workspacePanel.Children.Add(BuildNewWorkspaceButton());
 
         var workspaces = await _workspaceManager.GetUserWorkspacesAsync();
-        var currentWorkspaceId = _workspaceManager.CurrentWorkspace?.WorkspaceId;
+        var currentWorkspaceId = _selection?.WorkspaceId;
 
         foreach (var ws in workspaces)
         {
@@ -409,6 +411,14 @@ public partial class Sidebar : UserControl
                         // D6：统一走 WorkspaceManager.DeleteWorkspaceAsync（清理会话/索引/.luban-agent 配置 + 工作区记录），
                         // 避免此前「物理删除且遗漏 llmwiki_file/llmwiki_chunk 清理」留下的孤儿索引。
                         await _workspaceManager!.DeleteWorkspaceAsync(ws.WorkspaceId);
+
+                        // 删掉的正是宿主选中的工作区：清空选中态与当前会话引用（会话已级联删除）
+                        if (_selection?.WorkspaceId == ws.WorkspaceId)
+                        {
+                            _selection.Set(null);
+                            _services?.GetService<ISessionManager>()?.ClearCurrentSession();
+                        }
+
                         LoadWorkspaces();
                         LoadLlmWikiItems();
                     }
@@ -934,6 +944,13 @@ public partial class Sidebar : UserControl
             // 统一走 WorkspaceManager.DeleteWorkspaceAsync（清理会话/消息/worktree + llmwiki_file/llmwiki_chunk 索引
             // + 工作区记录 + .luban-agent 配置目录），取代此前「物理删工作区 + 逐个软删会话」的写法——后者会残留孤儿向量索引。
             await _workspaceManager!.DeleteWorkspaceAsync(model.WorkspaceId);
+
+            // 删掉的正是宿主选中的知识库：清空选中态与当前会话引用（会话已级联删除）
+            if (_selection?.WorkspaceId == model.WorkspaceId)
+            {
+                _selection.Set(null);
+                _services?.GetService<ISessionManager>()?.ClearCurrentSession();
+            }
 
             LoadLlmWikiItems();
         }

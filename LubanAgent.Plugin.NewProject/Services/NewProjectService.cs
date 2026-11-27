@@ -418,10 +418,10 @@ public sealed class NewProjectService : INewProjectService
 
             EndOperation(Step, "工作区授权", "已授权并落库。", StepStatus.Succeeded, watch.Elapsed);
 
-            // ── 3. 置为当前工作区 ────────────────────────────────────────────────────
-            watch = BeginOperation(Step, "切换当前工作区", workspace.RootPath);
-            await workspaceManager.SetCurrentAsync(workspace.WorkspaceId);
-            EndOperation(Step, "切换当前工作区", $"当前工作区：{workspace.Name}", StepStatus.Succeeded, watch.Elapsed);
+            // ── 3. 标记为最近活跃工作区（选中态由宿主根据结果自行切换）────────────────────
+            watch = BeginOperation(Step, "标记工作区活跃", workspace.RootPath);
+            await workspaceManager.TouchAsync(workspace.WorkspaceId);
+            EndOperation(Step, "标记工作区活跃", $"最近活跃工作区：{workspace.Name}", StepStatus.Succeeded, watch.Elapsed);
 
             // ── 4. 会话：必须「新建」而非复用（陷阱③：复用分支会恢复旧会话）────────────────
             // 工作区切换只恢复最近会话、不再隐式建会话，故首次与重跑都在这里显式新建
@@ -433,6 +433,11 @@ public sealed class NewProjectService : INewProjectService
             spec.SessionId = sessionId;
             EndOperation(Step, "准备执行会话",
                 $"会话「{sessionTitle}」已就绪（{sessionId}）", StepStatus.Succeeded, watch.Elapsed);
+
+            // 选中态归宿主所有：只发出「请切到该工作区」的请求，由 CLI / Codex 更新自己的选中项
+            // （Web 无订阅，前端按接口返回值自行选中）。放在会话建立之后，宿主恢复的就是本步这条会话。
+            if (ResolveByType(typeof(PluginHostContext)) is PluginHostContext hostContext)
+                hostContext.RequestWorkspaceSelection(workspace.WorkspaceId);
 
             // ── 5. 档案快照写入本工作区 ─────────────────────────
             watch = BeginOperation(Step, "写入项目档案快照", SnapshotRelativePath);

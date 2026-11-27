@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentCore.Services
 *文件名： SessionBootstrap
-*描述：宿主侧会话引导——切换工作区只恢复最近会话，需要会话载体的宿主在此显式补建
+*描述：宿主侧会话引导——为指定工作区确保存在活动会话，供需要会话载体的宿主显式补建
 *
 *****************************************************************************/
 
@@ -13,9 +13,11 @@ namespace LubanAgentCore.Services;
 /// 宿主侧会话引导。
 /// </summary>
 /// <remarks>
-/// <see cref="IWorkspaceManager.SwitchWorkspaceAsync"/> 只恢复该工作区最近活跃的会话，不隐式新建。
+/// 工作区选中态归各宿主自己保存（<c>CliWorkspaceSelection</c> / <c>CodexWorkspaceSelection</c>），
+/// 核心层不再维护「当前工作区」，也不再在切换时恢复会话。
 /// CLI / 桌面端进入工作区后立刻需要会话载体（对话区、页脚统计、会话槽位绑定），
-/// 因此在切换之后调用本类补建；Web 宿主不需要——未指定会话的对话请求由服务端按需新建。
+/// 由各自选中态服务按工作区列出会话后恢复，没有时用本类的默认标题补建；
+/// Web 宿主不需要——未指定会话的对话请求由服务端按需新建。
 /// </remarks>
 public static class SessionBootstrap
 {

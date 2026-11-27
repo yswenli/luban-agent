@@ -32,9 +32,6 @@ public interface IWorkspaceManagementService
     /// <summary>当前用户的全部工作区。</summary>
     Task<IReadOnlyList<WorkspaceInfo>> ListAsync(CancellationToken ct = default);
 
-    /// <summary>当前活动工作区；未初始化时为 null。</summary>
-    Task<WorkspaceInfo?> GetCurrentAsync(CancellationToken ct = default);
-
     /// <summary>创建工作区（<paramref name="type"/> 见 <see cref="WorkspaceTypes"/>）。</summary>
     /// <param name="name">显示名；为 null 时按工作区类型取默认名。</param>
     /// <param name="rootPath">根目录绝对路径。</param>
@@ -45,8 +42,8 @@ public interface IWorkspaceManagementService
     /// <summary>删除工作区记录（不删除磁盘文件）。</summary>
     Task DeleteAsync(string workspaceId, CancellationToken ct = default);
 
-    /// <summary>切换当前工作区。</summary>
-    Task SwitchAsync(string workspaceId, CancellationToken ct = default);
+    /// <summary>标记工作区为最近活跃（刷新 LastActiveAt；不改变任何选中态）。</summary>
+    Task TouchAsync(string workspaceId, CancellationToken ct = default);
 
     /// <summary>按根目录查找工作区（用于创建前判重、按路径切换）。</summary>
     /// <param name="rootPath">根目录路径。</param>

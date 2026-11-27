@@ -26,6 +26,7 @@ namespace LubanAgentCli.Commands;
 public class MCPCommand : CommandBase
 {
     private readonly IMcpManagementService _mcpManagement;
+    private readonly CliWorkspaceSelection _selection;
 
     /// <summary>
     /// 命令名称
@@ -43,13 +44,16 @@ public class MCPCommand : CommandBase
     /// <param name="configManager">配置管理器</param>
     /// <param name="configuration">应用配置</param>
     /// <param name="mcpManagement">MCP 管理服务</param>
+    /// <param name="selection">CLI 工作区选中态（提供工作区根，解析工作区级 MCP 文件）</param>
     /// <param name="writer">TUI 输出写入器</param>
     /// <param name="ui">TUI 模态交互服务</param>
     public MCPCommand(ConfigManager configManager, IConfiguration configuration,
-        IMcpManagementService mcpManagement, ITuiOutputWriter writer, ITuiUiService ui)
+        IMcpManagementService mcpManagement, CliWorkspaceSelection selection,
+        ITuiOutputWriter writer, ITuiUiService ui)
         : base(configManager, configuration, writer, ui)
     {
         _mcpManagement = mcpManagement ?? throw new ArgumentNullException(nameof(mcpManagement));
+        _selection = selection ?? throw new ArgumentNullException(nameof(selection));
     }
 
     /// <summary>
@@ -113,7 +117,7 @@ public class MCPCommand : CommandBase
     /// </summary>
     private async Task ListClientsAsync()
     {
-        var items = await _mcpManagement.ListAsync();
+        var items = await _mcpManagement.ListAsync(_selection.RootPath);
 
         if (items.Count == 0)
         {
@@ -152,7 +156,7 @@ public class MCPCommand : CommandBase
             return;
         }
 
-        var all = await _mcpManagement.ListAsync();
+        var all = await _mcpManagement.ListAsync(_selection.RootPath);
         if (all.Any(i => i.IsBuiltin && i.Name.Equals(name, StringComparison.OrdinalIgnoreCase)))
         {
             Writer.WriteError($"名称 '{name}' 与内置客户端冲突");
@@ -290,7 +294,7 @@ public class MCPCommand : CommandBase
     /// </summary>
     private async Task SwitchServerAsync()
     {
-        var allItems = await _mcpManagement.ListAsync();
+        var allItems = await _mcpManagement.ListAsync(_selection.RootPath);
 
         if (allItems.Count == 0)
         {
@@ -311,7 +315,7 @@ public class MCPCommand : CommandBase
 
         try
         {
-            await _mcpManagement.SetEnabledAsync(selected.Name, !selected.IsEnabled);
+            await _mcpManagement.SetEnabledAsync(selected.Name, !selected.IsEnabled, _selection.RootPath);
 
             var newState = selected.IsEnabled ? "已禁用" : "已启用";
             Writer.WriteSuccess($"MCP 客户端 '{selected.Name}' {newState}");
@@ -329,7 +333,7 @@ public class MCPCommand : CommandBase
     /// <param name="clientName">客户端名称</param>
     private async Task ConnectAsync(string? clientName)
     {
-        var items = await _mcpManagement.ListAsync();
+        var items = await _mcpManagement.ListAsync(_selection.RootPath);
 
         if (string.IsNullOrEmpty(clientName))
         {
@@ -375,7 +379,7 @@ public class MCPCommand : CommandBase
     /// <param name="clientName">客户端名称</param>
     private async Task ListToolsAsync(string? clientName)
     {
-        var items = await _mcpManagement.ListAsync();
+        var items = await _mcpManagement.ListAsync(_selection.RootPath);
 
         if (string.IsNullOrEmpty(clientName))
         {

@@ -35,7 +35,6 @@ public sealed class McpManagementService : IMcpManagementService
 
     private readonly ConfigManager _config;
     private readonly MCPRegistry _registry;
-    private readonly IWorkspaceManager _workspaces;
     private readonly IEnumerable<IMCPClient> _frameworkClients;
     private readonly IMcpConfigValueResolver _resolver;
     private readonly McpOptions _mcpOptions;
@@ -45,28 +44,25 @@ public sealed class McpManagementService : IMcpManagementService
     /// </summary>
     /// <param name="config">配置管理器</param>
     /// <param name="registry">MCP 注册表（会话级合并视图）</param>
-    /// <param name="workspaces">工作区管理器（判定文件型来源）</param>
     /// <param name="frameworkClients">框架 DI 登记的进程内客户端（用于区分「内置」与「插件 / 连接器运行期注册」）</param>
     /// <param name="resolver">配置值解析器（<c>$credential:</c> 引用）</param>
     /// <param name="mcpOptions">MCP 运行期选项（连接超时）</param>
     public McpManagementService(
         ConfigManager config,
         MCPRegistry registry,
-        IWorkspaceManager workspaces,
         IEnumerable<IMCPClient> frameworkClients,
         IMcpConfigValueResolver resolver,
         IOptions<McpOptions> mcpOptions)
     {
         _config = config;
         _registry = registry;
-        _workspaces = workspaces;
         _frameworkClients = frameworkClients;
         _resolver = resolver;
         _mcpOptions = mcpOptions.Value;
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<McpInfo>> ListAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<McpInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
     {
         // 框架 DI 直接注入的客户端 = 真·内置；注册表里其余「硬编码」项来自插件 / 连接器的运行期注册
         var frameworkNames = new HashSet<string>(
@@ -145,7 +141,7 @@ public sealed class McpManagementService : IMcpManagementService
     }
 
     /// <inheritdoc />
-    public async Task SetEnabledAsync(string name, bool enabled, CancellationToken ct = default)
+    public async Task SetEnabledAsync(string name, bool enabled, string? workspaceRoot = null, CancellationToken ct = default)
     {
         var safeName = EnsureSafeName(name, nameof(name));
 
@@ -161,7 +157,7 @@ public sealed class McpManagementService : IMcpManagementService
             _config.SetMcpServerEnabled(safeName, enabled);
             _registry.Reload();
         }
-        else if (ListFileIds(_workspaces.CurrentWorkspace?.RootPath).Contains(safeName, StringComparer.OrdinalIgnoreCase))
+        else if (ListFileIds(workspaceRoot).Contains(safeName, StringComparer.OrdinalIgnoreCase))
         {
             throw new NotSupportedException(
                 $"文件型 MCP 服务 '{safeName}' 不支持在此启用/禁用，请直接编辑 .luban-agent/mcps 下该文件的 Enabled 字段");
@@ -197,12 +193,12 @@ public sealed class McpManagementService : IMcpManagementService
     }
 
     /// <inheritdoc />
-    public async Task<McpTestResult> TestAsync(string name, CancellationToken ct = default)
+    public async Task<McpTestResult> TestAsync(string name, string? workspaceRoot = null, CancellationToken ct = default)
     {
         var safeName = EnsureSafeName(name, nameof(name));
 
         var cfg = _config.McpServers.FirstOrDefault(s => s.Name.Equals(safeName, StringComparison.OrdinalIgnoreCase))
-                  ?? ReadFile(safeName, _workspaces.CurrentWorkspace?.RootPath);
+                  ?? ReadFile(safeName, workspaceRoot);
 
         if (cfg is null)
         {

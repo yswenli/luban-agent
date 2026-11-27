@@ -160,13 +160,18 @@ public static class WebLlmWikiService
     });
 
     /// <summary>读取知识库统计。</summary>
-    /// <param name="workspaceId">知识库工作区标识；为空时取宿主当前工作区。</param>
+    /// <param name="workspaceId">知识库工作区标识（必填）。</param>
     /// <returns>统计。</returns>
     public static Task<ActionResult> StatusAsync(string? workspaceId) => WebApi.RunGuardedAsync(async () =>
     {
+        if (string.IsNullOrWhiteSpace(workspaceId))
+        {
+            return WebApi.FailJson(400, "workspaceId 不能为空");
+        }
+
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var status = await scope.GetRequiredService<ILlmWikiManagementService>()
-            .GetStatusAsync(string.IsNullOrWhiteSpace(workspaceId) ? null : workspaceId.Trim())
+            .GetStatusAsync(workspaceId.Trim())
             .ConfigureAwait(false);
         return WebApi.OkJson(status);
     });

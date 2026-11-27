@@ -72,8 +72,8 @@ public sealed class UserContextRegistry
     /// <summary>
     /// 工作区管理器工厂；为 null 时按本进程数据库构造。
     /// </summary>
-    /// <remarks>参数依次为用户标识与已创建的会话管理器，远程客户端同样在此注入 HTTP 实现。</remarks>
-    public Func<string, ISessionManager, IWorkspaceManager>? WorkspaceManagerFactory { get; init; }
+    /// <remarks>参数为用户标识，远程客户端同样在此注入 HTTP 实现。</remarks>
+    public Func<string, IWorkspaceManager>? WorkspaceManagerFactory { get; init; }
 
     /// <summary>取（或创建）指定用户的状态桶；用户为空时使用本地默认用户。</summary>
     public UserBucket GetOrCreate(string? userId)
@@ -105,12 +105,10 @@ public sealed class UserContextRegistry
             ? sessionFactory(userId)
             : new SessionManager(userId);
         var workspaceManager = WorkspaceManagerFactory is { } workspaceFactory
-            ? workspaceFactory(userId, sessionManager)
+            ? workspaceFactory(userId)
             : new WorkspaceManager(
                 userId,
                 _root.GetRequiredService<WorkspaceRepository>(),
-                _root.GetRequiredService<SessionRepository>(),
-                sessionManager,
                 _root.GetRequiredService<BuiltinSkillCatalog>(),
                 _root.GetRequiredService<BuiltinRuleCatalog>());
 

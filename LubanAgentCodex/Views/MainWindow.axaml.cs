@@ -197,9 +197,13 @@ public partial class MainWindow : Window
                 _sidebar.PluginManageRequested += OnPluginManageRequested;
                 _sidebar.PluginEntrySelected += OnPluginEntrySelected;
 
-                // 当前工作区被外部（插件后台 SetCurrentAsync，如「新建项目」Step 2）切换时，
-                // 宿主必须与「用户点击工作区」同样刷新侧栏与页脚，否则界面仍停留在旧工作区。
-                services.GetRequiredService<IWorkspaceManager>().CurrentWorkspaceChanged += OnCurrentWorkspaceChanged;
+                // 宿主选中态变化（含插件后台请求切到新建项目）与用户点击走同一套刷新：
+                // 侧栏与会话树、页脚都需跟着选中项更新，否则界面仍停留在旧工作区。
+                // Changed 来自任意线程，OnWorkspaceSelectionChanged 内部投递到 UI 线程。
+                if (services.GetService<CodexWorkspaceSelection>() is { } selection)
+                    selection.Changed += OnWorkspaceSelectionChanged;
+                if (services.GetService<PluginHostContext>() is { } pluginContext)
+                    pluginContext.WorkspaceSelectionRequested += OnWorkspaceSelectionRequested;
 
                 // 会话运行状态变化（含后台会话）实时更新侧栏徽标
                 _viewModel.SessionRunningChanged += (s, e) => _sidebar?.UpdateSessionRunning(e.SessionId, e.IsRunning);
@@ -681,12 +685,9 @@ public partial class MainWindow : Window
             if (!ws.IsAuthorized)
                 await workspaceManager.EnsureAuthorizedAsync(ws);
 
-            // SetCurrentAsync 只恢复该工作区的最近会话，不隐式新建（SwitchWorkspaceAsync）
-            await workspaceManager.SetCurrentAsync(ws.WorkspaceId);
-
-            // 桌面端进入工作区即需要会话载体：没有会话时由宿主补建（知识库同样只保留一个会话）
-            var sessionManager = services.GetRequiredService<ISessionManager>();
-            var current = await SessionBootstrap.EnsureAsync(sessionManager, ws.WorkspaceId);
+            // 选中并进入该工作区：标记最近活跃 + 恢复最近会话（没有则补建一条）
+            var current = await services.GetRequiredService<CodexWorkspaceSelection>().SelectAsync(
+                workspaceManager, services.GetRequiredService<IChatSessionService>(), ws);
 
             // 知识库（LLM Wiki）工作区：自动加载当前会话历史，无需在列表中选择
             if (ws.Type == WorkspaceTypes.LlmWiki)
@@ -708,15 +709,15 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 当前工作区被外部切换（插件后台调用 <c>SetCurrentAsync</c>，典型为「新建项目」Step 2 初始化后置为当前工作区）。
+    /// 宿主选中态变化：刷新侧栏会话树与页脚。
     /// </summary>
     /// <remarks>
-    /// 宿主按「用户点击工作区」的尾部动作刷新侧栏与会话树、页脚，避免界面继续显示旧工作区（P3 冒烟缺陷）。
-    /// 刻意<b>不</b>调用 <see cref="ShowChatArea"/>：切换多发生在插件面板打开期间，不应把用户从向导里拽回对话区。
-    /// 事件由后台线程触发，统一投递到 UI 线程执行。
+    /// 用户点击工作区、插件请求切项目、管理窗/知识库窗切换都会走到这里。
+    /// 事件可能来自后台线程，统一投递到 UI 线程；刻意<b>不</b>调用 <see cref="ShowChatArea"/>：
+    /// 切换多发生在插件面板打开期间，不应把用户从向导里拽回对话区（P3 冒烟缺陷）。
     /// </remarks>
-    /// <param name="workspace">新的当前工作区。</param>
-    private void OnCurrentWorkspaceChanged(WorkspaceInfo workspace)
+    /// <param name="workspace">新的选中工作区；null 表示清空选中。</param>
+    private void OnWorkspaceSelectionChanged(WorkspaceInfo? workspace)
         => Dispatcher.UIThread.Post(() =>
         {
             var services = _viewModel?.Services;
@@ -724,6 +725,42 @@ public partial class MainWindow : Window
 
             _sidebar?.SetServiceProvider(services);
             UpdateFooter();
+        });
+
+    /// <summary>
+    /// 插件请求选中工作区（典型为「新建项目」Step 2 初始化完成后切到新项目）。
+    /// </summary>
+    /// <remarks>
+    /// 插件只表达意图（<see cref="PluginHostContext.RequestWorkspaceSelection"/>），
+    /// 授权与会话恢复由宿主完成，与用户点击工作区一致。
+    /// </remarks>
+    /// <param name="workspaceId">目标工作区标识。</param>
+    private void OnWorkspaceSelectionRequested(string workspaceId)
+        => _ = Dispatcher.UIThread.InvokeAsync(async () =>
+        {
+            var services = _viewModel?.Services;
+            if (services is null) return;
+
+            try
+            {
+                var workspaceManager = services.GetRequiredService<IWorkspaceManager>();
+                var ws = await workspaceManager.GetWorkspaceAsync(workspaceId);
+                if (ws is null) return;
+
+                var selection = services.GetRequiredService<CodexWorkspaceSelection>();
+
+                if (!ws.IsAuthorized)
+                    await workspaceManager.EnsureAuthorizedAsync(ws);
+
+                // 与用户点击一致：即使已经是同一工作区也执行一次，
+                // 因为「新建项目」重跑时 Step 2 会新建会话，需要把当前会话切到这条最新会话。
+                await selection.SelectAsync(
+                    workspaceManager, services.GetRequiredService<IChatSessionService>(), ws);
+            }
+            catch (Exception ex)
+            {
+                Logger.Error("MainWindow.OnWorkspaceSelectionRequested 切换工作区失败", ex);
+            }
         });
 
     /// <summary>
@@ -750,10 +787,11 @@ public partial class MainWindow : Window
                 await workspaceManager.EnsureAuthorizedAsync(ws);
 
             // 决策：右键非当前工作区时先切过去，保证生成时的文件访问与落盘都作用于目标工作区
-            await workspaceManager.SetCurrentAsync(ws.WorkspaceId);
-
-            // 生成要写进当前会话：切换只恢复最近会话，没有时由宿主补建
-            await SessionBootstrap.EnsureAsync(services.GetRequiredService<ISessionManager>(), ws.WorkspaceId);
+            // （选中 + 恢复最近会话，没有会话时由宿主补建，生成结果才有会话可写）
+            await services.GetRequiredService<CodexWorkspaceSelection>().SelectAsync(
+                workspaceManager,
+                services.GetRequiredService<IChatSessionService>(),
+                ws);
 
             Dispatcher.UIThread.Post(() =>
             {
@@ -828,7 +866,6 @@ public partial class MainWindow : Window
             try
             {
                     var vm = _viewModel!;
-                    var previous = workspaceManager.CurrentWorkspace;
                     vm.BusyOverlayText = "正在创建知识库…";
                     vm.BusyOverlayVisible = true;
 
@@ -836,7 +873,6 @@ public partial class MainWindow : Window
                     {
                         var llmWikiWs = await workspaceManager.CreateWorkspaceAsync(path, null, type: WorkspaceTypes.LlmWiki);
                         await workspaceManager.EnsureAuthorizedAsync(llmWikiWs);
-                        await workspaceManager.SetCurrentAsync(llmWikiWs.WorkspaceId);
 
                         // 索引与检索都在宿主进程内：客户端只按工作区请求，不再解析 IRetrievalService
                         // （远程模式下本进程没有嵌入模型，也没有初始化数据库）
@@ -918,14 +954,8 @@ public partial class MainWindow : Window
                     }
                     finally
                     {
-                        // 恢复到用户此前所在工作区，避免意外切换会话；索引按 workspaceId 归属新知识库
-                        if (previous != null)
-                        {
-                            await workspaceManager.SetCurrentAsync(previous.WorkspaceId);
-                            // 切换只恢复最近会话，桌面端需要会话载体：没有时由宿主补建，避免回不到对话区
-                            await SessionBootstrap.EnsureAsync(
-                                vm.Services.GetRequiredService<ISessionManager>(), previous.WorkspaceId);
-                        }
+                        // 全程不改宿主选中态：索引按 workspaceId 归属新知识库，
+                        // 用户仍停在原工作区的原会话，避免意外切换会话
                         vm.BusyOverlayVisible = false;
                         _sidebar?.SetServiceProvider(vm.Services);
                     }
@@ -989,8 +1019,7 @@ public partial class MainWindow : Window
 
             // 预选当前正在对话的工作区（非 LLM Wiki），便于直接编辑其配置；
             // LLM Wiki 知识库工作区不纳入设置窗（D9），当前为 LLM Wiki 时回落到「★ 全局」。
-            var workspaceManager = services.GetRequiredService<IWorkspaceManager>();
-            var current = workspaceManager.CurrentWorkspace;
+            var current = _viewModel!.SelectedWorkspace;
             WorkspaceInfo? preselect = (current != null && current.Type != WorkspaceTypes.LlmWiki) ? current : null;
 
             var settings = new SettingsWindow(services, preselect);

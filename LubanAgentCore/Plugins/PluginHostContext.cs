@@ -68,8 +68,64 @@ public sealed class PluginHostContext
     /// <summary>当前活动会话标识；无活动会话时为 <c>null</c>。</summary>
     public string? CurrentSessionId => SessionManager.CurrentSession?.SessionId;
 
-    /// <summary>当前活动工作区；未选择时为 <c>null</c>。</summary>
-    public WorkspaceInfo? CurrentWorkspace => WorkspaceManager.CurrentWorkspace;
+    /// <summary>
+    /// 宿主选中工作区回调（可选）。
+    /// </summary>
+    /// <remarks>
+    /// CLI / Codex 启动后注册自己的选中态；Web 不注册，返回 <c>null</c>。
+    /// 仅当当前会话运行时拿不到工作区标识时才回落到此回调，不再有进程级全局指针。
+    /// </remarks>
+    public Func<string?>? WorkspaceIdProvider { get; set; }
+
+    /// <summary>
+    /// 宿主选中工作区请求（可选）：插件切换项目后表达「请宿主切到该工作区」的意图。
+    /// </summary>
+    /// <remarks>
+    /// 选中态归宿主所有，插件只发请求：CLI / Codex 订阅后更新自己的选中态，
+    /// Web 不订阅（前端按接口返回值自行选中）。事件可能由后台线程触发，宿主负责编组到 UI 线程。
+    /// </remarks>
+    public event Action<string>? WorkspaceSelectionRequested;
+
+    /// <summary>
+    /// 请求宿主选中指定工作区；宿主未订阅时为空操作。
+    /// </summary>
+    /// <param name="workspaceId">目标工作区标识。</param>
+    public void RequestWorkspaceSelection(string workspaceId)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId)) return;
+        WorkspaceSelectionRequested?.Invoke(workspaceId);
+    }
+
+    /// <summary>当前工作区标识：优先当前会话运行时，其次宿主选中态；都没有时为 <c>null</c>。</summary>
+    public string? CurrentWorkspaceId
+    {
+        get
+        {
+            var state = GetRuntime()?.Services.GetService<DefaultContextState>();
+            var id = state?.WorkspaceId;
+            return string.IsNullOrWhiteSpace(id) ? WorkspaceIdProvider?.Invoke() : id;
+        }
+    }
+
+    /// <summary>当前活动工作区；未选择时为 <c>null</c>（按工作区标识查询，不依赖进程级指针）。</summary>
+    public WorkspaceInfo? CurrentWorkspace
+    {
+        get
+        {
+            var id = CurrentWorkspaceId;
+            if (string.IsNullOrWhiteSpace(id)) return null;
+
+            try
+            {
+                return WorkspaceManager.GetWorkspaceAsync(id!).GetAwaiter().GetResult();
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"插件宿主解析工作区失败: {id}", ex);
+                return null;
+            }
+        }
+    }
 
     /// <summary>当前活动工作区根路径；未选择时为空串。</summary>
     public string CurrentWorkspaceRoot => CurrentWorkspace?.RootPath ?? string.Empty;
@@ -88,14 +144,13 @@ public sealed class PluginHostContext
     }
 
     /// <summary>
-    /// 取指定会话绑定的工作区根路径；会话未创建时回退到当前工作区。
+    /// 取指定会话绑定的工作区根路径；会话尚无运行时根时返回空串（不回退到任何选中工作区）。
     /// </summary>
     /// <param name="runtime">会话运行时。</param>
     public string WorkspaceRootOf(SessionRuntime runtime)
     {
         var state = runtime.Services.GetService<DefaultContextState>();
-        var root = state?.WorkspaceRoot;
-        return string.IsNullOrWhiteSpace(root) ? CurrentWorkspaceRoot : root!;
+        return state?.WorkspaceRoot ?? string.Empty;
     }
 
     /// <summary>

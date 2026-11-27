@@ -69,20 +69,6 @@ public class WorkspaceInfo
 public interface IWorkspaceManager
 {
     /// <summary>
-    /// 当前工作区
-    /// </summary>
-    WorkspaceInfo? CurrentWorkspace { get; }
-
-    /// <summary>
-    /// 当前工作区变更（切换成功时触发，参数为新工作区）。
-    /// </summary>
-    /// <remarks>
-    /// 供宿主在「非用户点击」路径（如插件后台调用 <see cref="SetCurrentAsync"/>）后刷新界面，
-    /// 避免侧栏 / 会话树仍停留在旧工作区。
-    /// </remarks>
-    event Action<WorkspaceInfo>? CurrentWorkspaceChanged;
-
-    /// <summary>
     /// 创建工作区
     /// </summary>
     /// <param name="rootPath">根目录路径</param>
@@ -92,15 +78,14 @@ public interface IWorkspaceManager
     Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = WorkspaceTypes.Normal);
 
     /// <summary>
-    /// 切换工作区
+    /// 标记工作区为最近活跃：确保配置目录存在并刷新 <see cref="WorkspaceInfo.LastActiveAt"/>。
     /// </summary>
     /// <remarks>
-    /// 只恢复该工作区最近活跃的会话；工作区没有会话时清空当前会话指针，<b>不</b>隐式新建。
-    /// 需要「进入工作区即有会话」的宿主（CLI / 桌面端）在切换后调用
-    /// <see cref="SessionBootstrap.EnsureAsync"/> 自行补建。
+    /// 只承载「最近使用」语义，不再恢复会话、不再维护任何进程级选中指针；
+    /// 宿主（CLI / Codex / Web）各自保存自己的选中态。
     /// </remarks>
     /// <param name="workspaceId">工作区ID</param>
-    Task SwitchWorkspaceAsync(string workspaceId);
+    Task TouchAsync(string workspaceId);
 
     /// <summary>
     /// 获取当前用户的全部工作区
@@ -149,12 +134,6 @@ public interface IWorkspaceManager
     Task EnsureConfigDirectoryAsync(WorkspaceInfo workspace);
 
     /// <summary>
-    /// 设置当前工作区并恢复最近会话（用于启动时；无会话时不新建，语义同 <see cref="SwitchWorkspaceAsync"/>）
-    /// </summary>
-    /// <param name="workspaceId">工作区ID</param>
-    Task SetCurrentAsync(string workspaceId);
-
-    /// <summary>
     /// 删除工作区：物理清理会话、消息、LLM Wiki 索引与工作区记录，并删除根目录下的 .luban-agent。
     /// </summary>
     /// <remarks>
@@ -179,12 +158,6 @@ public interface IWorkspaceManager
     /// </summary>
     /// <param name="workspaceId">工作区ID</param>
     string? GetKnownRootPath(string? workspaceId);
-
-    /// <summary>
-    /// 判断路径是否在当前工作区根目录内（供工具确认回调判断是否需要人工确认）。
-    /// </summary>
-    /// <param name="path">要检查的路径</param>
-    bool IsWithinWorkspace(string path);
 }
 
 /// <summary>
@@ -200,19 +173,9 @@ public class WorkspaceManager : IWorkspaceManager
     public const string DefaultLlmWikiName = "llmwiki";
 
     private readonly WorkspaceRepository _repo;
-    private readonly SessionRepository _sessionRepo;
-    private readonly ISessionManager _sessionManager;
     private readonly BuiltinSkillCatalog _builtinSkills;
     private readonly BuiltinRuleCatalog _builtinRules;
     private readonly string _userId;
-
-    /// <summary>当前工作区（实例级；由宿主按需切换，不再作为静态全局状态）。</summary>
-    /// <remarks>
-    /// 进程级「活动工作区」指针：单用户宿主下供 UI/命令标记当前选中工作区，
-    /// 不承载跨用户业务数据；可变的 per-user 缓存已由 keyed 服务承载，故保留于单例。
-    /// </remarks>
-    private WorkspaceInfo? _current;
-    private readonly object _currentLock = new();
 
     /// <summary>
     /// 已知工作区根路径缓存（工作区ID → 根路径），用于同步解析非当前工作区。
@@ -230,30 +193,29 @@ public class WorkspaceManager : IWorkspaceManager
             : _knownRoots.TryGetValue(workspaceId, out var root) ? root : null;
 
     /// <summary>
-    /// 判断路径是否在当前工作区根目录内。
-    /// 供 ToolConfirmationService 回调使用，判断文件操作是否需要确认。
+    /// 判断路径是否在工作区根目录内。
+    /// 供工具确认回调使用，判断文件操作是否需要确认。
     /// </summary>
     /// <param name="path">要检查的路径。</param>
-    /// <returns>若当前存在工作区且路径在其根目录子树内返回 true，否则返回 false。</returns>
-    public bool IsWithinWorkspace(string path)
+    /// <param name="rootPath">工作区根目录；为空时返回 false。</param>
+    /// <returns>路径在根目录子树内（含根本身）返回 true，否则返回 false。</returns>
+    internal static bool IsWithin(string path, string? rootPath)
     {
-        WorkspaceInfo? ws;
-        lock (_currentLock) ws = _current;
-        if (ws == null || string.IsNullOrEmpty(ws.RootPath) || string.IsNullOrEmpty(path))
+        if (string.IsNullOrEmpty(rootPath) || string.IsNullOrEmpty(path))
             return false;
 
         try
         {
             var fullPath = Path.GetFullPath(path);
-            var rootPath = Path.GetFullPath(ws.RootPath)
+            var root = Path.GetFullPath(rootPath)
                 .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
 
             // 解析符号链接/junction 到真实目标，防止工作区内的链接逃逸到根目录外
             fullPath = ResolveLinkTarget(fullPath) ?? fullPath;
-            rootPath = ResolveLinkTarget(rootPath) ?? rootPath;
+            root = ResolveLinkTarget(root) ?? root;
 
-            return fullPath.StartsWith(rootPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                || fullPath.Equals(rootPath, StringComparison.OrdinalIgnoreCase);
+            return fullPath.StartsWith(root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
+                || fullPath.Equals(root, StringComparison.OrdinalIgnoreCase);
         }
         catch
         {
@@ -289,35 +251,17 @@ public class WorkspaceManager : IWorkspaceManager
     public Func<WorkspaceInfo, Task<bool>>? AuthorizationPrompt { get; set; }
 
     /// <summary>
-    /// 当前工作区
-    /// </summary>
-    public WorkspaceInfo? CurrentWorkspace
-    {
-        get
-        {
-            lock (_currentLock) return _current;
-        }
-    }
-
-    /// <summary>当前工作区变更时触发（参数为新工作区）。</summary>
-    public event Action<WorkspaceInfo>? CurrentWorkspaceChanged;
-
-    /// <summary>
     /// 创建 WorkspaceManager 实例（绑定用户）
     /// </summary>
     /// <param name="userId">归属用户标识。</param>
     public WorkspaceManager(
         string userId,
         WorkspaceRepository repo,
-        SessionRepository sessionRepo,
-        ISessionManager sessionManager,
         BuiltinSkillCatalog builtinSkills,
         BuiltinRuleCatalog builtinRules)
     {
         _userId = string.IsNullOrWhiteSpace(userId) ? LubanAgentCore.Hosting.LocalUserDefaults.DefaultUserId : userId;
         _repo = repo;
-        _sessionRepo = sessionRepo;
-        _sessionManager = sessionManager;
         _builtinSkills = builtinSkills;
         _builtinRules = builtinRules;
     }
@@ -362,51 +306,21 @@ public class WorkspaceManager : IWorkspaceManager
     }
 
     /// <summary>
-    /// 切换工作区
+    /// 标记工作区为最近活跃：确保配置目录存在并刷新 LastActiveAt。
     /// </summary>
-    public async Task SwitchWorkspaceAsync(string workspaceId)
+    public async Task TouchAsync(string workspaceId)
     {
-        // 1. 加载新工作区（工作区根不再注入进程级 PathGuard/工作目录，
-        //    改由每会话的 ISessionContext 承载，避免全局静态状态被并发会话串改）
+        // 加载工作区（工作区根由每会话的 ISessionContext 承载，不注入任何进程级状态）
         var ws = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId);
         if (ws == null) throw new InvalidOperationException($"工作区不存在: {workspaceId}");
 
-        var newCurrent = ToWorkspaceInfo(ws);
-        lock (_currentLock) _current = newCurrent;
-        CurrentWorkspaceChanged?.Invoke(newCurrent);
+        var info = ToWorkspaceInfo(ws);
 
-        // 3. 恢复最近活跃会话；该工作区没有会话时清空指针，不隐式新建。
-        //    切换只是导航，不能因为「看了一眼工作区」就落一条空会话（首页每次切换多出一条「新会话」即由此而来）；
-        //    需要会话载体的宿主在切换后自行调用 SessionBootstrap.EnsureAsync 补建。
-        //    失败兜底：宁可无会话（可见、可恢复），也不能保留上一工作区会话（静默串写数据）。
-        try
-        {
-            var latest = await _sessionRepo.GetLatestSessionAsync(workspaceId, _userId);
-            if (latest != null)
-                await _sessionManager.SetCurrentSessionAsync(latest.SessionId);
-            else
-                _sessionManager.ClearCurrentSession();
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("恢复工作区会话失败", ex, workspaceId);
-            _sessionManager.ClearCurrentSession();
-        }
+        // 确保配置目录存在
+        await EnsureConfigDirectoryAsync(info);
 
-        // 6. 确保配置目录存在
-        await EnsureConfigDirectoryAsync(newCurrent);
-
-        // 7. 更新 LastActiveAt
+        // 更新 LastActiveAt
         await _repo.UpdateLastActiveAtAsync(workspaceId, _userId);
-    }
-
-    /// <summary>
-    /// 设置当前工作区并恢复最近会话（用于启动时）
-    /// </summary>
-    public async Task SetCurrentAsync(string workspaceId)
-    {
-        // 复用 SwitchWorkspaceAsync 的完整流程：恢复最近会话（无则不建）、确保配置目录、刷新活跃时间
-        await SwitchWorkspaceAsync(workspaceId);
     }
 
     /// <summary>
@@ -432,14 +346,6 @@ public class WorkspaceManager : IWorkspaceManager
 
         await _repo.UpdateAuthorizationAsync(workspace.WorkspaceId, true, _userId);
         workspace.IsAuthorized = true;
-
-        lock (_currentLock)
-        {
-            if (_current != null && _current.WorkspaceId == workspace.WorkspaceId)
-            {
-                _current.IsAuthorized = true;
-            }
-        }
 
         return true;
     }
@@ -558,16 +464,6 @@ public class WorkspaceManager : IWorkspaceManager
         // 只删 Agent 配置目录，工作区/知识库根目录及用户文件原样保留
         DeleteConfigDirectory(workspace?.RootPath);
 
-        // 若删除的正是当前工作区：清空当前引用与会话，避免后续操作仍指向已删除的工作区
-        WorkspaceInfo? target;
-        lock (_currentLock) target = _current;
-
-        if (target != null && target.WorkspaceId == workspaceId)
-        {
-            lock (_currentLock) _current = null;
-            _sessionManager.ClearCurrentSession();
-        }
-
         return true;
     }
 
@@ -608,10 +504,6 @@ public class WorkspaceManager : IWorkspaceManager
     /// <summary>
     /// 重命名工作区：仅更新显示名，不移动工作区目录。
     /// </summary>
-    /// <remarks>
-    /// 若重命名的正是当前工作区，同步更新内存中的 <see cref="CurrentWorkspace"/> 实例，
-    /// 避免 UI 仍显示旧名称（宿主侧通常直接绑定该实例）。
-    /// </remarks>
     /// <param name="workspaceId">工作区ID</param>
     /// <param name="name">新的显示名</param>
     /// <returns>是否执行了重命名；工作区ID 或名称为空白时返回 false。</returns>
@@ -621,12 +513,6 @@ public class WorkspaceManager : IWorkspaceManager
         if (string.IsNullOrWhiteSpace(name)) return false;
 
         await _repo.UpdateNameAsync(workspaceId, name.Trim(), _userId);
-
-        WorkspaceInfo? target;
-        lock (_currentLock) target = _current;
-
-        if (target != null && target.WorkspaceId == workspaceId)
-            target.Name = name.Trim();
 
         return true;
     }

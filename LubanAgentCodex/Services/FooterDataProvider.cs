@@ -65,8 +65,8 @@ public class FooterDataProvider
     {
         try
         {
-            var workspaceManager = _services.GetService<IWorkspaceManager>();
-            return workspaceManager?.CurrentWorkspace?.RootPath ?? Directory.GetCurrentDirectory();
+            var selection = _services.GetService<CodexWorkspaceSelection>();
+            return selection?.RootPath ?? Directory.GetCurrentDirectory();
         }
         catch
         {

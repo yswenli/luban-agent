@@ -117,12 +117,13 @@ public interface INewProjectService
     void Reset();
 
     /// <summary>
-    /// Step 2 · 初始化项目环境：建工作区 → 授权 → 置为当前 → 显式新建会话 → 装配技能 → 接通云效 → 生成项目助手。
+    /// Step 2 · 初始化项目环境：建工作区 → 授权 → 标记最近活跃 → 显式新建会话 → 装配技能 → 接通云效 → 生成项目助手。
     /// </summary>
     /// <remarks>
     /// <b>重跑幂等</b>：先探测同路径工作区是否已存在；已存在则走「复用」分支
-    /// （<b>禁止</b>再次 <c>CreateWorkspaceAsync</c>），首次与重跑都在 <c>SetCurrentAsync</c> 之后<b>显式新建会话</b>
-    /// （工作区切换只恢复最近会话，不隐式新建，<b>不</b>复用恢复出来的旧会话）；
+    /// （<b>禁止</b>再次 <c>CreateWorkspaceAsync</c>），首次与重跑都在 <c>TouchAsync</c> 之后<b>显式新建会话</b>
+    /// （标记活跃只刷新时间，不隐式新建，<b>不</b>复用恢复出来的旧会话）；
+    /// 工作区选中由宿主读取 <see cref="ProjectSpec.WorkspaceId"/> 后自行完成；
     /// 失败仅回滚本步（新建的工作区用 <c>DeleteWorkspaceAsync</c> 注销，
     /// 保留 <c>LocalPath</c> 目录与用户文件，仅清理项目内的 <c>.luban-agent</c> 配置）。
     /// </remarks>

@@ -52,8 +52,10 @@ public interface ILlmWikiManagementService
     /// <summary>检索知识库（<c>-search</c>）。</summary>
     Task<IReadOnlyList<RetrievalResult>> SearchAsync(string workspaceId, string query, WikiSearchScope scope, CancellationToken ct = default);
 
-    /// <summary>读取 wiki 统计（<c>-status</c>）；<paramref name="workspaceId"/> 为 null 时取当前工作区。</summary>
-    Task<WikiStatus> GetStatusAsync(string? workspaceId = null, CancellationToken ct = default);
+    /// <summary>读取 wiki 统计（<c>-status</c>）。</summary>
+    /// <param name="workspaceId">知识库工作区标识（必填）。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task<WikiStatus> GetStatusAsync(string workspaceId, CancellationToken ct = default);
 
     /// <summary>客观项 lint（<c>-lint</c>）。</summary>
     Task<WikiLintReport> LintAsync(string workspaceId, CancellationToken ct = default);

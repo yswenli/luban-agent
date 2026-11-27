@@ -35,15 +35,14 @@ public class ManagementServiceUnitTest
     }
 
     [TestMethod]
-    public async Task Workspace_GetCurrentAsync_ReturnsManagerCurrent()
+    public async Task Workspace_TouchAsync_ForwardsId()
     {
-        var fake = new FakeWorkspaceManager { CurrentWorkspace = new WorkspaceInfo { WorkspaceId = "cur" } };
+        var fake = new FakeWorkspaceManager();
         var svc = new WorkspaceManagementService(fake);
 
-        var current = await svc.GetCurrentAsync();
+        await svc.TouchAsync("tu-1");
 
-        Assert.IsNotNull(current);
-        Assert.AreEqual("cur", current.WorkspaceId);
+        CollectionAssert.AreEqual(new[] { "touch:tu-1" }, fake.Calls);
     }
 
     [TestMethod]
@@ -59,15 +58,15 @@ public class ManagementServiceUnitTest
     }
 
     [TestMethod]
-    public async Task Workspace_DeleteAndSwitch_ForwardIds()
+    public async Task Workspace_DeleteAndTouch_ForwardIds()
     {
         var fake = new FakeWorkspaceManager();
         var svc = new WorkspaceManagementService(fake);
 
         await svc.DeleteAsync("del-1");
-        await svc.SwitchAsync("sw-1");
+        await svc.TouchAsync("tu-1");
 
-        CollectionAssert.AreEqual(new[] { "delete:del-1", "switch:sw-1" }, fake.Calls);
+        CollectionAssert.AreEqual(new[] { "delete:del-1", "touch:tu-1" }, fake.Calls);
     }
 
     [TestMethod]
@@ -294,11 +293,11 @@ public class ManagementServiceUnitTest
     }
 
     [TestMethod]
-    public async Task LlmWiki_GetStatusAsync_UsesCurrentWorkspaceAndCountsIndexRows()
+    public async Task LlmWiki_GetStatusAsync_UsesExplicitWorkspaceAndCountsIndexRows()
     {
         var workspaces = new FakeWorkspaceManager
         {
-            CurrentWorkspace = new WorkspaceInfo { WorkspaceId = "cur-ws" }
+            ById = { ["cur-ws"] = new WorkspaceInfo { WorkspaceId = "cur-ws" } }
         };
         var wiki = new FakeWikiService
         {
@@ -310,7 +309,7 @@ public class ManagementServiceUnitTest
         var chunks = new FakeLlmWikiChunkStore(new List<string>()) { Count = 5 };
         var svc = new LlmWikiManagementService(workspaces, files, chunks, wiki: wiki);
 
-        var status = await svc.GetStatusAsync();
+        var status = await svc.GetStatusAsync("cur-ws");
 
         Assert.AreEqual(7, status.PageCount);
         Assert.AreEqual("2026-10-05 重建", status.LastRebuildSummary);
@@ -320,13 +319,13 @@ public class ManagementServiceUnitTest
     }
 
     [TestMethod]
-    public async Task LlmWiki_GetStatusAsync_NoCurrentWorkspace_Throws()
+    public async Task LlmWiki_GetStatusAsync_EmptyWorkspace_Throws()
     {
         var svc = NewWikiService(wiki: new FakeWikiService());
 
-        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => svc.GetStatusAsync());
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => svc.GetStatusAsync(""));
 
-        Assert.IsTrue(ex.Message.Contains("/work -switch"), ex.Message);
+        Assert.IsTrue(ex.Message.Contains("工作区"), ex.Message);
     }
 
     [TestMethod]
@@ -465,14 +464,6 @@ public class ManagementServiceUnitTest
 
     private sealed class FakeWorkspaceManager : IWorkspaceManager
     {
-        public WorkspaceInfo? CurrentWorkspace { get; set; }
-
-        public event Action<WorkspaceInfo>? CurrentWorkspaceChanged
-        {
-            add { }
-            remove { }
-        }
-
         public List<WorkspaceInfo> Workspaces { get; } = new();
         public Dictionary<string, WorkspaceInfo> ById { get; } = new(StringComparer.OrdinalIgnoreCase);
         public List<string> Calls { get; } = new();
@@ -486,9 +477,9 @@ public class ManagementServiceUnitTest
             return Task.FromResult(new WorkspaceInfo { WorkspaceId = "created:" + rootPath, Name = name ?? "", RootPath = rootPath, Type = type });
         }
 
-        public Task SwitchWorkspaceAsync(string workspaceId)
+        public Task TouchAsync(string workspaceId)
         {
-            Calls.Add("switch:" + workspaceId);
+            Calls.Add("touch:" + workspaceId);
             return Task.CompletedTask;
         }
 
@@ -520,12 +511,6 @@ public class ManagementServiceUnitTest
 
         public Task EnsureConfigDirectoryAsync(WorkspaceInfo workspace) => Task.CompletedTask;
 
-        public Task SetCurrentAsync(string workspaceId)
-        {
-            Calls.Add("setcurrent:" + workspaceId);
-            return Task.CompletedTask;
-        }
-
         public Task<bool> DeleteWorkspaceAsync(string workspaceId)
         {
             Calls.Add("delete:" + workspaceId);
@@ -540,8 +525,6 @@ public class ManagementServiceUnitTest
 
         public string? GetKnownRootPath(string? workspaceId)
             => workspaceId is not null && ById.TryGetValue(workspaceId, out var ws) ? ws.RootPath : null;
-
-        public bool IsWithinWorkspace(string path) => true;
     }
 
     // ---------------- Stub：会话 ----------------

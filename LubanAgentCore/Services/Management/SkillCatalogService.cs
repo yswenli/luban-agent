@@ -67,7 +67,7 @@ public sealed class SkillCatalogService(
     }
 
     /// <summary>
-    /// 解析本次查询应使用的工作区根目录：会话绑定工作区优先，缺失时回退进程当前工作区。
+    /// 解析本次查询应使用的工作区根目录：只认会话绑定的工作区，未绑定时返回 null（只保留全局来源）。
     /// </summary>
     private async Task<string?> ResolveWorkspaceRootAsync(string? sessionId, CancellationToken ct)
     {
@@ -90,12 +90,12 @@ public sealed class SkillCatalogService(
             }
             catch (Exception ex) when (ex is not OperationCanceledException)
             {
-                // 会话工作区解析失败不应让 @ 弹层整体失败：回退当前工作区
-                Logger.Warn($"解析会话工作区失败（sessionId={sessionId}），回退当前工作区: {ex.Message}");
+                // 会话工作区解析失败不应让 @ 弹层整体失败：按未绑定处理，只返回全局技能
+                Logger.Warn($"解析会话工作区失败（sessionId={sessionId}），按未绑定处理: {ex.Message}");
             }
         }
 
         ct.ThrowIfCancellationRequested();
-        return workspaces.CurrentWorkspace?.RootPath;
+        return null;
     }
 }

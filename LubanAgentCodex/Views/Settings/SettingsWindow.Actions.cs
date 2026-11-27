@@ -338,7 +338,7 @@ public partial class SettingsWindow
 
         try
         {
-            var current = _services!.GetRequiredService<IWorkspaceManager>().CurrentWorkspace;
+            var current = _services!.GetService<CodexWorkspaceSelection>()?.Selected;
             return current != null && SelectedWorkspace != null
                 && current.WorkspaceId == SelectedWorkspace.WorkspaceId;
         }

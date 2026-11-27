@@ -215,7 +215,7 @@ public static class AgentHostBuilder
         services.AddSingleton<ICredentialProtector, DpapiCredentialProtector>();
 
         services.AddScoped<IWorkspaceContextProvider>(sp =>
-            new DelegateWorkspaceContextProvider(() => sp.GetRequiredService<IWorkspaceManager>().CurrentWorkspace?.WorkspaceId));
+            new DelegateWorkspaceContextProvider(() => sp.GetService<DefaultContextState>()?.WorkspaceId));
 
         if (embedder != null)
         {
@@ -262,22 +262,17 @@ public static class AgentHostBuilder
     /// 宿主可传入自身数据目录下的路径，使自动建的工作区落在其工作区根目录白名单内。
     /// </param>
     /// <param name="createDefault">
-    /// 当前用户没有任何工作区时是否隐式创建一个；<c>false</c> 只切换到既有工作区，
+    /// 当前用户没有任何工作区时是否隐式创建一个；<c>false</c> 只标记既有工作区，
     /// 没有就保持无工作区状态（Web 端由用户自己新建）。
     /// </param>
-    /// <param name="reportCurrentWorkspace">
-    /// 切到既有工作区时是否回报「当前工作区」提示。无人值守的多用户宿主由界面自行展示当前项目，
-    /// 传 <c>false</c> 可省掉每用户首次请求的一行控制台噪音。
-    /// </param>
     public static async Task InitializeWorkspaceAsync(
-        DiContainer sp, List<string> notices, string? defaultRootPath = null, bool createDefault = true,
-        bool reportCurrentWorkspace = true)
+        DiContainer sp, List<string> notices, string? defaultRootPath = null, bool createDefault = true)
     {
         try
         {
             var workspaceManager = sp.GetRequiredService<IWorkspaceManager>();
 
-            // 启动默认进入当前用户最近活跃的工作区（GetUserWorkspacesAsync 已按 LastActiveAt DESC 排序）。
+            // 启动默认取当前用户最近活跃的工作区（GetUserWorkspacesAsync 已按 LastActiveAt DESC 排序）。
             // 仅在当前用户没有任何工作区时，才按「首次启动默认根目录」隐式创建一个，保证首次启动可用。
             // 不能直接用进程当前目录：通过快捷方式/双击启动时它就是宿主输出目录（bin\Debug\net10.0），
             // 会把工作区锚定到构建产物上，后续「分析工作区」必然读错目录。
@@ -303,20 +298,16 @@ public static class AgentHostBuilder
             else
             {
                 workspaceId = existing.WorkspaceId;
-                if (reportCurrentWorkspace)
-                {
-                    notices.Add($"当前工作区: {existing.Name} ({existing.RootPath})");
-                }
             }
 
-            // 设置为当前工作区
-            await workspaceManager.SetCurrentAsync(workspaceId);
+            // 刷新最近活跃时间（不维护任何选中指针，选中态由宿主自己保存）
+            await workspaceManager.TouchAsync(workspaceId);
 
             // 如果工作区未授权，触发授权确认弹窗
-            var current = workspaceManager.CurrentWorkspace;
-            if (current != null && !current.IsAuthorized)
+            var workspace = await workspaceManager.GetWorkspaceAsync(workspaceId);
+            if (workspace != null && !workspace.IsAuthorized)
             {
-                var authorized = await workspaceManager.EnsureAuthorizedAsync(current);
+                var authorized = await workspaceManager.EnsureAuthorizedAsync(workspace);
                 if (authorized)
                 {
                     notices.Add("工作区已授权");

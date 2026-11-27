@@ -119,14 +119,11 @@ public static class AgentApiRoutes
         /// <summary>当前用户工作区列表。</summary>
         public const string List = "/workspace/list";
 
-        /// <summary>当前工作区。</summary>
-        public const string Current = "/workspace/current";
-
         /// <summary>创建工作区。</summary>
         public const string Create = "/workspace/create";
 
-        /// <summary>切换工作区。</summary>
-        public const string Switch = "/workspace/switch";
+        /// <summary>标记工作区为最近活跃（刷新 LastActiveAt，不改变任何选中态）。</summary>
+        public const string Touch = "/workspace/touch";
 
         /// <summary>删除工作区。</summary>
         public const string Delete = "/workspace/delete";

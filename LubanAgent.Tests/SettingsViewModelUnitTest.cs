@@ -287,7 +287,7 @@ public class SettingsViewModelUnitTest
 
         public List<(string Id, ManagedOrigin Origin, string? Root)> Deleted { get; } = new();
 
-        public Task<IReadOnlyList<SkillListItem>> ListAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<SkillListItem>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<SkillListItem>>(Array.Empty<SkillListItem>());
 
         public Task AddAsync(CustomSkillConfig skill, CancellationToken ct = default) => Task.CompletedTask;
@@ -300,7 +300,7 @@ public class SettingsViewModelUnitTest
             return Task.CompletedTask;
         }
 
-        public Task SetEnabledAsync(string id, bool enabled, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetEnabledAsync(string id, bool enabled, string? workspaceRoot = null, CancellationToken ct = default) => Task.CompletedTask;
 
         public IReadOnlyList<string> ListFileIds(string? workspaceRoot) => FileIds;
 
@@ -324,7 +324,7 @@ public class SettingsViewModelUnitTest
     {
         public List<(string? OriginalId, CustomRuleConfig Config, string? Root)> Saved { get; } = new();
 
-        public Task<IReadOnlyList<RuleInfo>> ListAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<RuleInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<RuleInfo>>(Array.Empty<RuleInfo>());
 
         public Task AddAsync(CustomRuleConfig rule, CancellationToken ct = default) => Task.CompletedTask;
@@ -334,7 +334,7 @@ public class SettingsViewModelUnitTest
         public Task DeleteAsync(string id, ManagedOrigin origin, string? workspaceRoot = null, CancellationToken ct = default)
             => Task.CompletedTask;
 
-        public Task SetEnabledAsync(string id, bool enabled, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetEnabledAsync(string id, bool enabled, string? workspaceRoot = null, CancellationToken ct = default) => Task.CompletedTask;
 
         public IReadOnlyList<string> ListFileIds(string? workspaceRoot) => Array.Empty<string>();
 
@@ -348,7 +348,7 @@ public class SettingsViewModelUnitTest
     {
         public List<(string? OriginalId, McpServerConfig Config, string? Root)> Saved { get; } = new();
 
-        public Task<IReadOnlyList<McpInfo>> ListAsync(CancellationToken ct = default)
+        public Task<IReadOnlyList<McpInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<McpInfo>>(Array.Empty<McpInfo>());
 
         public Task AddAsync(McpServerConfig config, CancellationToken ct = default) => Task.CompletedTask;
@@ -358,14 +358,14 @@ public class SettingsViewModelUnitTest
         public Task DeleteAsync(string name, ManagedOrigin origin, string? workspaceRoot = null, CancellationToken ct = default)
             => Task.CompletedTask;
 
-        public Task SetEnabledAsync(string name, bool enabled, CancellationToken ct = default) => Task.CompletedTask;
+        public Task SetEnabledAsync(string name, bool enabled, string? workspaceRoot = null, CancellationToken ct = default) => Task.CompletedTask;
 
         public Task<bool> ConnectAsync(string name, CancellationToken ct = default) => Task.FromResult(false);
 
         public Task<IReadOnlyList<MCPTool>> ListToolsAsync(string name, CancellationToken ct = default)
             => Task.FromResult<IReadOnlyList<MCPTool>>(Array.Empty<MCPTool>());
 
-        public Task<McpTestResult> TestAsync(string name, CancellationToken ct = default)
+        public Task<McpTestResult> TestAsync(string name, string? workspaceRoot = null, CancellationToken ct = default)
             => Task.FromResult(new McpTestResult());
 
         public IReadOnlyList<string> ListFileIds(string? workspaceRoot) => Array.Empty<string>();

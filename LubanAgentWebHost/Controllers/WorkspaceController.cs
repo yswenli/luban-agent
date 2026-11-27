@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Controllers
 *文件名： WorkspaceController
-*描述：工作区接口：列表 / 当前 / 创建 / 切换 / 删除 / 重命名
+*描述：工作区接口：列表 / 最近活跃 / 创建 / 删除 / 重命名
 *
 *****************************************************************************/
 
@@ -45,6 +45,12 @@ public sealed class WorkspaceController : Controller
     /// <returns>工作区（含 reused 标记）。</returns>
     [HttpPost]
     public Task<ActionResult> Create(string payload) => WebWorkspaceService.CreateAsync(payload);
+
+    /// <summary>标记工作区为最近活跃（刷新 LastActiveAt）。</summary>
+    /// <param name="payload">包装后的 <see cref="WorkspaceIdRequest"/> JSON。</param>
+    /// <returns>标记结果。</returns>
+    [HttpPost]
+    public Task<ActionResult> Touch(string payload) => WebWorkspaceService.TouchAsync(payload);
 
     /// <summary>允许的工作区根目录（登录用户可读）。</summary>
     /// <returns><c>{roots:[...]}</c>。</returns>

@@ -377,8 +377,8 @@ public class SkillRuleFileBackendUnitTest
     // ---------------- 构造（只测文件后端，其余依赖传 null） ----------------
 
     private static SkillManagementService NewSkillService()
-        => new(config: null!, registry: null!, workspaces: null!);
+        => new(config: null!, registry: null!);
 
     private static RuleManagementService NewRuleService()
-        => new(config: null!, engine: null!, workspaces: null!);
+        => new(config: null!, engine: null!);
 }

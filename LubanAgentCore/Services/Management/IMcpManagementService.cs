@@ -40,7 +40,9 @@ namespace LubanAgentCore.Services.Management;
 public interface IMcpManagementService
 {
     /// <summary>三个来源合并后的 MCP 客户端列表（含「已禁用的内置 / 配置」条目）。</summary>
-    Task<IReadOnlyList<McpInfo>> ListAsync(CancellationToken ct = default);
+    /// <param name="workspaceRoot">工作区根；为 null 时只合并全局与 config 来源，不猜工作区。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task<IReadOnlyList<McpInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>新增 config.json 外部 MCP 服务器；重名或名称为空时抛异常（消息面向用户）。</summary>
     Task AddAsync(McpServerConfig config, CancellationToken ct = default);
@@ -52,7 +54,11 @@ public interface IMcpManagementService
     Task DeleteAsync(string name, ManagedOrigin origin, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>启用/停用（内置走禁用表，配置项走启用标记；文件型不支持）。</summary>
-    Task SetEnabledAsync(string name, bool enabled, CancellationToken ct = default);
+    /// <param name="name">MCP 客户端名。</param>
+    /// <param name="enabled">是否启用。</param>
+    /// <param name="workspaceRoot">工作区根；用于判定该条目是否为工作区文件型，为 null 时不判定。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task SetEnabledAsync(string name, bool enabled, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>连接指定客户端；未找到时抛异常（消息面向用户）。</summary>
     Task<bool> ConnectAsync(string name, CancellationToken ct = default);
@@ -64,7 +70,10 @@ public interface IMcpManagementService
     /// 连接并探测工具数量（不持久化、不影响注册表中的客户端）。
     /// 未找到配置时若为注册表中的进程内客户端，只回报其当前连接状态。
     /// </summary>
-    Task<McpTestResult> TestAsync(string name, CancellationToken ct = default);
+    /// <param name="name">MCP 客户端名。</param>
+    /// <param name="workspaceRoot">工作区根；为 null 时只按 config.json 查找配置。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task<McpTestResult> TestAsync(string name, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>列出文件型 MCP 配置名（文件名去 .json），按名称排序。</summary>
     IReadOnlyList<string> ListFileIds(string? workspaceRoot);

@@ -49,10 +49,6 @@ public sealed class WorkspaceManagementService : IWorkspaceManagementService
     }
 
     /// <inheritdoc />
-    public Task<WorkspaceInfo?> GetCurrentAsync(CancellationToken ct = default)
-        => Task.FromResult(_workspaces.CurrentWorkspace);
-
-    /// <inheritdoc />
     public Task<WorkspaceInfo> CreateAsync(string? name, string rootPath, string type, CancellationToken ct = default)
         => _workspaces.CreateWorkspaceAsync(rootPath, name, type);
 
@@ -63,8 +59,8 @@ public sealed class WorkspaceManagementService : IWorkspaceManagementService
     }
 
     /// <inheritdoc />
-    public Task SwitchAsync(string workspaceId, CancellationToken ct = default)
-        => _workspaces.SwitchWorkspaceAsync(workspaceId);
+    public Task TouchAsync(string workspaceId, CancellationToken ct = default)
+        => _workspaces.TouchAsync(workspaceId);
 
     /// <inheritdoc />
     public Task<WorkspaceInfo?> FindByRootPathAsync(string rootPath, CancellationToken ct = default)

@@ -19,8 +19,8 @@ namespace LubanAgentCore.Client;
 /// 确实没有实例时才拉起子进程。宿主的端口与令牌以宿主配置为准，客户端不下发。
 /// </para>
 /// <para>
-/// 连接成功后先用 <c>/system/health</c> 探活并刷新当前工作区镜像，
-/// 让 <c>IWorkspaceManager.IsWithinWorkspace</c> 这类同步接口可用。
+/// 连接成功后先用 <c>/system/health</c> 探活并同步当前活动会话镜像，
+/// 让界面在首次切换前就能读到服务端的会话状态。
 /// </para>
 /// </remarks>
 public static class AgentClientHostBuilder
@@ -79,8 +79,7 @@ public static class AgentClientHostBuilder
             await client.GetHealthAsync(ct).ConfigureAwait(false);
 
             var sessions = new HttpSessionManager(client);
-            var workspaces = new HttpWorkspaceManager(client, sessions);
-            await workspaces.RefreshAsync(ct).ConfigureAwait(false);
+            var workspaces = new HttpWorkspaceManager(client);
             // 活动会话在服务端：连接时就同步一次镜像，避免界面在首次切换前读到空值
             await sessions.RefreshCurrentAsync(ct).ConfigureAwait(false);
 

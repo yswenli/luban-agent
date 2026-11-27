@@ -22,6 +22,7 @@ namespace LubanAgentCli.Commands;
 public class RuleCommand : CommandBase
 {
     private readonly IRuleManagementService _ruleManagement;
+    private readonly CliWorkspaceSelection _selection;
 
     /// <summary>
     /// 命令名称
@@ -39,13 +40,16 @@ public class RuleCommand : CommandBase
     /// <param name="configManager">配置管理器</param>
     /// <param name="configuration">应用配置</param>
     /// <param name="ruleManagement">规则管理服务</param>
+    /// <param name="selection">CLI 工作区选中态（提供工作区根，解析工作区级规则文件）</param>
     /// <param name="writer">TUI 输出写入器</param>
     /// <param name="ui">TUI 模态交互服务</param>
     public RuleCommand(ConfigManager configManager, IConfiguration configuration,
-        IRuleManagementService ruleManagement, ITuiOutputWriter writer, ITuiUiService ui)
+        IRuleManagementService ruleManagement, CliWorkspaceSelection selection,
+        ITuiOutputWriter writer, ITuiUiService ui)
         : base(configManager, configuration, writer, ui)
     {
         _ruleManagement = ruleManagement ?? throw new ArgumentNullException(nameof(ruleManagement));
+        _selection = selection ?? throw new ArgumentNullException(nameof(selection));
     }
 
     /// <summary>
@@ -100,7 +104,7 @@ public class RuleCommand : CommandBase
     /// </summary>
     private async Task ListRulesAsync()
     {
-        var items = await _ruleManagement.ListAsync();
+        var items = await _ruleManagement.ListAsync(_selection.RootPath);
 
         // 与旧行为一致：只展示进入合并视图的规则，外加「已禁用的自定义规则」（config 禁用项仍在合并视图内）
         var visible = items.Where(i => i.IsEnabled || i.IsCustom).ToList();
@@ -332,7 +336,7 @@ public class RuleCommand : CommandBase
     /// </summary>
     private async Task SwitchRuleAsync()
     {
-        var items = await _ruleManagement.ListAsync();
+        var items = await _ruleManagement.ListAsync(_selection.RootPath);
         if (items.Count == 0)
         {
             Writer.WriteInfo("暂无规则可切换");
@@ -351,7 +355,7 @@ public class RuleCommand : CommandBase
 
         try
         {
-            await _ruleManagement.SetEnabledAsync(selected.Id, !selected.IsEnabled);
+            await _ruleManagement.SetEnabledAsync(selected.Id, !selected.IsEnabled, _selection.RootPath);
 
             var newState = selected.IsEnabled ? "已禁用" : "已启用";
             Writer.WriteSuccess($"规则 '{selected.Id}' {newState}");

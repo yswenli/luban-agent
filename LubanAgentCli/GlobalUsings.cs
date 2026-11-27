@@ -76,6 +76,7 @@ global using LuBan.AIAgent.Wiki.Extractors;
 global using LuBan.Common.IO;
 global using LubanAgentCli.App.Dialogs;
 global using LubanAgentCli.App.Services;
+global using LubanAgentCli.Services;
 global using LubanAgentCli.App.ViewModels;
 global using LubanAgentCore.Context;
 global using LubanAgentCore.Hosting;

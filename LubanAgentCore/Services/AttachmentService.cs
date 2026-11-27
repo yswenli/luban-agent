@@ -73,17 +73,14 @@ public sealed class AttachmentService
 
     private readonly IAttachmentProcessor _processor;
     private readonly DiContainer _services;
-    private readonly IWorkspaceManager? _workspace;
 
     /// <summary>构造。</summary>
     /// <param name="processor">单文件处理器。</param>
-    /// <param name="services">服务提供者，用于按用户解析模型能力（keyed）。</param>
-    /// <param name="workspace">工作区管理器，用于相对路径解析（可为 null）。</param>
-    public AttachmentService(IAttachmentProcessor processor, DiContainer services, IWorkspaceManager? workspace = null)
+    /// <param name="services">服务提供者，用于按用户解析模型能力（keyed）与缺省工作区根。</param>
+    public AttachmentService(IAttachmentProcessor processor, DiContainer services)
     {
         _processor = processor ?? throw new ArgumentNullException(nameof(processor));
         _services = services ?? throw new ArgumentNullException(nameof(services));
-        _workspace = workspace;
     }
 
     /// <summary>
@@ -93,7 +90,8 @@ public sealed class AttachmentService
     /// </summary>
     /// <param name="input">原始输入。</param>
     /// <param name="remainingText">去除有效引用后的正文。</param>
-    public IReadOnlyList<string> ParseFileReferences(string input, out string remainingText)
+    /// <param name="workspaceRoot">相对路径解析用的工作区根；为空时读当前会话 scope 的根。</param>
+    public IReadOnlyList<string> ParseFileReferences(string input, out string remainingText, string? workspaceRoot = null)
     {
         var paths = new List<string>();
         var removals = new List<(int Index, int Length)>();
@@ -101,7 +99,7 @@ public sealed class AttachmentService
         foreach (Match m in FileRefPattern.Matches(input))
         {
             var raw = NormalizeToken(m.Groups[1].Success ? m.Groups[1].Value : m.Groups[2].Value);
-            var resolved = ResolvePath(raw);
+            var resolved = ResolvePath(raw, workspaceRoot);
 
             // 无效引用：保留原文，交由 UI 提交时校验提示
             if (resolved == null || !File.Exists(resolved) || !_processor.IsSupported(resolved))
@@ -121,10 +119,11 @@ public sealed class AttachmentService
     /// <summary>去掉引用片段首尾空白及常见尾随标点（如 "@a.txt," 中的逗号）。</summary>
     private static string NormalizeToken(string raw) => raw.Trim().TrimEnd(TrailingPunctuation);
 
-    /// <summary>把引用路径解析为绝对路径；相对路径基于当前工作区根目录。</summary>
+    /// <summary>把引用路径解析为绝对路径；相对路径基于显式根或当前会话 scope 的工作区根。</summary>
     /// <param name="path">引用中的路径。</param>
+    /// <param name="workspaceRoot">工作区根；为空时读当前会话 scope 的 <see cref="DefaultContextState.WorkspaceRoot"/>。</param>
     /// <returns>绝对路径；无法解析时返回 null。</returns>
-    public string? ResolvePath(string path)
+    public string? ResolvePath(string path, string? workspaceRoot = null)
     {
         if (string.IsNullOrWhiteSpace(path))
             return null;
@@ -134,7 +133,9 @@ public sealed class AttachmentService
             if (Path.IsPathRooted(p))
                 return Path.GetFullPath(p);
 
-            var root = _workspace?.CurrentWorkspace?.RootPath;
+            var root = string.IsNullOrWhiteSpace(workspaceRoot)
+                ? _services.GetService<DefaultContextState>()?.WorkspaceRoot
+                : workspaceRoot;
             return string.IsNullOrEmpty(root)
                 ? Path.GetFullPath(p)
                 : Path.GetFullPath(Path.Combine(root, p));
@@ -153,10 +154,12 @@ public sealed class AttachmentService
     /// 输入框的 <c>@</c> 技能补全会把 <c>@技能标识</c> 插入正文，这些片段并不是文件引用，
     /// 若参与校验会被判为「文件不存在」而阻断发送。
     /// </param>
+    /// <param name="workspaceRoot">相对路径解析用的工作区根；为空时读当前会话 scope 的根。</param>
     public static IReadOnlyList<string> FindUnresolvedReferences(
         string input,
         AttachmentService service,
-        IReadOnlyCollection<string>? ignoredTokens = null)
+        IReadOnlyCollection<string>? ignoredTokens = null,
+        string? workspaceRoot = null)
     {
         var invalid = new List<string>();
         foreach (Match m in FileRefPattern.Matches(input))
@@ -165,7 +168,7 @@ public sealed class AttachmentService
             if (ignoredTokens is not null && ignoredTokens.Contains(raw, StringComparer.OrdinalIgnoreCase))
                 continue;
 
-            var resolved = service.ResolvePath(raw);
+            var resolved = service.ResolvePath(raw, workspaceRoot);
             if (resolved == null || !File.Exists(resolved) || !service._processor.IsSupported(resolved))
                 invalid.Add(raw);
         }
@@ -177,7 +180,8 @@ public sealed class AttachmentService
     /// 仅返回可解析、文件存在、且属于受支持图片类型的命中项；重复路径只保留首个。
     /// </summary>
     /// <param name="input">原始输入文本。</param>
-    public IReadOnlyList<BareImageMention> FindBareImageMentions(string input)
+    /// <param name="workspaceRoot">相对路径解析用的工作区根；为空时读当前会话 scope 的根。</param>
+    public IReadOnlyList<BareImageMention> FindBareImageMentions(string input, string? workspaceRoot = null)
     {
         if (string.IsNullOrEmpty(input))
             return Array.Empty<BareImageMention>();
@@ -192,7 +196,7 @@ public sealed class AttachmentService
                 continue;
 
             var raw = NormalizeToken(m.Groups["quoted"].Success ? m.Groups["quoted"].Value : m.Groups["bare"].Value);
-            var resolved = ResolvePath(raw);
+            var resolved = ResolvePath(raw, workspaceRoot);
             if (resolved == null || !File.Exists(resolved)) continue;
             if (!MediaTypeUtil.IsImage(resolved) || !_processor.IsSupported(resolved)) continue;
             if (result.Any(r => string.Equals(r.Path, resolved, StringComparison.OrdinalIgnoreCase))) continue;

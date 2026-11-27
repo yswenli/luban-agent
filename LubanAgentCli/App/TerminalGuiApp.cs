@@ -195,7 +195,7 @@ internal sealed class TerminalGuiApp : IAsyncDisposable
             var sessionLine = "-";
             if (Services is not null)
             {
-                var workspace = Services.GetService<IWorkspaceManager>()?.CurrentWorkspace;
+                var workspace = Services.GetService<CliWorkspaceSelection>()?.Selected;
                 if (workspace is not null)
                 {
                     workspaceLine = $"{workspace.Name} ({workspace.RootPath})";

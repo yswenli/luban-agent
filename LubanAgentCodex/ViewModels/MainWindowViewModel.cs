@@ -23,6 +23,7 @@ namespace LubanAgentCodex.ViewModels;
 public partial class MainWindowViewModel : ObservableObject
 {
     private readonly IAgentHost _agentHost;
+    private readonly CodexWorkspaceSelection _selection;
 
     /// <summary>
     /// 编排进度出口（DI 单例）。编排由工具调用触发、执行在工具内部，进度不经对话流，
@@ -211,6 +212,18 @@ public partial class MainWindowViewModel : ObservableObject
     public DiContainer Services => _agentHost.Services;
 
     /// <summary>
+    /// 宿主级工作区选中态（替代核心层已删除的「当前工作区」指针）。
+    /// 桌面端 UI 以本属性为准；侧栏、页脚与各管理窗读写同一单例。
+    /// </summary>
+    public WorkspaceInfo? SelectedWorkspace => _selection.Selected;
+
+    /// <summary>
+    /// 切换选中工作区（只更新选中态；授权、会话恢复与界面刷新由调用方编排）。
+    /// </summary>
+    /// <param name="workspace">目标工作区；null 表示清空选中。</param>
+    public void SelectWorkspace(WorkspaceInfo? workspace) => _selection.Set(workspace);
+
+    /// <summary>
     /// 命令清单（用于 InputBox 补全菜单过滤）
     /// </summary>
     public ICommandCatalog CommandCatalog { get; }
@@ -310,8 +323,12 @@ public partial class MainWindowViewModel : ObservableObject
     public MainWindowViewModel(DiContainer services)
     {
         _agentHost = services.GetRequiredService<IAgentHost>();
+        _selection = services.GetRequiredService<CodexWorkspaceSelection>();
         _orchestrationSink = services.GetService<IOrchestrationProgressSink>() as HostOrchestrationProgressSink;
         CommandCatalog = services.GetRequiredService<ICommandCatalog>();
+
+        // 选中态变更后让绑定 SelectedWorkspace 的 UI 重新取值（工作区切换也会走到）
+        _selection.Changed += _ => OnPropertyChanged(nameof(SelectedWorkspace));
 
         // 自动重试进度提示：框架回调运行在调用线程，编组到 UI 线程追加系统消息
         // （显式使用 Normal 优先级，避免低于 await 续体优先级导致通知显示在终结消息之后）
@@ -404,8 +421,7 @@ public partial class MainWindowViewModel : ObservableObject
     public async Task RunInitAgentsMdAsync(AgentsMdOptions options)
     {
         var initializer = Services.GetRequiredService<IAgentsMdInitializer>();
-        var workspaceManager = Services.GetRequiredService<IWorkspaceManager>();
-        var workspace = workspaceManager.CurrentWorkspace;
+        var workspace = SelectedWorkspace;
         if (workspace == null)
         {
             Messages.Add(new SystemMessageItem { Content = "未设置当前工作区", IsError = true });
@@ -798,8 +814,7 @@ public partial class MainWindowViewModel : ObservableObject
     /// </summary>
     private void OpenSettings(SettingsTabKind kind)
     {
-        var workspaceManager = Services.GetService<IWorkspaceManager>();
-        var current = workspaceManager?.CurrentWorkspace;
+        var current = SelectedWorkspace;
         var preselect = (current != null && current.Type != WorkspaceTypes.LlmWiki) ? current : null;
 
         var window = new SettingsWindow(Services, preselect);

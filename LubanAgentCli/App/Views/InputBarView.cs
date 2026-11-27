@@ -331,7 +331,7 @@ internal sealed class InputBarView : View
     private ITuiUiService? _ui;
     private ICommandCatalog? _catalog;
     private ISkillCatalogService? _skillCatalog;
-    private IWorkspaceManager? _workspaces;
+    private CliWorkspaceSelection? _selection;
     private bool _skillsLoading;
     private bool _skillsLoaded;
     private bool _suppressCompletionRefresh;
@@ -365,10 +365,10 @@ internal sealed class InputBarView : View
         try
         {
             _skillCatalog = services.GetService<ISkillCatalogService>();
-            _workspaces = services.GetService<IWorkspaceManager>();
-            if (_workspaces is not null)
+            _selection = services.GetService<CliWorkspaceSelection>();
+            if (_selection is not null)
             {
-                _workspaces.CurrentWorkspaceChanged += _ => InvalidateSkillCache();
+                _selection.Changed += _ => InvalidateSkillCache();
             }
         }
         catch
@@ -388,7 +388,7 @@ internal sealed class InputBarView : View
             CompletionStateChanged?.Invoke();
         }
 
-        // CurrentWorkspaceChanged 可能来自后台线程，统一切回 UI 线程改动视图
+        // 选中态变更可能来自后台线程，统一切回 UI 线程改动视图
         if (GetApp() is { } app)
         {
             app.Invoke(Apply);
@@ -755,11 +755,13 @@ internal sealed class InputBarView : View
             if (text.Contains('@'))
                 EnsureSkillsLoadedBlocking();
 
-            var refs = svc.ParseFileReferences(text, out body);
+            var workspaceRoot = _selection?.RootPath;
+            var refs = svc.ParseFileReferences(text, out body, workspaceRoot);
             var invalid = AttachmentService.FindUnresolvedReferences(
                 text,
                 svc,
-                _skillCache.Select(s => s.Id).ToArray());
+                _skillCache.Select(s => s.Id).ToArray(),
+                workspaceRoot);
             if (invalid.Count > 0)
             {
                 _ui?.Notify("附件错误", $"文件不存在或类型不支持: {string.Join(", ", invalid)}");
@@ -774,7 +776,7 @@ internal sealed class InputBarView : View
 
             // 裸图片路径兜底：真机上用户多是「粘贴/拖入路径 + 紧跟问题」（不加 @），
             // 只走 @ 解析会一条都命中不了，模型只能拿到文本路径并改用 ReadFile 读二进制。
-            var mentions = svc.FindBareImageMentions(body);
+            var mentions = svc.FindBareImageMentions(body, workspaceRoot);
             if (mentions.Count > 0)
             {
                 var attached = new List<BareImageMention>();

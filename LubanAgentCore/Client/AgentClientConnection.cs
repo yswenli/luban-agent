@@ -97,7 +97,7 @@ public sealed class AgentClientConnection : IAsyncDisposable
         services.ReplaceSingleton<UserContextRegistry>(sp => new UserContextRegistry(sp)
         {
             SessionManagerFactory = _ => Sessions,
-            WorkspaceManagerFactory = (_, _) => Workspaces
+            WorkspaceManagerFactory = _ => Workspaces
         });
         services.ReplaceScoped<IAgentHost>(sp => new HttpAgentHost(sp.AsDiContainer(), Client, Sessions));
         return services;

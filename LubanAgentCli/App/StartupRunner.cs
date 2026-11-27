@@ -61,6 +61,9 @@ internal static class StartupRunner
                 // 会话运行态登记：供 /session -clear 判断是否有会话正在进行中
                 services.AddSingleton<SessionRunRegistry>();
 
+                // CLI 宿主级工作区选中态：命令与视图共用，替代核心层已删除的「当前工作区」指针
+                services.AddSingleton<LubanAgentCli.Services.CliWorkspaceSelection>();
+
                 // 会话 / 工作区 / 对话改走统一 Agent 服务；必须在容器构建前覆盖。
                 connection?.RegisterInto(services);
             },

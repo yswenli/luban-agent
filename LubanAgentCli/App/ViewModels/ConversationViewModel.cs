@@ -35,6 +35,7 @@ internal sealed class ConversationViewModel : IDisposable, IAgentReloadTrigger
     private readonly TitleService _titleService;
     private readonly ISessionManager _iSessionManager;
     private readonly IWorkspaceManager _workspaceManager;
+    private readonly CliWorkspaceSelection? _selection;
     private readonly IAgentHost _agentHost;
     private readonly SpinnerService _spinner;
 
@@ -227,6 +228,7 @@ internal sealed class ConversationViewModel : IDisposable, IAgentReloadTrigger
         _titleService = services.GetRequiredService<TitleService>();
         _iSessionManager = services.GetRequiredService<ISessionManager>();
         _workspaceManager = services.GetRequiredService<IWorkspaceManager>();
+        _selection = services.GetService<CliWorkspaceSelection>();
         _agentHost = services.GetRequiredService<IAgentHost>();
         // 编排进度出口：本机由框架直接 Publish，远程由 HttpAgentHost 收到 SSE 帧后 Raise；
         // 两种模式下都从这里订阅，界面无需区分（未注册时为 null，仅无进度反馈）
@@ -363,7 +365,7 @@ internal sealed class ConversationViewModel : IDisposable, IAgentReloadTrigger
             : _iSessionManager.GetSessionAsync(sessionId);
 
     /// <summary>
-    /// 解析会话自身绑定的工作区；未绑定或已删除时回退到当前工作区。
+    /// 解析会话自身绑定的工作区；未绑定时回退到宿主选中项（仅用于展示与授权提示）。
     /// </summary>
     private async Task<WorkspaceInfo?> ResolveWorkspaceAsync(SessionInfo? session)
     {
@@ -378,7 +380,7 @@ internal sealed class ConversationViewModel : IDisposable, IAgentReloadTrigger
                 if (ws is not null) return ws;
             }
         }
-        return _workspaceManager.CurrentWorkspace;
+        return _selection?.Selected;
     }
 
     /// <summary>

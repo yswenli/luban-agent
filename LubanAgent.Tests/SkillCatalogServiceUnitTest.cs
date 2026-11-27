@@ -6,7 +6,7 @@
 *创建时间：2026/11/23
 *描述：三端 `@` 技能候选取数口径单测——锁死数据源语义：
 *      1) 传 sessionId 时按“会话绑定工作区”加载，不能混入其他工作区的技能；
-*      2) sessionId 缺失 / 查不到时回退当前工作区；
+*      2) sessionId 缺失 / 查不到时只保留全局来源（不再回退进程级“当前工作区”）；
 *      3) 结果带 IsBuiltin 标记，供三端区分内置与文件技能。
 *
 *****************************************************************************/
@@ -19,10 +19,10 @@ public class SkillCatalogServiceUnitTest
     private string _root = string.Empty;
     private string _workspaceA = string.Empty;
     private string _workspaceB = string.Empty;
-    private string _current = string.Empty;
+    private string _unboundWorkspace = string.Empty;
     private string _skillA = string.Empty;
     private string _skillB = string.Empty;
-    private string _skillCurrent = string.Empty;
+    private string _unboundSkill = string.Empty;
     private SkillCatalogService _service = null!;
 
     [TestInitialize]
@@ -33,13 +33,13 @@ public class SkillCatalogServiceUnitTest
 
         _skillA = UniqueId("ws-a");
         _skillB = UniqueId("ws-b");
-        _skillCurrent = UniqueId("ws-current");
+        _unboundSkill = UniqueId("ws-unbound");
 
         _workspaceA = NewWorkspace(_skillA);
         _workspaceB = NewWorkspace(_skillB);
-        _current = NewWorkspace(_skillCurrent);
+        _unboundWorkspace = NewWorkspace(_unboundSkill);
 
-        var workspaces = new FakeWorkspaceManager(current: _current);
+        var workspaces = new FakeWorkspaceManager();
         workspaces.ById["ws-a"] = new WorkspaceInfo { WorkspaceId = "ws-a", RootPath = _workspaceA };
         workspaces.ById["ws-b"] = new WorkspaceInfo { WorkspaceId = "ws-b", RootPath = _workspaceB };
 
@@ -71,8 +71,8 @@ public class SkillCatalogServiceUnitTest
         CollectionAssert.Contains(ids, _skillA, "必须包含会话工作区里的文件技能");
         Assert.IsFalse(ids.Contains(_skillB, StringComparer.OrdinalIgnoreCase),
             "不得混入其他工作区的技能");
-        Assert.IsFalse(ids.Contains(_skillCurrent, StringComparer.OrdinalIgnoreCase),
-            "会话已绑定工作区时不应回退当前工作区");
+        Assert.IsFalse(ids.Contains(_unboundSkill, StringComparer.OrdinalIgnoreCase),
+            "会话已绑定工作区时不得混入未绑定工作区的技能");
     }
 
     [TestMethod]
@@ -87,14 +87,17 @@ public class SkillCatalogServiceUnitTest
     }
 
     [TestMethod]
-    public async Task ListAvailableAsync_FallsBackToCurrentWorkspace()
+    public async Task ListAvailableAsync_UnboundSession_OnlyReturnsGlobal()
     {
         foreach (var sessionId in new[] { null, "", "  ", "sess-unknown" })
         {
             var items = await _service.ListAvailableAsync(sessionId);
 
-            CollectionAssert.Contains(items.Select(s => s.Id).ToList(), _skillCurrent,
-                $"sessionId={sessionId ?? "<null>"} 时应回退当前工作区");
+            var ids = items.Select(s => s.Id).ToList();
+            CollectionAssert.Contains(ids, "stub-builtin",
+                $"sessionId={sessionId ?? "<null>"} 未绑定工作区时仍应返回内置技能");
+            Assert.IsFalse(ids.Contains(_unboundSkill, StringComparer.OrdinalIgnoreCase),
+                $"sessionId={sessionId ?? "<null>"} 未绑定工作区时不得回退到任何工作区技能");
         }
     }
 
@@ -139,14 +142,9 @@ public class SkillCatalogServiceUnitTest
                 WorkspaceBySession.TryGetValue(sessionId, out var id) ? id : null);
     }
 
-    private sealed class FakeWorkspaceManager(string current) : IWorkspaceManager
+    private sealed class FakeWorkspaceManager : IWorkspaceManager
     {
-        public WorkspaceInfo? CurrentWorkspace { get; } =
-            new() { WorkspaceId = "ws-current", RootPath = current };
-
         public Dictionary<string, WorkspaceInfo> ById { get; } = new(StringComparer.OrdinalIgnoreCase);
-
-        public event Action<WorkspaceInfo>? CurrentWorkspaceChanged { add { } remove { } }
 
         public Task<WorkspaceInfo?> GetWorkspaceAsync(string workspaceId)
             => Task.FromResult(ById.TryGetValue(workspaceId, out var ws) ? ws : null);
@@ -154,7 +152,7 @@ public class SkillCatalogServiceUnitTest
         public Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = "Normal")
             => throw new NotSupportedException();
 
-        public Task SwitchWorkspaceAsync(string workspaceId) => throw new NotSupportedException();
+        public Task TouchAsync(string workspaceId) => throw new NotSupportedException();
 
         public Task<IEnumerable<WorkspaceInfo>> GetUserWorkspacesAsync() => throw new NotSupportedException();
 
@@ -168,15 +166,11 @@ public class SkillCatalogServiceUnitTest
 
         public Task EnsureConfigDirectoryAsync(WorkspaceInfo workspace) => throw new NotSupportedException();
 
-        public Task SetCurrentAsync(string workspaceId) => throw new NotSupportedException();
-
         public Task<bool> DeleteWorkspaceAsync(string workspaceId) => throw new NotSupportedException();
 
         public Task<bool> RenameWorkspaceAsync(string workspaceId, string name) => throw new NotSupportedException();
 
         public string? GetKnownRootPath(string? workspaceId) => null;
-
-        public bool IsWithinWorkspace(string path) => false;
     }
 
     private sealed class StubUserContext : LuBan.AIAgent.Abstractions.IUserContext

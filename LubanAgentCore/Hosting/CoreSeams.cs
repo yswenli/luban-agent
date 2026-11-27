@@ -42,10 +42,9 @@ public sealed class CoreWorkspaceResolver(
             if (ws is not null) return ToDescriptor(ws);
         }
 
-        var current = workspaceManager.CurrentWorkspace
-            ?? throw new InvalidOperationException("未设置当前工作区");
-
-        return ToDescriptor(current);
+        // 会话未绑定工作区（或绑定的工作区已删除）：不回落进程级指针，直接给出可识别异常。
+        // Web 发送接口据此返回 409；CLI/Codex 未归属会话按只读历史处理，不会走到这里。
+        throw new InvalidOperationException("会话未绑定工作区");
     }
 
     /// <summary>产品工作区 → 框架描述。</summary>

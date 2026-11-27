@@ -12,7 +12,7 @@
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/18
 *描述：启动阶段解析默认工作区：取最近活跃非 LLM Wiki 工作区并恢复其最近会话；
-*无可用工作区时弹出创建表单（路径/名称/AGENTS.md 描述），随后授权、设为当前并可选生成 AGENTS.md。
+*无可用工作区时弹出创建表单（路径/名称/AGENTS.md 描述），随后授权、选中并可选生成 AGENTS.md。
 *调用位置：StartupDialog 关闭之后、RootView 创建之前（CLI 侧主导，向导不再处理工作区）
 *
 *****************************************************************************/
@@ -68,12 +68,12 @@ internal static class StartupWorkspaceResolver
             notices.Add(authorized ? "工作区已授权" : "工作区未授权，文件操作将受限");
         }
 
-        // 设置为当前工作区（只恢复该工作区最近活跃会话，不隐式新建）
-        await workspaceManager.SetCurrentAsync(target.WorkspaceId);
-
-        // CLI 进入工作区即需要会话载体（对话区、页脚与会话槽位绑定）：没有会话时由宿主显式补建
-        await SessionBootstrap.EnsureAsync(
-            services.GetRequiredService<ISessionManager>(), target.WorkspaceId);
+        // 选中工作区：刷新最近活跃并恢复该工作区最近会话；没有会话时由宿主补建
+        // （CLI 进入工作区即需要会话载体：对话区、页脚与会话槽位绑定）
+        await services.GetRequiredService<CliWorkspaceSelection>().SelectAsync(
+            services.GetRequiredService<IWorkspaceManagementService>(),
+            services.GetRequiredService<IChatSessionService>(),
+            target);
 
         // worktree 启动对账：登记与磁盘不一致时以启动提示呈现（不阻塞进入工作区）
         // 远程模式下登记表归服务端，本进程读不到真实数据，跳过以免误报孤儿 worktree。

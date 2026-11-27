@@ -22,9 +22,11 @@ namespace LubanAgentCli.Commands;
 public class WorkCommand : CommandBase
 {
     private readonly IWorkspaceManagementService _workspaces;
+    private readonly IChatSessionService _chatSessions;
     private readonly ISessionManager _sessions;
     private readonly ISessionWorkspaceQuery _sessionQuery;
     private readonly SessionRunRegistry _runRegistry;
+    private readonly CliWorkspaceSelection _selection;
     private readonly string _userId;
 
     /// <summary>
@@ -43,9 +45,11 @@ public class WorkCommand : CommandBase
     /// <param name="configManager">配置管理器</param>
     /// <param name="configuration">应用配置</param>
     /// <param name="workspaces">工作区管理服务（名称/路径解析与增删改查）</param>
-    /// <param name="sessions">会话管理器（切换工作区后补建会话载体）</param>
+    /// <param name="chatSessions">会话管理服务（切换工作区后恢复最近会话/补建）</param>
+    /// <param name="sessions">会话管理器（删除选中工作区后清空当前会话引用）</param>
     /// <param name="sessionQuery">会话与工作区绑定查询（会话数统计）</param>
     /// <param name="runRegistry">进程级会话运行态登记（删除工作区前判断是否有会话在跑）</param>
+    /// <param name="selection">CLI 工作区选中态（替代核心层已删除的「当前工作区」指针）</param>
     /// <param name="userContext">当前用户上下文</param>
     /// <param name="writer">TUI 输出写入器</param>
     /// <param name="ui">TUI 模态交互服务</param>
@@ -53,18 +57,22 @@ public class WorkCommand : CommandBase
         ConfigManager configManager,
         IConfiguration configuration,
         IWorkspaceManagementService workspaces,
+        IChatSessionService chatSessions,
         ISessionManager sessions,
         ISessionWorkspaceQuery sessionQuery,
         SessionRunRegistry runRegistry,
+        CliWorkspaceSelection selection,
         IUserContext userContext,
         ITuiOutputWriter writer,
         ITuiUiService ui)
         : base(configManager, configuration, writer, ui)
     {
         _workspaces = workspaces;
+        _chatSessions = chatSessions;
         _sessions = sessions;
         _sessionQuery = sessionQuery;
         _runRegistry = runRegistry;
+        _selection = selection;
         _userId = userContext.ResolveUserKey();
     }
 
@@ -138,12 +146,12 @@ public class WorkCommand : CommandBase
             return;
         }
 
-        var current = await _workspaces.GetCurrentAsync();
+        var current = _selection.WorkspaceId;
         var rows = new List<IReadOnlyList<string>>();
         foreach (var ws in workspaces)
         {
             var sessions = await _sessionQuery.GetByWorkspaceAsync(ws.WorkspaceId, _userId);
-            var isCurrent = current?.WorkspaceId == ws.WorkspaceId;
+            var isCurrent = string.Equals(current, ws.WorkspaceId, StringComparison.Ordinal);
             var marker = isCurrent ? "* " : "  ";
             rows.Add(new[]
             {
@@ -160,9 +168,8 @@ public class WorkCommand : CommandBase
         if (selected >= 0 && selected < workspaces.Count)
         {
             var ws = workspaces[selected];
-            await _workspaces.SwitchAsync(ws.WorkspaceId);
-            // 切换只恢复最近会话；CLI 需要会话载体，没有时由宿主补建，激活槽位才能跟到新工作区
-            await SessionBootstrap.EnsureAsync(_sessions, ws.WorkspaceId);
+            // 切换只恢复最近会话；CLI 需要会话载体，没有时由选中态服务补建，激活槽位才能跟到新工作区
+            await _selection.SelectAsync(_workspaces, _chatSessions, ws);
             Writer.WriteSuccess($"已切换到工作区: {ws.Name}");
             Writer.WriteInfo($"  根目录: {ws.RootPath}");
             Writer.WriteInfo($"  授权状态: {(ws.IsAuthorized ? "已授权" : "未授权")}");
@@ -280,9 +287,7 @@ public class WorkCommand : CommandBase
             return;
         }
 
-        await _workspaces.SwitchAsync(target.WorkspaceId);
-        // 切换只恢复最近会话；CLI 需要会话载体，没有时由宿主补建，激活槽位才能跟到新工作区
-        await SessionBootstrap.EnsureAsync(_sessions, target.WorkspaceId);
+        await _selection.SelectAsync(_workspaces, _chatSessions, target);
 
         Writer.WriteSuccess($"已切换到工作区: {target.Name}");
         Writer.WriteInfo($"  根目录: {target.RootPath}");
@@ -370,14 +375,16 @@ public class WorkCommand : CommandBase
         var confirm = Ui.Confirm("删除工作区", $"删除工作区将同时删除其下所有会话和索引，确认删除 '{target.Name}'？", defaultValue: false);
         if (!confirm) return;
 
-        var wasCurrent = (await _workspaces.GetCurrentAsync())?.WorkspaceId == target.WorkspaceId;
+        var wasCurrent = string.Equals(_selection.WorkspaceId, target.WorkspaceId, StringComparison.Ordinal);
 
         // 统一删除入口：会话软删 → LLM Wiki 索引物理删 → 工作区逻辑删；
-        // 删除当前工作区时还会移除 PathGuard 根目录、清空当前工作区与会话引用。
+        // 删除当前选中的工作区时，同时清空宿主选中态与当前会话引用。
         await _workspaces.DeleteAsync(target.WorkspaceId);
 
         if (wasCurrent)
         {
+            _selection.Set(null);
+            _sessions.ClearCurrentSession();
             Writer.WriteWarning("当前工作区已删除，请使用 /work -switch 切换到其他工作区");
         }
 
@@ -389,7 +396,10 @@ public class WorkCommand : CommandBase
     /// </summary>
     private async Task ShowInfo()
     {
-        var ws = await _workspaces.GetCurrentAsync();
+        var wsId = _selection.WorkspaceId;
+        var ws = string.IsNullOrEmpty(wsId)
+            ? null
+            : (await _workspaces.ListAsync()).FirstOrDefault(w => w.WorkspaceId == wsId);
         if (ws == null)
         {
             Writer.WriteError("当前无活动工作区");
@@ -410,7 +420,10 @@ public class WorkCommand : CommandBase
     /// </summary>
     private async Task Authorize()
     {
-        var ws = await _workspaces.GetCurrentAsync();
+        var wsId = _selection.WorkspaceId;
+        var ws = string.IsNullOrEmpty(wsId)
+            ? null
+            : (await _workspaces.ListAsync()).FirstOrDefault(w => w.WorkspaceId == wsId);
         if (ws == null)
         {
             Writer.WriteError("当前无活动工作区");

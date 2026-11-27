@@ -46,22 +46,19 @@ public sealed class SkillManagementService : ISkillManagementService
 
     private readonly ConfigManager _config;
     private readonly SkillRegistry _registry;
-    private readonly IWorkspaceManager _workspaces;
 
     /// <summary>
     /// 创建 Skill 管理服务
     /// </summary>
-    public SkillManagementService(ConfigManager config, SkillRegistry registry, IWorkspaceManager workspaces)
+    public SkillManagementService(ConfigManager config, SkillRegistry registry)
     {
         _config = config;
         _registry = registry;
-        _workspaces = workspaces;
     }
 
     /// <inheritdoc />
-    public Task<IReadOnlyList<SkillListItem>> ListAsync(CancellationToken ct = default)
+    public Task<IReadOnlyList<SkillListItem>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
     {
-        var workspaceRoot = _workspaces.CurrentWorkspace?.RootPath;
         var fileIds = CollectOriginFileIds(workspaceRoot);
         var configSkills = _config.CustomSkills.ToDictionary(s => s.Id, StringComparer.OrdinalIgnoreCase);
         var items = new List<SkillListItem>();
@@ -172,11 +169,11 @@ public sealed class SkillManagementService : ISkillManagementService
     }
 
     /// <inheritdoc />
-    public Task SetEnabledAsync(string id, bool enabled, CancellationToken ct = default)
+    public Task SetEnabledAsync(string id, bool enabled, string? workspaceRoot = null, CancellationToken ct = default)
     {
         var safeId = EnsureSafeName(id, nameof(id));
 
-        if (CollectOriginFileIds(_workspaces.CurrentWorkspace?.RootPath).Contains(safeId))
+        if (CollectOriginFileIds(workspaceRoot).Contains(safeId))
         {
             throw new NotSupportedException(
                 $"文件型 Skill '{safeId}' 不支持在此启用/禁用，请直接编辑 .luban-agent/skills 目录");

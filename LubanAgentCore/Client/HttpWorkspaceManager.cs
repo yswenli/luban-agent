@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentCore.Client
 *文件名： HttpWorkspaceManager
-*描述：IWorkspaceManager 的 HTTP 实现（工作区数据在 WebHost 侧，本地镜像当前工作区与根路径缓存）
+*描述：IWorkspaceManager 的 HTTP 实现（工作区数据在 WebHost 侧，本地缓存根路径）
 *
 *****************************************************************************/
 
@@ -19,30 +19,13 @@ namespace LubanAgentCore.Client;
 /// 弹窗确认后再转发，避免「本地以为授权了、服务端仍拒绝」的状态分叉。
 /// </para>
 /// <para>
-/// <see cref="IsWithinWorkspace"/> / <see cref="GetKnownRootPath"/> 是同步接口，只能基于本地镜像
-/// （当前工作区 + 列表缓存），不发起网络请求。
+/// 不再维护任何「当前工作区」镜像：选中态由各宿主自己保存，服务端只记录最近活跃时间。
+/// <see cref="GetKnownRootPath"/> 是同步接口，基于本地列表缓存返回，不发起网络请求。
 /// </para>
 /// </remarks>
-public sealed class HttpWorkspaceManager(AgentServerClient client, HttpSessionManager sessions) : IWorkspaceManager
+public sealed class HttpWorkspaceManager(AgentServerClient client) : IWorkspaceManager
 {
-    private readonly Lock _gate = new();
     private readonly ConcurrentDictionary<string, string> _knownRoots = new(StringComparer.OrdinalIgnoreCase);
-    private WorkspaceInfo? _current;
-
-    /// <inheritdoc />
-    public WorkspaceInfo? CurrentWorkspace
-    {
-        get
-        {
-            lock (_gate)
-            {
-                return _current;
-            }
-        }
-    }
-
-    /// <inheritdoc />
-    public event Action<WorkspaceInfo>? CurrentWorkspaceChanged;
 
     /// <summary>授权提示；未设置时按拒绝处理（与本地实现同口径）。</summary>
     public Func<WorkspaceInfo, Task<bool>>? AuthorizationPrompt { get; set; }
@@ -61,18 +44,12 @@ public sealed class HttpWorkspaceManager(AgentServerClient client, HttpSessionMa
     }
 
     /// <inheritdoc />
-    public async Task SwitchWorkspaceAsync(string workspaceId)
+    public async Task TouchAsync(string workspaceId)
     {
-        var workspace = await client.PostAsync<WorkspaceDto>(
-            AgentApiRoutes.Workspace.Switch,
+        await client.PostAsync(
+            AgentApiRoutes.Workspace.Touch,
             new WorkspaceIdRequest { WorkspaceId = workspaceId })
             .ConfigureAwait(false);
-
-        SetCurrent(ToInfo(workspace));
-
-        // 切换工作区时服务端只恢复该工作区的最近会话（没有则留空，不隐式新建），本地镜像必须同步，
-        // 否则随后读取 CurrentSession 会拿到上一个工作区的会话（知识库会话、页脚统计等）
-        await sessions.RefreshCurrentAsync().ConfigureAwait(false);
     }
 
     /// <inheritdoc />
@@ -132,14 +109,6 @@ public sealed class HttpWorkspaceManager(AgentServerClient client, HttpSessionMa
         workspace.IsAuthorized = updated.IsAuthorized;
         Register(authorized);
 
-        lock (_gate)
-        {
-            if (_current?.WorkspaceId == workspace.WorkspaceId)
-            {
-                _current.IsAuthorized = updated.IsAuthorized;
-            }
-        }
-
         return updated.IsAuthorized;
     }
 
@@ -155,9 +124,6 @@ public sealed class HttpWorkspaceManager(AgentServerClient client, HttpSessionMa
 
         Register(ensured);
     }
-
-    /// <inheritdoc />
-    public async Task SetCurrentAsync(string workspaceId) => await SwitchWorkspaceAsync(workspaceId).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<bool> DeleteWorkspaceAsync(string workspaceId)
@@ -180,14 +146,6 @@ public sealed class HttpWorkspaceManager(AgentServerClient client, HttpSessionMa
         }
 
         _knownRoots.TryRemove(workspaceId, out _);
-
-        lock (_gate)
-        {
-            if (_current?.WorkspaceId == workspaceId)
-            {
-                _current = null;
-            }
-        }
 
         return true;
     }
@@ -271,14 +229,6 @@ public sealed class HttpWorkspaceManager(AgentServerClient client, HttpSessionMa
             return false;
         }
 
-        lock (_gate)
-        {
-            if (_current?.WorkspaceId == workspaceId)
-            {
-                _current.Name = name;
-            }
-        }
-
         return true;
     }
 
@@ -288,89 +238,11 @@ public sealed class HttpWorkspaceManager(AgentServerClient client, HttpSessionMa
             ? null
             : _knownRoots.TryGetValue(workspaceId, out var root) ? root : null;
 
-    /// <inheritdoc />
-    public bool IsWithinWorkspace(string path)
-    {
-        WorkspaceInfo? workspace;
-        lock (_gate)
-        {
-            workspace = _current;
-        }
-
-        if (workspace is null || string.IsNullOrEmpty(workspace.RootPath) || string.IsNullOrEmpty(path))
-        {
-            return false;
-        }
-
-        try
-        {
-            var fullPath = Path.GetFullPath(path);
-            var rootPath = Path.GetFullPath(workspace.RootPath)
-                .TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
-
-            return fullPath.StartsWith(rootPath + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)
-                || fullPath.Equals(rootPath, StringComparison.OrdinalIgnoreCase);
-        }
-        catch (Exception)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// 从服务端刷新当前工作区（客户端启动时调用一次，填充同步接口所需的镜像）。
-    /// </summary>
-    /// <param name="ct">取消令牌。</param>
-    /// <returns>当前工作区；未设置时为 null。</returns>
-    public async Task<WorkspaceInfo?> RefreshAsync(CancellationToken ct = default)
-    {
-        var dto = await client
-            .GetOrNullAsync<WorkspaceDto>(AgentApiRoutes.Workspace.Current, null, ct)
-            .ConfigureAwait(false);
-
-        if (dto is null)
-        {
-            WorkspaceInfo? previous;
-            lock (_gate)
-            {
-                previous = _current;
-                _current = null;
-            }
-
-            if (previous is not null)
-            {
-                CurrentWorkspaceChanged?.Invoke(previous);
-            }
-
-            return null;
-        }
-
-        Register(dto);
-        var info = ToInfo(dto);
-        SetCurrent(info);
-        return info;
-    }
-
     private void Register(WorkspaceDto workspace)
     {
         if (!string.IsNullOrWhiteSpace(workspace.RootPath))
         {
             _knownRoots[workspace.WorkspaceId] = workspace.RootPath;
-        }
-    }
-
-    private void SetCurrent(WorkspaceInfo workspace)
-    {
-        WorkspaceInfo? previous;
-        lock (_gate)
-        {
-            previous = _current;
-            _current = workspace;
-        }
-
-        if (previous is null || !string.Equals(previous.WorkspaceId, workspace.WorkspaceId, StringComparison.Ordinal))
-        {
-            CurrentWorkspaceChanged?.Invoke(workspace);
         }
     }
 

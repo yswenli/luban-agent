@@ -40,7 +40,9 @@ namespace LubanAgentCore.Services.Management;
 public interface ISkillManagementService
 {
     /// <summary>三个来源合并后的 Skill 列表（含「已禁用的内置 / 自定义」条目）。</summary>
-    Task<IReadOnlyList<SkillListItem>> ListAsync(CancellationToken ct = default);
+    /// <param name="workspaceRoot">工作区根；为 null 时只合并全局与 config 来源，不猜工作区。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task<IReadOnlyList<SkillListItem>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>新增 config 自定义 Skill；Id 重复或模板为空时抛异常（消息面向用户）。</summary>
     Task AddAsync(CustomSkillConfig skill, CancellationToken ct = default);
@@ -52,7 +54,11 @@ public interface ISkillManagementService
     Task DeleteAsync(string id, ManagedOrigin origin, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>启用/停用（内置走禁用表，自定义走配置项；文件型不支持）。</summary>
-    Task SetEnabledAsync(string id, bool enabled, CancellationToken ct = default);
+    /// <param name="id">Skill Id。</param>
+    /// <param name="enabled">是否启用。</param>
+    /// <param name="workspaceRoot">工作区根；用于判定该条目是否为工作区文件型，为 null 时不判定。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task SetEnabledAsync(string id, bool enabled, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>列出文件型 Skill Id（目录名），按名称排序。</summary>
     IReadOnlyList<string> ListFileIds(string? workspaceRoot);

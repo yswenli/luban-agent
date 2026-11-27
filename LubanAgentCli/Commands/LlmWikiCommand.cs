@@ -34,6 +34,7 @@ internal sealed class LlmWikiCommand : CommandBase
 {
     private readonly IWorkspaceManager _workspaceManager;
     private readonly IWorkspaceManagementService _workspaces;
+    private readonly CliWorkspaceSelection _selection;
     private readonly ILlmWikiManagementService _wiki;
     private readonly ISessionWorkspaceQuery _sessionQuery;
     private readonly SessionRunRegistry _runRegistry;
@@ -57,6 +58,7 @@ internal sealed class LlmWikiCommand : CommandBase
     /// <param name="configuration">应用配置</param>
     /// <param name="workspaceManager">工作区管理器（当前工作区与授权门禁）</param>
     /// <param name="workspaces">工作区管理服务（-delete 的关键字匹配）</param>
+    /// <param name="selection">CLI 工作区选中态（当前知识库）</param>
     /// <param name="wiki">LLM Wiki 管理服务</param>
     /// <param name="sessionQuery">会话与工作区绑定查询（-delete 前判断是否有会话在跑）</param>
     /// <param name="runRegistry">进程级会话运行态登记</param>
@@ -69,6 +71,7 @@ internal sealed class LlmWikiCommand : CommandBase
         IConfiguration configuration,
         IWorkspaceManager workspaceManager,
         IWorkspaceManagementService workspaces,
+        CliWorkspaceSelection selection,
         ILlmWikiManagementService wiki,
         ISessionWorkspaceQuery sessionQuery,
         SessionRunRegistry runRegistry,
@@ -80,6 +83,7 @@ internal sealed class LlmWikiCommand : CommandBase
     {
         _workspaceManager = workspaceManager;
         _workspaces = workspaces;
+        _selection = selection;
         _wiki = wiki;
         _sessionQuery = sessionQuery;
         _runRegistry = runRegistry;
@@ -179,7 +183,7 @@ internal sealed class LlmWikiCommand : CommandBase
     /// </summary>
     private WorkspaceInfo? EnsureWikiWorkspace()
     {
-        var workspace = _workspaceManager.CurrentWorkspace;
+        var workspace = _selection.Selected;
         if (workspace == null)
         {
             Writer.WriteError("请先使用 /work -switch 切换工作区");
@@ -245,7 +249,7 @@ internal sealed class LlmWikiCommand : CommandBase
     /// </summary>
     private async Task IndexFiles(string[] args)
     {
-        var workspace = _workspaceManager.CurrentWorkspace;
+        var workspace = _selection.Selected;
         if (workspace == null)
         {
             Writer.WriteError("请先使用 /work -switch 切换到 LLM Wiki 知识库");

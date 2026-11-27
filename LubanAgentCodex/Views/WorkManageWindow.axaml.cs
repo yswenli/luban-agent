@@ -24,6 +24,8 @@ public partial class WorkManageWindow : Window
 {
     private readonly IWorkspaceManager _workspaceManager;
     private readonly ISessionManager _sessionManager;
+    private readonly IChatSessionService _chatSessions;
+    private readonly CodexWorkspaceSelection _selection;
     private readonly Func<string, Task<bool>>? _isWorkspaceRunning;
     private ListBox? _workspaceListBox;
     private Button? _addButton;
@@ -40,6 +42,8 @@ public partial class WorkManageWindow : Window
     {
         _workspaceManager = services.GetRequiredService<IWorkspaceManager>();
         _sessionManager = services.GetRequiredService<ISessionManager>();
+        _chatSessions = services.GetRequiredService<IChatSessionService>();
+        _selection = services.GetRequiredService<CodexWorkspaceSelection>();
         _isWorkspaceRunning = isWorkspaceRunning;
         InitializeComponent();
         LoadWorkspaces();
@@ -67,7 +71,7 @@ public partial class WorkManageWindow : Window
         if (_workspaceListBox == null) return;
 
         var workspaces = await _workspaceManager.GetUserWorkspacesAsync();
-        var currentId = _workspaceManager.CurrentWorkspace?.WorkspaceId;
+        var currentId = _selection.WorkspaceId;
 
         _workspaceListBox.ItemsSource = workspaces.Select(w => new WorkspaceItem
         {
@@ -104,9 +108,11 @@ public partial class WorkManageWindow : Window
         if (_workspaceListBox?.SelectedItem is not WorkspaceItem item) return;
         try
         {
-            await _workspaceManager.SetCurrentAsync(item.WorkspaceId);
-            // 切换只恢复最近会话；桌面端需要会话载体，没有时由宿主补建
-            await SessionBootstrap.EnsureAsync(_sessionManager, item.WorkspaceId);
+            var ws = (await _workspaceManager.GetUserWorkspacesAsync())
+                .FirstOrDefault(w => w.WorkspaceId == item.WorkspaceId);
+            if (ws is null) return;
+
+            await _selection.SelectAsync(_workspaceManager, _chatSessions, ws);
             LoadWorkspaces();
         }
         catch (Exception ex)
@@ -133,12 +139,17 @@ public partial class WorkManageWindow : Window
 
             // 统一走 Core 级联删除（物理清理消息/会话/LLM Wiki 索引/.luban-agent 配置），
             // 避免各宿主自行编排导致语义分叉或残留孤儿索引。
-            var wasCurrent = _workspaceManager.CurrentWorkspace?.WorkspaceId == item.WorkspaceId;
+            var wasCurrent = _selection.WorkspaceId == item.WorkspaceId;
 
             await _workspaceManager.DeleteWorkspaceAsync(item.WorkspaceId);
 
+            // 删掉的正是宿主选中的工作区：清空选中态与当前会话引用（会话已级联删除）
             if (wasCurrent)
+            {
+                _selection.Set(null);
+                _sessionManager.ClearCurrentSession();
                 await Dialogs.ShowInfoAsync(this, "当前工作区已删除，请切换到其他工作区");
+            }
 
             LoadWorkspaces();
             await Dialogs.ShowInfoAsync(this, "已删除工作区");
@@ -166,11 +177,9 @@ public partial class WorkManageWindow : Window
             }
 
             var switched = false;
-            if (_workspaceManager.CurrentWorkspace?.WorkspaceId != item.WorkspaceId)
+            if (_selection.WorkspaceId != item.WorkspaceId)
             {
-                await _workspaceManager.SetCurrentAsync(item.WorkspaceId);
-                // 切换只恢复最近会话；桌面端需要会话载体，没有时由宿主补建
-                await SessionBootstrap.EnsureAsync(_sessionManager, item.WorkspaceId);
+                await _selection.SelectAsync(_workspaceManager, _chatSessions, ws);
                 switched = true;
             }
 

@@ -30,17 +30,32 @@ namespace LubanAgentCore.Services.Management;
 public interface IConnectorManagementService
 {
     /// <summary>已声明的连接器及状态。</summary>
-    Task<IReadOnlyList<ConnectorStatus>> ListAsync(CancellationToken ct = default);
+    /// <param name="workspaceRoot">工作区根；为 null 时只合并全局与 config 声明。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task<IReadOnlyList<ConnectorStatus>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default);
 
-    /// <summary>新增或更新连接器配置。</summary>
-    Task AddAsync(ConnectorConfig config, CancellationToken ct = default);
+    /// <summary>新增或更新连接器配置（启用状态只能落在工作区）。</summary>
+    /// <param name="config">连接器配置。</param>
+    /// <param name="workspaceRoot">工作区根；为空时直接失败。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task AddAsync(ConnectorConfig config, string? workspaceRoot = null, CancellationToken ct = default);
 
-    /// <summary>删除连接器配置。</summary>
-    Task DeleteAsync(string name, CancellationToken ct = default);
+    /// <summary>删除连接器配置（启用状态只能落在工作区）。</summary>
+    /// <param name="name">连接器名。</param>
+    /// <param name="workspaceRoot">工作区根；为空时直接失败。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task DeleteAsync(string name, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>启用/停用连接器。</summary>
-    Task SetEnabledAsync(string name, bool enabled, CancellationToken ct = default);
+    /// <param name="name">连接器名。</param>
+    /// <param name="enabled">是否启用。</param>
+    /// <param name="workspaceRoot">工作区根；为空时直接失败。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task SetEnabledAsync(string name, bool enabled, string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>探测连接器暴露的 MCP 服务器与凭据是否可用。</summary>
-    Task<ConnectorTestResult> TestAsync(string name, CancellationToken ct = default);
+    /// <param name="name">连接器名。</param>
+    /// <param name="workspaceRoot">工作区根；为 null 时只按 config.json 声明探测。</param>
+    /// <param name="ct">取消令牌。</param>
+    Task<ConnectorTestResult> TestAsync(string name, string? workspaceRoot = null, CancellationToken ct = default);
 }

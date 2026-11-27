@@ -118,6 +118,10 @@ public class App : Application
 
                     // 会话 / 工作区 / 对话改走统一 Agent 服务；必须在容器构建前覆盖
                     connection?.RegisterInto(services);
+
+                    // 桌面端工作区选中态：替代核心层已删除的「当前工作区」指针，
+                    // 侧栏、页脚、设置窗与管理窗统一读它（单例，仅本宿主注册）
+                    services.AddSingleton<CodexWorkspaceSelection>();
                 },
                 // 远程模式下本地不再读写 SQLite，跳过历史数据归一化，避免凭空建库
                 migrateLegacyUserData: connection is null);
@@ -166,11 +170,12 @@ public class App : Application
                         WorkspaceStartupDefaults.SuggestRootPath(), type: WorkspaceTypes.Normal);
                 }
                 await wsManager.EnsureAuthorizedAsync(target);
-                await wsManager.SetCurrentAsync(target.WorkspaceId);
 
-                // 桌面端启动即进入对话区：切换只恢复最近会话，没有时由宿主补建一条
-                await SessionBootstrap.EnsureAsync(
-                    _services.GetRequiredService<ISessionManager>(), target.WorkspaceId);
+                // 选中并进入该工作区：刷新最近活跃 + 恢复最近会话（没有则补建一条）
+                await _services.GetRequiredService<CodexWorkspaceSelection>().SelectAsync(
+                    _services.GetRequiredService<IWorkspaceManager>(),
+                    _services.GetRequiredService<IChatSessionService>(),
+                    target);
 
                 // 插件宿主与状态登记必须在「根容器」首次创建：这些单例在构造期注入的 DiContainer
                 // 会被长期持有（PluginManager 延迟解析 IPluginHost、PluginHostContext 借此定位会话 scope），

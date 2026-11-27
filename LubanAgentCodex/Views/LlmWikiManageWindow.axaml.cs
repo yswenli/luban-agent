@@ -24,6 +24,7 @@ public partial class LlmWikiManageWindow : Window
 {
     private readonly DiContainer _services;
     private readonly IWorkspaceManager _workspaceManager;
+    private readonly CodexWorkspaceSelection _selection;
     private readonly Func<string, Task<bool>>? _isWorkspaceRunning;
     // 窗口级作用域：管理服务为 scoped，窗口生命周期内复用一份，关闭时释放
     private readonly DiContainer _scope;
@@ -52,6 +53,7 @@ public partial class LlmWikiManageWindow : Window
     {
         _services = services;
         _workspaceManager = services.GetRequiredService<IWorkspaceManager>();
+        _selection = services.GetRequiredService<CodexWorkspaceSelection>();
         _isWorkspaceRunning = isWorkspaceRunning;
         _scope = services.CreateUserScope(services.ResolveUserKey());
         _wiki = _scope.GetRequiredService<ILlmWikiManagementService>();
@@ -371,7 +373,7 @@ public partial class LlmWikiManageWindow : Window
         {
             var workspaces = await _workspaceManager.GetUserWorkspacesAsync();
             var llmWikiWorkspaces = workspaces.Where(w => w.Type == WorkspaceTypes.LlmWiki).ToList();
-            var currentId = _workspaceManager.CurrentWorkspace?.WorkspaceId;
+            var currentId = _selection.WorkspaceId;
             var items = new ObservableCollection<LlmWikiItem>(llmWikiWorkspaces.Select(w => new LlmWikiItem
             {
                 WorkspaceId = w.WorkspaceId,
@@ -445,6 +447,13 @@ public partial class LlmWikiManageWindow : Window
 
             // 统一走 Core 级联删除（物理清理消息/会话/LLM Wiki 索引/.luban-agent 配置）。
             await _workspaceManager.DeleteWorkspaceAsync(item.WorkspaceId);
+
+            // 删掉的正是宿主选中的知识库：清空选中态与当前会话引用（会话已级联删除）
+            if (_selection.WorkspaceId == item.WorkspaceId)
+            {
+                _selection.Set(null);
+                _services.GetService<ISessionManager>()?.ClearCurrentSession();
+            }
 
             await ShowListViewAsync();
             await Dialogs.ShowInfoAsync(this, "已删除 LLM Wiki 知识库");

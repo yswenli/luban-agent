@@ -187,7 +187,6 @@ public class McpConnectorManagementUnitTest
         => new(
             config: null!,
             registry: null!,
-            workspaces: null!,
             frameworkClients: Array.Empty<LuBan.AIAgent.MCP.IMCPClient>(),
             resolver: null!,
             mcpOptions: Options.Create(new McpOptions()));
@@ -202,7 +201,6 @@ public class McpConnectorManagementUnitTest
             factories: factories,
             host: host,
             writer: null!,
-            workspaces: new FakeWorkspaceManager(),
             configReader: reader,
             configuration: new ConfigurationBuilder().Build(),
             reloadTrigger: null,
@@ -225,42 +223,5 @@ public class McpConnectorManagementUnitTest
         public List<string> DisabledBuiltinSkills { get; } = new();
         public List<string> DisabledBuiltinRules { get; } = new();
         public List<string> DisabledBuiltinMcpClients { get; } = new();
-    }
-
-    /// <summary>只有 <see cref="CurrentWorkspace"/> 被探测分支使用，其余成员一律不实现。</summary>
-    private sealed class FakeWorkspaceManager : IWorkspaceManager
-    {
-        public WorkspaceInfo? CurrentWorkspace => null;
-
-        public event Action<WorkspaceInfo>? CurrentWorkspaceChanged { add { } remove { } }
-
-        public Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = "Normal")
-            => throw new NotSupportedException();
-
-        public Task SwitchWorkspaceAsync(string workspaceId) => throw new NotSupportedException();
-
-        public Task<IEnumerable<WorkspaceInfo>> GetUserWorkspacesAsync() => throw new NotSupportedException();
-
-        public Task<WorkspaceInfo?> GetWorkspaceAsync(string workspaceId) => throw new NotSupportedException();
-
-        public Task<WorkspaceInfo?> GetByRootPathAsync(string rootPath) => throw new NotSupportedException();
-
-        public Task<bool> IsRootPathUsedByAnyUserAsync(string rootPath) => throw new NotSupportedException();
-
-        public Task<IReadOnlyList<WorkspaceInfo>> SearchByNameAsync(string keyword) => throw new NotSupportedException();
-
-        public Task<bool> EnsureAuthorizedAsync(WorkspaceInfo workspace) => throw new NotSupportedException();
-
-        public Task EnsureConfigDirectoryAsync(WorkspaceInfo workspace) => throw new NotSupportedException();
-
-        public Task SetCurrentAsync(string workspaceId) => throw new NotSupportedException();
-
-        public Task<bool> DeleteWorkspaceAsync(string workspaceId) => throw new NotSupportedException();
-
-        public Task<bool> RenameWorkspaceAsync(string workspaceId, string name) => throw new NotSupportedException();
-
-        public string? GetKnownRootPath(string? workspaceId) => null;
-
-        public bool IsWithinWorkspace(string path) => false;
     }
 }

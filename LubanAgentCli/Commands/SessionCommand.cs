@@ -24,7 +24,7 @@ public class SessionCommand : CommandBase
     private readonly ISessionManager _sessionManager;
     private readonly IChatSessionService _sessions;
     private readonly ISessionMessageQuery _messageQuery;
-    private readonly IWorkspaceManagementService _workspaces;
+    private readonly CliWorkspaceSelection _selection;
     private readonly SessionRunRegistry _runRegistry;
 
     /// <summary>
@@ -45,18 +45,18 @@ public class SessionCommand : CommandBase
     /// <param name="sessionManager">会话管理器（提供「当前会话」标记）</param>
     /// <param name="sessions">会话管理服务</param>
     /// <param name="messageQuery">会话消息查询（列表预览）</param>
-    /// <param name="workspaces">工作区管理服务（提供当前工作区ID）</param>
+    /// <param name="selection">CLI 工作区选中态（提供当前工作区ID）</param>
     /// <param name="runRegistry">会话运行态登记（判断是否有会话正在进行中）</param>
     /// <param name="writer">TUI 输出写入器</param>
     /// <param name="ui">TUI 模态交互服务</param>
     public SessionCommand(ConfigManager configManager, IConfiguration configuration, IChatSessionService sessions, ISessionManager sessionManager, ISessionMessageQuery messageQuery,
-        IWorkspaceManagementService workspaces, SessionRunRegistry runRegistry, ITuiOutputWriter writer, ITuiUiService ui)
+        CliWorkspaceSelection selection, SessionRunRegistry runRegistry, ITuiOutputWriter writer, ITuiUiService ui)
         : base(configManager, configuration, writer, ui)
     {
         _sessions = sessions;
         _sessionManager = sessionManager;
         _messageQuery = messageQuery;
-        _workspaces = workspaces;
+        _selection = selection;
         _runRegistry = runRegistry;
     }
 
@@ -117,7 +117,7 @@ public class SessionCommand : CommandBase
     /// </summary>
     private async Task ListSessionsAsync()
     {
-        var wsId = (await _workspaces.GetCurrentAsync())?.WorkspaceId;
+        var wsId = _selection.WorkspaceId;
         if (string.IsNullOrEmpty(wsId))
         {
             Writer.WriteError("请先使用 /work -switch 切换到工作区");
@@ -188,7 +188,13 @@ public class SessionCommand : CommandBase
             return;
         }
 
-        var session = await _sessions.CreateAsync(title, workspaceId: null);
+        if (string.IsNullOrEmpty(_selection.WorkspaceId))
+        {
+            Writer.WriteError("请先使用 /work -switch 切换到工作区");
+            return;
+        }
+
+        var session = await _sessions.CreateAsync(title, workspaceId: _selection.WorkspaceId);
         Writer.WriteSuccess($"已创建并切换到新会话: {session.Title}");
     }
 
@@ -198,7 +204,7 @@ public class SessionCommand : CommandBase
     /// <param name="identifier">会话标识</param>
     private async Task SwitchSessionAsync(string? identifier)
     {
-        var wsId = (await _workspaces.GetCurrentAsync())?.WorkspaceId;
+        var wsId = _selection.WorkspaceId;
         if (string.IsNullOrEmpty(wsId))
         {
             Writer.WriteError("请先使用 /work -switch 切换到工作区");
@@ -281,7 +287,7 @@ public class SessionCommand : CommandBase
             return;
         }
 
-        await _sessions.ClearAllAsync((await _workspaces.GetCurrentAsync())?.WorkspaceId);
+        await _sessions.ClearAllAsync(_selection.WorkspaceId);
         Writer.WriteSuccess("已删除全部会话数据");
     }
 }

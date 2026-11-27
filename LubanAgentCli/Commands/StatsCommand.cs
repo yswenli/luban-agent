@@ -23,7 +23,7 @@ public class StatsCommand : CommandBase
 {
     private readonly ISessionManager _sessionManager;
     private readonly ISessionWorkspaceQuery _sessionQuery;
-    private readonly IWorkspaceManager _workspaceManager;
+    private readonly CliWorkspaceSelection _selection;
     private readonly string _userId;
 
     /// <summary>
@@ -43,17 +43,17 @@ public class StatsCommand : CommandBase
     /// <param name="configuration">应用配置</param>
     /// <param name="sessionManager">会话管理器</param>
     /// <param name="sessionQuery">会话与工作区绑定查询（按工作区取会话）</param>
-    /// <param name="workspaceManager">工作区管理器（提供当前工作区ID）</param>
+    /// <param name="selection">CLI 工作区选中态（提供当前工作区ID）</param>
     /// <param name="userContext">当前用户上下文</param>
     /// <param name="writer">TUI 输出写入器</param>
     /// <param name="ui">TUI 模态交互服务</param>
     public StatsCommand(ConfigManager configManager, IConfiguration configuration, ISessionManager sessionManager, ISessionWorkspaceQuery sessionQuery,
-        IWorkspaceManager workspaceManager, IUserContext userContext, ITuiOutputWriter writer, ITuiUiService ui)
+        CliWorkspaceSelection selection, IUserContext userContext, ITuiOutputWriter writer, ITuiUiService ui)
         : base(configManager, configuration, writer, ui)
     {
         _sessionManager = sessionManager;
         _sessionQuery = sessionQuery;
-        _workspaceManager = workspaceManager;
+        _selection = selection;
         _userId = userContext.ResolveUserKey();
     }
 
@@ -101,7 +101,7 @@ public class StatsCommand : CommandBase
     /// <param name="allWorkspaces">是否跨工作区统计</param>
     private async Task ShowStatsAsync(int? days, bool allWorkspaces)
     {
-        var wsId = _workspaceManager.CurrentWorkspace?.WorkspaceId;
+        var wsId = _selection.WorkspaceId;
 
         // --all 或无工作区上下文时统计全部；否则按当前工作区过滤
         if (allWorkspaces || string.IsNullOrEmpty(wsId))

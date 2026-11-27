@@ -23,6 +23,7 @@ public class SkillCommand : CommandBase
     private readonly SkillRegistry _skillRegistry;
     private readonly ISkillManagementService _skillManagement;
     private readonly SpinnerService _spinner;
+    private readonly CliWorkspaceSelection _selection;
 
     /// <summary>
     /// 命令名称
@@ -39,17 +40,20 @@ public class SkillCommand : CommandBase
     /// </summary>
     /// <param name="configManager">配置管理器</param>
     /// <param name="configuration">应用配置</param>
-    /// <param name="skillRegistry">Skill 注册表（仅用于执行 Skill）</param>
+    /// <param name="skillRegistry">Skill 注册表（执行自定义 Skill）</param>
     /// <param name="skillManagement">Skill 管理服务</param>
+    /// <param name="selection">CLI 工作区选中态（提供工作区根，解析工作区级 Skill 文件）</param>
     /// <param name="writer">TUI 输出写入器</param>
     /// <param name="ui">TUI 模态交互服务</param>
-    /// <param name="spinner">会话级加载指示器</param>
+    /// <param name="spinner">加载指示器</param>
     public SkillCommand(ConfigManager configManager, IConfiguration configuration, SkillRegistry skillRegistry,
-        ISkillManagementService skillManagement, ITuiOutputWriter writer, ITuiUiService ui, SpinnerService spinner)
+        ISkillManagementService skillManagement, CliWorkspaceSelection selection,
+        ITuiOutputWriter writer, ITuiUiService ui, SpinnerService spinner)
         : base(configManager, configuration, writer, ui)
     {
         _skillRegistry = skillRegistry;
         _skillManagement = skillManagement ?? throw new ArgumentNullException(nameof(skillManagement));
+        _selection = selection ?? throw new ArgumentNullException(nameof(selection));
         _spinner = spinner ?? throw new ArgumentNullException(nameof(spinner));
     }
 
@@ -106,7 +110,7 @@ public class SkillCommand : CommandBase
     /// </summary>
     private async Task ListSkillsAsync()
     {
-        var items = await _skillManagement.ListAsync();
+        var items = await _skillManagement.ListAsync(_selection.RootPath);
 
         if (items.Count == 0)
         {
@@ -306,7 +310,7 @@ public class SkillCommand : CommandBase
     /// </summary>
     private async Task SwitchSkillAsync()
     {
-        var items = await _skillManagement.ListAsync();
+        var items = await _skillManagement.ListAsync(_selection.RootPath);
         if (items.Count == 0)
         {
             Writer.WriteInfo("暂无 Skill 可切换");
@@ -326,7 +330,7 @@ public class SkillCommand : CommandBase
 
         try
         {
-            await _skillManagement.SetEnabledAsync(selected.Id, !selected.IsEnabled);
+            await _skillManagement.SetEnabledAsync(selected.Id, !selected.IsEnabled, _selection.RootPath);
 
             var newState = selected.IsEnabled ? "已禁用" : "已启用";
             Writer.WriteSuccess($"Skill '{selected.Id}' {newState}");
