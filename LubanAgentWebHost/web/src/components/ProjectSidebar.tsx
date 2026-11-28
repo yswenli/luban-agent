@@ -10,7 +10,7 @@ import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
 import { openPlugin, openPlugins, openSession, openSessions, openSettings, openWiki, useRoute } from '../lib/router';
 import { sidebarCollapsed, sideWidth, toggleSidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
-import type { Workspace } from '../lib/types';
+import type { SessionSummary, Workspace } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import {
   UNASSIGNED_PROJECT,
@@ -101,8 +101,23 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
     return current.name === 'chat' ? current.sessionId : null;
   };
 
-  /** 已经滚动过的会话：会话列表刷新时不要一遍遍把左栏滚回去。 */
-  let revealedSessionId: string | null = null;
+  /**
+   * 项目下要在左栏列出的会话。
+   *
+   * 预览只保留最近几条，但当前打开的会话可能排在其后（从会话列表点开老会话）；
+   * 补进末尾才有行可高亮，否则选中态与滚动都落空。
+   */
+  const listedSessions = (list: SessionSummary[]): SessionSummary[] => {
+    if (searching()) return list;
+    const preview = list.slice(0, SESSION_PREVIEW_LIMIT);
+    const id = activeSessionId();
+    if (!id || preview.some((item) => item.sessionId === id)) return preview;
+    const active = list.find((item) => item.sessionId === id);
+    return active ? [...preview, active] : preview;
+  };
+
+  /** 已经处理过的会话：会话列表刷新时不要一遍遍改写选中态、把用户手动收起的项目又展开。 */
+  let appliedSessionId: string | null = null;
 
   // 会话页：左栏标出当前会话，并保证它所在项目已选中、已展开、行在可视区。
   // 写操作统一放进 untrack：selectProject / expandProject 会读它们自己的信号，
@@ -111,22 +126,23 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
     const id = activeSessionId();
     const all = sessions();
     if (!id) {
-      revealedSessionId = null;
+      appliedSessionId = null;
       return;
     }
     const session = all.find((item) => item.sessionId === id);
     // 会话列表还没加载完（或会话已被删除）：等下一次 sessions 变化再定位
     if (!session) return;
+    // 同一个会话只应用一次：之后列表刷新（改标题、追加消息）都保持用户当前的展开状态
+    if (appliedSessionId === id) return;
 
-    const projectId = session.workspaceId ?? UNASSIGNED_PROJECT;
+    const projectId = session.workspaceId || UNASSIGNED_PROJECT;
     untrack(() => {
       // 知识库会话不出现在左栏（知识库有自己的左栏），不跟着改项目选中态
       if (projectId !== UNASSIGNED_PROJECT && !workspaces().some((item) => item.workspaceId === projectId)) return;
+      appliedSessionId = id;
       selectProject(projectId);
       // 窄屏是横排 chip，没有二级会话菜单
       if (!narrow()) expandProject(projectId);
-      if (revealedSessionId === id) return;
-      revealedSessionId = id;
       // 展开后行要等这一帧渲染完才存在
       requestAnimationFrame(() => {
         listEl?.querySelector('.side-session.selected')?.scrollIntoView({ block: 'nearest' });
@@ -249,7 +265,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
               const projectId = entry.project.workspaceId;
               const expanded = () => isExpanded(projectId);
               const shown = () =>
-                searching() ? entry.sessions : entry.sessions.slice(0, SESSION_PREVIEW_LIMIT);
+                listedSessions(entry.sessions);
 
               return (
                 <>
@@ -325,6 +341,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                             <div
                               class="side-session"
                               classList={{ selected: activeSessionId() === session.sessionId }}
+                              aria-current={activeSessionId() === session.sessionId ? 'page' : undefined}
                               role="button"
                               tabIndex={0}
                               title={label}
@@ -416,7 +433,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
 
             <Show when={isExpanded(UNASSIGNED_PROJECT)}>
               <div class="side-sessions">
-                <For each={searching() ? unassigned().sessions : unassigned().sessions.slice(0, SESSION_PREVIEW_LIMIT)}>
+                <For each={listedSessions(unassigned().sessions)}>
                   {(session) => {
                     const time = session.updatedAt ?? session.createdAt;
                     const label = sessionTitle(session);
@@ -424,6 +441,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                       <div
                         class="side-session"
                         classList={{ selected: activeSessionId() === session.sessionId }}
+                        aria-current={activeSessionId() === session.sessionId ? 'page' : undefined}
                         role="button"
                         tabIndex={0}
                         title={label}
