@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onMount, Show, untrack } from 'solid-js';
 
 import { ConfirmActionDialog, TextPromptDialog } from './Dialog';
 import { Icon } from './Icons';
@@ -8,7 +8,7 @@ import { PopMenu, menuAt } from './PopMenu';
 import { createSessionActions } from './SessionActions';
 import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
-import { openPlugin, openPlugins, openSession, openSessions, openSettings, openWiki } from '../lib/router';
+import { openPlugin, openPlugins, openSession, openSessions, openSettings, openWiki, useRoute } from '../lib/router';
 import { sidebarCollapsed, sideWidth, toggleSidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { Workspace } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
@@ -28,6 +28,7 @@ import {
   selectProject,
   selectedProjectId,
   sessionTitle,
+  sessions,
   sessionsOfProject,
   setProjectQuery,
   toggleProjectExpanded,
@@ -91,6 +92,46 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
     if (!props.searchFocus || !consumeSearchFocus()) return;
     if (!narrow() && sidebarCollapsed()) toggleSidebarCollapsed();
     queueMicrotask(() => searchEl?.focus());
+  });
+
+  /** 当前打开的会话标识：只在会话页有值，返回首页 / 设置等页面即为 null。 */
+  const route = useRoute();
+  const activeSessionId = (): string | null => {
+    const current = route();
+    return current.name === 'chat' ? current.sessionId : null;
+  };
+
+  /** 已经滚动过的会话：会话列表刷新时不要一遍遍把左栏滚回去。 */
+  let revealedSessionId: string | null = null;
+
+  // 会话页：左栏标出当前会话，并保证它所在项目已选中、已展开、行在可视区。
+  // 写操作统一放进 untrack：selectProject / expandProject 会读它们自己的信号，
+  // 若在当前 effect 里读，用户手动收起项目后会被这里又展开。
+  createEffect(() => {
+    const id = activeSessionId();
+    const all = sessions();
+    if (!id) {
+      revealedSessionId = null;
+      return;
+    }
+    const session = all.find((item) => item.sessionId === id);
+    // 会话列表还没加载完（或会话已被删除）：等下一次 sessions 变化再定位
+    if (!session) return;
+
+    const projectId = session.workspaceId ?? UNASSIGNED_PROJECT;
+    untrack(() => {
+      // 知识库会话不出现在左栏（知识库有自己的左栏），不跟着改项目选中态
+      if (projectId !== UNASSIGNED_PROJECT && !workspaces().some((item) => item.workspaceId === projectId)) return;
+      selectProject(projectId);
+      // 窄屏是横排 chip，没有二级会话菜单
+      if (!narrow()) expandProject(projectId);
+      if (revealedSessionId === id) return;
+      revealedSessionId = id;
+      // 展开后行要等这一帧渲染完才存在
+      requestAnimationFrame(() => {
+        listEl?.querySelector('.side-session.selected')?.scrollIntoView({ block: 'nearest' });
+      });
+    });
   });
 
   const activeProject = createMemo(() => {
@@ -283,6 +324,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                           return (
                             <div
                               class="side-session"
+                              classList={{ selected: activeSessionId() === session.sessionId }}
                               role="button"
                               tabIndex={0}
                               title={label}
@@ -381,6 +423,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                     return (
                       <div
                         class="side-session"
+                        classList={{ selected: activeSessionId() === session.sessionId }}
                         role="button"
                         tabIndex={0}
                         title={label}

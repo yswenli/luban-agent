@@ -844,6 +844,18 @@ body.is-sorting .side-sessions {
   color: var(--text);
 }
 
+/* 当前打开的会话：整行浅底 + 节点填强调色，与项目选中态一起标明「你在哪」。
+   时间照常显示，「…」仍只在 hover / 聚焦时出现；写在 :hover 之后，指针悬停不改变底色。 */
+.side-session.selected {
+  background: var(--accent-soft);
+  color: var(--text);
+}
+
+.side-session.selected::before {
+  border-color: var(--accent);
+  background: var(--accent);
+}
+
 .side-session-title {
   flex: 1 1 auto;
   min-width: 0;
