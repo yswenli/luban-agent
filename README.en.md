@@ -46,9 +46,9 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 ## 📸 UI Preview
 
-![LuBan Agent web workspace overview: project-grouped working directories and feature entries on the left, sessions grouped by time on the right](lubanagent.png)
+![LuBan Agent web workspace overview: project-grouped working directories with expandable session sub-lists and feature entries on the left, and the selected project's session timeline on the right](lubanagent.png)
 
-*First thing you see: projects group your working directories in the left rail, followed by knowledge base, plugins, settings, help and about entries; sessions are listed by time on the right, with a one-click new-session button up top.*
+*First thing you see: the left rail lists working directories by project, each row showing its session count and expanding in place to recent sessions; below them are knowledge base, settings, help, about and plugins. The right side is the selected project's session timeline, grouped into Today / Yesterday / Earlier with a count on each group header and "time · N msgs" on every row, plus a one-click new-session button up top.*
 
 ### Chat: empty state
 
@@ -102,11 +102,11 @@ No desktop client to install — the browser is your Agent workspace. Below is a
 
 ### ② Home: projects and sessions
 
-You start on the session list, with every conversation grouped by time.
+You start on the session list: the first project is selected by default and the right side lists its sessions by time.
 
-- **Left rail · Projects**: working directories are grouped by project; pick one to filter the sessions on the right, and the action button beside a project offers rename and delete.
+- **Left rail · Projects**: working directories are grouped by project, and the search box at the top filters by project name or session title; pick a project to see its sessions on the right. Each project row shows its session count — click the chevron (or click the selected project again) to expand its recent sessions in place, with a "View all" link once there are more than 8. The "More" button beside a project offers rename and delete. The rail can be dragged wider, collapses to icons only, and turns into a horizontal strip on narrow phone screens.
 - **New project**: two sources — an existing local directory, or a git URL cloned into `~/.luban-agent/repositories/<project-name>`. If the target directory already exists you are first asked whether to reuse it (with the risk spelled out) rather than silently overwriting; if the directory is already registered by another user you are asked "this workspace is in use — share it?" and, once confirmed, both users work in the same physical directory (separate sessions and config, but file changes are visible to each other). Where new projects may live is limited by the machine-wide workspace-roots allowlist (default `~/.luban-agent`, maintained by an administrator under Settings → Workspace roots).
-- **Right side · Session list**: the search box at the top looks up sessions by title; the refresh button pulls the latest list; "New session" starts a fresh conversation. The "More" menu on each session offers rename and delete.
+- **Right side · Session list**: the header carries the project badge, name, path and total session count, followed by a refresh button and "New session". Sessions are grouped into Today / Yesterday / Earlier, each group header showing its count and each row showing the title plus "time · N msgs"; the "More" menu offers rename and delete.
 - **Top bar tabs**: running conversations stay as tabs in the top bar; a turn keeps streaming when you switch to home or settings, with an activity dot on the tab showing its state. Only closing a tab or deleting a session disposes of the instance and aborts the stream.
 
 ### ③ Chat: hand your idea to the Agent
