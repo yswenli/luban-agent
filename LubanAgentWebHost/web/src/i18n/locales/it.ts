@@ -112,6 +112,8 @@ const it = {
 
   // ── Elenco conversazioni (pages/SessionList.tsx) ────────────────────────
   'sessionList.today': 'Oggi',
+  'sessionList.yesterday': 'Ieri',
+  'sessionList.messages': '{count} messaggi',
   'sessionList.earlier': 'Precedenti',
   'sessionList.resizeLabel': 'Regola la larghezza del pannello progetti',
   'sessionList.refresh': 'Aggiorna conversazioni',

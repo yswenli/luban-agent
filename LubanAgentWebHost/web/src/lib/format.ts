@@ -14,13 +14,16 @@ export function isToday(value: string | null | undefined): boolean {
   return localDayKey(value) === localDayKey(new Date().toISOString());
 }
 
-/** 会话列表分组：今天 / 更早。 */
-export type DayBucket = 'today' | 'earlier';
+/** 会话列表分组：今天 / 昨天 / 更早。 */
+export type DayBucket = 'today' | 'yesterday' | 'earlier';
 
 export function dayBucket(value: string | null | undefined): DayBucket {
   const key = localDayKey(value);
   if (!key) return 'earlier';
-  return key === localDayKey(new Date().toISOString()) ? 'today' : 'earlier';
+  if (key === localDayKey(new Date().toISOString())) return 'today';
+  const date = new Date(value as string);
+  if (Number.isNaN(date.getTime())) return 'earlier';
+  return calendarDaysBetween(date, new Date()) === 1 ? 'yesterday' : 'earlier';
 }
 
 /** 整日差，按本机日历日计算，避免「23 小时」与「昨天」互相矛盾。 */
@@ -45,7 +48,8 @@ function relativeFormat(): Intl.RelativeTimeFormat {
 /**
  * 会话行的时间标签。
  *
- * 今天组按时长递进（秒 / 分 / 小时），更早组按日历阶梯递进（昨天 → 天 → 周 → 月 → 年）。
+ * 今天组按时长递进（秒 / 分 / 小时），昨天组只给时分（列表已按天分组，日期信息重复），
+ * 更早组按日历阶梯递进（昨天 → 天 → 周 → 月 → 年）。
  * 交给 `Intl.RelativeTimeFormat` 生成译文，不再手写「N 天前」这类拼接。
  * `now` 由调用方传入，便于列表定时刷新同一批标签。
  */
@@ -57,6 +61,8 @@ export function formatSessionTime(
   if (!value) return '';
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '';
+
+  if (bucket === 'yesterday') return formatTime(value);
 
   const rtf = relativeFormat();
 

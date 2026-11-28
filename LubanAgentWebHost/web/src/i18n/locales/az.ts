@@ -123,6 +123,8 @@ const az = {
 
   // ── Sessiya siyahısı (pages/SessionList.tsx) ─────────────────────────────
   'sessionList.today': 'Bu gün',
+  'sessionList.yesterday': 'Dünən',
+  'sessionList.messages': '{count} mesaj',
   'sessionList.earlier': 'Daha əvvəl',
   'sessionList.resizeLabel': 'Layihə panelinin enini dəyiş',
   'sessionList.refresh': 'Sessiyaları yenilə',

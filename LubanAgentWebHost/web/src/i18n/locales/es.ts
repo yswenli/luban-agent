@@ -125,6 +125,8 @@ const es = {
 
   // ── Lista de conversaciones (pages/SessionList.tsx) ─────────────────────
   'sessionList.today': 'Hoy',
+  'sessionList.yesterday': 'Ayer',
+  'sessionList.messages': '{count} mensajes',
   'sessionList.earlier': 'Anteriores',
   'sessionList.resizeLabel': 'Ajustar el ancho de la barra de proyectos',
   'sessionList.refresh': 'Actualizar conversaciones',

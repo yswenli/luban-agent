@@ -258,6 +258,9 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                           <Icon name="git" size={14} />
                         </span>
                       </Show>
+                      <span class="side-count" title={t('sessionList.projectSessions', { count: entry.sessions.length })}>
+                        {entry.sessions.length}
+                      </span>
                       <span class="session-actions">
                         <button
                           class="icon-btn"

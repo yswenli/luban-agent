@@ -118,6 +118,8 @@ const zhCN = {
 
   // ── 会话列表（pages/SessionList.tsx） ───────────────────────────────────
   'sessionList.today': '今天',
+  'sessionList.yesterday': '昨天',
+  'sessionList.messages': '{count} 条',
   'sessionList.earlier': '更早',
   'sessionList.resizeLabel': '调整项目栏宽度',
   'sessionList.refresh': '刷新会话',

@@ -112,6 +112,8 @@ const ja = {
 
   // ── セッション一覧（pages/SessionList.tsx） ─────────────────────────────
   'sessionList.today': '今日',
+  'sessionList.yesterday': '昨日',
+  'sessionList.messages': '{count} 件のメッセージ',
   'sessionList.earlier': 'それ以前',
   'sessionList.resizeLabel': 'プロジェクトバーの幅を調整',
   'sessionList.refresh': 'セッションを更新',

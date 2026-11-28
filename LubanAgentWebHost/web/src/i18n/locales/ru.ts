@@ -122,6 +122,8 @@ const ru = {
 
   // ── Список сеансов (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'Сегодня',
+  'sessionList.yesterday': 'Вчера',
+  'sessionList.messages': 'Сообщений: {count}',
   'sessionList.earlier': 'Раньше',
   'sessionList.resizeLabel': 'Изменить ширину панели проектов',
   'sessionList.refresh': 'Обновить сеансы',

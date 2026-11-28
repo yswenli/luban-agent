@@ -112,6 +112,8 @@ const tr = {
 
   // ── Oturum listesi (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'Bugün',
+  'sessionList.yesterday': 'Dün',
+  'sessionList.messages': '{count} mesaj',
   'sessionList.earlier': 'Daha önce',
   'sessionList.resizeLabel': 'Proje çubuğu genişliğini ayarla',
   'sessionList.refresh': 'Oturumları yenile',

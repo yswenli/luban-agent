@@ -112,6 +112,8 @@ const zhTW = {
 
   // ── 會話列表（pages/SessionList.tsx） ───────────────────────────────────
   'sessionList.today': '今天',
+  'sessionList.yesterday': '昨天',
+  'sessionList.messages': '{count} 則訊息',
   'sessionList.earlier': '更早',
   'sessionList.resizeLabel': '調整專案欄寬度',
   'sessionList.refresh': '重新整理會話',

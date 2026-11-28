@@ -112,6 +112,8 @@ const ko = {
 
   // ── 세션 목록(pages/SessionList.tsx) ────────────────────────────────────
   'sessionList.today': '오늘',
+  'sessionList.yesterday': '어제',
+  'sessionList.messages': '메시지 {count}개',
   'sessionList.earlier': '이전',
   'sessionList.resizeLabel': '프로젝트 패널 너비 조정',
   'sessionList.refresh': '세션 새로 고침',

@@ -123,6 +123,8 @@ const en = {
 
   // ── Session list (pages/SessionList.tsx) ────────────────────────────────
   'sessionList.today': 'Today',
+  'sessionList.yesterday': 'Yesterday',
+  'sessionList.messages': '{count} messages',
   'sessionList.earlier': 'Earlier',
   'sessionList.resizeLabel': 'Resize project bar',
   'sessionList.refresh': 'Refresh sessions',

@@ -79,6 +79,11 @@ export function SessionListPage(props: { main?: JSX.Element }) {
     const list = items();
     return [
       { key: 'today' as const, title: t('sessionList.today'), items: list.filter((s) => dayBucket(sessionTime(s)) === 'today') },
+      {
+        key: 'yesterday' as const,
+        title: t('sessionList.yesterday'),
+        items: list.filter((s) => dayBucket(sessionTime(s)) === 'yesterday'),
+      },
       { key: 'earlier' as const, title: t('sessionList.earlier'), items: list.filter((s) => dayBucket(sessionTime(s)) === 'earlier') },
     ].filter((group) => group.items.length > 0);
   });
@@ -194,6 +199,9 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                       <div class="group">
                         <div class="group-head">
                           <span class="group-title">{group.title}</span>
+                          <span class="group-count">
+                            {t('sessionList.projectSessions', { count: group.items.length })}
+                          </span>
                         </div>
                         <For each={group.items}>
                           {(session) =>
@@ -226,7 +234,13 @@ export function SessionListPage(props: { main?: JSX.Element }) {
 }
 
 function sessionRow(
-  session: { sessionId: string; title?: string | null; createdAt: string; updatedAt?: string | null },
+  session: {
+    sessionId: string;
+    title?: string | null;
+    createdAt: string;
+    updatedAt?: string | null;
+    messageCount: number;
+  },
   bucket: DayBucket,
   now: () => number,
   onMenu: (event: MouseEvent, target: { sessionId: string; title?: string | null }) => void,
@@ -249,6 +263,10 @@ function sessionRow(
         <span class="session-time" title={formatAbsoluteTime(time)}>
           {formatSessionTime(time, bucket, now())}
         </span>
+        <span class="session-meta-dot" aria-hidden="true">
+          ·
+        </span>
+        <span class="session-count">{t('sessionList.messages', { count: session.messageCount })}</span>
       </span>
       <span class="session-actions">
         <button class="icon-btn" title={t('common.more')} onClick={(event) => onMenu(event, session)}>

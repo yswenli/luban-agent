@@ -112,6 +112,8 @@ const pt = {
 
   // ── Lista de sessões（pages/SessionList.tsx） ────────────────────────────
   'sessionList.today': 'Hoje',
+  'sessionList.yesterday': 'Ontem',
+  'sessionList.messages': '{count} mensagens',
   'sessionList.earlier': 'Mais antigas',
   'sessionList.resizeLabel': 'Ajustar a largura da barra de projetos',
   'sessionList.refresh': 'Atualizar sessões',

@@ -112,6 +112,8 @@ const pl = {
 
   // ── Lista sesji (pages/SessionList.tsx) ─────────────────────────────────
   'sessionList.today': 'Dzisiaj',
+  'sessionList.yesterday': 'Wczoraj',
+  'sessionList.messages': 'Wiadomości: {count}',
   'sessionList.earlier': 'Wcześniej',
   'sessionList.resizeLabel': 'Dostosuj szerokość panelu projektów',
   'sessionList.refresh': 'Odśwież sesje',

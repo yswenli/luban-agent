@@ -112,6 +112,8 @@ const th = {
 
   // ── รายการเซสชัน (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'วันนี้',
+  'sessionList.yesterday': 'เมื่อวาน',
+  'sessionList.messages': '{count} ข้อความ',
   'sessionList.earlier': 'ก่อนหน้านี้',
   'sessionList.resizeLabel': 'ปรับความกว้างแถบโปรเจกต์',
   'sessionList.refresh': 'รีเฟรชเซสชัน',

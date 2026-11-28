@@ -112,6 +112,8 @@ const id = {
 
   // ── Daftar sesi (pages/SessionList.tsx) ────────────────────────────────
   'sessionList.today': 'Hari ini',
+  'sessionList.yesterday': 'Kemarin',
+  'sessionList.messages': '{count} pesan',
   'sessionList.earlier': 'Lebih awal',
   'sessionList.resizeLabel': 'Sesuaikan lebar kolom proyek',
   'sessionList.refresh': 'Segarkan sesi',
