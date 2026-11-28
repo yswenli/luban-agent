@@ -1219,14 +1219,16 @@ body.is-sorting .side-sessions {
   content: '';
   position: absolute;
   left: 7px;
-  top: 22px;
-  bottom: -10px;
+  /* 从组头圆环中心画到下一组圆环中心，圆环的不透明底盖住穿过的线，轴才是连续的 */
+  top: 12px;
+  bottom: -29px;
   width: 1px;
   background: var(--border);
 }
 
+/* 最后一组没有下一组可接，竖线止于末行底部 */
 .group:last-child::before {
-  display: none;
+  bottom: 0;
 }
 
 .group-head {
@@ -1296,11 +1298,13 @@ body.is-sorting .side-sessions {
   transition: background 0.13s ease;
 }
 
-/* 行节点：落在时间轴竖线右侧，hover 时点亮，表示「这一行就是轴上的一个时刻」 */
+/* 行节点：圆心压在时间轴竖线上（与组头圆环同一轴线），hover 时点亮，
+   表示「这一行就是轴上的一个时刻」。行左边缘在 .group 的 26px 缩进处，竖线中线在
+   7.5px，left = 7.5 - 26 - 2.5 = -21 正好让圆心落在线上；改 .group 的 padding-left 要同步改这里。 */
 .session-row::before {
   content: '';
   position: absolute;
-  left: -16px;
+  left: -21px;
   top: 50%;
   width: 5px;
   height: 5px;
