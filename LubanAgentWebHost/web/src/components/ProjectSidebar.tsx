@@ -433,10 +433,6 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
             <Icon name="file" size={16} />
             <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>
           </button>
-          <button class="side-link" title={t('sidebar.plugins')} onClick={() => openPlugins()}>
-            <Icon name="plug" size={16} />
-            <Show when={!collapsed()}>{t('sidebar.plugins')}</Show>
-          </button>
           <button class="side-link" title={t('sidebar.settings')} onClick={() => openSettings()}>
             <Icon name="settings" size={16} />
             <Show when={!collapsed()}>{t('sidebar.settings')}</Show>
@@ -448,6 +444,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
           <button class="side-link" title={t('app.about')} onClick={() => setInfo('about')}>
             <Icon name="info" size={16} />
             <Show when={!collapsed()}>{t('app.about')}</Show>
+          </button>
+          <button class="side-link" title={t('sidebar.plugins')} onClick={() => openPlugins()}>
+            <Icon name="plug" size={16} />
+            <Show when={!collapsed()}>{t('sidebar.plugins')}</Show>
           </button>
           {/* 插件自带页面的入口：只列已启用且镜像可用的条目，放在这一组底部 */}
           <Show when={pluginPageEntries().length > 0}>
