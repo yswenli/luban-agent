@@ -10,7 +10,7 @@
 		<AssemblyName>LubanAgentWebHost</AssemblyName>
 		<StartupObject>LubanAgentWebHost.Program</StartupObject>
 		<!-- 显示版本：「关于」弹窗与 401 页读程序集版本，改这里即全站生效 -->
-		<Version>2.0.1</Version>
+		<Version>3.0.11.28</Version>
 	</PropertyGroup>
 
 	<ItemGroup>
@@ -47,6 +47,7 @@
 		<Content Include="..\lubanagent.png" Link="wwwroot\lubanagent.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content Include="..\lubanagent-chat1.png" Link="wwwroot\lubanagent-chat1.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content Include="..\lubanagent-chat2.png" Link="wwwroot\lubanagent-chat2.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		<Content Include="..\lubanagent-chat-workspace.png" Link="wwwroot\lubanagent-chat-workspace.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content Include="..\lubanagent-llmwiki.png" Link="wwwroot\lubanagent-llmwiki.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content Include="..\lubanagent-settings.png" Link="wwwroot\lubanagent-settings.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content Include="..\lubanagent-help.png" Link="wwwroot\lubanagent-help.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
