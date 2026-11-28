@@ -1,0 +1,2410 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>项目 · 会话列表视觉方案</title>
+    <style>
+      /* ── 令牌：与 src/styles.css 对齐（浅色 / 深色） ─────────────────────── */
+      :root {
+        --bg: #f3f4f6;
+        --surface: #ffffff;
+        --surface-2: #f7f8fa;
+        --surface-3: #eef0f4;
+        --surface-side: #fbfbfb;
+        --border: #e5e7eb;
+        --border-strong: #d5d9e0;
+        --text: #17191d;
+        --text-dim: #5f6670;
+        --text-faint: #9aa1ab;
+        --accent: #3d5afe;
+        --accent-hover: #2f4bea;
+        --accent-soft: #eef1ff;
+        --accent-border: #b9c4ff;
+        --accent-fill: #3d5afe;
+        --on-accent: #ffffff;
+        --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+        --shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 10px 30px rgba(16, 24, 40, 0.07);
+        --shadow-soft: 0 2px 10px rgba(16, 24, 40, 0.05);
+        --radius-sm: 8px;
+        --radius: 12px;
+        --radius-lg: 18px;
+        --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+          'Microsoft YaHei', sans-serif;
+        --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Cascadia Code', monospace;
+      }
+
+      html[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #16181c;
+        --surface: #1c1f24;
+        --surface-2: #21252b;
+        --surface-3: #272c33;
+        --surface-side: #1a1d22;
+        --border: #31363f;
+        --border-strong: #3f4652;
+        --text: #e7e9ec;
+        --text-dim: #a2a8b3;
+        --text-faint: #727a86;
+        --accent: #7c93ff;
+        --accent-hover: #93a6ff;
+        --accent-soft: #232a44;
+        --accent-border: #3f4f8f;
+        --accent-fill: #4a63e8;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+        --shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.45);
+        --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.45);
+      }
+
+      * {
+        box-sizing: border-box;
+      }
+
+      html,
+      body {
+        margin: 0;
+      }
+
+      body {
+        padding: 28px 24px 64px;
+        background: var(--bg);
+        color: var(--text);
+        font-family: var(--font);
+        font-size: 13px;
+        line-height: 1.5;
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button {
+        border: none;
+        background: none;
+        padding: 0;
+        color: inherit;
+        font: inherit;
+        cursor: pointer;
+      }
+
+      .ic {
+        display: block;
+        flex: 0 0 auto;
+        width: 16px;
+        height: 16px;
+        stroke: currentColor;
+        fill: none;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* ── 页面标题 ──────────────────────────────────────────────────────── */
+      .page-head {
+        max-width: 1180px;
+        margin: 0 auto 26px;
+        display: flex;
+        align-items: flex-start;
+        gap: 20px;
+      }
+
+      .page-head h1 {
+        margin: 0;
+        font-size: 22px;
+        font-weight: 650;
+        letter-spacing: -0.01em;
+      }
+
+      .page-head p {
+        margin: 8px 0 0;
+        max-width: 780px;
+        color: var(--text-dim);
+        font-size: 13px;
+      }
+
+      .theme-toggle {
+        margin-left: auto;
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        height: 34px;
+        padding: 0 14px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        box-shadow: var(--shadow-sm);
+        color: var(--text-dim);
+        font-size: 12.5px;
+      }
+
+      .theme-toggle:hover {
+        color: var(--text);
+        border-color: var(--border-strong);
+      }
+
+      /* ── 方案外壳 ──────────────────────────────────────────────────────── */
+      .scheme {
+        max-width: 1180px;
+        margin: 0 auto 34px;
+      }
+
+      .scheme-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        margin-bottom: 12px;
+      }
+
+      .scheme-no {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        margin-top: 1px;
+        border-radius: 9px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .scheme-head h2 {
+        margin: 0;
+        font-size: 16px;
+        font-weight: 650;
+      }
+
+      .scheme-head .lead {
+        margin: 3px 0 0;
+        color: var(--text-dim);
+        font-size: 12.5px;
+      }
+
+      .scheme-meta {
+        margin-left: auto;
+        flex: 0 1 auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: flex-end;
+        max-width: 520px;
+        padding-top: 3px;
+      }
+
+      .scheme-meta span {
+        padding: 2px 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+
+      .scheme-meta span.warn {
+        color: var(--text-faint);
+      }
+
+      /* ── 演示窗口 ──────────────────────────────────────────────────────── */
+      .demo {
+        display: flex;
+        height: 640px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        box-shadow: var(--shadow);
+      }
+
+      .demo-side {
+        flex: 0 0 282px;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--surface-side);
+        border-right: 1px solid var(--border);
+      }
+
+      .demo-main {
+        flex: 1 1 auto;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        background: var(--surface);
+      }
+
+      /* 侧栏通用骨架：与 ProjectSidebar.tsx 同构 */
+      .side-top {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 16px 14px 8px;
+      }
+
+      .side-title {
+        font-size: 12.5px;
+        font-weight: 600;
+        color: var(--text-dim);
+      }
+
+      .side-top-actions {
+        margin-left: auto;
+        display: flex;
+        gap: 2px;
+      }
+
+      .side-ico-btn {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        border-radius: 7px;
+        color: var(--text-faint);
+      }
+
+      .side-ico-btn:hover {
+        background: var(--surface-3);
+        color: var(--text);
+      }
+
+      .side-ico-btn .ic {
+        width: 15px;
+        height: 15px;
+      }
+
+      .side-search {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 32px;
+        margin: 0 12px 8px;
+        padding: 0 9px;
+        border: 1px solid transparent;
+        border-radius: var(--radius-sm);
+        background: var(--surface-2);
+        color: var(--text-faint);
+      }
+
+      .side-search .ic {
+        width: 14px;
+        height: 14px;
+      }
+
+      .side-search input {
+        flex: 1 1 auto;
+        min-width: 0;
+        height: 100%;
+        border: none;
+        outline: none;
+        background: transparent;
+        color: var(--text);
+        font: inherit;
+        font-size: 12.5px;
+        pointer-events: none;
+      }
+
+      .side-search input::placeholder {
+        color: var(--text-faint);
+      }
+
+      .side-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+        padding: 2px 8px 10px;
+      }
+
+      .ws-badge {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        border-radius: 7px;
+        color: #fff;
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0;
+      }
+
+      .ws-badge.muted {
+        background: var(--surface-3);
+        color: var(--text-faint);
+      }
+
+      .side-links {
+        flex: 0 0 auto;
+        display: flex;
+        flex-direction: column;
+        gap: 1px;
+        margin-top: auto;
+        padding: 12px 8px 10px;
+        border-top: 1px solid var(--border);
+      }
+
+      .side-link {
+        display: inline-flex;
+        align-items: center;
+        gap: 9px;
+        height: 32px;
+        padding: 0 8px;
+        border-radius: 8px;
+        color: var(--text-dim);
+        font-size: 12.5px;
+      }
+
+      .side-link:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .side-link.plugin-page {
+        margin-top: 6px;
+        padding-top: 6px;
+        border-top: 1px dashed var(--border);
+        border-radius: 0 0 8px 8px;
+      }
+
+      .side-plugin-badge {
+        margin-left: auto;
+        color: var(--text-faint);
+        font-size: 9px;
+        line-height: 1;
+        transform: translateY(-4px);
+      }
+
+      /* ── 右栏通用骨架 ──────────────────────────────────────────────────── */
+      .phead {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 11px;
+      }
+
+      .phead-main {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .phead-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+      }
+
+      .phead-name {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 16px;
+        font-weight: 650;
+      }
+
+      .phead-sub {
+        margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text-faint);
+        font-size: 11.5px;
+        font-family: var(--mono);
+      }
+
+      .phead-actions {
+        flex: 0 0 auto;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+      }
+
+      .count-chip {
+        flex: 0 0 auto;
+        padding: 2px 9px;
+        border-radius: 999px;
+        background: var(--surface-3);
+        color: var(--text-faint);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+
+      .ghost-ico {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        border-radius: 8px;
+        color: var(--text-dim);
+      }
+
+      .ghost-ico:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .btn-primary {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 34px;
+        padding: 0 14px;
+        border-radius: 9px;
+        background: var(--accent-fill);
+        color: var(--on-accent);
+        font-size: 12.5px;
+        font-weight: 550;
+        box-shadow: var(--shadow-sm);
+      }
+
+      .btn-primary .ic {
+        width: 14px;
+        height: 14px;
+      }
+
+      .main-scroll {
+        flex: 1 1 auto;
+        min-height: 0;
+        overflow: hidden;
+      }
+
+      .grp-title {
+        color: var(--text-dim);
+        font-size: 12px;
+        font-weight: 600;
+      }
+
+      .session-meta-line {
+        display: inline-flex;
+        align-items: center;
+        gap: 7px;
+        color: var(--text-faint);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+
+      .dot-sep {
+        width: 2px;
+        height: 2px;
+        border-radius: 50%;
+        background: currentColor;
+        opacity: 0.6;
+      }
+
+      .row-more {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 24px;
+        height: 24px;
+        border-radius: 7px;
+        color: var(--text-faint);
+        opacity: 0;
+      }
+
+      .row-more .ic {
+        width: 15px;
+        height: 15px;
+      }
+
+      .row-more:hover {
+        background: var(--surface-3);
+        color: var(--text);
+      }
+
+      /* ══════════════════════════════════════════════════════════════════
+         方案 A · 静默清单
+         ══════════════════════════════════════════════════════════════════ */
+      .s-a .side-scroll {
+        padding: 2px 8px 8px;
+      }
+
+      .s-a .proj {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 36px;
+        padding: 0 7px;
+        border-radius: 8px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-a .proj:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .s-a .proj.active {
+        background: var(--accent-soft);
+        color: var(--text);
+      }
+
+      .s-a .proj.active::before {
+        content: '';
+        position: absolute;
+        left: -6px;
+        top: 9px;
+        bottom: 9px;
+        width: 2px;
+        border-radius: 2px;
+        background: var(--accent);
+      }
+
+      .s-a .caret {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        margin-left: -1px;
+        color: var(--text-faint);
+      }
+
+      .s-a .caret .ic {
+        width: 12px;
+        height: 12px;
+      }
+
+      .s-a .proj.open .caret {
+        transform: rotate(90deg);
+      }
+
+      .s-a .proj-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+
+      .s-a .proj.active .proj-name {
+        font-weight: 600;
+      }
+
+      .s-a .proj .row-more {
+        width: 22px;
+        height: 22px;
+      }
+
+      .s-a .proj:hover .row-more,
+      .s-a .proj.active .row-more {
+        opacity: 1;
+      }
+
+      .s-a .sess {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 30px;
+        margin-left: 20px;
+        padding: 0 7px;
+        border-radius: 7px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-a .sess::before {
+        content: '';
+        position: absolute;
+        left: -10px;
+        width: 3px;
+        height: 3px;
+        border-radius: 50%;
+        background: var(--text-faint);
+        opacity: 0.65;
+      }
+
+      .s-a .sess:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .s-a .sess.active {
+        background: var(--surface-2);
+        color: var(--accent);
+      }
+
+      .s-a .sess.active::before {
+        width: 5px;
+        height: 5px;
+        left: -11px;
+        background: var(--accent);
+        opacity: 1;
+      }
+
+      .s-a .sess-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+
+      .s-a .sess-time {
+        flex: 0 0 auto;
+        color: var(--text-faint);
+        font-size: 11px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .s-a .sess:hover .sess-time {
+        display: none;
+      }
+
+      .s-a .sess:hover .row-more {
+        opacity: 1;
+      }
+
+      .s-a .view-all {
+        display: block;
+        width: calc(100% - 20px);
+        margin: 2px 0 2px 20px;
+        padding: 4px 7px;
+        border-radius: 7px;
+        color: var(--accent);
+        font-size: 11.5px;
+        text-align: left;
+      }
+
+      .s-a .view-all:hover {
+        background: var(--surface-2);
+      }
+
+      .s-a .phead {
+        padding: 20px 26px 16px;
+        border-bottom: 1px solid var(--border);
+      }
+
+      .s-a .main-scroll {
+        padding: 6px 26px 20px;
+      }
+
+      .s-a .grp {
+        margin-top: 18px;
+      }
+
+      .s-a .grp-head {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 0 2px 4px;
+      }
+
+      .s-a .grp-head::after {
+        content: '';
+        flex: 1 1 auto;
+        height: 1px;
+        background: var(--border);
+      }
+
+      .s-a .grp-title {
+        font-size: 11px;
+        font-weight: 650;
+        letter-spacing: 0.06em;
+        text-transform: uppercase;
+        color: var(--text-faint);
+      }
+
+      .s-a .s-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 44px;
+        padding: 0 8px;
+        border-bottom: 1px solid var(--border);
+        border-radius: 0;
+        cursor: pointer;
+      }
+
+      .s-a .s-row:last-child {
+        border-bottom-color: transparent;
+      }
+
+      .s-a .s-row:hover {
+        background: var(--surface-2);
+        border-bottom-color: transparent;
+        border-radius: 8px;
+      }
+
+      .s-a .s-row .sess-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .s-a .s-row:hover .row-more {
+        opacity: 1;
+      }
+
+      /* ══════════════════════════════════════════════════════════════════
+         方案 B · 卡片分组
+         ══════════════════════════════════════════════════════════════════ */
+      .s-b .demo-side {
+        background: var(--bg);
+      }
+
+      .s-b .side-scroll {
+        padding: 2px 10px 10px;
+        display: flex;
+        flex-direction: column;
+        gap: 6px;
+      }
+
+      .s-b .proj-card {
+        border: 1px solid transparent;
+        border-radius: 11px;
+        background: var(--surface);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .s-b .proj-card.active {
+        border-color: var(--accent-border);
+        box-shadow: 0 0 0 2px var(--accent-soft), var(--shadow-sm);
+      }
+
+      .s-b .proj {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 38px;
+        padding: 0 9px;
+        border-radius: 11px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-b .proj:hover {
+        color: var(--text);
+      }
+
+      .s-b .proj.active {
+        color: var(--text);
+      }
+
+      .s-b .caret {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        color: var(--text-faint);
+      }
+
+      .s-b .caret .ic {
+        width: 12px;
+        height: 12px;
+      }
+
+      .s-b .proj.open .caret {
+        transform: rotate(90deg);
+      }
+
+      .s-b .proj-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+
+      .s-b .proj.active .proj-name {
+        font-weight: 600;
+      }
+
+      .s-b .count {
+        flex: 0 0 auto;
+        min-width: 18px;
+        height: 17px;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--surface-3);
+        color: var(--text-faint);
+        font-size: 10.5px;
+        line-height: 17px;
+        text-align: center;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .s-b .proj.active .count {
+        background: var(--accent-soft);
+        color: var(--accent);
+      }
+
+      .s-b .proj:hover .row-more,
+      .s-b .proj.active .row-more {
+        opacity: 1;
+      }
+
+      .s-b .sess-wrap {
+        margin: 0 7px 7px;
+        padding: 3px;
+        border-radius: 9px;
+        background: var(--surface-2);
+      }
+
+      .s-b .sess {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 31px;
+        padding: 0 7px;
+        border-radius: 7px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-b .sess:hover {
+        background: var(--surface);
+        color: var(--text);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .s-b .sess.active {
+        background: var(--surface);
+        color: var(--accent);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .s-b .sess-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+
+      .s-b .sess.active .sess-title {
+        font-weight: 600;
+      }
+
+      .s-b .sess-time {
+        flex: 0 0 auto;
+        color: var(--text-faint);
+        font-size: 10.5px;
+      }
+
+      .s-b .sess:hover .sess-time {
+        display: none;
+      }
+
+      .s-b .sess:hover .row-more {
+        opacity: 1;
+      }
+
+      .s-b .view-all {
+        display: block;
+        width: calc(100% - 6px);
+        margin: 1px 3px 2px;
+        padding: 5px 7px;
+        border-radius: 7px;
+        color: var(--accent);
+        font-size: 11.5px;
+        text-align: left;
+      }
+
+      .s-b .view-all:hover {
+        background: var(--surface);
+      }
+
+      .s-b .main-scroll {
+        padding: 18px 26px 20px;
+      }
+
+      .s-b .phead {
+        margin: 18px 26px 0;
+        padding: 15px 17px;
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        background: linear-gradient(135deg, var(--accent-soft), transparent 62%);
+        box-shadow: var(--shadow-sm);
+      }
+
+      .s-b .phead-name {
+        font-size: 17px;
+      }
+
+      .s-b .grp {
+        margin-top: 20px;
+      }
+
+      .s-b .grp-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 0 2px 8px;
+      }
+
+      .s-b .grp-head::before {
+        content: '';
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: var(--accent);
+        opacity: 0.7;
+      }
+
+      .s-b .cards {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+      }
+
+      .s-b .s-card {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        padding: 12px 14px;
+        border: 1px solid var(--border);
+        border-radius: 12px;
+        background: var(--surface);
+        box-shadow: var(--shadow-sm);
+        cursor: pointer;
+        transition: border-color 0.14s ease, box-shadow 0.14s ease, transform 0.14s ease;
+      }
+
+      .s-b .s-card:hover {
+        border-color: var(--accent-border);
+        box-shadow: var(--shadow-soft);
+        transform: translateY(-1px);
+      }
+
+      .s-b .s-card:hover .row-more {
+        opacity: 1;
+      }
+
+      .s-b .s-card-main {
+        flex: 1 1 auto;
+        min-width: 0;
+      }
+
+      .s-b .s-card-title {
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text);
+        font-size: 13.5px;
+        font-weight: 600;
+      }
+
+      .s-b .s-card-meta {
+        margin-top: 4px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text-faint);
+        font-size: 11.5px;
+      }
+
+      .s-b .time-pill {
+        padding: 1px 8px;
+        border-radius: 999px;
+        background: var(--surface-2);
+        color: var(--text-dim);
+        font-size: 11px;
+      }
+
+      /* ══════════════════════════════════════════════════════════════════
+         方案 C · 对话时间轴
+         ══════════════════════════════════════════════════════════════════ */
+      .s-c .side-scroll {
+        padding: 2px 8px 8px 6px;
+      }
+
+      .s-c .proj {
+        display: flex;
+        align-items: center;
+        gap: 9px;
+        height: 34px;
+        padding: 0 8px;
+        border-radius: 8px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-c .proj:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .s-c .proj.active {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .s-c .caret {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 14px;
+        height: 14px;
+        color: var(--text-faint);
+      }
+
+      .s-c .caret .ic {
+        width: 12px;
+        height: 12px;
+      }
+
+      .s-c .proj.open .caret {
+        transform: rotate(90deg);
+      }
+
+      .s-c .proj-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+
+      .s-c .proj .count {
+        flex: 0 0 auto;
+        color: var(--text-faint);
+        font-size: 10.5px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      .s-c .proj:hover .row-more,
+      .s-c .proj.active .row-more {
+        opacity: 1;
+      }
+
+      .s-c .sess-tree {
+        position: relative;
+        margin: 1px 0 4px 19px;
+        padding-left: 14px;
+      }
+
+      .s-c .sess-tree::before {
+        content: '';
+        position: absolute;
+        left: 3px;
+        top: 8px;
+        bottom: 8px;
+        width: 1px;
+        background: var(--border);
+      }
+
+      .s-c .sess {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 30px;
+        padding: 0 7px;
+        border-radius: 7px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-c .sess::before {
+        content: '';
+        position: absolute;
+        left: -14px;
+        top: 50%;
+        width: 7px;
+        height: 7px;
+        margin-top: -3.5px;
+        border: 1.5px solid var(--border-strong);
+        border-radius: 50%;
+        background: var(--surface-side);
+      }
+
+      .s-c .sess:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .s-c .sess.active {
+        color: var(--text);
+        font-weight: 600;
+      }
+
+      .s-c .sess.active::before {
+        border-color: var(--accent);
+        background: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+
+      .s-c .sess-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12.5px;
+      }
+
+      .s-c .sess-time {
+        flex: 0 0 auto;
+        color: var(--text-faint);
+        font-size: 10.5px;
+      }
+
+      .s-c .sess:hover .sess-time {
+        display: none;
+      }
+
+      .s-c .sess:hover .row-more {
+        opacity: 1;
+      }
+
+      .s-c .view-all {
+        display: block;
+        margin: 2px 0 0 7px;
+        padding: 4px 0;
+        color: var(--accent);
+        font-size: 11.5px;
+        text-align: left;
+      }
+
+      .s-c .phead {
+        padding: 20px 26px 14px;
+      }
+
+      .s-c .main-scroll {
+        padding: 2px 26px 20px;
+      }
+
+      .s-c .grp {
+        position: relative;
+        margin-top: 16px;
+        padding-left: 26px;
+      }
+
+      .s-c .grp::before {
+        content: '';
+        position: absolute;
+        left: 7px;
+        top: 22px;
+        bottom: -10px;
+        width: 1px;
+        background: var(--border);
+      }
+
+      .s-c .grp:last-child::before {
+        display: none;
+      }
+
+      .s-c .grp-head {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-bottom: 6px;
+      }
+
+      .s-c .grp-head::before {
+        content: '';
+        position: absolute;
+        left: -23px;
+        top: 50%;
+        width: 9px;
+        height: 9px;
+        margin-top: -4.5px;
+        border: 2px solid var(--border-strong);
+        border-radius: 50%;
+        background: var(--surface);
+      }
+
+      .s-c .grp:first-child .grp-head::before {
+        border-color: var(--accent);
+        background: var(--accent);
+      }
+
+      .s-c .grp-title {
+        font-size: 12px;
+        font-weight: 650;
+      }
+
+      .s-c .s-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 12px;
+        height: 42px;
+        padding: 0 9px;
+        border-radius: 9px;
+        cursor: pointer;
+      }
+
+      .s-c .s-row::before {
+        content: '';
+        position: absolute;
+        left: -16px;
+        top: 50%;
+        width: 5px;
+        height: 5px;
+        margin-top: -2.5px;
+        border-radius: 50%;
+        background: var(--text-faint);
+        opacity: 0.5;
+      }
+
+      .s-c .s-row:hover {
+        background: var(--surface-2);
+      }
+
+      .s-c .s-row:hover::before {
+        background: var(--accent);
+        opacity: 1;
+      }
+
+      .s-c .s-row .sess-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .s-c .s-row:hover .row-more {
+        opacity: 1;
+      }
+
+      /* ══════════════════════════════════════════════════════════════════
+         方案 D · 紧凑双列
+         ══════════════════════════════════════════════════════════════════ */
+      .s-d .side-top {
+        padding-top: 14px;
+      }
+
+      .s-d .side-scroll {
+        padding: 2px 7px 8px;
+      }
+
+      .s-d .proj {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 32px;
+        padding: 0 7px;
+        border-radius: 7px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-d .proj:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .s-d .proj.active {
+        background: var(--surface-3);
+        color: var(--text);
+      }
+
+      .s-d .caret {
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 13px;
+        height: 13px;
+        color: var(--text-faint);
+      }
+
+      .s-d .caret .ic {
+        width: 11px;
+        height: 11px;
+      }
+
+      .s-d .proj.open .caret {
+        transform: rotate(90deg);
+      }
+
+      .s-d .ws-badge {
+        width: 20px;
+        height: 20px;
+        border-radius: 6px;
+        font-size: 10px;
+      }
+
+      .s-d .proj-name {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 12px;
+      }
+
+      .s-d .proj.active .proj-name {
+        font-weight: 600;
+      }
+
+      .s-d .count {
+        flex: 0 0 auto;
+        padding: 0 5px;
+        border-radius: 999px;
+        background: var(--surface-3);
+        color: var(--text-faint);
+        font-size: 10px;
+        line-height: 16px;
+      }
+
+      .s-d .proj:hover .row-more,
+      .s-d .proj.active .row-more {
+        opacity: 1;
+      }
+
+      .s-d .sess {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 28px;
+        margin-left: 16px;
+        padding: 0 7px;
+        border-radius: 6px;
+        color: var(--text-dim);
+        cursor: pointer;
+      }
+
+      .s-d .sess:hover {
+        background: var(--surface-2);
+        color: var(--text);
+      }
+
+      .s-d .sess.active {
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-weight: 600;
+      }
+
+      .s-d .sess-title {
+        flex: 1 1 auto;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 11.5px;
+      }
+
+      .s-d .sess-time {
+        flex: 0 0 auto;
+        color: var(--text-faint);
+        font-size: 10px;
+        font-weight: 400;
+      }
+
+      .s-d .sess:hover .sess-time {
+        display: none;
+      }
+
+      .s-d .sess:hover .row-more {
+        opacity: 1;
+      }
+
+      .s-d .view-all {
+        display: block;
+        margin: 1px 0 1px 16px;
+        padding: 3px 7px;
+        color: var(--accent);
+        font-size: 11px;
+        text-align: left;
+      }
+
+      .s-d .phead {
+        padding: 16px 24px 12px;
+      }
+
+      .s-d .phead-name {
+        font-size: 15.5px;
+      }
+
+      .s-d .main-scroll {
+        padding: 2px 24px 20px;
+      }
+
+      .s-d .grp {
+        margin-top: 16px;
+      }
+
+      .s-d .grp-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        padding: 0 2px 8px;
+      }
+
+      .s-d .grp-title {
+        font-size: 11.5px;
+        font-weight: 650;
+      }
+
+      .s-d .grp-count {
+        color: var(--text-faint);
+        font-size: 11px;
+      }
+
+      .s-d .grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(252px, 1fr));
+        gap: 9px;
+      }
+
+      .s-d .s-card {
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        min-height: 74px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        cursor: pointer;
+        transition: border-color 0.14s ease, background 0.14s ease;
+      }
+
+      .s-d .s-card:hover {
+        border-color: var(--accent-border);
+        background: var(--surface-2);
+      }
+
+      .s-d .s-card:hover .row-more {
+        opacity: 1;
+      }
+
+      .s-d .s-card-title {
+        display: -webkit-box;
+        -webkit-box-orient: vertical;
+        -webkit-line-clamp: 2;
+        overflow: hidden;
+        color: var(--text);
+        font-size: 12.5px;
+        font-weight: 550;
+        line-height: 1.45;
+        word-break: break-word;
+      }
+
+      .s-d .s-card-foot {
+        margin-top: 6px;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        color: var(--text-faint);
+        font-size: 11px;
+      }
+
+      .s-d .s-card-foot .row-more {
+        margin-left: auto;
+        width: 22px;
+        height: 22px;
+      }
+
+      .s-d .s-card-foot .row-more .ic {
+        width: 14px;
+        height: 14px;
+      }
+
+      /* ── 小屏：方案演示保持最小宽度，页面横向滚动 ─────────────────────── */
+      @media (max-width: 900px) {
+        body {
+          padding: 18px 12px 48px;
+        }
+
+        .demo {
+          width: 1080px;
+        }
+
+        .scheme {
+          overflow-x: auto;
+        }
+
+        .scheme-meta {
+          display: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- ── 图标精灵 ─────────────────────────────────────────────────────── -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-more" viewBox="0 0 16 16">
+        <circle cx="3.2" cy="8" r="1.25" fill="currentColor" stroke="none" />
+        <circle cx="8" cy="8" r="1.25" fill="currentColor" stroke="none" />
+        <circle cx="12.8" cy="8" r="1.25" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-chevron" viewBox="0 0 16 16">
+        <path d="M6 3.5 10.5 8 6 12.5" />
+      </symbol>
+      <symbol id="i-search" viewBox="0 0 16 16">
+        <circle cx="7" cy="7" r="4.4" />
+        <path d="m10.4 10.4 3 3" />
+      </symbol>
+      <symbol id="i-plus" viewBox="0 0 16 16">
+        <path d="M8 3.2v9.6M3.2 8h9.6" />
+      </symbol>
+      <symbol id="i-refresh" viewBox="0 0 16 16">
+        <path d="M13 8a5 5 0 1 1-1.6-3.7" />
+        <path d="M13 2.6V5.2h-2.6" />
+      </symbol>
+      <symbol id="i-folder" viewBox="0 0 16 16">
+        <path d="M2 4.4A1.4 1.4 0 0 1 3.4 3h2.4l1.3 1.5h5.5A1.4 1.4 0 0 1 14 5.9v5.7A1.4 1.4 0 0 1 12.6 13H3.4A1.4 1.4 0 0 1 2 11.6Z" />
+      </symbol>
+      <symbol id="i-git" viewBox="0 0 16 16">
+        <circle cx="4.5" cy="4" r="1.6" />
+        <circle cx="4.5" cy="12" r="1.6" />
+        <circle cx="11.5" cy="8" r="1.6" />
+        <path d="M4.5 5.6v4.8M6.1 8h3.8" />
+      </symbol>
+      <symbol id="i-file" viewBox="0 0 16 16">
+        <path d="M4 2.6h5l3 3v7.8H4z" />
+        <path d="M9 2.6v3h3" />
+      </symbol>
+      <symbol id="i-plug" viewBox="0 0 16 16">
+        <path d="M6 2.5v2.6M10 2.5v2.6" />
+        <path d="M4.4 5.1h7.2v2.3a3.6 3.6 0 0 1-7.2 0Z" />
+        <path d="M8 11v2.5" />
+      </symbol>
+      <symbol id="i-gear" viewBox="0 0 16 16">
+        <circle cx="8" cy="8" r="2.1" />
+        <path d="M8 2.2v1.4M8 12.4v1.4M2.2 8h1.4M12.4 8h1.4M3.9 3.9l1 1M11.1 11.1l1 1M12.1 3.9l-1 1M4.9 11.1l-1 1" />
+      </symbol>
+      <symbol id="i-help" viewBox="0 0 16 16">
+        <circle cx="8" cy="8" r="5.6" />
+        <path d="M6.4 6.3a1.7 1.7 0 1 1 2.3 1.6c-.5.2-.7.5-.7 1.1" />
+        <circle cx="8" cy="11.2" r=".8" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-info" viewBox="0 0 16 16">
+        <circle cx="8" cy="8" r="5.6" />
+        <path d="M8 7.2v3.4" />
+        <circle cx="8" cy="5.1" r=".8" fill="currentColor" stroke="none" />
+      </symbol>
+      <symbol id="i-pencil" viewBox="0 0 16 16">
+        <path d="m3 13 1-3 6.4-6.4 2 2L6 12l-3 1Z" />
+        <path d="m9.8 4.2 2 2" />
+      </symbol>
+      <symbol id="i-message" viewBox="0 0 16 16">
+        <path d="M13.4 8.6a5 5 0 0 1-5.4 5L4 14.5l.9-3.4a5 5 0 1 1 8.5-2.5Z" />
+      </symbol>
+      <symbol id="i-x" viewBox="0 0 16 16">
+        <path d="m4.4 4.4 7.2 7.2M11.6 4.4l-7.2 7.2" />
+      </symbol>
+    </svg>
+
+    <header class="page-head">
+      <div>
+        <h1>项目 · 会话列表视觉方案</h1>
+        <p>
+          四个方向，左栏（项目 → 会话）与右栏（项目会话列表）成对展示。数据取自真实结构：
+          项目名 + 首字母色块 + Git 标记、会话标题 + 相对时间 + 消息数 + hover「更多」。
+          点击右上角可切换深色预览。
+        </p>
+      </div>
+      <button class="theme-toggle" id="themeToggle" type="button">
+        <svg class="ic" style="width: 15px; height: 15px"><use href="#i-info" /></svg>
+        <span id="themeText">深色预览</span>
+      </button>
+    </header>
+
+    <main>
+      <!-- ════════════════════════════ 方案 A ═══════════════════════════ -->
+      <section class="scheme" id="scheme-a">
+        <div class="scheme-head">
+          <span class="scheme-no">A</span>
+          <div>
+            <h2>静默清单</h2>
+            <p class="lead">现有布局的克制品，靠细线、留白和强调色条建立层级，不引入新容器。</p>
+          </div>
+          <div class="scheme-meta">
+            <span>改动最小</span>
+            <span>信息密度高</span>
+            <span class="warn">层次偏平</span>
+          </div>
+        </div>
+
+        <div class="demo s-a">
+          <aside class="demo-side">
+            <div class="side-top">
+              <svg class="ic" style="width: 15px; height: 15px"><use href="#i-folder" /></svg>
+              <span class="side-title">项目</span>
+              <span class="side-top-actions">
+                <button class="side-ico-btn" title="新建项目"><svg class="ic"><use href="#i-plus" /></svg></button>
+              </span>
+            </div>
+            <div class="side-search">
+              <svg class="ic"><use href="#i-search" /></svg>
+              <input value="" placeholder="搜索项目或会话" readonly />
+            </div>
+            <div class="side-scroll">
+              <div class="proj open">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #2b7fff">企</span>
+                <span class="proj-name">企微直达COE</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">按钮不显示情况排查</span>
+                <span class="sess-time">5 小时前</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">成员列表权限</span>
+                <span class="sess-time">3 天前</span>
+              </div>
+
+              <div class="proj open active">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #12a150">再</span>
+                <span class="proj-name">再鼎凯捷乐白求恩·沐光启航</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess active">
+                <span class="sess-title">企微素材库SDK与封面图接口</span>
+                <span class="sess-time">今天</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">项目结构与代码分析</span>
+                <span class="sess-time">今天</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">按钮不显示情况排查</span>
+                <span class="sess-time">昨天</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">拉取最新代码</span>
+                <span class="sess-time">昨天</span>
+              </div>
+              <button class="view-all">查看全部（6）</button>
+
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #175cd3">北</span>
+                <span class="proj-name">北白科研项目管理</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #0ba5a5">企</span>
+                <span class="proj-name">企服版</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #4f46e5">L</span>
+                <span class="proj-name">lubanagent工作目录</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj open">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #db2777">图</span>
+                <span class="proj-name">图片项目</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">联网查询</span>
+                <span class="sess-time">前天</span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge muted"><svg class="ic" style="width: 12px; height: 12px"><use href="#i-message" /></svg></span>
+                <span class="proj-name">未归属会话</span>
+              </div>
+            </div>
+            <nav class="side-links">
+              <button class="side-link"><svg class="ic"><use href="#i-file" /></svg>知识库</button>
+              <button class="side-link"><svg class="ic"><use href="#i-gear" /></svg>设置</button>
+              <button class="side-link"><svg class="ic"><use href="#i-help" /></svg>帮助</button>
+              <button class="side-link"><svg class="ic"><use href="#i-info" /></svg>关于</button>
+              <button class="side-link"><svg class="ic"><use href="#i-plug" /></svg>插件</button>
+              <button class="side-link plugin-page">
+                <svg class="ic" style="width: 15px; height: 15px"><use href="#i-plug" /></svg>
+                云效工作台<span class="side-plugin-badge">●</span>
+              </button>
+            </nav>
+          </aside>
+
+          <div class="demo-main">
+            <div class="phead">
+              <span class="ws-badge" style="background: #12a150">再</span>
+              <div class="phead-main">
+                <div class="phead-title">
+                  <span class="phead-name">再鼎凯捷乐白求恩·沐光启航</span>
+                  <svg class="ic" style="width: 13px; height: 13px; color: var(--text-faint)"><use href="#i-git" /></svg>
+                </div>
+                <div class="phead-sub">D:\WORKBENCH\TEJINGCAI\北京白求恩\再鼎凯捷乐白求恩·沐光启航\KarXT-MGQH</div>
+              </div>
+              <div class="phead-actions">
+                <span class="count-chip">6 个会话</span>
+                <button class="ghost-ico" title="刷新"><svg class="ic"><use href="#i-refresh" /></svg></button>
+                <button class="btn-primary"><svg class="ic"><use href="#i-plus" /></svg>新建会话</button>
+              </div>
+            </div>
+
+            <div class="main-scroll">
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">今天</span></div>
+                <div class="s-row">
+                  <span class="sess-title">企微素材库SDK与封面图接口</span>
+                  <span class="session-meta-line"><span>6 条</span><span class="dot-sep"></span><span>10:24</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="s-row">
+                  <span class="sess-title">项目结构与代码分析</span>
+                  <span class="session-meta-line"><span>3 条</span><span class="dot-sep"></span><span>09:02</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">昨天</span></div>
+                <div class="s-row">
+                  <span class="sess-title">按钮不显示情况排查</span>
+                  <span class="session-meta-line"><span>8 条</span><span class="dot-sep"></span><span>18:40</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="s-row">
+                  <span class="sess-title">拉取最新代码</span>
+                  <span class="session-meta-line"><span>12 条</span><span class="dot-sep"></span><span>14:20</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">更早</span></div>
+                <div class="s-row">
+                  <span class="sess-title">封面图接口联调记录</span>
+                  <span class="session-meta-line"><span>5 条</span><span class="dot-sep"></span><span>3 天前</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="s-row">
+                  <span class="sess-title">素材库权限梳理</span>
+                  <span class="session-meta-line"><span>4 条</span><span class="dot-sep"></span><span>5 天前</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════ 方案 B ═══════════════════════════ -->
+      <section class="scheme" id="scheme-b">
+        <div class="scheme-head">
+          <span class="scheme-no">B</span>
+          <div>
+            <h2>卡片分组</h2>
+            <p class="lead">项目变成独立卡片，展开的会话收进内嵌面板；右栏会话也卡片化，选中态最明确。</p>
+          </div>
+          <div class="scheme-meta">
+            <span>层级清晰</span>
+            <span>适合触屏</span>
+            <span class="warn">同屏条数略少</span>
+          </div>
+        </div>
+
+        <div class="demo s-b">
+          <aside class="demo-side">
+            <div class="side-top">
+              <svg class="ic" style="width: 15px; height: 15px"><use href="#i-folder" /></svg>
+              <span class="side-title">项目</span>
+              <span class="side-top-actions">
+                <button class="side-ico-btn" title="新建项目"><svg class="ic"><use href="#i-plus" /></svg></button>
+              </span>
+            </div>
+            <div class="side-search">
+              <svg class="ic"><use href="#i-search" /></svg>
+              <input value="" placeholder="搜索项目或会话" readonly />
+            </div>
+            <div class="side-scroll">
+              <div class="proj-card">
+                <div class="proj open">
+                  <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                  <span class="ws-badge" style="background: #2b7fff">企</span>
+                  <span class="proj-name">企微直达COE</span>
+                  <span class="count">2</span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="sess-wrap">
+                  <div class="sess">
+                    <span class="sess-title">按钮不显示情况排查</span>
+                    <span class="sess-time">5 小时前</span>
+                  </div>
+                  <div class="sess">
+                    <span class="sess-title">成员列表权限</span>
+                    <span class="sess-time">3 天前</span>
+                  </div>
+                </div>
+              </div>
+
+              <div class="proj-card active">
+                <div class="proj open active">
+                  <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                  <span class="ws-badge" style="background: #12a150">再</span>
+                  <span class="proj-name">再鼎凯捷乐白求恩·沐光启航</span>
+                  <span class="count">6</span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="sess-wrap">
+                  <div class="sess active">
+                    <span class="sess-title">企微素材库SDK与封面图接口</span>
+                    <span class="sess-time">今天</span>
+                  </div>
+                  <div class="sess">
+                    <span class="sess-title">项目结构与代码分析</span>
+                    <span class="sess-time">今天</span>
+                  </div>
+                  <div class="sess">
+                    <span class="sess-title">按钮不显示情况排查</span>
+                    <span class="sess-time">昨天</span>
+                  </div>
+                  <div class="sess">
+                    <span class="sess-title">拉取最新代码</span>
+                    <span class="sess-time">昨天</span>
+                  </div>
+                  <button class="view-all">查看全部（6）</button>
+                </div>
+              </div>
+
+              <div class="proj-card">
+                <div class="proj">
+                  <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                  <span class="ws-badge" style="background: #175cd3">北</span>
+                  <span class="proj-name">北白科研项目管理</span>
+                  <span class="count">1</span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+              <div class="proj-card">
+                <div class="proj">
+                  <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                  <span class="ws-badge" style="background: #0ba5a5">企</span>
+                  <span class="proj-name">企服版</span>
+                  <span class="count">0</span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+              <div class="proj-card">
+                <div class="proj">
+                  <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                  <span class="ws-badge" style="background: #4f46e5">L</span>
+                  <span class="proj-name">lubanagent工作目录</span>
+                  <span class="count">0</span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+              <div class="proj-card">
+                <div class="proj open">
+                  <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                  <span class="ws-badge" style="background: #db2777">图</span>
+                  <span class="proj-name">图片项目</span>
+                  <span class="count">1</span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="sess-wrap">
+                  <div class="sess">
+                    <span class="sess-title">联网查询</span>
+                    <span class="sess-time">前天</span>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <nav class="side-links">
+              <button class="side-link"><svg class="ic"><use href="#i-file" /></svg>知识库</button>
+              <button class="side-link"><svg class="ic"><use href="#i-gear" /></svg>设置</button>
+              <button class="side-link"><svg class="ic"><use href="#i-help" /></svg>帮助</button>
+              <button class="side-link"><svg class="ic"><use href="#i-info" /></svg>关于</button>
+              <button class="side-link"><svg class="ic"><use href="#i-plug" /></svg>插件</button>
+              <button class="side-link plugin-page">
+                <svg class="ic" style="width: 15px; height: 15px"><use href="#i-plug" /></svg>
+                云效工作台<span class="side-plugin-badge">●</span>
+              </button>
+            </nav>
+          </aside>
+
+          <div class="demo-main">
+            <div class="phead">
+              <span class="ws-badge" style="background: #12a150; width: 26px; height: 26px; border-radius: 8px; font-size: 12px">再</span>
+              <div class="phead-main">
+                <div class="phead-title">
+                  <span class="phead-name">再鼎凯捷乐白求恩·沐光启航</span>
+                  <svg class="ic" style="width: 13px; height: 13px; color: var(--text-faint)"><use href="#i-git" /></svg>
+                </div>
+                <div class="phead-sub">D:\WORKBENCH\TEJINGCAI\北京白求恩\再鼎凯捷乐白求恩·沐光启航\KarXT-MGQH</div>
+              </div>
+              <div class="phead-actions">
+                <span class="count-chip">6 个会话</span>
+                <button class="ghost-ico" title="刷新"><svg class="ic"><use href="#i-refresh" /></svg></button>
+                <button class="btn-primary"><svg class="ic"><use href="#i-plus" /></svg>新建会话</button>
+              </div>
+            </div>
+
+            <div class="main-scroll">
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">今天</span></div>
+                <div class="cards">
+                  <div class="s-card">
+                    <div class="s-card-main">
+                      <div class="s-card-title">企微素材库SDK与封面图接口</div>
+                      <div class="s-card-meta"><span class="time-pill">10:24</span><span>6 条消息</span></div>
+                    </div>
+                    <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                  </div>
+                  <div class="s-card">
+                    <div class="s-card-main">
+                      <div class="s-card-title">项目结构与代码分析</div>
+                      <div class="s-card-meta"><span class="time-pill">09:02</span><span>3 条消息</span></div>
+                    </div>
+                    <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                  </div>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">昨天</span></div>
+                <div class="cards">
+                  <div class="s-card">
+                    <div class="s-card-main">
+                      <div class="s-card-title">按钮不显示情况排查</div>
+                      <div class="s-card-meta"><span class="time-pill">18:40</span><span>8 条消息</span></div>
+                    </div>
+                    <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                  </div>
+                  <div class="s-card">
+                    <div class="s-card-main">
+                      <div class="s-card-title">拉取最新代码</div>
+                      <div class="s-card-meta"><span class="time-pill">14:20</span><span>12 条消息</span></div>
+                    </div>
+                    <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                  </div>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">更早</span></div>
+                <div class="cards">
+                  <div class="s-card">
+                    <div class="s-card-main">
+                      <div class="s-card-title">封面图接口联调记录</div>
+                      <div class="s-card-meta"><span class="time-pill">3 天前</span><span>5 条消息</span></div>
+                    </div>
+                    <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                  </div>
+                  <div class="s-card">
+                    <div class="s-card-main">
+                      <div class="s-card-title">素材库权限梳理</div>
+                      <div class="s-card-meta"><span class="time-pill">5 天前</span><span>4 条消息</span></div>
+                    </div>
+                    <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════ 方案 C ═══════════════════════════ -->
+      <section class="scheme" id="scheme-c">
+        <div class="scheme-head">
+          <span class="scheme-no">C</span>
+          <div>
+            <h2>对话时间轴</h2>
+            <p class="lead">用一条竖线与节点把「按天分组」画出来，强调会话是连续发生的历史记录。</p>
+          </div>
+          <div class="scheme-meta">
+            <span>叙事感强</span>
+            <span>分组直观</span>
+            <span class="warn">竖线对密集列表略干扰</span>
+          </div>
+        </div>
+
+        <div class="demo s-c">
+          <aside class="demo-side">
+            <div class="side-top">
+              <svg class="ic" style="width: 15px; height: 15px"><use href="#i-folder" /></svg>
+              <span class="side-title">项目</span>
+              <span class="side-top-actions">
+                <button class="side-ico-btn" title="新建项目"><svg class="ic"><use href="#i-plus" /></svg></button>
+              </span>
+            </div>
+            <div class="side-search">
+              <svg class="ic"><use href="#i-search" /></svg>
+              <input value="" placeholder="搜索项目或会话" readonly />
+            </div>
+            <div class="side-scroll">
+              <div class="proj open">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #2b7fff">企</span>
+                <span class="proj-name">企微直达COE</span>
+                <span class="count">2</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess-tree">
+                <div class="sess">
+                  <span class="sess-title">按钮不显示情况排查</span>
+                  <span class="sess-time">5 小时前</span>
+                </div>
+                <div class="sess">
+                  <span class="sess-title">成员列表权限</span>
+                  <span class="sess-time">3 天前</span>
+                </div>
+              </div>
+
+              <div class="proj open active">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #12a150">再</span>
+                <span class="proj-name">再鼎凯捷乐白求恩·沐光启航</span>
+                <span class="count">6</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess-tree">
+                <div class="sess active">
+                  <span class="sess-title">企微素材库SDK与封面图接口</span>
+                  <span class="sess-time">今天</span>
+                </div>
+                <div class="sess">
+                  <span class="sess-title">项目结构与代码分析</span>
+                  <span class="sess-time">今天</span>
+                </div>
+                <div class="sess">
+                  <span class="sess-title">按钮不显示情况排查</span>
+                  <span class="sess-time">昨天</span>
+                </div>
+                <div class="sess">
+                  <span class="sess-title">拉取最新代码</span>
+                  <span class="sess-time">昨天</span>
+                </div>
+                <button class="view-all">查看全部（6）</button>
+              </div>
+
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #175cd3">北</span>
+                <span class="proj-name">北白科研项目管理</span>
+                <span class="count">1</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #0ba5a5">企</span>
+                <span class="proj-name">企服版</span>
+                <span class="count">0</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #4f46e5">L</span>
+                <span class="proj-name">lubanagent工作目录</span>
+                <span class="count">0</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj open">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #db2777">图</span>
+                <span class="proj-name">图片项目</span>
+                <span class="count">1</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess-tree">
+                <div class="sess">
+                  <span class="sess-title">联网查询</span>
+                  <span class="sess-time">前天</span>
+                </div>
+              </div>
+            </div>
+            <nav class="side-links">
+              <button class="side-link"><svg class="ic"><use href="#i-file" /></svg>知识库</button>
+              <button class="side-link"><svg class="ic"><use href="#i-gear" /></svg>设置</button>
+              <button class="side-link"><svg class="ic"><use href="#i-help" /></svg>帮助</button>
+              <button class="side-link"><svg class="ic"><use href="#i-info" /></svg>关于</button>
+              <button class="side-link"><svg class="ic"><use href="#i-plug" /></svg>插件</button>
+              <button class="side-link plugin-page">
+                <svg class="ic" style="width: 15px; height: 15px"><use href="#i-plug" /></svg>
+                云效工作台<span class="side-plugin-badge">●</span>
+              </button>
+            </nav>
+          </aside>
+
+          <div class="demo-main">
+            <div class="phead">
+              <span class="ws-badge" style="background: #12a150">再</span>
+              <div class="phead-main">
+                <div class="phead-title">
+                  <span class="phead-name">再鼎凯捷乐白求恩·沐光启航</span>
+                  <svg class="ic" style="width: 13px; height: 13px; color: var(--text-faint)"><use href="#i-git" /></svg>
+                </div>
+                <div class="phead-sub">D:\WORKBENCH\TEJINGCAI\北京白求恩\再鼎凯捷乐白求恩·沐光启航\KarXT-MGQH</div>
+              </div>
+              <div class="phead-actions">
+                <span class="count-chip">6 个会话</span>
+                <button class="ghost-ico" title="刷新"><svg class="ic"><use href="#i-refresh" /></svg></button>
+                <button class="btn-primary"><svg class="ic"><use href="#i-plus" /></svg>新建会话</button>
+              </div>
+            </div>
+
+            <div class="main-scroll">
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">今天</span><span class="session-meta-line">2 个会话</span></div>
+                <div class="s-row">
+                  <span class="sess-title">企微素材库SDK与封面图接口</span>
+                  <span class="session-meta-line"><span>10:24</span><span class="dot-sep"></span><span>6 条</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="s-row">
+                  <span class="sess-title">项目结构与代码分析</span>
+                  <span class="session-meta-line"><span>09:02</span><span class="dot-sep"></span><span>3 条</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">昨天</span><span class="session-meta-line">2 个会话</span></div>
+                <div class="s-row">
+                  <span class="sess-title">按钮不显示情况排查</span>
+                  <span class="session-meta-line"><span>18:40</span><span class="dot-sep"></span><span>8 条</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="s-row">
+                  <span class="sess-title">拉取最新代码</span>
+                  <span class="session-meta-line"><span>14:20</span><span class="dot-sep"></span><span>12 条</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">更早</span><span class="session-meta-line">2 个会话</span></div>
+                <div class="s-row">
+                  <span class="sess-title">封面图接口联调记录</span>
+                  <span class="session-meta-line"><span>3 天前</span><span class="dot-sep"></span><span>5 条</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+                <div class="s-row">
+                  <span class="sess-title">素材库权限梳理</span>
+                  <span class="session-meta-line"><span>5 天前</span><span class="dot-sep"></span><span>4 条</span></span>
+                  <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════ 方案 D ═══════════════════════════ -->
+      <section class="scheme" id="scheme-d">
+        <div class="scheme-head">
+          <span class="scheme-no">D</span>
+          <div>
+            <h2>紧凑双列</h2>
+            <p class="lead">左栏压到更小行高，右栏把会话排成两列卡片，宽屏下同屏信息量最大。</p>
+          </div>
+          <div class="scheme-meta">
+            <span>同屏最多</span>
+            <span>宽屏友好</span>
+            <span class="warn">长标题换行</span>
+          </div>
+        </div>
+
+        <div class="demo s-d">
+          <aside class="demo-side">
+            <div class="side-top">
+              <svg class="ic" style="width: 15px; height: 15px"><use href="#i-folder" /></svg>
+              <span class="side-title">项目</span>
+              <span class="side-top-actions">
+                <button class="side-ico-btn" title="新建项目"><svg class="ic"><use href="#i-plus" /></svg></button>
+              </span>
+            </div>
+            <div class="side-search">
+              <svg class="ic"><use href="#i-search" /></svg>
+              <input value="" placeholder="搜索项目或会话" readonly />
+            </div>
+            <div class="side-scroll">
+              <div class="proj open">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #2b7fff">企</span>
+                <span class="proj-name">企微直达COE</span>
+                <span class="count">2</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">按钮不显示情况排查</span>
+                <span class="sess-time">5 小时前</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">成员列表权限</span>
+                <span class="sess-time">3 天前</span>
+              </div>
+
+              <div class="proj open active">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #12a150">再</span>
+                <span class="proj-name">再鼎凯捷乐白求恩·沐光启航</span>
+                <span class="count">6</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess active">
+                <span class="sess-title">企微素材库SDK与封面图接口</span>
+                <span class="sess-time">今天</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">项目结构与代码分析</span>
+                <span class="sess-time">今天</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">按钮不显示情况排查</span>
+                <span class="sess-time">昨天</span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">拉取最新代码</span>
+                <span class="sess-time">昨天</span>
+              </div>
+              <button class="view-all">查看全部（6）</button>
+
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #175cd3">北</span>
+                <span class="proj-name">北白科研项目管理</span>
+                <span class="count">1</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #0ba5a5">企</span>
+                <span class="proj-name">企服版</span>
+                <span class="count">0</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #4f46e5">L</span>
+                <span class="proj-name">lubanagent工作目录</span>
+                <span class="count">0</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="proj open">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge" style="background: #db2777">图</span>
+                <span class="proj-name">图片项目</span>
+                <span class="count">1</span>
+                <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+              </div>
+              <div class="sess">
+                <span class="sess-title">联网查询</span>
+                <span class="sess-time">前天</span>
+              </div>
+              <div class="proj">
+                <span class="caret"><svg class="ic"><use href="#i-chevron" /></svg></span>
+                <span class="ws-badge muted"><svg class="ic" style="width: 11px; height: 11px"><use href="#i-message" /></svg></span>
+                <span class="proj-name">未归属会话</span>
+                <span class="count">3</span>
+              </div>
+            </div>
+            <nav class="side-links">
+              <button class="side-link"><svg class="ic"><use href="#i-file" /></svg>知识库</button>
+              <button class="side-link"><svg class="ic"><use href="#i-gear" /></svg>设置</button>
+              <button class="side-link"><svg class="ic"><use href="#i-help" /></svg>帮助</button>
+              <button class="side-link"><svg class="ic"><use href="#i-info" /></svg>关于</button>
+              <button class="side-link"><svg class="ic"><use href="#i-plug" /></svg>插件</button>
+              <button class="side-link plugin-page">
+                <svg class="ic" style="width: 15px; height: 15px"><use href="#i-plug" /></svg>
+                云效工作台<span class="side-plugin-badge">●</span>
+              </button>
+            </nav>
+          </aside>
+
+          <div class="demo-main">
+            <div class="phead">
+              <span class="ws-badge" style="background: #12a150">再</span>
+              <div class="phead-main">
+                <div class="phead-title">
+                  <span class="phead-name">再鼎凯捷乐白求恩·沐光启航</span>
+                  <svg class="ic" style="width: 13px; height: 13px; color: var(--text-faint)"><use href="#i-git" /></svg>
+                </div>
+                <div class="phead-sub">D:\WORKBENCH\TEJINGCAI\北京白求恩\再鼎凯捷乐白求恩·沐光启航\KarXT-MGQH</div>
+              </div>
+              <div class="phead-actions">
+                <span class="count-chip">6 个会话</span>
+                <button class="ghost-ico" title="刷新"><svg class="ic"><use href="#i-refresh" /></svg></button>
+                <button class="btn-primary"><svg class="ic"><use href="#i-plus" /></svg>新建会话</button>
+              </div>
+            </div>
+
+            <div class="main-scroll">
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">今天</span><span class="grp-count">2 个会话</span></div>
+                <div class="grid">
+                  <div class="s-card">
+                    <div class="s-card-title">企微素材库SDK与封面图接口</div>
+                    <div class="s-card-foot">
+                      <span>10:24</span><span class="dot-sep"></span><span>6 条消息</span>
+                      <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                    </div>
+                  </div>
+                  <div class="s-card">
+                    <div class="s-card-title">项目结构与代码分析</div>
+                    <div class="s-card-foot">
+                      <span>09:02</span><span class="dot-sep"></span><span>3 条消息</span>
+                      <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">昨天</span><span class="grp-count">2 个会话</span></div>
+                <div class="grid">
+                  <div class="s-card">
+                    <div class="s-card-title">按钮不显示情况排查</div>
+                    <div class="s-card-foot">
+                      <span>18:40</span><span class="dot-sep"></span><span>8 条消息</span>
+                      <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                    </div>
+                  </div>
+                  <div class="s-card">
+                    <div class="s-card-title">拉取最新代码</div>
+                    <div class="s-card-foot">
+                      <span>14:20</span><span class="dot-sep"></span><span>12 条消息</span>
+                      <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+              <div class="grp">
+                <div class="grp-head"><span class="grp-title">更早</span><span class="grp-count">2 个会话</span></div>
+                <div class="grid">
+                  <div class="s-card">
+                    <div class="s-card-title">封面图接口联调记录</div>
+                    <div class="s-card-foot">
+                      <span>3 天前</span><span class="dot-sep"></span><span>5 条消息</span>
+                      <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                    </div>
+                  </div>
+                  <div class="s-card">
+                    <div class="s-card-title">素材库权限梳理</div>
+                    <div class="s-card-foot">
+                      <span>5 天前</span><span class="dot-sep"></span><span>4 条消息</span>
+                      <span class="row-more"><svg class="ic"><use href="#i-more" /></svg></span>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const root = document.documentElement
+      const toggle = document.getElementById('themeToggle')
+      const label = document.getElementById('themeText')
+
+      toggle.addEventListener('click', () => {
+        const dark = root.dataset.theme !== 'dark'
+        root.dataset.theme = dark ? 'dark' : 'light'
+        label.textContent = dark ? '浅色预览' : '深色预览'
+      })
+    </script>
+  </body>
+</html>
