@@ -1,6 +1,6 @@
 import { localeTag, t } from '../i18n';
 
-/** 本机日期键，用于「今天 / 更早」分组。 */
+/** 本机日期键，用于「今天 / 昨天 / 更早」分组。 */
 export function localDayKey(value: string | null | undefined): string {
   if (!value) return '';
   const date = new Date(value);
