@@ -25,9 +25,6 @@ global using LuBan.AIAgent.Wiki;
 global using LuBan.DI;
 
 // Global using 引用 - 产品内部命名空间
-global using LubanAgent.Plugin.NewProject.Abstractions;
-global using LubanAgent.Plugin.NewProject.Configuration;
-global using LubanAgent.Plugin.NewProject.Services;
 global using LubanAgentCodex.Services;
 global using LubanAgentCore.Client;
 global using LubanAgentCore.Configuration;

@@ -72,7 +72,6 @@ public class AgentHomeUnitTest
             LubanAgentWebHost.Services.Init.ProjectInitStore.DefaultFilePath(),
             LubanAgentWebHost.Services.TaskDetail.TaskSessionStore.DefaultFilePath(),
             LubanAgentWebHost.Services.Prd.PrdReceiptStore.DefaultRoot,
-            LubanAgent.Plugin.NewProject.Services.NewProjectStateStore.DefaultStateDirectory,
             LubanAgentWebHost.Hosting.WebHostTls.DefaultCertificatePath,
         };
 
