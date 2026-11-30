@@ -56,6 +56,16 @@ const zhCN = {
   'settings.tab.notify': '通知',
   'settings.tab.users': '用户',
   'settings.tab.data': '数据与用量',
+  'settings.tab.deskPet': '桌宠',
+  'settings.deskPet.title': '桌宠',
+  'settings.deskPet.enable': '显示桌宠',
+  'settings.deskPet.species': '种类',
+  'settings.deskPet.cat': '猫',
+  'settings.deskPet.dog': '狗',
+  'settings.deskPet.size': '大小',
+  'settings.deskPet.sound': '音效',
+  'settings.deskPet.powerSave': '省电模式',
+  'settings.deskPet.hint': '桌面上的小宠物会跟随对话状态切换情绪；拖动可换位置，拖到屏幕边缘可让它躲起来。',
 
   // ── 知识库统计（lib/wiki.ts） ───────────────────────────────────────────
   'wiki.summary.scanned': '扫描 {count}',
@@ -719,6 +729,9 @@ const zhCN = {
   'chat.toolCalls': '工具调用',
   'chat.toolCount': '{count} 个',
   'chat.toolDuration': '工具调用耗时',
+  'chat.activityThinking': '思考 {count} 次',
+  'chat.activityTools': '工具 {count} 个',
+  'chat.activityDuration': '思考与工具累计耗时',
   'chat.statusRunning': '执行中',
   'chat.statusDone': '完成',
   'chat.statusFailed': '失败',
@@ -851,6 +864,12 @@ const zhCN = {
   'account.updatedPassword': '密码已更新，其他设备上的登录已失效',
   'account.language': '界面语言',
   'account.languageHint': '切换后立即生效，并在所有设备同步',
+  'account.dangerZone': '危险操作',
+  'account.deleteAccount': '注销账号',
+  'account.deleteAccountHint':
+    '注销后立即退出登录，且无法再用该账号登录；已保存的 Git 凭据一并删除，工作区与本地文件保留在磁盘上。',
+  'account.deleteAccountConfirm': '确定注销当前账号？此操作不可撤销，已保存的 Git 凭据会一并删除。',
+  'account.deleteAccountPasswordHint': '请输入当前密码以确认是本人操作',
 
   // ── 通用动作补充 ────────────────────────────────────────────────────────
   'common.gotIt': '知道了',

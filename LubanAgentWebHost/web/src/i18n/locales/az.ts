@@ -56,6 +56,16 @@ const az = {
   'settings.tab.notify': 'Bildiriş',
   'settings.tab.users': 'İstifadəçilər',
   'settings.tab.data': 'Məlumat və istifadə',
+  'settings.tab.deskPet': 'Masəüstü pet',
+  'settings.deskPet.title': 'Masəüstü pet',
+  'settings.deskPet.enable': 'Masəüstü peti göstər',
+  'settings.deskPet.species': 'Növ',
+  'settings.deskPet.cat': 'Pişik',
+  'settings.deskPet.dog': 'İt',
+  'settings.deskPet.size': 'Ölçü',
+  'settings.deskPet.sound': 'Səs',
+  'settings.deskPet.powerSave': 'Enerji qənaəti',
+  'settings.deskPet.hint': 'Pet söhbət vəziyyətinə reaksiya verir; yerini dəyişmək üçün sürüşdürün, kənara sürüşdürsəniz gizlənir.',
 
   // ── Bilik bazası statistikası (lib/wiki.ts) ──────────────────────────────
   'wiki.summary.scanned': 'Skan edildi: {count}',
@@ -768,6 +778,9 @@ const az = {
   'chat.toolCalls': 'Alət çağırışları',
   'chat.toolCount': '{count} ədəd',
   'chat.toolDuration': 'Alət çağırışının müddəti',
+  'chat.activityThinking': '{count} düşüncə',
+  'chat.activityTools': '{count} alət',
+  'chat.activityDuration': 'Düşüncə və alət çağırışlarının ümumi müddəti',
   'chat.statusRunning': 'İcra olunur',
   'chat.statusDone': 'Tamamlandı',
   'chat.statusFailed': 'Uğursuz',
@@ -903,6 +916,13 @@ const az = {
   'account.updatedPassword': 'Parol yeniləndi, digər cihazlardakı girişlər etibarsız oldu',
   'account.language': 'İnterfeys dili',
   'account.languageHint': 'Dəyişdikdən sonra dərhal qüvvəyə minir və bütün cihazlarda sinxronlaşır',
+  'account.dangerZone': 'Təhlükəli zona',
+  'account.deleteAccount': 'Hesabı sil',
+  'account.deleteAccountHint':
+    'Hesab dərhal bağlanacaq və bu hesabla artıq daxil ola bilməyəcəksiniz. Yadda saxlanmış Git etimad məlumatları silinəcək; iş sahələri və yerli fayllar diskdə qalacaq.',
+  'account.deleteAccountConfirm':
+    'Bu hesab silinsin? Bu əməliyyat geri qaytarıla bilməz və yadda saxlanmış Git etimad məlumatları da silinəcək.',
+  'account.deleteAccountPasswordHint': 'Bunun sizin olduğunuzu təsdiqləmək üçün cari parolu daxil edin',
 
   // ── Ümumi əməliyyatlar əlavəsi ───────────────────────────────────────────
   'common.gotIt': 'Anladım',

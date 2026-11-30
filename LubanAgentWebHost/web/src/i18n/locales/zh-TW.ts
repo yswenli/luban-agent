@@ -50,6 +50,16 @@ const zhTW = {
   'settings.tab.notify': '通知',
   'settings.tab.users': '使用者',
   'settings.tab.data': '資料與用量',
+  'settings.tab.deskPet': '桌寵',
+  'settings.deskPet.title': '桌寵',
+  'settings.deskPet.enable': '顯示桌寵',
+  'settings.deskPet.species': '種類',
+  'settings.deskPet.cat': '貓',
+  'settings.deskPet.dog': '狗',
+  'settings.deskPet.size': '大小',
+  'settings.deskPet.sound': '音效',
+  'settings.deskPet.powerSave': '省電模式',
+  'settings.deskPet.hint': '桌面上的小寵物會跟隨對話狀態切換情緒；拖曳可換位置，拖到螢幕邊緣可讓牠躲起來。',
 
   // ── 知識庫統計（lib/wiki.ts） ───────────────────────────────────────────
   'wiki.summary.scanned': '掃描 {count}',
@@ -712,6 +722,9 @@ const zhTW = {
   'chat.toolCalls': '工具呼叫',
   'chat.toolCount': '{count} 個',
   'chat.toolDuration': '工具呼叫耗時',
+  'chat.activityThinking': '思考 {count} 次',
+  'chat.activityTools': '工具 {count} 個',
+  'chat.activityDuration': '思考與工具累計耗時',
   'chat.statusRunning': '執行中',
   'chat.statusDone': '完成',
   'chat.statusFailed': '失敗',
@@ -844,6 +857,12 @@ const zhTW = {
   'account.updatedPassword': '密碼已更新，其他裝置上的登入已失效',
   'account.language': '介面語言',
   'account.languageHint': '切換後立即生效，並在所有裝置同步',
+  'account.dangerZone': '危險操作',
+  'account.deleteAccount': '註銷帳號',
+  'account.deleteAccountHint':
+    '註銷後立即登出，且無法再用該帳號登入；已儲存的 Git 憑證一併刪除，工作區與本機檔案保留在磁碟上。',
+  'account.deleteAccountConfirm': '確定註銷目前帳號？此操作無法復原，已儲存的 Git 憑證會一併刪除。',
+  'account.deleteAccountPasswordHint': '請輸入目前密碼以確認是本人操作',
 
   // ── 通用動作補充 ────────────────────────────────────────────────────────
   'common.gotIt': '知道了',

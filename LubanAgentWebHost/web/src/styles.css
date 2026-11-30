@@ -1849,7 +1849,8 @@ button.attachment-chip:focus-visible {
   text-decoration: underline;
 }
 
-/* 思考过程 / 工具调用：默认不画容器，悬停时才显出虚线边框与底色 */
+/* 活动汇总 / 思考过程 / 工具调用：默认不画容器，悬停时才显出虚线边框与底色 */
+.activity,
 .thinking,
 .tool-group {
   border: 1px dashed transparent;
@@ -1859,6 +1860,7 @@ button.attachment-chip:focus-visible {
   transition: border-color 0.15s ease, background-color 0.15s ease;
 }
 
+.activity:hover,
 .thinking:hover,
 .tool-group:hover {
   border-color: var(--border-strong);
@@ -1866,6 +1868,7 @@ button.attachment-chip:focus-visible {
 }
 
 /* 折叠标题：整行 button，点击或回车切换 */
+.activity > .fold-head,
 .thinking > .fold-head,
 .tool-group > .fold-head {
   display: flex;
@@ -1893,29 +1896,12 @@ button.attachment-chip:focus-visible {
   font-size: 12px;
 }
 
-/* 展开/收起：grid 行高 0fr → 1fr 可过渡（details 的原生开合做不了高度动画） */
-.group-collapse {
-  display: grid;
-  grid-template-rows: 0fr;
-  transition: grid-template-rows 0.22s ease;
-}
-
-.thinking.open > .group-collapse,
-.tool-group.open > .group-collapse {
-  grid-template-rows: 1fr;
-}
-
-.group-collapse > .group-collapse-inner {
-  min-height: 0;
-  overflow: hidden;
-  /* 收起后隐藏，但放到过渡结束点再隐藏，高度动画才播得完 */
-  visibility: hidden;
-  transition: visibility 0.22s;
-}
-
-.thinking.open > .group-collapse > .group-collapse-inner,
-.tool-group.open > .group-collapse > .group-collapse-inner {
-  visibility: visible;
+/* 展开即渲染、收起即卸载：不做高度过渡，避免长会话常驻上百个折叠块 */
+.activity-body {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 2px 10px 10px;
 }
 
 .thinking-body {
@@ -1929,6 +1915,7 @@ button.attachment-chip:focus-visible {
 }
 
 /* 运行中：标题右侧脉动点（与状态文字无关） */
+.activity.is-live > .fold-head::after,
 .thinking.is-live > .fold-head::after,
 .tool-group.is-live > .fold-head::after {
   content: '';

@@ -50,6 +50,16 @@ const th = {
   'settings.tab.notify': 'การแจ้งเตือน',
   'settings.tab.users': 'ผู้ใช้',
   'settings.tab.data': 'ข้อมูลและการใช้งาน',
+  'settings.tab.deskPet': 'สัตว์เลี้ยง',
+  'settings.deskPet.title': 'สัตว์เลี้ยง',
+  'settings.deskPet.enable': 'แสดงสัตว์เลี้ยง',
+  'settings.deskPet.species': 'ชนิด',
+  'settings.deskPet.cat': 'แมว',
+  'settings.deskPet.dog': 'หมา',
+  'settings.deskPet.size': 'ขนาด',
+  'settings.deskPet.sound': 'เสียง',
+  'settings.deskPet.powerSave': 'โหมดประหยัดพลังงาน',
+  'settings.deskPet.hint': 'สัตว์เลี้ยงตอบสนองต่อสถานะการสนทนา ลากเพื่อย้ายหรือลากไปที่ขอบหน้าจอเพื่อให้ซ่อน',
 
   // ── สถิติคลังความรู้ (lib/wiki.ts) ──────────────────────────────
   'wiki.summary.scanned': 'สแกน {count}',
@@ -693,6 +703,9 @@ const th = {
   'chat.toolCalls': 'การเรียกเครื่องมือ',
   'chat.toolCount': '{count} รายการ',
   'chat.toolDuration': 'เวลาที่ใช้เรียกเครื่องมือ',
+  'chat.activityThinking': 'คิด {count} ครั้ง',
+  'chat.activityTools': 'เครื่องมือ {count} รายการ',
+  'chat.activityDuration': 'เวลารวมของการคิดและการเรียกเครื่องมือ',
   'chat.statusRunning': 'กำลังทำงาน',
   'chat.statusDone': 'เสร็จสิ้น',
   'chat.statusFailed': 'ล้มเหลว',
@@ -825,6 +838,13 @@ const th = {
   'account.updatedPassword': 'อัปเดตรหัสผ่านแล้ว การเข้าสู่ระบบบนอุปกรณ์อื่นหมดอายุ',
   'account.language': 'ภาษาของอินเทอร์เฟซ',
   'account.languageHint': 'มีผลทันทีหลังสลับ และซิงก์ทุกอุปกรณ์',
+  'account.dangerZone': 'โซนอันตราย',
+  'account.deleteAccount': 'ลบบัญชี',
+  'account.deleteAccountHint':
+    'ระบบจะออกจากระบบทันทีและจะเข้าสู่ระบบด้วยบัญชีนี้ไม่ได้อีก ข้อมูลรับรอง Git ที่บันทึกไว้จะถูกลบด้วย ส่วนพื้นที่ทำงานและไฟล์ในเครื่องยังคงอยู่บนดิสก์',
+  'account.deleteAccountConfirm':
+    'ลบบัญชีนี้หรือไม่? การดำเนินการนี้ย้อนกลับไม่ได้ และข้อมูลรับรอง Git ที่บันทึกไว้จะถูกลบด้วย',
+  'account.deleteAccountPasswordHint': 'กรอกรหัสผ่านปัจจุบันเพื่อยืนยันว่าเป็นคุณ',
 
   // ── การกระทำทั่วไปเพิ่มเติม ──────────────────────────────
   'common.gotIt': 'เข้าใจแล้ว',

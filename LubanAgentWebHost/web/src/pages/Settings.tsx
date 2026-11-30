@@ -7,6 +7,7 @@ import { bootstrap, projectWorkspaces } from '../stores/app';
 import { currentUser } from '../stores/auth';
 import { AccountTab } from './settings/AccountTab';
 import { DataTab } from './settings/DataTab';
+import { DeskPetTab } from './settings/DeskPetTab';
 import { GitCredentialsTab } from './settings/GitCredentialsTab';
 import { InviteTab } from './settings/InviteTab';
 import { McpTab } from './settings/McpTab';
@@ -33,10 +34,11 @@ interface TabDef {
 }
 
 // 导航顺序即用户使用频率顺序：账号在最前（登录后第一件事通常是认人/改密），
-// 管理员紧接着看邀请码，供应商与模型随后，文件型配置（技能/规则/MCP）再后，
-// 用户治理与数据清理收尾。
+// 用户治理紧随其后（管理员新增/重置账号都从这里进），Git 凭据与邀请码随后，
+// 供应商与模型再后，文件型配置（技能/规则/MCP）继续，通知与桌宠居中，数据清理收尾。
 const tabs: TabDef[] = [
   { id: 'account', labelKey: 'settings.tab.account', icon: 'user', scoped: false },
+  { id: 'users', labelKey: 'settings.tab.users', icon: 'shield', scoped: false, adminOnly: true },
   { id: 'git-credentials', labelKey: 'settings.tab.gitCredentials', icon: 'git', scoped: false },
   { id: 'invites', labelKey: 'settings.tab.invites', icon: 'key', scoped: false, adminOnly: true },
   { id: 'roots', labelKey: 'settings.tab.roots', icon: 'folder', scoped: false, adminOnly: true },
@@ -47,7 +49,7 @@ const tabs: TabDef[] = [
   { id: 'mcp', labelKey: 'settings.tab.mcp', icon: 'terminal', scoped: true },
   { id: 'workspace', labelKey: 'settings.tab.workspace', icon: 'file', scoped: false, requiresWorkspace: true },
   { id: 'notify', labelKey: 'settings.tab.notify', icon: 'bell', scoped: false },
-  { id: 'users', labelKey: 'settings.tab.users', icon: 'shield', scoped: false, adminOnly: true },
+  { id: 'desk-pet', labelKey: 'settings.tab.deskPet', icon: 'pet', scoped: false },
   { id: 'data', labelKey: 'settings.tab.data', icon: 'grid', scoped: false },
 ];
 
@@ -234,6 +236,9 @@ export function SettingsOverlay(props: { tab: string; onClose: () => void }) {
                 </Match>
                 <Match when={activeTab().id === 'notify'}>
                   <NotifyTab />
+                </Match>
+                <Match when={activeTab().id === 'desk-pet'}>
+                  <DeskPetTab />
                 </Match>
                 <Match when={activeTab().id === 'account'}>
                   <AccountTab />

@@ -50,6 +50,16 @@ const ko = {
   'settings.tab.notify': '알림',
   'settings.tab.users': '사용자',
   'settings.tab.data': '데이터 및 사용량',
+  'settings.tab.deskPet': '데스크 펫',
+  'settings.deskPet.title': '데스크 펫',
+  'settings.deskPet.enable': '데스크 펫 표시',
+  'settings.deskPet.species': '종류',
+  'settings.deskPet.cat': '고양이',
+  'settings.deskPet.dog': '강아지',
+  'settings.deskPet.size': '크기',
+  'settings.deskPet.sound': '소리',
+  'settings.deskPet.powerSave': '절전 모드',
+  'settings.deskPet.hint': '펫은 대화 상태에 반응합니다. 드래그로 이동하고, 화면 가장자리로 드래그하면 숨습니다.',
 
   // ── 지식 베이스 통계(lib/wiki.ts) ───────────────────────────────────────
   'wiki.summary.scanned': '검사 {count}',
@@ -705,6 +715,9 @@ const ko = {
   'chat.toolCalls': '도구 호출',
   'chat.toolCount': '{count}개',
   'chat.toolDuration': '도구 호출 소요 시간',
+  'chat.activityThinking': '사고 {count}회',
+  'chat.activityTools': '도구 {count}개',
+  'chat.activityDuration': '사고와 도구 호출 누적 시간',
   'chat.statusRunning': '실행 중',
   'chat.statusDone': '완료',
   'chat.statusFailed': '실패',
@@ -835,6 +848,13 @@ const ko = {
   'account.updatedPassword': '비밀번호를 업데이트했습니다. 다른 기기의 로그인이 무효화되었습니다',
   'account.language': '인터페이스 언어',
   'account.languageHint': '전환 즉시 적용되며 모든 기기에 동기화됩니다',
+  'account.dangerZone': '위험 구역',
+  'account.deleteAccount': '계정 삭제',
+  'account.deleteAccountHint':
+    '삭제하면 즉시 로그아웃되며 이 계정으로 다시 로그인할 수 없습니다. 저장된 Git 자격 증명도 함께 삭제되지만 작업 공간과 로컬 파일은 디스크에 남습니다.',
+  'account.deleteAccountConfirm':
+    '이 계정을 삭제할까요? 이 작업은 되돌릴 수 없으며 저장된 Git 자격 증명도 함께 삭제됩니다.',
+  'account.deleteAccountPasswordHint': '본인 확인을 위해 현재 비밀번호를 입력하세요',
 
   // ── 공통 동작 보충 ──────────────────────────────────────────────────────
   'common.gotIt': '확인',

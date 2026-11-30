@@ -50,6 +50,16 @@ const tr = {
   'settings.tab.notify': 'Bildirimler',
   'settings.tab.users': 'Kullanıcılar',
   'settings.tab.data': 'Veri ve kullanım',
+  'settings.tab.deskPet': 'Masaüstü evcil',
+  'settings.deskPet.title': 'Masaüstü evcil',
+  'settings.deskPet.enable': 'Masaüstü evcili göster',
+  'settings.deskPet.species': 'Tür',
+  'settings.deskPet.cat': 'Kedi',
+  'settings.deskPet.dog': 'Köpek',
+  'settings.deskPet.size': 'Boyut',
+  'settings.deskPet.sound': 'Ses',
+  'settings.deskPet.powerSave': 'Güç tasarrufu',
+  'settings.deskPet.hint': 'Evcil, sohbet durumuna tepki verir; taşımak için sürükleyin, gizlenmesi için ekran kenarına sürükleyin.',
 
   // ── Bilgi tabanı istatistikleri (lib/wiki.ts) ───────────────────────────
   'wiki.summary.scanned': 'Taranan {count}',
@@ -713,6 +723,9 @@ const tr = {
   'chat.toolCalls': 'Araç çağrıları',
   'chat.toolCount': '{count} adet',
   'chat.toolDuration': 'Araç çağrısı süresi',
+  'chat.activityThinking': '{count} düşünce',
+  'chat.activityTools': '{count} araç',
+  'chat.activityDuration': 'Düşünce ve araç çağrılarının toplam süresi',
   'chat.statusRunning': 'Çalışıyor',
   'chat.statusDone': 'Tamamlandı',
   'chat.statusFailed': 'Başarısız',
@@ -845,6 +858,13 @@ const tr = {
   'account.updatedPassword': 'Parola güncellendi; diğer cihazlardaki oturumlar geçersiz oldu',
   'account.language': 'Arayüz dili',
   'account.languageHint': 'Değişiklik hemen geçerli olur ve tüm cihazlarda senkronize edilir',
+  'account.dangerZone': 'Tehlikeli bölge',
+  'account.deleteAccount': 'Hesabı sil',
+  'account.deleteAccountHint':
+    'Hemen oturumunuz kapanır ve bu hesapla bir daha giriş yapamazsınız. Kayıtlı Git kimlik bilgileri silinir; çalışma alanları ve yerel dosyalar diskte kalır.',
+  'account.deleteAccountConfirm':
+    'Bu hesap silinsin mi? Bu işlem geri alınamaz ve kayıtlı Git kimlik bilgileri de silinir.',
+  'account.deleteAccountPasswordHint': 'Bunun siz olduğunuzu doğrulamak için mevcut parolayı girin',
 
   // ── Genel eylemler (ek) ─────────────────────────────────────────────────
   'common.gotIt': 'Anladım',

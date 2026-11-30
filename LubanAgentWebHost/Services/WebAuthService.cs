@@ -449,6 +449,34 @@ public static class WebAuthService
         },
         ensureUser: false);
 
+    /// <summary>
+    /// 注销本人账号：校验当前密码后软删除，并清掉登录 Cookie。
+    /// </summary>
+    /// <param name="payload">包装后的 <see cref="DeleteAccountRequest"/> JSON。</param>
+    /// <returns>成功壳。</returns>
+    public static Task<ActionResult> DeleteAccountAsync(string payload) => WebApi.RunGuardedAsync(
+        async () =>
+        {
+            if (!WebApi.TryReadPayload<DeleteAccountRequest>(payload, out var request))
+            {
+                return WebApi.FailJson(400, "请求体不合法");
+            }
+
+            try
+            {
+                await WebApi.Runtime.Auth
+                    .DeleteOwnAccountAsync(WebApi.UserId, request!.Password)
+                    .ConfigureAwait(false);
+                WebApi.Response.Headers["Set-Cookie"] = WebHostAccess.BuildClearAuthCookie(IsSecureRequest());
+                return WebApi.OkJson(new { deleted = true });
+            }
+            catch (AuthException ex)
+            {
+                return WebApi.FailJson(ex.Code, ex.Message);
+            }
+        },
+        ensureUser: false);
+
     /// <summary>把登录令牌写进 HttpOnly Cookie。</summary>
     /// <param name="token">JWT。</param>
     private static void SetAuthCookie(string token)

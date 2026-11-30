@@ -56,6 +56,16 @@ const ru = {
   'settings.tab.notify': 'Уведомления',
   'settings.tab.users': 'Пользователи',
   'settings.tab.data': 'Данные и расход',
+  'settings.tab.deskPet': 'Питомец',
+  'settings.deskPet.title': 'Питомец',
+  'settings.deskPet.enable': 'Показывать питомца',
+  'settings.deskPet.species': 'Вид',
+  'settings.deskPet.cat': 'Кошка',
+  'settings.deskPet.dog': 'Собака',
+  'settings.deskPet.size': 'Размер',
+  'settings.deskPet.sound': 'Звук',
+  'settings.deskPet.powerSave': 'Энергосбережение',
+  'settings.deskPet.hint': 'Питомец реагирует на состояние диалога; перетащите, чтобы переместить, или к краю экрана, чтобы он спрятался.',
 
   // ── Статистика базы знаний (lib/wiki.ts) ────────────────────────────────
   'wiki.summary.scanned': 'Просканировано {count}',
@@ -772,6 +782,9 @@ const ru = {
   'chat.toolCalls': 'Вызовы инструментов',
   'chat.toolCount': '{count} шт.',
   'chat.toolDuration': 'Время вызова инструмента',
+  'chat.activityThinking': 'Рассуждений: {count}',
+  'chat.activityTools': 'Инструментов: {count}',
+  'chat.activityDuration': 'Суммарное время рассуждений и вызовов инструментов',
   'chat.statusRunning': 'Выполняется',
   'chat.statusDone': 'Готово',
   'chat.statusFailed': 'Ошибка',
@@ -908,6 +921,13 @@ const ru = {
   'account.updatedPassword': 'Пароль обновлён, вход с других устройств стал недействительным',
   'account.language': 'Язык интерфейса',
   'account.languageHint': 'Применяется сразу и синхронизируется на всех устройствах',
+  'account.dangerZone': 'Опасная зона',
+  'account.deleteAccount': 'Удалить аккаунт',
+  'account.deleteAccountHint':
+    'Вы сразу выйдете из системы и больше не сможете войти под этим аккаунтом. Сохранённые учётные данные Git будут удалены; рабочие области и локальные файлы останутся на диске.',
+  'account.deleteAccountConfirm':
+    'Удалить этот аккаунт? Действие необратимо, сохранённые учётные данные Git также будут удалены.',
+  'account.deleteAccountPasswordHint': 'Введите текущий пароль, чтобы подтвердить, что это вы',
 // ── Общие действия (дополнение) ─────────────────────────────────────────
   'common.gotIt': 'Понятно',
   'common.more': 'Ещё',

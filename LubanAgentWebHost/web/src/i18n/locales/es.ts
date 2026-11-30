@@ -56,6 +56,16 @@ const es = {
   'settings.tab.notify': 'Notificaciones',
   'settings.tab.users': 'Usuarios',
   'settings.tab.data': 'Datos y uso',
+  'settings.tab.deskPet': 'Mascota',
+  'settings.deskPet.title': 'Mascota',
+  'settings.deskPet.enable': 'Mostrar mascota',
+  'settings.deskPet.species': 'Especie',
+  'settings.deskPet.cat': 'Gato',
+  'settings.deskPet.dog': 'Perro',
+  'settings.deskPet.size': 'Tamaño',
+  'settings.deskPet.sound': 'Sonido',
+  'settings.deskPet.powerSave': 'Ahorro de energía',
+  'settings.deskPet.hint': 'La mascota reacciona al estado de la conversación; arrástrala para moverla o hasta un borde para que se esconda.',
 
   // ── Estadísticas de la base de conocimiento (lib/wiki.ts) ───────────────
   'wiki.summary.scanned': 'Analizados {count}',
@@ -789,6 +799,9 @@ const es = {
   'chat.toolCalls': 'Llamadas a herramientas',
   'chat.toolCount': '{count}',
   'chat.toolDuration': 'Duración de las llamadas a herramientas',
+  'chat.activityThinking': '{count} razonamientos',
+  'chat.activityTools': '{count} herramientas',
+  'chat.activityDuration': 'Tiempo total de razonamiento y herramientas',
   'chat.statusRunning': 'En ejecución',
   'chat.statusDone': 'Completado',
   'chat.statusFailed': 'Error',
@@ -927,6 +940,13 @@ const es = {
     'Contraseña actualizada; las sesiones de otros dispositivos han caducado',
   'account.language': 'Idioma de la interfaz',
   'account.languageHint': 'El cambio se aplica al instante y se sincroniza en todos los dispositivos',
+  'account.dangerZone': 'Zona de peligro',
+  'account.deleteAccount': 'Eliminar cuenta',
+  'account.deleteAccountHint':
+    'La sesión se cerrará de inmediato y no podrás volver a iniciar sesión con esta cuenta. Las credenciales de Git guardadas se eliminan; los espacios de trabajo y los archivos locales permanecen en el disco.',
+  'account.deleteAccountConfirm':
+    '¿Eliminar esta cuenta? Esta acción no se puede deshacer y también se eliminarán las credenciales de Git guardadas.',
+  'account.deleteAccountPasswordHint': 'Introduce tu contraseña actual para confirmar que eres tú',
 
   // ── Acciones comunes adicionales ────────────────────────────────────────
   'common.gotIt': 'Entendido',

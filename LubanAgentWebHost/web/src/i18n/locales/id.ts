@@ -50,6 +50,16 @@ const id = {
   'settings.tab.notify': 'Notifikasi',
   'settings.tab.users': 'Pengguna',
   'settings.tab.data': 'Data dan penggunaan',
+  'settings.tab.deskPet': 'Hewan peliharaan',
+  'settings.deskPet.title': 'Hewan peliharaan',
+  'settings.deskPet.enable': 'Tampilkan hewan peliharaan',
+  'settings.deskPet.species': 'Spesies',
+  'settings.deskPet.cat': 'Kucing',
+  'settings.deskPet.dog': 'Anjing',
+  'settings.deskPet.size': 'Ukuran',
+  'settings.deskPet.sound': 'Suara',
+  'settings.deskPet.powerSave': 'Hemat daya',
+  'settings.deskPet.hint': 'Hewan peliharaan bereaksi terhadap status percakapan; seret untuk memindahkan, atau seret ke tepi layar agar bersembunyi.',
 
   // ── Statistik basis pengetahuan (lib/wiki.ts) ──────────────────────────
   'wiki.summary.scanned': 'Dipindai {count}',
@@ -714,6 +724,9 @@ const id = {
   'chat.toolCalls': 'Panggilan alat',
   'chat.toolCount': '{count}',
   'chat.toolDuration': 'Durasi panggilan alat',
+  'chat.activityThinking': '{count} pemikiran',
+  'chat.activityTools': '{count} alat',
+  'chat.activityDuration': 'Total waktu pemikiran dan pemanggilan alat',
   'chat.statusRunning': 'Berjalan',
   'chat.statusDone': 'Selesai',
   'chat.statusFailed': 'Gagal',
@@ -846,6 +859,13 @@ const id = {
   'account.updatedPassword': 'Kata sandi diperbarui; login di perangkat lain tidak berlaku',
   'account.language': 'Bahasa antarmuka',
   'account.languageHint': 'Berlaku langsung setelah diganti dan disinkronkan di semua perangkat',
+  'account.dangerZone': 'Zona berbahaya',
+  'account.deleteAccount': 'Hapus akun',
+  'account.deleteAccountHint':
+    'Anda akan langsung keluar dan tidak dapat masuk lagi dengan akun ini. Kredensial Git yang tersimpan ikut dihapus; ruang kerja dan berkas lokal tetap ada di disk.',
+  'account.deleteAccountConfirm':
+    'Hapus akun ini? Tindakan ini tidak dapat dibatalkan, dan kredensial Git yang tersimpan juga akan dihapus.',
+  'account.deleteAccountPasswordHint': 'Masukkan kata sandi saat ini untuk memastikan ini Anda',
 
   // ── Tambahan aksi umum ─────────────────────────────────────────────────
   'common.gotIt': 'Mengerti',

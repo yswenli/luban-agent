@@ -50,6 +50,16 @@ const it = {
   'settings.tab.notify': 'Notifiche',
   'settings.tab.users': 'Utenti',
   'settings.tab.data': 'Dati e utilizzo',
+  'settings.tab.deskPet': 'Mascotte',
+  'settings.deskPet.title': 'Mascotte',
+  'settings.deskPet.enable': 'Mostra mascotte',
+  'settings.deskPet.species': 'Specie',
+  'settings.deskPet.cat': 'Gatto',
+  'settings.deskPet.dog': 'Cane',
+  'settings.deskPet.size': 'Dimensione',
+  'settings.deskPet.sound': 'Audio',
+  'settings.deskPet.powerSave': 'Risparmio energetico',
+  'settings.deskPet.hint': 'La mascotte reagisce allo stato della conversazione; trascinala per spostarla o verso il bordo per nasconderla.',
 
   // ── Statistiche base di conoscenza (lib/wiki.ts) ────────────────────────
   'wiki.summary.scanned': 'Scansionati {count}',
@@ -714,6 +724,9 @@ const it = {
   'chat.toolCalls': 'Chiamate agli strumenti',
   'chat.toolCount': '{count}',
   'chat.toolDuration': 'Durata delle chiamate agli strumenti',
+  'chat.activityThinking': '{count} ragionamenti',
+  'chat.activityTools': '{count} strumenti',
+  'chat.activityDuration': 'Tempo totale di ragionamento e strumenti',
   'chat.statusRunning': 'In esecuzione',
   'chat.statusDone': 'Completato',
   'chat.statusFailed': 'Non riuscito',
@@ -846,6 +859,13 @@ const it = {
   'account.updatedPassword': 'Password aggiornata: gli accessi sugli altri dispositivi sono stati invalidati',
   'account.language': 'Lingua dell\'interfaccia',
   'account.languageHint': 'Ha effetto immediato ed è sincronizzata su tutti i dispositivi',
+  'account.dangerZone': 'Zona pericolosa',
+  'account.deleteAccount': 'Elimina account',
+  'account.deleteAccountHint':
+    'Verrai disconnesso subito e non potrai più accedere con questo account. Le credenziali Git salvate vengono eliminate; le aree di lavoro e i file locali restano sul disco.',
+  'account.deleteAccountConfirm':
+    'Eliminare questo account? L\'operazione non può essere annullata e anche le credenziali Git salvate verranno eliminate.',
+  'account.deleteAccountPasswordHint': 'Inserisci la password attuale per confermare che sei tu',
 
   // ── Azioni comuni aggiuntive ────────────────────────────────────────────
   'common.gotIt': 'Ho capito',

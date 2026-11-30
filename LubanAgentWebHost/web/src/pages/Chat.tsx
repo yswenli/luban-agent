@@ -51,6 +51,7 @@ import {
   loadCommands,
   permissionModeKey,
   permissionModeLabel,
+  setPermissionModeKey,
   loadSessionGeneration,
   refreshProviderModels,
   refreshSessions,
@@ -111,6 +112,7 @@ export function ChatPage(props: { sessionId: string }) {
   const [input, setInput] = createSignal('');
   const [plusMenu, setPlusMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [effortMenu, setEffortMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [permissionMenu, setPermissionMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [modelMenu, setModelMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [modelsLoading, setModelsLoading] = createSignal(false);
@@ -234,6 +236,8 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** 当前思考档位（枚举名）；空串即跟随模型。 */
   const currentEffort = () => generation()?.reasoningEffort ?? '';
+  /** 权限模式选项：首屏数据下发，服务端按枚举顺序给出。 */
+  const permissionModes = () => bootstrap()?.permissionModes ?? [];
   /** 思考档位选项：会话模型档案优先，未拉到时退回首屏数据。 */
   const effortOptions = () => generation()?.reasoningEfforts ?? bootstrap()?.reasoningEfforts ?? [];
 
@@ -1244,12 +1248,16 @@ export function ChatPage(props: { sessionId: string }) {
                 class="pill-btn value"
                 title={t('chat.switchPermission')}
                 disabled={optimizing() || unassigned()}
-                onClick={() => {
-                  cyclePermissionMode();
+                onClick={(event) => {
+                  const rect = event.currentTarget.getBoundingClientRect();
+                  setPermissionMenu(
+                    menuAt(rect, { width: 230, height: 12 + permissionModes().length * 34, gap: 6, align: 'start' }),
+                  );
                 }}
               >
                 <Icon name="shield" size={14} />
                 {permissionModeLabel()}
+                <Icon name="chevron-down" size={13} />
               </button>
 
               <Show when={effortOptions().length > 1}>
@@ -1477,6 +1485,31 @@ export function ChatPage(props: { sessionId: string }) {
                   {effortLabel(option)}
                   <div class="spacer" />
                   <Show when={currentEffort() === option}>
+                    <Icon name="check" size={15} />
+                  </Show>
+                </button>
+              )}
+            </For>
+          </PopMenu>
+        )}
+      </Show>
+
+      <Show when={permissionMenu()}>
+        {(menu) => (
+          <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '230px' }} onClose={() => setPermissionMenu(null)}>
+            <For each={permissionModes()}>
+              {(mode) => (
+                <button
+                  class="menu-item"
+                  classList={{ active: permissionModeKey() === mode.key }}
+                  onClick={() => {
+                    setPermissionMenu(null);
+                    setPermissionModeKey(mode.key);
+                  }}
+                >
+                  {mode.displayName}
+                  <div class="spacer" />
+                  <Show when={permissionModeKey() === mode.key}>
                     <Icon name="check" size={15} />
                   </Show>
                 </button>
@@ -1725,6 +1758,18 @@ interface AssistantGroup {
   durationMs?: number;
 }
 
+/**
+ * 助手气泡的顶层段落：正文按原顺序照常显示，一段连续的思考与工具调用压成一行汇总。
+ *
+ * 长任务里思考与工具会来回交替几十次，逐条铺开会把回答挤出屏幕，
+ * 也让长会话白白渲染上百个折叠块；汇总成一行后只留次数与累计用时。
+ */
+interface AssistantSection {
+  kind: 'text' | 'activity';
+  text: string;
+  groups: AssistantGroup[];
+}
+
 function ChatRow(props: {
   item: () => ChatItem;
   workspaceId?: string;
@@ -1759,6 +1804,21 @@ function ChatRow(props: {
       groups.push({ kind: block.kind, text: block.text, tools: [], durationMs: block.kind === 'thinking' ? block.durationMs : undefined });
     }
     return groups;
+  });
+
+  /** 顶层段落：正文各自成段，相邻的思考 / 工具调用全部并入同一行汇总。 */
+  const assistantSections = createMemo<AssistantSection[]>(() => {
+    const sections: AssistantSection[] = [];
+    for (const group of assistantGroups()) {
+      if (group.kind === 'text') {
+        sections.push({ kind: 'text', text: group.text, groups: [] });
+        continue;
+      }
+      const last = sections[sections.length - 1];
+      if (last && last.kind === 'activity') last.groups.push(group);
+      else sections.push({ kind: 'activity', text: '', groups: [group] });
+    }
+    return sections;
   });
 
   return (
@@ -1821,25 +1881,20 @@ function ChatRow(props: {
       <Show when={assistant()}>
         {(item) => (
           <div class="msg msg-assistant">
-            <Index each={assistantGroups()}>
-              {(group, index) => (
+            <Index each={assistantSections()}>
+              {(section, index) => (
                 <Switch>
-                  <Match when={group().kind === 'thinking'}>
-                    <ThinkingBlockView
-                      text={group().text}
-                      durationMs={group().durationMs}
-                      live={item().streaming && index === assistantGroups().length - 1}
-                    />
-                  </Match>
-
-                  <Match when={group().kind === 'text'}>
+                  <Match when={section().kind === 'text'}>
                     <div class="assistant-text">
-                      <Markdown text={group().text} workspaceId={props.workspaceId} />
+                      <Markdown text={section().text} workspaceId={props.workspaceId} />
                     </div>
                   </Match>
 
-                  <Match when={group().kind === 'tools'}>
-                    <ToolGroupView tools={() => group().tools} />
+                  <Match when={section().kind === 'activity'}>
+                    <ActivitySummaryView
+                      groups={() => section().groups}
+                      live={item().streaming && index === assistantSections().length - 1}
+                    />
                   </Match>
                 </Switch>
               )}
@@ -1913,20 +1968,94 @@ function AttachmentChip(props: { attachment: StoredAttachment; workspaceId?: str
 }
 
 /**
- * 思考过程折叠块：默认收起，展开/收起走 grid 行高过渡，与工具调用同款。
+ * 活动汇总：一段连续的思考与工具调用压成一行，只显示次数与累计用时，默认收起。
+ *
+ * 点开才渲染该段详情（思考 / 工具各自的折叠块），收起时详情不占 DOM；
+ * 因此这里不做高度过渡，展开瞬时出现——长会话里省下的渲染量比动画更值。
+ * 次数每次收到帧都会重算，流式中可以直接看到条数往上走。
  */
-function ThinkingBlockView(props: { text: string; durationMs?: number; live: boolean }) {
+function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: boolean }) {
   const [open, setOpen] = createSignal(false);
 
+  const thinkingCount = createMemo(() => props.groups().filter((group) => group.kind === 'thinking').length);
+  const toolCount = createMemo(() =>
+    props.groups().reduce((sum, group) => sum + (group.kind === 'tools' ? group.tools.length : 0), 0),
+  );
+
+  /**
+   * 累计用时：各思考段与各次调用耗时之和。
+   * 求和而不是取首末墙钟跨度——历史回放只有单块耗时、没有起止时刻，两种口径混用会让同一条消息前后不一致。
+   */
+  const durationMs = createMemo(() =>
+    props.groups().reduce((sum, group) => {
+      if (group.kind !== 'tools') return sum + (group.durationMs ?? 0);
+      return sum + group.tools.reduce((acc, tool) => acc + (tool.durationMs ?? 0), 0);
+    }, 0),
+  );
+
+  const countsText = createMemo(() => {
+    const parts: string[] = [];
+    if (thinkingCount() > 0) parts.push(t('chat.activityThinking', { count: thinkingCount() }));
+    if (toolCount() > 0) parts.push(t('chat.activityTools', { count: toolCount() }));
+    return parts.join(' · ');
+  });
+
   return (
-    <div class="thinking" classList={{ open: open(), 'is-live': props.live }}>
+    <div class="activity" classList={{ 'is-live': props.live }}>
       <button
         type="button"
         class="fold-head"
         aria-expanded={open()}
         onClick={() => setOpen((value) => !value)}
       >
-        <Icon name="lightbulb" size={14} />
+        <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
+        {countsText()}
+        <Show when={formatCompactDuration(durationMs())}>
+          <span class="summary-time" title={t('chat.activityDuration')}>
+            {formatCompactDuration(durationMs())}
+          </span>
+        </Show>
+      </button>
+      <Show when={open()}>
+        <div class="activity-body">
+          <Index each={props.groups()}>
+            {(group, index) => (
+              <Switch>
+                <Match when={group().kind === 'thinking'}>
+                  <ThinkingBlockView
+                    text={group().text}
+                    durationMs={group().durationMs}
+                    live={props.live && index === props.groups().length - 1}
+                  />
+                </Match>
+                <Match when={group().kind === 'tools'}>
+                  <ToolGroupView tools={() => group().tools} />
+                </Match>
+              </Switch>
+            )}
+          </Index>
+        </div>
+      </Show>
+    </div>
+  );
+}
+
+/**
+ * 思考过程折叠块：默认收起，展开后显示本次思考正文。
+ * 由汇总条打开时才挂载，收起不占 DOM（与汇总一致，不做高度过渡）。
+ */
+function ThinkingBlockView(props: { text: string; durationMs?: number; live: boolean }) {
+  const [open, setOpen] = createSignal(false);
+
+  return (
+    <div class="thinking" classList={{ 'is-live': props.live }}>
+      <button
+        type="button"
+        class="fold-head"
+        aria-expanded={open()}
+        onClick={() => setOpen((value) => !value)}
+      >
+        <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
         {t('chat.thinking')}
         <Show when={formatCompactDuration(props.durationMs)}>
           <span class="summary-time" title={t('chat.thinkingDuration')}>
@@ -1934,11 +2063,9 @@ function ThinkingBlockView(props: { text: string; durationMs?: number; live: boo
           </span>
         </Show>
       </button>
-      <div class="group-collapse">
-        <div class="group-collapse-inner">
-          <div class="thinking-body">{props.text}</div>
-        </div>
-      </div>
+      <Show when={open()}>
+        <div class="thinking-body">{props.text}</div>
+      </Show>
     </div>
   );
 }
@@ -1959,14 +2086,14 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
   const durationMs = createMemo(() => props.tools().reduce((sum, tool) => sum + (tool.durationMs ?? 0), 0));
 
   return (
-    <div class="tool-group" classList={{ open: open(), 'is-live': running() }}>
+    <div class="tool-group" classList={{ 'is-live': running() }}>
       <button
         type="button"
         class="fold-head"
         aria-expanded={open()}
         onClick={() => setOpen((value) => !value)}
       >
-        <Icon name="terminal" size={14} />
+        <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
         {t('chat.toolCalls')}
         <span class="faint">{t('chat.toolCount', { count: props.tools().length })}</span>
         <Show when={formatCompactDuration(durationMs())}>
@@ -1975,13 +2102,11 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
           </span>
         </Show>
       </button>
-      <div class="group-collapse">
-        <div class="group-collapse-inner">
-          <div class="tool-group-body">
-            <Index each={props.tools()}>{(tool) => <ToolCardView tool={tool} />}</Index>
-          </div>
+      <Show when={open()}>
+        <div class="tool-group-body">
+          <Index each={props.tools()}>{(tool) => <ToolCardView tool={tool} />}</Index>
         </div>
-      </div>
+      </Show>
     </div>
   );
 }
@@ -2012,7 +2137,7 @@ function ToolCardView(props: { tool: () => ToolCard }) {
   return (
     <div class="tool-card">
       <button class="tool-head" onClick={() => setOpen((value) => !value)}>
-        <Icon name={open() ? 'chevron-down' : 'chevron-right'} size={14} />
+        <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
         <span class="tool-name">{props.tool().name}</span>
         <span class="tool-summary">{summary()}</span>
         <span class={`status ${props.tool().status}`}>{label()}</span>

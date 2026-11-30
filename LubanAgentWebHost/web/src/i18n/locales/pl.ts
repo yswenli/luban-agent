@@ -50,6 +50,16 @@ const pl = {
   'settings.tab.notify': 'Powiadomienia',
   'settings.tab.users': 'Użytkownicy',
   'settings.tab.data': 'Dane i użycie',
+  'settings.tab.deskPet': 'Zwierzak',
+  'settings.deskPet.title': 'Zwierzak',
+  'settings.deskPet.enable': 'Pokaż zwierzaka',
+  'settings.deskPet.species': 'Gatunek',
+  'settings.deskPet.cat': 'Kot',
+  'settings.deskPet.dog': 'Pies',
+  'settings.deskPet.size': 'Rozmiar',
+  'settings.deskPet.sound': 'Dźwięk',
+  'settings.deskPet.powerSave': 'Tryb oszczędzania',
+  'settings.deskPet.hint': 'Zwierzak reaguje na stan rozmowy; przeciągnij, aby go przesunąć, lub do krawędzi, aby się schował.',
 
   // ── Statystyki bazy wiedzy (lib/wiki.ts) ────────────────────────────────
   'wiki.summary.scanned': 'Przeskanowano {count}',
@@ -714,6 +724,9 @@ const pl = {
   'chat.toolCalls': 'Wywołania narzędzi',
   'chat.toolCount': '{count} szt.',
   'chat.toolDuration': 'Czas wywołań narzędzi',
+  'chat.activityThinking': '{count} przemyśleń',
+  'chat.activityTools': '{count} narzędzi',
+  'chat.activityDuration': 'Łączny czas przemyśleń i wywołań narzędzi',
   'chat.statusRunning': 'W trakcie',
   'chat.statusDone': 'Ukończono',
   'chat.statusFailed': 'Niepowodzenie',
@@ -846,6 +859,13 @@ const pl = {
   'account.updatedPassword': 'Hasło zostało zaktualizowane; logowania na innych urządzeniach wygasły',
   'account.language': 'Język interfejsu',
   'account.languageHint': 'Zmiana działa natychmiast i synchronizuje się na wszystkich urządzeniach',
+  'account.dangerZone': 'Strefa niebezpieczna',
+  'account.deleteAccount': 'Usuń konto',
+  'account.deleteAccountHint':
+    'Nastąpi natychmiastowe wylogowanie i nie będzie można zalogować się na to konto. Zapisane dane logowania Git zostaną usunięte; obszary robocze i pliki lokalne pozostaną na dysku.',
+  'account.deleteAccountConfirm':
+    'Usunąć to konto? Tej operacji nie można cofnąć, a zapisane dane logowania Git również zostaną usunięte.',
+  'account.deleteAccountPasswordHint': 'Wpisz bieżące hasło, aby potwierdzić, że to Ty',
 
   // ── Uzupełnienie typowych akcji ─────────────────────────────────────────
   'common.gotIt': 'Rozumiem',

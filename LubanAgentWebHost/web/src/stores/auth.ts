@@ -199,3 +199,13 @@ export async function unlockUser(userId: string): Promise<boolean> {
 export async function deleteUser(userId: string): Promise<void> {
   await post<void>('/auth/deleteUser', { userId });
 }
+
+/** 注销本人账号：需要当前密码；成功返回 null，失败返回可展示的错误文案。 */
+export async function deleteAccount(password: string): Promise<string | null> {
+  try {
+    await post<void>('/auth/deleteAccount', { password });
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}

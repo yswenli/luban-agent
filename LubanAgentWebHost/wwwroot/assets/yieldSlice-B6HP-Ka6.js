@@ -1,0 +1,1 @@
+let n;const t=[];function o(){return n||typeof MessageChannel>"u"||(n=new MessageChannel,n.port1.onmessage=()=>{const e=t.shift();e&&e()}),n}function r(){const e=o();return e?new Promise(s=>{t.push(s),e.port2.postMessage(null)}):new Promise(s=>setTimeout(s,0))}export{r as y};

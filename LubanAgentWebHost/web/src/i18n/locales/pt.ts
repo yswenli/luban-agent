@@ -50,6 +50,16 @@ const pt = {
   'settings.tab.notify': 'Notificações',
   'settings.tab.users': 'Utilizadores',
   'settings.tab.data': 'Dados e utilização',
+  'settings.tab.deskPet': 'Mascote',
+  'settings.deskPet.title': 'Mascote',
+  'settings.deskPet.enable': 'Mostrar mascote',
+  'settings.deskPet.species': 'Espécie',
+  'settings.deskPet.cat': 'Gato',
+  'settings.deskPet.dog': 'Cão',
+  'settings.deskPet.size': 'Tamanho',
+  'settings.deskPet.sound': 'Som',
+  'settings.deskPet.powerSave': 'Poupança de energia',
+  'settings.deskPet.hint': 'A mascote reage ao estado da conversa; arraste para mover ou até à margem para se esconder.',
 
   // ── Estatísticas da base de conhecimento（lib/wiki.ts） ─────────────────
   'wiki.summary.scanned': 'Analisados {count}',
@@ -714,6 +724,9 @@ const pt = {
   'chat.toolCalls': 'Chamadas de ferramentas',
   'chat.toolCount': '{count}',
   'chat.toolDuration': 'Duração das chamadas de ferramentas',
+  'chat.activityThinking': '{count} raciocínios',
+  'chat.activityTools': '{count} ferramentas',
+  'chat.activityDuration': 'Tempo total de raciocínio e ferramentas',
   'chat.statusRunning': 'Em execução',
   'chat.statusDone': 'Concluído',
   'chat.statusFailed': 'Falhou',
@@ -846,6 +859,13 @@ const pt = {
   'account.updatedPassword': 'Palavra-passe atualizada; as sessões noutros dispositivos expiraram',
   'account.language': 'Idioma da interface',
   'account.languageHint': 'A alteração aplica-se de imediato e sincroniza em todos os dispositivos',
+  'account.dangerZone': 'Zona de perigo',
+  'account.deleteAccount': 'Eliminar conta',
+  'account.deleteAccountHint':
+    'A sessão termina de imediato e deixa de poder iniciar sessão com esta conta. As credenciais Git guardadas são eliminadas; as áreas de trabalho e os ficheiros locais permanecem no disco.',
+  'account.deleteAccountConfirm':
+    'Eliminar esta conta? Esta ação não pode ser anulada e as credenciais Git guardadas também serão eliminadas.',
+  'account.deleteAccountPasswordHint': 'Introduza a palavra-passe atual para confirmar que é você',
 
   // ── Ações comuns (complemento) ─────────────────────────────────────────
   'common.gotIt': 'Entendido',

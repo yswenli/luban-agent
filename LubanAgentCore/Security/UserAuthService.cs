@@ -603,6 +603,35 @@ public sealed class UserAuthService
         await new GitCredentialRepository().DeleteByUserAsync(user.UserId).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// 本人注销账号：校验当前密码后软删除，并立即失效其登录状态。
+    /// </summary>
+    /// <remarks>
+    /// 只有内置管理员不能自助注销：它是恢复宿主权限的最后入口，删掉后没人能再管理宿主。
+    /// 其余账号（含普通管理员）都允许注销。Git 凭据随账号删除，工作区与磁盘文件保留。
+    /// </remarks>
+    /// <param name="userId">当前登录用户标识。</param>
+    /// <param name="password">当前密码；用于确认是本人操作。</param>
+    /// <exception cref="AuthException">用户不存在、密码不正确，或目标是内置管理员。</exception>
+    public async Task DeleteOwnAccountAsync(string userId, string? password)
+    {
+        var user = await _users.GetByUserIdAsync(userId).ConfigureAwait(false)
+                   ?? throw new AuthException(404, "用户不存在");
+
+        if (user.IsBuiltIn)
+        {
+            throw new AuthException(400, "内置管理员不可注销");
+        }
+
+        if (!PasswordHasher.Verify(password ?? string.Empty, user.PasswordHash))
+        {
+            throw new AuthException(400, "当前密码不正确");
+        }
+
+        await _users.LogicDeleteAsync(u => u.Id == user.Id && !u.IsDelete).ConfigureAwait(false);
+        await new GitCredentialRepository().DeleteByUserAsync(user.UserId).ConfigureAwait(false);
+    }
+
     /// <summary>列出全部未删除用户（管理员视图）。</summary>
     /// <returns>用户列表（按创建时间正序）。</returns>
     public async Task<List<AuthUserDto>> ListUsersAsync()

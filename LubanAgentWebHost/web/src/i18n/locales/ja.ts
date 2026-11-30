@@ -50,6 +50,16 @@ const ja = {
   'settings.tab.notify': '通知',
   'settings.tab.users': 'ユーザー',
   'settings.tab.data': 'データと使用量',
+  'settings.tab.deskPet': 'デスクペット',
+  'settings.deskPet.title': 'デスクペット',
+  'settings.deskPet.enable': 'デスクペットを表示',
+  'settings.deskPet.species': '種類',
+  'settings.deskPet.cat': '猫',
+  'settings.deskPet.dog': '犬',
+  'settings.deskPet.size': 'サイズ',
+  'settings.deskPet.sound': 'サウンド',
+  'settings.deskPet.powerSave': '省電力モード',
+  'settings.deskPet.hint': 'ペットは会話の状態に反応します。ドラッグで移動、画面端までドラッグすると隠れます。',
 
   // ── ナレッジベース統計（lib/wiki.ts） ───────────────────────────────────
   'wiki.summary.scanned': 'スキャン {count}',
@@ -713,6 +723,9 @@ const ja = {
   'chat.toolCalls': 'ツール呼び出し',
   'chat.toolCount': '{count} 個',
   'chat.toolDuration': 'ツール呼び出しの所要時間',
+  'chat.activityThinking': '思考 {count} 回',
+  'chat.activityTools': 'ツール {count} 件',
+  'chat.activityDuration': '思考とツール呼び出しの累計時間',
   'chat.statusRunning': '実行中',
   'chat.statusDone': '完了',
   'chat.statusFailed': '失敗',
@@ -845,6 +858,13 @@ const ja = {
   'account.updatedPassword': 'パスワードを更新しました。他の端末のログインは無効になりました',
   'account.language': '表示言語',
   'account.languageHint': '切り替えは即座に反映され、すべての端末で同期されます',
+  'account.dangerZone': '危険な操作',
+  'account.deleteAccount': 'アカウントを削除',
+  'account.deleteAccountHint':
+    '削除するとすぐにログアウトされ、このアカウントではログインできなくなります。保存済みの Git 認証情報も削除されますが、ワークスペースとローカルファイルはディスクに残ります。',
+  'account.deleteAccountConfirm':
+    'このアカウントを削除しますか？この操作は元に戻せません。保存済みの Git 認証情報も削除されます。',
+  'account.deleteAccountPasswordHint': '本人確認のため現在のパスワードを入力してください',
 
   // ── 共通アクションの補足 ─────────────────────────────────────────────────
   'common.gotIt': '了解',

@@ -143,6 +143,13 @@ public sealed record DeleteUserRequest
     public string UserId { get; init; } = "";
 }
 
+/// <summary>本人注销账号入参。</summary>
+public sealed record DeleteAccountRequest
+{
+    /// <summary>当前密码；用于确认是本人操作。</summary>
+    public string Password { get; init; } = "";
+}
+
 /// <summary>登录页需要的公开状态。</summary>
 /// <param name="Initialized">是否已经初始化出管理员账号。</param>
 /// <param name="AllowRegistration">是否启用邀请码注册。</param>

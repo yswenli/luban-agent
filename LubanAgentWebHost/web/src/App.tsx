@@ -9,6 +9,7 @@ import { TopBar } from './components/TopBar';
 import { t } from './i18n';
 import { get } from './lib/api';
 import { closePlugins, closeSettings, lastView, useRoute } from './lib/router';
+import { PetMount } from './pet/PetMount';
 import { ChatPage } from './pages/Chat';
 import { LlmWikiPage } from './pages/LlmWiki';
 import { PluginPage } from './pages/plugins/PluginPage';
@@ -118,6 +119,7 @@ export function App() {
                         <PluginsOverlay onClose={closePlugins} />
                       </Show>
                       <FilePreviewDialog />
+                      <PetMount sessionId={activeSessionId()} />
                     </div>
                   }
                 >

@@ -1,0 +1,47 @@
+/**
+ * 桌宠浮层样式。
+ *
+ * 与 styles.css 主体隔离：只加自己的类，不改主题令牌。
+ * z-index 位于消息列表之上、设置/对话框浮层之下，避免遮挡弹窗。
+ */
+.desk-pet {
+  position: fixed;
+  top: 0;
+  left: 0;
+  display: block;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  touch-action: none;
+  user-select: none;
+  cursor: grab;
+  /* 上浮一档、但低于浮层；具体数值与 styles.css 的浮层层级保持同一量级 */
+  z-index: 40;
+  opacity: 0;
+  transition: opacity 160ms ease-out;
+  will-change: transform;
+}
+
+.desk-pet.loaded {
+  opacity: 1;
+}
+
+.desk-pet.dragging {
+  cursor: grabbing;
+  transition: none;
+}
+
+.desk-pet-canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+  background: transparent;
+  pointer-events: none;
+}
+
+/* 尊重系统「减少动态效果」：只留静态首帧，不做过渡 */
+@media (prefers-reduced-motion: reduce) {
+  .desk-pet {
+    transition: none;
+  }
+}

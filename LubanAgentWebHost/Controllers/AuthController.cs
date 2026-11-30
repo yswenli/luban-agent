@@ -108,4 +108,10 @@ public sealed class AuthController : Controller
     /// <returns>成功壳。</returns>
     [HttpPost]
     public Task<ActionResult> DeleteUser(string payload) => WebAuthService.DeleteUserAsync(payload);
+
+    /// <summary>注销本人账号（需当前密码；内置管理员不可注销）。</summary>
+    /// <param name="payload">包装后的 <see cref="DeleteAccountRequest"/> JSON。</param>
+    /// <returns>成功壳。</returns>
+    [HttpPost]
+    public Task<ActionResult> DeleteAccount(string payload) => WebAuthService.DeleteAccountAsync(payload);
 }

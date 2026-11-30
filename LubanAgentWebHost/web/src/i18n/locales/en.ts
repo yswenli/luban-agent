@@ -56,6 +56,16 @@ const en = {
   'settings.tab.notify': 'Notifications',
   'settings.tab.users': 'Users',
   'settings.tab.data': 'Data & usage',
+  'settings.tab.deskPet': 'Desk pet',
+  'settings.deskPet.title': 'Desk pet',
+  'settings.deskPet.enable': 'Show desk pet',
+  'settings.deskPet.species': 'Species',
+  'settings.deskPet.cat': 'Cat',
+  'settings.deskPet.dog': 'Dog',
+  'settings.deskPet.size': 'Size',
+  'settings.deskPet.sound': 'Sound',
+  'settings.deskPet.powerSave': 'Power saving',
+  'settings.deskPet.hint': 'The pet reacts to conversation state; drag to move it, or drag to a screen edge to let it hide.',
 
   // ── Knowledge base stats (lib/wiki.ts) ──────────────────────────────────
   'wiki.summary.scanned': 'Scanned {count}',
@@ -766,6 +776,9 @@ const en = {
   'chat.toolCalls': 'Tool calls',
   'chat.toolCount': '{count}',
   'chat.toolDuration': 'Tool call time',
+  'chat.activityThinking': '{count} thinking',
+  'chat.activityTools': '{count} tool calls',
+  'chat.activityDuration': 'Total time of thinking and tool calls',
   'chat.statusRunning': 'Running',
   'chat.statusDone': 'Done',
   'chat.statusFailed': 'Failed',
@@ -900,6 +913,13 @@ const en = {
   'account.updatedPassword': 'Password updated; other devices have been signed out',
   'account.language': 'Interface language',
   'account.languageHint': 'Takes effect immediately and syncs across all devices',
+  'account.dangerZone': 'Danger zone',
+  'account.deleteAccount': 'Delete account',
+  'account.deleteAccountHint':
+    'You will be signed out immediately and will no longer be able to sign in with this account. Saved Git credentials are deleted; workspaces and local files stay on disk.',
+  'account.deleteAccountConfirm':
+    'Delete this account? This cannot be undone, and saved Git credentials will be deleted as well.',
+  'account.deleteAccountPasswordHint': 'Enter your current password to confirm this is you',
 
   // ── Additional common actions ───────────────────────────────────────────
   'common.gotIt': 'Got it',
