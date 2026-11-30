@@ -1,5 +1,5 @@
 import type { PetMood } from './agentBridge';
-import type { CatHitZone, PeekEdge } from './engine/kuro/catEngine';
+import type { CatHitZone, PeekEdge } from './engine/kuro/peekTypes';
 import { KuroCatEngine3D } from './engine/kuro/catEngine3d';
 import { DEFAULT_BUILTIN_CATS, resolveCustomSkin, type CatSkinConfig } from './engine/kuro/catSkins';
 import { SPECIES_SKIN, type PetSpecies } from './storage';
