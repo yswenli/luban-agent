@@ -821,22 +821,22 @@ public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
     /// 根据当前选中的模型创建聊天客户端
     /// </summary>
     /// <returns>配置好的 IChatClient 实例</returns>
-    /// <exception cref="InvalidOperationException">未选中模型、模型格式错误或 Provider 不存在时抛出</exception>
+    /// <exception cref="AgentConfigException">未选中模型、模型格式错误或 Provider 不存在时抛出</exception>
     public IChatClient CreateChatClient()
     {
         if (string.IsNullOrEmpty(SelectedModel))
-            throw new InvalidOperationException("请先选择模型");
+            throw new AgentConfigException("请先选择模型");
 
         var parts = SelectedModel.Split(':', 2);
         if (parts.Length != 2)
-            throw new InvalidOperationException($"模型格式错误: {SelectedModel}");
+            throw new AgentConfigException($"模型格式错误: {SelectedModel}");
 
         var providerName = parts[0].ToLowerInvariant();
         var modelName = parts[1];
 
         var provider = GetProvider(providerName);
         if (provider == null)
-            throw new InvalidOperationException($"Provider '{providerName}' 不存在");
+            throw new AgentConfigException($"Provider '{providerName}' 不存在");
 
         var timeoutSeconds = provider.NetworkTimeoutSeconds ?? 60;
         var clientOptions = new OpenAI.OpenAIClientOptions

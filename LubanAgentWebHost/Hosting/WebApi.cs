@@ -103,6 +103,7 @@ public static class WebApi
         {
             // 原始消息可能含本机路径与库内细节：只进日志，不回传
             AgentWebRuntime.Log($"用户初始化失败：{ex}");
+            Logger.Error("用户初始化失败", ex);
             return FailJson(503, "宿主初始化失败，请查看服务端日志");
         }
 
@@ -127,6 +128,7 @@ public static class WebApi
         catch (Exception ex)
         {
             AgentWebRuntime.Log($"动作执行失败：{ex}");
+            Logger.Error("动作执行失败", ex);
             return FailJson(500, SafeErrorMessage(ex));
         }
     }
@@ -162,6 +164,8 @@ public static class WebApi
     /// 原始 <see cref="Exception.Message"/> 可能带本机绝对路径、SQL 片段或库内细节，
     /// 只写日志；回传端按异常类型给可操作提示。
     /// LLM/API 失败已在框架侧完成分类（网络/限流/鉴权等），优先回传其面向用户的可操作文案。
+    /// 配置类错误（未选模型 / 模型格式错误 / Provider 不存在）经 <see cref="AgentConfigException"/>
+    /// 显式声明为可展示文案，同样原样回传；其余 <see cref="InvalidOperationException"/> 仍兜底。
     /// </remarks>
     /// <param name="ex">异常。</param>
     /// <returns>安全文案。</returns>
@@ -170,6 +174,11 @@ public static class WebApi
         if (FindApiError(ex) is { } apiError)
         {
             return apiError.Error.FriendlyMessage;
+        }
+
+        if (FindConfigError(ex) is { } configError && !string.IsNullOrWhiteSpace(configError.Message))
+        {
+            return configError.Message;
         }
 
         return ex switch
@@ -194,6 +203,18 @@ public static class WebApi
         null => null,
         AgentApiException api => api,
         _ when depth < 3 => FindApiError(ex.InnerException, depth + 1),
+        _ => null
+    };
+
+    /// <summary>沿内层链查找配置类错误（外层可能被轮次收尾等逻辑包装过）。</summary>
+    /// <param name="ex">异常。</param>
+    /// <param name="depth">已向内查找的层数。</param>
+    /// <returns>找到的异常；未找到返回 <c>null</c>。</returns>
+    private static AgentConfigException? FindConfigError(Exception? ex, int depth = 0) => ex switch
+    {
+        null => null,
+        AgentConfigException config => config,
+        _ when depth < 3 => FindConfigError(ex.InnerException, depth + 1),
         _ => null
     };
 
