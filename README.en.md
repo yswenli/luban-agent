@@ -20,7 +20,7 @@ Imagine this: you simply say "Show me what directories are on drive D", and the 
 
 This isn't science fiction—this is **LuBan Agent**.
 
-This repository is the complete LuBan Agent solution, containing a shared core library (with its transport protocol and client SDK), two client forms, a unified local Agent service (WebHost), the new-project plugin, and an automated test project:
+This repository is the complete LuBan Agent solution, containing a shared core library (with its transport protocol and client SDK), two client forms, a unified local Agent service (WebHost), and an automated test project:
 
 | Project | Form | Description |
 |---------|------|-------------|
@@ -28,8 +28,7 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 | **[LubanAgentCli](LubanAgentCli/)** | Command-line TUI | Full-screen terminal UI based on Terminal.Gui v2 (Claude Code style), installable as a dotnet tool |
 | **[LubanAgentCodex](LubanAgentCodex/)** | Desktop Shell | Avalonia + WebView thin shell: shows the WebHost-served web workbench in a native window, so the UI exists once |
 | **[LubanAgentWebHost](LubanAgentWebHost/)** | Local Agent Service | Lightweight, high-performance HTTP/SSE host on SAEA.MVC: IOCP completion ports, self-hosted, no ASP.NET Core / Kestrel dependency; exposes chat, session and workspace capabilities as local endpoints |
-| **[LubanAgent.Plugin.NewProject](LubanAgent.Plugin.NewProject/)** | Codex Plugin | The "new project" plugin with a pure-code UI, staged into the Codex `plugins/` directory on build |
-| **[LubanAgent.Tests](LubanAgent.Tests/)** | Test Project | MSTest automated tests (connectors, NewProject plugin, Skill/Rule backends, transport protocol, etc.) |
+| **[LubanAgent.Tests](LubanAgent.Tests/)** | Test Project | MSTest automated tests (connectors, Skill/Rule backends, transport protocol, desktop shell navigation checks, etc.) |
 
 > 📖 For detailed usage of each project, see: [LubanAgentCli README](LubanAgentCli/README.en.md) | [LubanAgentCodex README](LubanAgentCodex/README.en.md)
 
@@ -535,7 +534,6 @@ luban-agent/
 │   ├── web/                  # Web UI sources (SolidJS + TypeScript + Vite)
 │   └── wwwroot/              # Web UI build output (copied into the build output by dotnet build)
 │
-├── LubanAgent.Plugin.NewProject/  # "New project" plugin
 ├── LubanAgent.Tests/         # MSTest automated tests
 ├── smoke/                    # Plugin system smoke projects (intentionally outside the slnx)
 └── docs/                     # Design & planning documents
@@ -695,7 +693,7 @@ The host binds its listening socket to `0.0.0.0` (SAEA.MVC exposes no bind-addre
 
 ### Risk boundaries (read this)
 
-- **Transport encryption is self-signed TLS, not a verified identity**: HTTPS is on by default with a self-signed cert (`CN=LuBanAgent Local`, installed into the current user's trusted root at startup), which stops passive sniffing on the LAN; but the private key sits under `~/.luban-agent/` behind nothing but file ACLs, so any process of the same user can read it and decrypt, and the cert does not prove who the peer is. Use a reverse proxy when you need a stronger boundary. `--http` disables TLS explicitly (tokens, passwords and conversation content then travel in plaintext; recommended only for local debugging).
+- **Transport encryption is self-signed TLS, not a verified identity**: HTTPS is on by default with a self-signed cert (`CN=LuBanAgent Local`, installed into the current user's trusted root at startup), which stops passive sniffing on the LAN; but the private key sits under `~/.luban-agent/` behind nothing but file ACLs, so any process of the same user can read it and decrypt, and the cert does not prove who the peer is. Use a reverse proxy when you need a stronger boundary. `--http` disables TLS explicitly (tokens, passwords and conversation content then travel in plaintext, and the host still listens on `0.0.0.0` — all interfaces — so the same network can reach it; only for local debugging on a trusted network).
 - **A leaked JWT key means the administrator is compromised**: `~/.luban-agent/webhost/jwt.key` is a plaintext key, so any process that can read it can forge login tokens for any user, including administrators. Treat it like the database and the certificate: a machine-local secret.
 - **Renewal is not revocation**: a login that keeps being used keeps getting renewed, but by default it expires 24 hours after sign-in (`SessionMaxHours` is configurable; 0 disables that ceiling); a password change, reset or disable bumps the token version and invalidates it immediately. To force a sign-out, change/reset the password or lower `LubanAgentWeb:SessionMaxHours`.
 - **The discovery file is plaintext**: `~/.luban-agent/webhost.json` records the port and host token with no extra ACL hardening, so any process or user on the same machine that can read that profile can read it. It is only appropriate for a single-user machine.

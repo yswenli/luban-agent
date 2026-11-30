@@ -20,7 +20,7 @@
 
 这不是科幻，这就是 **LuBan Agent**。
 
-本仓库是 LuBan Agent 的完整解决方案，包含共享核心库（内含传输协议与客户端 SDK）、两种客户端形态、统一的本地 Agent 服务（WebHost）、新建项目插件与自动化测试工程：
+本仓库是 LuBan Agent 的完整解决方案，包含共享核心库（内含传输协议与客户端 SDK）、两种客户端形态、统一的本地 Agent 服务（WebHost）与自动化测试工程：
 
 | 项目 | 形态 | 说明 |
 |------|------|------|
@@ -28,8 +28,7 @@
 | **[LubanAgentCli](LubanAgentCli/)** | 命令行 TUI | 基于 Terminal.Gui v2 的全屏终端界面（Claude Code 风格），可安装为 dotnet tool |
 | **[LubanAgentCodex](LubanAgentCodex/)** | 桌面外壳 | Avalonia + WebView 薄壳：把 WebHost 托管的网页工作台装进原生窗口，界面只有网页这一份 |
 | **[LubanAgentWebHost](LubanAgentWebHost/)** | 本地 Agent 服务 | 基于 SAEA.MVC 的轻量高性能 HTTP/SSE 宿主：IOCP 完成端口、自宿主，不依赖 ASP.NET Core / Kestrel；把对话、会话、工作区能力暴露为本地接口 |
-| **[LubanAgent.Plugin.NewProject](LubanAgent.Plugin.NewProject/)** | Codex 插件 | 「新建项目」插件，纯代码 UI，构建后自动铺装到 Codex 运行目录 `plugins/` |
-| **[LubanAgent.Tests](LubanAgent.Tests/)** | 测试工程 | MSTest 自动化测试（连接器、NewProject 插件、Skill/Rule 后端、传输协议等） |
+| **[LubanAgent.Tests](LubanAgent.Tests/)** | 测试工程 | MSTest 自动化测试（连接器、Skill/Rule 后端、传输协议、桌面外壳导航判定等） |
 
 > 📖 各项目的详细使用说明请查看：[LubanAgentCli README](LubanAgentCli/README.md) | [LubanAgentCodex README](LubanAgentCodex/README.md)
 
@@ -535,7 +534,6 @@ luban-agent/
 │   ├── web/                  # 网页前端源码（SolidJS + TypeScript + Vite）
 │   └── wwwroot/              # 网页构建产物（随 dotnet build 拷到输出目录）
 │
-├── LubanAgent.Plugin.NewProject/  # 「新建项目」插件
 ├── LubanAgent.Tests/         # MSTest 自动化测试
 ├── smoke/                    # 插件系统冒烟验证工程（有意不在 slnx 内）
 └── docs/                     # 设计与规划文档
@@ -695,7 +693,7 @@ npm run build          # 产物落 LubanAgentWebHost/wwwroot
 
 ### 风险边界（务必了解）
 
-- **传输加密是自签 TLS，不等于可信身份**：默认已开 HTTPS，用的是本机自签证书（`CN=LuBanAgent Local`，启动时装进当前用户受信任根），能挡住局域网被动嗅探；但私钥就落在 `~/.luban-agent/` 下、只靠文件 ACL 保护，同一用户的进程可直接读取解密，证书本身也不证明对端身份。需要更强边界时仍应前置反向代理。`--http` 可显式关掉 TLS（此时令牌、密码与对话内容明文传输，只建议本机调试）。
+- **传输加密是自签 TLS，不等于可信身份**：默认已开 HTTPS，用的是本机自签证书（`CN=LuBanAgent Local`，启动时装进当前用户受信任根），能挡住局域网被动嗅探；但私钥就落在 `~/.luban-agent/` 下、只靠文件 ACL 保护，同一用户的进程可直接读取解密，证书本身也不证明对端身份。需要更强边界时仍应前置反向代理。`--http` 可显式关掉 TLS（此时令牌、密码与对话内容以明文传输，且宿主仍监听 `0.0.0.0` 的全部网卡，同网段可直接访问；只建议在可信网络内做本机调试）。
 - **JWT 密钥泄漏等于管理员失守**：`~/.luban-agent/webhost/jwt.key` 是明文密钥，能读该文件的进程可以为任意用户（含管理员）伪造登录令牌；它和数据库、证书一样属于本机敏感文件。
 - **续期不等于收回权限**：一个持续使用的登录会一路续期，默认 24 小时后到点需重新登录（`SessionMaxHours` 可调，0 表示不设上限）；改密、重置或禁用会让令牌版本变化并立即失效。要强制下线就改密/重置，或把 `LubanAgentWeb:SessionMaxHours` 调小。
 - **发现文件是明文**：`~/.luban-agent/webhost.json` 记录端口与宿主令牌，未额外收紧 ACL，同机上能读该用户目录的进程/用户都能拿到。它只适用于本机单用户环境。
