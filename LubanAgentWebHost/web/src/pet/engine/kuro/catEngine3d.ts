@@ -8,10 +8,6 @@ import {
 import type { CatHitZone, PeekEdge } from './peekTypes';
 import type { PetInteractionEvent, PetTapZone } from './tapTypes';
 import { catAudio, sampleTailYowlMouth } from './audio';
-import { CastHandover } from './siameseHandover';
-import { castContact, isCastSkin } from './handoverLite/cast';
-import siameseYowl from './handoverLite/yowl.json';
-import { HandoverStage, type HandoverStageHost } from './handoverStage';
 import { TREAT_FLAVORS, type TreatFlavor, type TreatPhase, type TreatStatusSnapshot } from './treatTypes';
 import {
   FurShaderSystem,
@@ -1362,28 +1358,15 @@ export class KuroCatEngine3D {
   private readonly treatNdc = new THREE.Vector2();
   private readonly treatQuat = new THREE.Quaternion();
   private readonly treatXAxis = new THREE.Vector3(1, 0, 0);
-  private readonly desktopStage?: HandoverStage;
   private readonly viewportSize = new THREE.Vector2();
-  private film: {
-    player: CastHandover;
-    previous: CatSkinConfig;
-    nextSkin: CatSkinConfig;
-    visible: boolean;
-    yowled: boolean;
-  } | null = null;
   private readonly handleContextRestored = (): void => {
     this.applyChromaKeyState();
     this.wakeRendering();
   };
 
-  constructor(canvas: HTMLCanvasElement, options?: { embedded?: boolean; stageHost?: HandoverStageHost }) {
+  constructor(canvas: HTMLCanvasElement, options?: { embedded?: boolean }) {
     this.canvas = canvas;
     this.embedded = Boolean(options?.embedded);
-    if (!this.embedded && options?.stageHost) {
-      this.desktopStage = new HandoverStage(options.stageHost, canvas, () => {
-        if (!this.disposed) this.resize();
-      });
-    }
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -2685,26 +2668,14 @@ export class KuroCatEngine3D {
     if (dprChanged || w !== this.viewportSize.x || h !== this.viewportSize.y) {
       this.renderer.setSize(w, h, false);
     }
-    const g = this.desktopStage?.geometry;
-    if (g) {
-      // Extend the original frustum beyond the desk. Its original pixels and
-      // the camera distance calculated from its aspect keep their placement.
-      this.camera.setViewOffset(g.baseWidth, g.baseHeight, -g.offsetX, -g.offsetY, w, h);
-    } else {
-      if (this.camera.view?.enabled) this.camera.clearViewOffset();
-      this.camera.aspect = w / h;
-      this.camera.updateProjectionMatrix();
-    }
+    if (this.camera.view?.enabled) this.camera.clearViewOffset();
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
     this.lastCamKey = '';
-    if (g && !this.disposed) this.renderer.render(this.scene, this.camera);
   }
 
   public renderSnapshot(): void {
     if (!this.disposed && !this.isContextLost()) this.renderer.render(this.scene, this.camera);
-  }
-
-  public onDesktopStageCancelled(id: number): void {
-    if (this.desktopStage?.owns(id)) this.cancelHandover();
   }
 
   public start(): void {
@@ -2717,9 +2688,6 @@ export class KuroCatEngine3D {
   }
 
   public stop(): void {
-    // This engine is no longer rendering. A hidden decoder must not keep
-    // advancing independently and reveal a stale character when we resume.
-    if (this.isHandoverActive()) this.cancelHandover();
     if (this.rafId !== null) {
       cancelAnimationFrame(this.rafId);
       this.rafId = null;
@@ -2773,7 +2741,6 @@ export class KuroCatEngine3D {
   public dispose(): void {
     if (this.disposed) return;
     this.disposed = true;
-    this.cancelHandover();
     this.canvas.removeEventListener('webglcontextrestored', this.handleContextRestored);
     this.stop();
     this.scene.traverse((obj) => {
@@ -2861,7 +2828,6 @@ export class KuroCatEngine3D {
       this.tailGlanceAmt > 0.02 ||
       this.tailYowlAmt > 0.02 ||
       this.tailRecoil > 0.02 ||
-      this.isHandoverActive() ||
       this.treatActive ||
       this.treatPopScale > 0.01 ||
       this.treatLickAmt > 0.01 ||
@@ -2935,7 +2901,6 @@ export class KuroCatEngine3D {
   };
 
   public setCatSkin(skin: CatSkinConfig): void {
-    if (this.film) this.releaseCastHandover();
     this.currentSkin = skin;
     if (skin.id === 'dafeiyu') {
       if (this.treatActive) this.stopTreatMode();
@@ -2994,7 +2959,6 @@ export class KuroCatEngine3D {
 
   public setRenderStyle(style: RenderStyle3D): void {
     if (this.renderStyle === style) return;
-    if (this.film) this.cancelHandover();
     this.renderStyle = style;
     const is3d = style === '3d' ? 1 : 0;
     for (const m of this.headsetShaderMats) {
@@ -3004,220 +2968,6 @@ export class KuroCatEngine3D {
     if (this.currentSkin) {
       this.setCatSkin(this.currentSkin);
     }
-  }
-
-  public isHandoverActive(): boolean {
-    return this.film !== null;
-  }
-
-  private setSeatedCatVisible(visible: boolean): void {
-    const show = visible;
-    this.catRoot.visible = show;
-    this.tailLimb.fill.mesh.visible = show;
-    for (const c of this.tailLimb.caps) c.visible = show;
-    for (const arm of this.arms) {
-      arm.limb.fill.mesh.visible = show;
-      for (const c of arm.limb.caps) c.visible = show;
-      arm.paw.visible = show;
-    }
-    if (!show) {
-      this.angerSprite.visible = false;
-      this.treatGroup.visible = false;
-      for (const st of this.dizzyStars) st.visible = false;
-    }
-  }
-
-  public cancelHandover(): void {
-    this.finishCastHandover(false);
-  }
-
-  private finishCastHandover(completed: boolean): void {
-    if (!this.film) return;
-    const { nextSkin } = this.film;
-    this.releaseCastHandover(completed);
-    this.setCatSkin(nextSkin);
-    this.resetSeatedRestPose();
-    this.lastInput = this.elapsed;
-  }
-
-  private releaseCastHandover(allowYowlTail = false): void {
-    const film = this.film;
-    if (!film) return;
-    this.film = null;
-    film.player.dispose();
-    void this.desktopStage?.end();
-    if (film.yowled && !allowYowlTail) catAudio.stopHandoverYowl();
-    this.setSeatedCatVisible(true);
-    // Reclaim decoded handover bitmap working set shortly after returning to the 3D seated cat
-    if (typeof window !== 'undefined' && this.onDeepSleep) {
-      window.setTimeout(() => {
-        if (!this.disposed && !this.film) {
-          this.onDeepSleep?.();
-        }
-      }, 2500);
-    }
-  }
-
-  private handoverInterrupted(): boolean {
-    return (
-      this.privacyMode ||
-      this.treatActive ||
-      this.peekEdge !== 'none' ||
-      this.peekPreviewEdge !== 'none' ||
-      this.isDragging ||
-      this.scruffAmt > 0.25
-    );
-  }
-
-  private matchesCastView(): boolean {
-    return (
-      this.renderStyle === '3d' &&
-      Math.abs(this.orbitAzimuthTarget) < 2 &&
-      Math.abs(this.orbitElevTarget - 24.5) < 2 &&
-      Math.abs(this.sOrbitAz.x) < 2 &&
-      Math.abs(this.sOrbitEl.x - 24.5) < 2
-    );
-  }
-
-  /** Snaps the live seated cat (body deform, head, ears, eyes, arms, tail) into its neutral idle rest pose. */
-  private resetSeatedRestPose(): void {
-    this.catRoot.position.copy(this.homePos);
-    this.catRoot.rotation.set(0, 0, 0);
-    this.catRoot.scale.setScalar(0.90);
-    this.bend.x = 0;
-    this.bend.z = 0;
-    this.bend.squash = 0;
-    this.bend.bellySwell = 0;
-    this.headRot.pitch = -0.04;
-    this.headRot.yaw = 0;
-    this.headRot.roll = 0;
-    this.tailYowlStartAt = -100;
-    this.tailYowlAmt = 0;
-    this.tailYowlWidth = 1;
-    this.deformCatBody();
-    this.placeHeadAndCollar();
-    this.yawnGroup.visible = false;
-    this.yowlGroup.visible = false;
-    this.mouthTube.mesh.visible = this.mouthEnabled;
-
-    const floppy = this.currentContour.earShape === 'floppy';
-    for (const e of this.ears) {
-      if (floppy) {
-        e.group.rotation.z = -e.s * e.tilt;
-        e.group.rotation.x = -0.02;
-        e.group.position.set(e.s * this.earMountX, this.earMountY, 0.04);
-      } else {
-        e.group.rotation.z = -e.s * e.tilt;
-        e.group.rotation.x = -0.06;
-        e.group.position.set(e.s * this.earMountX, this.earMountY, -0.015);
-      }
-    }
-
-    const eScale = this.currentContour.eyeScale;
-    const eAspect = this.currentContour.eyeAspect;
-    const pMul = this.currentContour.pupilScale * eScale;
-    const irisRx = 0.156 * eScale;
-    const irisRy = Math.max(0.02, 0.136 * eScale * eAspect);
-    const pRx = clamp(0.064 * pMul, 0.024, irisRx - 0.018);
-    const pRy = clamp(0.094 * pMul * eAspect, 0.032, irisRy - 0.008);
-    for (const e of this.eyes) {
-      e.mesh.visible = true;
-      e.closedArc.visible = false;
-      e.happyArc.visible = false;
-      e.squintSlit.visible = false;
-      (e.mat.uniforms.uScale.value as THREE.Vector2).set(irisRx / this.eyePatchRx, irisRy / this.eyePatchRy);
-      e.mat.uniforms.uTilt.value = e.s * -(0.06 + this.currentContour.eyeTilt);
-      (e.mat.uniforms.uPupilCenter.value as THREE.Vector2).set(0, 0);
-      (e.mat.uniforms.uPupilRad.value as THREE.Vector2).set(pRx / irisRx, pRy / irisRy);
-      e.mat.uniforms.uCross.value = 0;
-      e.mat.uniforms.uCurious.value = 0;
-      e.mat.uniforms.uDizzy.value = 0;
-    }
-
-    this.catRoot.updateMatrixWorld(true);
-    for (const arm of this.arms) {
-      const pawTrack = arm.s < 0 ? this.paws.L : this.paws.R;
-      this.tmpPawLocal.set(arm.s * 0.24, 0.16, 0.54);
-      this.attachLocal(this.tmpPawLocal, pawTrack.pos);
-      pawTrack.last.copy(pawTrack.pos);
-      pawTrack.spring.x.copy(pawTrack.pos);
-      pawTrack.spring.v.set(0, 0, 0);
-      this.attachLocal(arm.shoulderLocal, arm.shoulder);
-      arm.hand.copy(pawTrack.pos);
-      arm.c1.copy(arm.shoulder).lerp(arm.hand, 0.36);
-      arm.c2.copy(arm.shoulder).lerp(arm.hand, 0.72);
-      arm.limb.update(
-        (uu, out) => {
-          const m = 1 - uu;
-          const m2 = m * m;
-          const u2 = uu * uu;
-          out.set(
-            m2 * m * arm.shoulder.x + 3 * m2 * uu * arm.c1.x + 3 * m * u2 * arm.c2.x + u2 * uu * arm.hand.x,
-            m2 * m * arm.shoulder.y + 3 * m2 * uu * arm.c1.y + 3 * m * u2 * arm.c2.y + u2 * uu * arm.hand.y,
-            m2 * m * arm.shoulder.z + 3 * m2 * uu * arm.c1.z + 3 * m * u2 * arm.c2.z + u2 * uu * arm.hand.z,
-          );
-        },
-        (uu) => mix(0.118, 0.082, smoothstep(0.0, 0.88, uu)) * mix(1.0, 0.76, 1 - uu * 0.4),
-      );
-      arm.paw.position.set(arm.hand.x, arm.hand.y - 0.010, arm.hand.z + 0.014);
-      arm.paw.scale.set(0.120, 0.078, 0.112);
-      arm.paw.rotation.set(0, 0, 0);
-    }
-    for (let i = 0; i < this.tailRestPts.length; i++) {
-      this.attachLocal(this.tailRestPts[i], this.tailCurve.points[i]);
-    }
-    this.tailLimb.update(
-      (uu, out) => this.tailCurve.getPoint(uu, out),
-      (uu) => mix(0.068, 0.044, uu) * (this.tailFluffy ? 1.38 : 1.0) * (1 - 0.12 * Math.sin(uu * Math.PI)),
-    );
-  }
-
-  /** The incoming pet approaches the resident's tail from the right, then takes its place at the desk. */
-  public transitionToSkin(nextSkin: CatSkinConfig, prevSkinOverride?: CatSkinConfig): void {
-    const prevSkin = prevSkinOverride ?? this.film?.nextSkin ?? this.currentSkin;
-    if (this.film) this.cancelHandover();
-    if (
-      !this.disposed &&
-      isCastSkin(prevSkin) &&
-      isCastSkin(nextSkin) &&
-      prevSkin.id !== nextSkin.id &&
-      this.matchesCastView() &&
-      !this.handoverInterrupted()
-    ) {
-      if (this.currentSkin?.id !== prevSkin.id) this.setCatSkin(prevSkin);
-      const stage = this.desktopStage;
-      const pixelsPerWorldUnit = () =>
-        (this.canvas.height * this.camera.projectionMatrix.elements[5]) /
-        (2 * this.camera.position.distanceTo(this.camAnchor));
-      const player = new CastHandover(
-        this.camAnchor,
-        prevSkin.id,
-        nextSkin.id,
-        pixelsPerWorldUnit,
-        stage
-          ? async (film) => {
-              const expanded = await stage.begin();
-              if (this.film?.player !== film || this.disposed) return false;
-              const g = stage.geometry;
-              return expanded && g !== null && g.width > g.baseWidth + 80 ? true : 'narrow';
-            }
-          : undefined,
-        () => ({ collar: this.collarId, headphones: this.headsetOn }),
-      );
-      if (player.state !== 'failed') {
-        this.film = { player, previous: prevSkin, nextSkin, visible: false, yowled: false };
-        this.scene.add(player.mesh);
-        this.asleep = false;
-        this.idleAct = null;
-        this.lastInput = this.elapsed;
-        catAudio.prewarmHandoverYowl();
-        this.wakeRendering();
-        return;
-      }
-      player.dispose();
-    }
-    this.setCatSkin(nextSkin);
-    this.wakeRendering();
   }
 
   public setCollar(id: CollarColorId): void {
@@ -3287,7 +3037,6 @@ export class KuroCatEngine3D {
   public setPrivacyMode(active: boolean): void {
     this.privacyMode = active;
     if (active) {
-      if (this.isHandoverActive()) this.cancelHandover();
       this.paws.L.down = false;
       this.paws.R.down = false;
       this.isCross = false;
@@ -3787,7 +3536,6 @@ export class KuroCatEngine3D {
     const wasActive = this.isDragging || this.elapsed < this.scruffDemoUntil;
     this.isDragging = Boolean(dragging);
     if (dragging) {
-      if (this.isHandoverActive()) this.cancelHandover();
       this.scruffDemoUntil = -100;
       this.wake('gentle');
       this.wakeAt = -100;
@@ -4461,7 +4209,6 @@ export class KuroCatEngine3D {
 
   public startTreatMode(flavor?: TreatFlavor): void {
     if (this.currentSkin?.id === 'dafeiyu') return;
-    if (this.isHandoverActive()) this.cancelHandover();
     if (flavor) {
       this.treatFlavor = flavor;
       this.applyTreatFlavorMaterials();
@@ -5046,39 +4793,6 @@ export class KuroCatEngine3D {
       );
       this.camera.lookAt(this.camAnchor);
       if (this.camera.view?.enabled) this.camera.clearViewOffset();
-    }
-
-    // 1.5) "老吴换班" right-to-left 3D cast handover film playback
-    if (this.film) {
-      const film = this.film;
-      const previousFilmTime = film.player.currentTime;
-      const state = film.player.poll(this.gameActive || this.fpsCap === 30 ? 30 : 50);
-      const filmTime = film.player.currentTime;
-      if (this.handoverInterrupted()) {
-        this.cancelHandover();
-      } else if (state === 'failed' || !this.matchesCastView()) {
-        this.finishCastHandover(false);
-      } else if (state === 'ended') {
-        // The recorded call has its own release envelope, which continues
-        // briefly as the live cat resumes responding to the keyboard.
-        this.finishCastHandover(true);
-      } else if (state === 'playing') {
-        if (!film.visible) {
-          this.resetSeatedRestPose();
-          film.visible = true;
-          this.setSeatedCatVisible(false);
-          film.player.mesh.visible = true;
-        }
-        this.catShadow.visible = false;
-        this.updateTransientFx(dt, t);
-        catAudio.setPurrIntensity(0);
-        // A contact frame must already have reached the renderer before the call starts.
-        if (!film.yowled && previousFilmTime >= castContact && filmTime >= siameseYowl.cueSeconds) {
-          film.yowled = true;
-          catAudio.playHandoverSquabble('cat', 'cat', 'short');
-        }
-        return;
-      }
     }
 
     // 2) Emotional state machine (including doze, yawn, stretch, groom, knead + scruff, boop, chin scratch, tail poke!)
