@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using System.Text.RegularExpressions;
+
 namespace LubanAgentWebHost.Controllers;
 
 /// <summary>
@@ -17,39 +19,40 @@ namespace LubanAgentWebHost.Controllers;
 /// （.html/.htm/.css/.js/.png/.jpg/.jpeg/.gif/.svg/.ico/.txt），
 /// 打包产物里的 .mp3 走静态托管取不到可用的 Content-Type，浏览器会拒绝解码。
 /// 这里用 <see cref="BigDataResult"/> 显式指定 <c>audio/mpeg</c> 下发，绕开静态 MIME 限制。
-/// 只允许固定白名单里的文件，不接受任意路径，避免目录穿越。
+/// 只接受「物种-情绪-变体」形状的名字（如 <c>cat-happy-mew</c>），不接受任意路径，避免目录穿越。
 /// </remarks>
 public sealed class PetAssetController : Controller
 {
-    /// <summary>允许下发的音频文件名（不含扩展名）。</summary>
-    private static readonly HashSet<string> AllowedNames = new(StringComparer.OrdinalIgnoreCase)
-    {
-        "purr",
-        "tail_poke_yowl",
-    };
+    /// <summary>
+    /// 资源名规则：物种前缀（cat/dog）+ 短横线分隔的小写标识。
+    /// </summary>
+    /// <remarks>
+    /// 只允许字母数字与短横线，因此天然排除 <c>/</c>、<c>\</c>、<c>.</c>，无法拼出上级目录。
+    /// </remarks>
+    private static readonly Regex NamePattern = new(
+        "^(cat|dog)-[a-z0-9]+(?:-[a-z0-9]+)*$",
+        RegexOptions.CultureInvariant | RegexOptions.Compiled);
 
     /// <summary>读取桌宠音频。</summary>
-    /// <param name="name">音频名（不含扩展名），取值见 <see cref="AllowedNames"/>。</param>
-    /// <returns>音频流；名称不在白名单或文件缺失时 404。</returns>
+    /// <param name="name">
+    /// 资源名（不含扩展名），形如 <c>cat-happy-mew</c>；
+    /// 磁盘位置为 <c>wwwroot/pet-audio/{物种}/{去掉物种前缀的名字}.mp3</c>。
+    /// </param>
+    /// <returns>音频流；名称不合法或文件缺失时 404。</returns>
     [HttpGet]
     public ActionResult Asset(string? name)
     {
-        var key = (name ?? string.Empty).Trim();
-        if (!AllowedNames.Contains(key))
+        var key = (name ?? string.Empty).Trim().ToLowerInvariant();
+        var match = NamePattern.Match(key);
+        if (!match.Success)
         {
-            return new ContentResult("not found", Encoding.UTF8, WebFileKinds.TextContentType)
-            {
-                Status = HttpStatusCode.NotFound,
-            };
+            return NotFoundContent();
         }
 
-        var path = FindAsset(key);
+        var path = FindAsset(match.Groups[1].Value, key[(match.Groups[1].Value.Length + 1)..]);
         if (path is null)
         {
-            return new ContentResult("not found", Encoding.UTF8, WebFileKinds.TextContentType)
-            {
-                Status = HttpStatusCode.NotFound,
-            };
+            return NotFoundContent();
         }
 
         // 音频只有几十 KB，直接整段读入即可；用 FileResult 显式给 contentType
@@ -57,17 +60,28 @@ public sealed class PetAssetController : Controller
         return new FileResult(new MemoryStream(bytes), "audio/mpeg", HttpStatusCode.OK);
     }
 
+    private static ContentResult NotFoundContent() =>
+        new("not found", Encoding.UTF8, WebFileKinds.TextContentType)
+        {
+            Status = HttpStatusCode.NotFound,
+        };
+
     /// <summary>
-    /// 在 wwwroot/pet-audio 下找音频文件。
+    /// 在 wwwroot/pet-audio/{物种}/ 下找音频文件。
     /// </summary>
     /// <remarks>
     /// 文件名固定（无构建哈希），放在 wwwroot 的独立子目录而不是 assets：
     /// assets 是 Vite 的产物目录，每次构建会被清空。
     /// </remarks>
-    private static string? FindAsset(string name)
+    private static string? FindAsset(string species, string slug)
     {
-        var audioDir = Path.Combine(AppContext.BaseDirectory, "wwwroot", "pet-audio");
-        var path = Path.Combine(audioDir, name + ".mp3");
+        var audioDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "wwwroot", "pet-audio"));
+        var path = Path.GetFullPath(Path.Combine(audioDir, species, slug + ".mp3"));
+        // 正则已排除路径分隔符，这里再校验一次解析后的绝对路径仍在音频目录内（纵深防御）
+        if (!path.StartsWith(audioDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        {
+            return null;
+        }
         return System.IO.File.Exists(path) ? path : null;
     }
 }

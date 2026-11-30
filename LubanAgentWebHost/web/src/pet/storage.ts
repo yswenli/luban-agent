@@ -12,6 +12,9 @@ export type DogBreed = 'pomeranian' | 'husky' | 'golden' | 'german' | 'tugou';
 /** 待机轮播频率；三档对应不同动作间隔。 */
 export type BehaviorRate = 'low' | 'normal' | 'high';
 
+/** 反应强度：控制单击/双击的随机权重与动作时长倍率。 */
+export type Temperament = 'gentle' | 'normal' | 'lively';
+
 /** 桌宠持久化偏好。字段变化需自带默认值兜底（存量用户没有这个键）。 */
 export interface DeskPetSettings {
   /** 是否显示桌宠；默认显示（用户已定）。 */
@@ -43,6 +46,14 @@ export interface DeskPetSettings {
   lockPosition: boolean;
   /** 拖到边缘时是否进入躲藏态。 */
   edgeDock: boolean;
+  /** 抚摸互动（长按 / 滚轮）；受 pointerInteract 约束。 */
+  touchPet: boolean;
+  /** 尾巴与恶作剧手势（连点计数、追尾）；受 pointerInteract 约束。 */
+  tailPrank: boolean;
+  /** 拖拽手感的附加表现（抖动、松手抖毛）；与 pointerInteract 独立。 */
+  dragPhysics: boolean;
+  /** 反应强度：温和 / 标准 / 活泼。 */
+  temperament: Temperament;
   /** 是否显示落地阴影。 */
   showShadow: boolean;
   /** 渲染帧率上限。 */
@@ -81,6 +92,10 @@ export const DEFAULT_SETTINGS: DeskPetSettings = {
   showFriends: true,
   lockPosition: false,
   edgeDock: true,
+  touchPet: true,
+  tailPrank: true,
+  dragPhysics: true,
+  temperament: 'normal',
   showShadow: true,
   fpsCap: 30,
   x: 16,
@@ -138,6 +153,10 @@ function readBehaviorRate(value: unknown): BehaviorRate {
   return value === 'low' || value === 'high' ? value : 'normal';
 }
 
+function readTemperament(value: unknown): Temperament {
+  return value === 'gentle' || value === 'lively' ? value : 'normal';
+}
+
 /**
  * 读偏好：任何字段缺失或类型不符都退回默认值。
  *
@@ -168,6 +187,10 @@ export function loadSettings(): DeskPetSettings {
       showFriends: readBool(parsed.showFriends, DEFAULT_SETTINGS.showFriends),
       lockPosition: readBool(parsed.lockPosition, DEFAULT_SETTINGS.lockPosition),
       edgeDock: readBool(parsed.edgeDock, DEFAULT_SETTINGS.edgeDock),
+      touchPet: readBool(parsed.touchPet, DEFAULT_SETTINGS.touchPet),
+      tailPrank: readBool(parsed.tailPrank, DEFAULT_SETTINGS.tailPrank),
+      dragPhysics: readBool(parsed.dragPhysics, DEFAULT_SETTINGS.dragPhysics),
+      temperament: readTemperament(parsed.temperament),
       showShadow: readBool(parsed.showShadow, DEFAULT_SETTINGS.showShadow),
       fpsCap: parsed.fpsCap === 60 ? 60 : 30,
       x: readOffset(parsed.x, DEFAULT_SETTINGS.x),

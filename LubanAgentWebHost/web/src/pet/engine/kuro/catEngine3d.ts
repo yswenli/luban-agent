@@ -10,6 +10,7 @@ import {
 import type { CatHitZone, PeekEdge } from './peekTypes';
 import type { PetInteractionEvent, PetTapZone } from './tapTypes';
 import { catAudio, sampleTailYowlMouth } from './audio';
+import { loopVoice, pickVoice, SYNTH_DOG_PANT } from '../../voice';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -806,6 +807,8 @@ export class KuroCatEngine3D {
   private readonly fxList: Fx3D[] = [];
   private readonly petMeshes: THREE.Object3D[] = [];
   private readonly raycaster = new THREE.Raycaster();
+  /** 躯干命中分区用的复用包围盒，避免每次点击新建。 */
+  private readonly torsoBox = new THREE.Box3();
 
   // 240Hz Springs
   private readonly sShift = new Spring1D(0, 1.85, 0.72);
@@ -912,6 +915,25 @@ export class KuroCatEngine3D {
   private dogWagBoost = 0;
   private dogSniffUntil = -100;
   private dogSniffAmt = 0;
+  /** 狗翻肚皮：持续目标 + 限时演示（点肚子）；侧躺角由 AMT 平滑。 */
+  private dogBellyUpTarget = 0;
+  private dogBellyUpAmt = 0;
+  private dogBellyUpUntil = -100;
+  /** 狗打滚（双击身体）：一次性 360° 翻转。 */
+  private dogRollStart = -100;
+  private dogRollDur = 1.6;
+  /** 狗追尾（点尾巴）：一次性原地转两圈。 */
+  private dogChaseStart = -100;
+  private dogChaseDur = 2.2;
+  /** 狗抖毛（落地/抚摸）：一次性左右甩身。 */
+  private dogShakeStart = -100;
+  private dogShakeDur = 0.9;
+  /** 头不在犬躯干组里，翻转/偏航时必须同步头部位置与朝向。 */
+  private dogHeadYaw = 0;
+  private dogHeadRoll = 0;
+  private dogHeadOffX = 0;
+  private dogHeadOffY = 0;
+  private dogHeadOffZ = 0;
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
 
@@ -2474,12 +2496,19 @@ export class KuroCatEngine3D {
   private placeHeadAndCollar(): void {
     const wHead = this.spineWeight(HEAD_CY);
     const sHead = this.sinkWeight(HEAD_CY);
+    const isDog = this.species === 'dog';
     this.headMount.position.set(
-      this.bend.x * wHead,
-      HEAD_CY * (1 - this.bend.squash * sHead) + (this.species === 'dog' ? this.dogHeadDrop : 0),
-      this.bend.z * wHead,
+      this.bend.x * wHead + this.dogHeadOffX,
+      HEAD_CY * (1 - this.bend.squash * sHead) +
+        (isDog ? this.dogHeadDrop + this.dogHeadOffY : 0),
+      this.bend.z * wHead + this.dogHeadOffZ,
     );
-    this.headMount.rotation.set(this.headRot.pitch, this.headRot.yaw, this.headRot.roll, 'YXZ');
+    this.headMount.rotation.set(
+      this.headRot.pitch,
+      this.headRot.yaw + this.dogHeadYaw,
+      this.headRot.roll + this.dogHeadRoll,
+      'YXZ',
+    );
 
     if (!this.collarGroup.visible) return;
     const y = this.collarY - 0.18 * clamp(this.headRot.pitch + 0.06, 0, 0.45);
@@ -2907,7 +2936,7 @@ export class KuroCatEngine3D {
     this.sEars.kick(2.2);
   }
 
-  public triggerCrossDemo(): void {
+  public triggerCrossDemo(withHiss = true): void {
     this.wake('gentle');
     this.wakeAt = -100;
     this.curiousUntil = -100;
@@ -2931,6 +2960,8 @@ export class KuroCatEngine3D {
     this.thumpPhase = 0;
     this.sCross.kick(2.6);
     this.sEars.kick(-1.8);
+    // 生气锁臂时猫会哈气；尾戳发火已经放了长嚎，由调用方关闭这一层
+    if (withHiss && this.species !== 'dog') catAudio.playHiss();
     this.wakeRendering();
   }
 
@@ -2942,6 +2973,8 @@ export class KuroCatEngine3D {
     this.asleep = true;
     this.lastInput = this.elapsed - 90;
     this.nextZ = this.elapsed + 0.45;
+    // 鼾声/睡眠呼噜由渲染循环按 sleepAmt 起停（见更新里的发声通道分流）
+    this.wakeRendering();
   }
 
   public triggerHappyDemo(durSec = 2.6): void {
@@ -2954,6 +2987,12 @@ export class KuroCatEngine3D {
     this.petting = true;
     this.petUntil = Math.max(this.petUntil, this.elapsed + durSec);
     this.sSquash.kick(0.32);
+    if (this.species !== 'dog') {
+      catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
+        gain: 0.4,
+        rate: 0.96 + Math.random() * 0.1,
+      });
+    }
     this.wakeRendering();
   }
 
@@ -2994,6 +3033,7 @@ export class KuroCatEngine3D {
     this.kneadPhase = 0;
     this.idleAct = { kind, t0: this.elapsed, dur: durSec, side };
     this.nextIdleAct = this.elapsed + durSec + 3.6 + Math.random() * 4.0;
+    if (kind === 'yawn') catAudio.playYawn(this.species);
     this.wakeRendering();
   }
 
@@ -3023,7 +3063,7 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   }
 
-  /** 犬吠：抬头、张口、尾巴快摆，并播放一声短吠。 */
+  /** 犬吠：抬头、张口、尾巴快摆，并播放一声低吼/短吠。 */
   public triggerBarkDemo(durSec = 1.4): void {
     if (this.species !== 'dog') return;
     this.wake('gentle');
@@ -3034,11 +3074,15 @@ export class KuroCatEngine3D {
     this.dogSitTarget = 0;
     this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + durSec);
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
-    catAudio.playBark();
+    catAudio.playVoice(pickVoice('dog', 'angry') ?? 'dog-angry-growl', {
+      gain: 0.6,
+      rate: 0.95 + Math.random() * 0.1,
+      onFallback: () => catAudio.playBark(),
+    });
     this.wakeRendering();
   }
 
-  /** 摇尾：原地站着飞快摇尾巴。 */
+  /** 摇尾：原地站着飞快摇尾巴；高兴时先叫一声再轻喘（喘气由渲染循环起停）。 */
   public triggerWagDemo(durSec = 2.6): void {
     if (this.species !== 'dog') return;
     this.wake('gentle');
@@ -3047,6 +3091,10 @@ export class KuroCatEngine3D {
     this.annoy = 0;
     this.dogSitTarget = 0;
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
+    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      gain: 0.5,
+      onFallback: () => catAudio.playBark(),
+    });
     this.wakeRendering();
   }
 
@@ -3061,6 +3109,69 @@ export class KuroCatEngine3D {
     this.dogSniffUntil = Math.max(this.dogSniffUntil, this.elapsed + durSec);
     this.wakeRendering();
   }
+
+  /** 翻肚皮：侧躺露腹并摇尾；`amt` 为持续通道（0 = 四足站立）。 */
+  public setDogBellyUp(amt: number): void {
+    this.dogBellyUpTarget = this.species === 'dog' ? clamp(amt, 0, 1) : 0;
+    this.wakeRendering();
+  }
+
+  /** 翻肚皮演示：限时侧躺，到点自己站起来（点肚子）。 */
+  public triggerBellyUp(durSec = 2.2): void {
+    if (this.species !== 'dog') return;
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.dogSitTarget = 0;
+    this.dogBellyUpUntil = Math.max(this.dogBellyUpUntil, this.elapsed + durSec);
+    this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
+    this.wakeRendering();
+  }
+
+  /** 打滚：就地翻一圈再站起（双击身体）。 */
+  public triggerRoll(durSec = 1.6): void {
+    if (this.species !== 'dog') return;
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.dogSitTarget = 0;
+    this.dogBellyUpUntil = -100;
+    this.dogRollDur = Math.max(0.5, durSec);
+    this.dogRollStart = this.elapsed;
+    this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + this.dogRollDur + 0.8);
+    this.wakeRendering();
+  }
+
+  /** 追尾：低头原地追着自己的尾巴转两圈（点尾巴）。 */
+  public triggerTailChase(durSec = 2.2): void {
+    if (this.species !== 'dog') return;
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.dogSitTarget = 0;
+    this.dogBellyUpUntil = -100;
+    this.dogChaseDur = Math.max(0.8, durSec);
+    this.dogChaseStart = this.elapsed;
+    this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + this.dogChaseDur);
+    this.wakeRendering();
+  }
+
+  /** 抖毛：从头到尾甩一遍水（松手落地 / 被抚摸）。 */
+  public triggerShake(durSec = 0.9): void {
+    if (this.species !== 'dog') return;
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.dogSitTarget = 0;
+    this.dogShakeDur = Math.max(0.3, durSec);
+    this.dogShakeStart = this.elapsed;
+    this.wakeRendering();
+  }
+
   /** 抓痒：后腿抬起挠身侧，停一下再挠第二下。 */
   public triggerScratchDemo(): void {
     this.startIdleVignette('scratch', 3.8);
@@ -3383,6 +3494,17 @@ export class KuroCatEngine3D {
     this.dogBarkUntil = -100;
     this.dogWagUntil = -100;
     this.dogSniffUntil = -100;
+    this.dogBellyUpTarget = 0;
+    this.dogBellyUpAmt = 0;
+    this.dogBellyUpUntil = -100;
+    this.dogRollStart = -100;
+    this.dogChaseStart = -100;
+    this.dogShakeStart = -100;
+    this.dogHeadYaw = 0;
+    this.dogHeadRoll = 0;
+    this.dogHeadOffX = 0;
+    this.dogHeadOffY = 0;
+    this.dogHeadOffZ = 0;
     if (!this.dogBodyGroup) this.buildDogBody();
     if (this.dogBodyGroup) this.dogBodyGroup.visible = species === 'dog';
     // 命中网格随物种切换：不可见的狗躯干不能参与射线判定，否则会挡住猫的点击
@@ -3689,6 +3811,14 @@ export class KuroCatEngine3D {
     this.scruffDemoUntil = this.elapsed + durSec;
     this.sScruff.kick(2.6);
     this.sScruffSwing.kick(4.2);
+    if (this.species === 'dog') {
+      catAudio.playVoice('dog-scared-whine', { gain: 0.45 });
+    } else {
+      catAudio.playVoice('cat-scared-mew', {
+        gain: 0.45,
+        rate: 0.95 + Math.random() * 0.1,
+      });
+    }
     this.wakeRendering();
   }
 
@@ -3935,11 +4065,19 @@ export class KuroCatEngine3D {
       this.tailPokeTimes = [];
       this.tailYowlStartAt = this.elapsed;
       this.sPitch.kick(-0.65);
-      catAudio.playTailFlick(true, () => {
-        this.tailYowlStartAt = this.elapsed;
-        this.wakeRendering();
-      });
-      this.triggerCrossDemo();
+      if (this.species === 'dog') {
+        // 狗不播猫的「老吴~」：动作走犬吠演示，低吼由 triggerBarkDemo 自己发出
+        this.triggerBarkDemo(1.6);
+      } else {
+        catAudio.playTailFlick(true, () => {
+          this.tailYowlStartAt = this.elapsed;
+          this.wakeRendering();
+        });
+        this.triggerCrossDemo(false);
+      }
+    } else if (this.species === 'dog') {
+      // 狗被戳尾巴：轻呜一声
+      catAudio.playVoice('dog-scared-whine', { gain: 0.35, rate: 1.15 });
     } else {
       catAudio.playTailFlick(false);
     }
@@ -4016,6 +4154,33 @@ export class KuroCatEngine3D {
       return 'head';
     }
     return 'body';
+  }
+
+  /**
+   * 命中分区 + 躯干上下半区分。
+   *
+   * 只有 `body` 才需要再分：狗肚子与猫背脊是两套反应，靠命中点与躯干包围盒中线
+   * 的世界 y 比较得出。用包围盒而不是写死高度，坐姿 / 伏卧 / 侧躺时自动跟随。
+   * 头部与尾巴直接归 `upper`，调用方按区忽略。
+   */
+  public hitTestRegionAtClientPoint(
+    clientX: number,
+    clientY: number,
+  ): { zone: CatHitZone; region: 'upper' | 'lower' } {
+    const zone = this.hitTestCatZoneAtClientPoint(clientX, clientY);
+    if (zone !== 'body') return { zone, region: 'upper' };
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width < 4 || rect.height < 4) return { zone, region: 'upper' };
+    const nx = ((clientX - rect.left) / rect.width) * 2 - 1;
+    const ny = -(((clientY - rect.top) / rect.height) * 2 - 1);
+    this.raycaster.setFromCamera(new THREE.Vector2(nx, ny), this.camera);
+    const hits = this.raycaster.intersectObjects(this.petMeshes, false);
+    const torso: THREE.Object3D =
+      this.species === 'dog' && this.dogBodyGroup ? this.dogBodyGroup : this.bodyMesh;
+    this.torsoBox.setFromObject(torso);
+    const midY = (this.torsoBox.min.y + this.torsoBox.max.y) / 2;
+    const hitY = hits.length > 0 ? hits[0].point.y : midY;
+    return { zone, region: hitY < midY ? 'lower' : 'upper' };
   }
 
   public onCatTapAtClientPoint(clientX: number, clientY: number): CatHitZone {
@@ -4713,6 +4878,7 @@ export class KuroCatEngine3D {
         this.kneadPhase = 0;
         this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
         this.nextIdleAct = t + durMap[kind] + 3.2 + Math.random() * 4.2;
+        if (kind === 'yawn') catAudio.playYawn(this.species);
       }
     }
     const act = this.idleAct;
@@ -5353,18 +5519,42 @@ export class KuroCatEngine3D {
     if (this.blushMat.opacity < 0.004 && blushGoal === 0) this.blushMat.opacity = 0;
     const showBlush = this.blushMat.opacity > 0.004;
 
-    if (!this.privacyMode && !scruffWanted && !dizzyActive) {
-      if (this.chinAmt > 0.25) {
+    // 发声通道按物种分流：猫走呼噜通道，狗走喘气/鼾声循环，互不串音
+    const dogVoice = this.species === 'dog';
+    const sleepingVoice = this.sleepAmt > 0.45;
+    if (this.privacyMode || scruffWanted || dizzyActive) {
+      catAudio.setPurrIntensity(0);
+      catAudio.setLoopVoice(null, 0);
+    } else if (dogVoice) {
+      // 狗没有呼噜：睡着打鼾，摇尾（高兴）时轻喘，长时间无交互也轻喘
+      catAudio.setPurrIntensity(0);
+      if (sleepingVoice) {
+        catAudio.setLoopVoice(loopVoice('dog', 'sleep'), this.sleepAmt * 0.55);
+      } else if (t < this.dogWagUntil && t >= this.dogBarkUntil) {
+        // 摇尾（高兴）时轻喘；正在吠叫时让位给叫声
+        catAudio.setLoopVoice(SYNTH_DOG_PANT, 0.55);
+      } else if (idleSec > 30) {
+        catAudio.setLoopVoice(SYNTH_DOG_PANT, Math.min(0.45, ((idleSec - 30) / 30) * 0.45));
+      } else {
+        catAudio.setLoopVoice(null, 0);
+      }
+    } else {
+      catAudio.setLoopVoice(null, 0);
+      if (sleepingVoice) {
+        // 睡着后是低强度呼噜，替代抚摸呼噜，避免两层呼噜叠加
+        catAudio.setPurrIntensity(0);
+        catAudio.setLoopVoice(loopVoice('cat', 'sleep'), this.sleepAmt * 0.5);
+      } else if (this.chinAmt > 0.25) {
         catAudio.setPurrIntensity(this.chinAmt, 'chin');
       } else if (petActive) {
         catAudio.setPurrIntensity(0.85, 'normal');
       } else if (this.kneadAmt > 0.25) {
         catAudio.setPurrIntensity(this.kneadAmt * 0.72, 'knead');
+      } else if (idleSec > 30) {
+        catAudio.setPurrIntensity(0.4, 'idle');
       } else {
         catAudio.setPurrIntensity(0);
       }
-    } else {
-      catAudio.setPurrIntensity(0);
     }
 
     const pal = this.currentPalette;
@@ -5802,8 +5992,15 @@ export class KuroCatEngine3D {
       this.dogSniffAmt = 0;
       this.dogHeadDrop = 0;
       this.dogHeadPitch = 0;
-      // 切回猫时清掉犬模式对 Lathe 头的下沉补偿
-      this.bodyMesh.position.y = 0;
+      this.dogBellyUpAmt = 0;
+      this.dogHeadYaw = 0;
+      this.dogHeadRoll = 0;
+      this.dogHeadOffX = 0;
+      this.dogHeadOffY = 0;
+      this.dogHeadOffZ = 0;
+      // 切回猫时清掉犬模式对 Lathe 头的下沉补偿与侧躺位移
+      this.bodyMesh.position.set(0, 0, 0);
+      this.bodyMesh.rotation.set(0, 0, 0);
       return;
     }
     const now = this.elapsed;
@@ -5821,6 +6018,25 @@ export class KuroCatEngine3D {
     const sit = this.dogSitAmt;
     const lie = prone;
     const gait = gaitAmt;
+
+    // 一次性动作进度（0~1）；结束后自然归零，smoothstep 保证起收平滑
+    const rollT = clamp((now - this.dogRollStart) / this.dogRollDur, 0, 1);
+    const chaseT = clamp((now - this.dogChaseStart) / this.dogChaseDur, 0, 1);
+    const shakeT = clamp((now - this.dogShakeStart) / this.dogShakeDur, 0, 1);
+    const rollEnv = rollT < 1 ? Math.sin(rollT * Math.PI) : 0;
+    const chaseEnv = chaseT < 1 ? Math.sin(chaseT * Math.PI) : 0;
+    const shakeEnv = shakeT < 1 ? Math.sin(shakeT * Math.PI) : 0;
+    // 限时翻肚皮优先于外部持续通道
+    const bellyOn = now < this.dogBellyUpUntil ? 1 : this.dogBellyUpTarget;
+    this.dogBellyUpAmt += (bellyOn - this.dogBellyUpAmt) * approach(6, dt);
+    const belly = this.dogBellyUpAmt;
+    // 绕躯干前后轴侧躺/打滚；绕竖轴追尾/抖毛。未触发时时间戳为 0 而时长可能为 0，
+    // rollT/chaseT 会被钳到 1，必须按「已结束」取 0，否则静止姿态就带着 -2π / 4π
+    const rollSweep = rollT < 1 ? Math.PI * 2 * smoothstep(0, 1, rollT) : 0;
+    const chaseSweep = chaseT < 1 ? Math.PI * 4 * smoothstep(0, 1, chaseT) : 0;
+    const bodyRoll = 1.30 * belly - rollSweep;
+    const bodyYaw = chaseSweep + Math.sin(now * 42) * 0.12 * shakeEnv;
+    const tumble = clamp(belly + rollEnv, 0, 1);
 
     // 尾巴：基础慢摆，摇尾/叫/被摸时加快加大
     this.dogWagPhase += dt * (2.0 + wag * 7.5 + bark * 4.0);
@@ -5846,10 +6062,28 @@ export class KuroCatEngine3D {
     const sn = Math.sin(sitTheta);
     const sitOffY = shoulderY - (shoulderY * cs - shoulderZ * sn);
     const sitOffZ = shoulderZ - (shoulderY * sn + shoulderZ * cs);
-    this.dogBodyGroup.position.set(0, -drop + hop + sitOffY, sitOffZ);
+    // 翻转/追尾绕躯干中心转，补偿平移后再转，否则整只狗会绕脚下原点甩出去
+    const pivotY = 0.55 * this.dogTraits.bodyHeight;
+    const cz = Math.cos(bodyRoll);
+    const sz = Math.sin(bodyRoll);
+    const cyw = Math.cos(bodyYaw);
+    const syw = Math.sin(bodyYaw);
+    this.dogBodyGroup.position.set(
+      pivotY * sz * cyw,
+      -drop + hop + sitOffY + pivotY * (1 - cz),
+      sitOffZ - pivotY * sz * syw,
+    );
     this.dogBodyGroup.rotation.x = sitTheta - lie * 0.10 - bark * 0.04 * Math.sin(now * 16);
-    // Lathe 头不是 dogBodyGroup 的子节点，必须同步下沉，否则坐/卧时头会浮在颈环上方
-    this.bodyMesh.position.y = -drop + hop;
+    this.dogBodyGroup.rotation.y = bodyYaw;
+    this.dogBodyGroup.rotation.z = bodyRoll;
+    // Lathe 头不是 dogBodyGroup 的子节点：先按坐 / 卧 / 叫下沉，侧躺与追尾时再按
+    // 「绕躯干中心整体旋转」补平移与朝向，否则只有五官跟着转、头壳留在原地
+    this.bodyMesh.position.set(
+      pivotY * sz * cyw,
+      pivotY - drop + hop - pivotY * cz,
+      -pivotY * sz * syw,
+    );
+    this.bodyMesh.rotation.set(0, bodyYaw, bodyRoll, 'YXZ');
 
     // 四腿：对角小跑；坐 = 前腿撑地、后腿收起；伏卧 = 四肢折到身下、前爪前伸贴地
     const lieTuck = lie * 0.5;
@@ -5861,12 +6095,18 @@ export class KuroCatEngine3D {
       rx += leg.front
         ? -0.05 * sit - 0.40 * lie
         : 0.55 * sit - 1.20 * lie;
+      // 侧躺/打滚时四腿往身下收；追尾时小碎步倒腾
+      rx +=
+        0.45 * tumble +
+        Math.sin(now * 26 + (leg.front ? 0 : Math.PI) + (leg.side > 0 ? 0.9 : 0)) * 0.5 * chaseEnv;
       leg.pivot.rotation.x = rx;
       // 伏卧时四腿折到身下、前腿沿地面向前伸直：腿整体缩短并沉到躯干底缘，
       // 否则会像「超人飞行」一样横在半空
       let scaleY = 1 - 0.58 * lie;
       // 坐姿：前腿撑地保持全长，后腿折叠收短，爪子落在屁股下面
       scaleY *= 1 - 0.42 * sit * (leg.front ? 0 : 1);
+      // 侧躺/打滚：腿全部收短，避免四条腿竖着穿出地面
+      scaleY *= 1 - 0.35 * tumble;
       leg.pivot.scale.y = scaleY;
       leg.pivot.position.y =
         leg.baseY - lieTuck + lift * 0.10 * (1 - lie) + (leg.front ? 0 : 0.06 * sit);
@@ -5879,6 +6119,16 @@ export class KuroCatEngine3D {
     this.dogHeadDrop += (headDropTarget - this.dogHeadDrop) * approach(14, dt);
     const headPitchTarget = -sit * 0.10 - lie * 0.26 - bark * 0.22 + sniff * 0.38;
     this.dogHeadPitch += (headPitchTarget - this.dogHeadPitch) * approach(12, dt);
+
+    // 头不在 dogBodyGroup 里，要把躯干绕躯干中心（组位置 + pivotY）的翻转/偏航
+    // 换算成头部相对静止位置的位移与朝向；躯干不翻转时三个偏移恰好为 0。
+    // 力臂必须按静止头高算：坐 / 卧的下沉同时作用于躯干与头，从枢轴到头的距离不变。
+    const lever = pivotY - HEAD_CY;
+    this.dogHeadOffX = lever * sz * cyw;
+    this.dogHeadOffY = lever * (1 - cz);
+    this.dogHeadOffZ = -lever * sz * syw;
+    this.dogHeadYaw = bodyYaw;
+    this.dogHeadRoll = bodyRoll;
   }
 
   private updateScreenEffects(dt: number, t: number, cross: number, dizzy: number): void {

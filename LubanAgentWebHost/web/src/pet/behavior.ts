@@ -137,20 +137,21 @@ export class PetBehavior {
     const turnedOn = !prev.autoBehavior && next.autoBehavior === true;
     const rateChanged = next.behaviorRate !== undefined && next.behaviorRate !== prev.behaviorRate;
     const speciesChanged = next.species !== undefined && next.species !== prev.species;
+    // 用 else-if 串联而不是提前 return：这四项可能在同一次下发里同时变化
+    // （设置整体回写），提前返回会静默丢掉后面的开关/频率处理。
     if (speciesChanged) {
-      // 换物种后旧动作可能在新物种里没有对应表现，直接回默认姿态并重排
+      // 换物种后旧动作可能在新物种里没有对应表现，直接回默认姿态并重排；
+      // 这里已包含「关闭自动轮播回坐」与「重排等待时刻」两个效果
       this.nextIdleActAt = 0;
       this.playAction('sit', 0);
-      return;
-    }
-    if (turnedOff) {
+    } else if (turnedOff) {
       // 关闭自动轮播：立刻回坐姿。否则正在走/跑时 tick 会提前返回，动作永远停不下来
       this.nextIdleActAt = 0;
       if (this.curAction !== 'sit') this.playAction('sit', 0);
-      return;
+    } else if (turnedOn || rateChanged) {
+      // 重新打开或换频率：清掉旧等待时刻，让新档位立即生效
+      this.nextIdleActAt = 0;
     }
-    // 重新打开或换频率：清掉旧等待时刻，让新档位立即生效
-    if (turnedOn || rateChanged) this.nextIdleActAt = 0;
   }
 
   /** 用户交互：最高优先级，立即唤醒并清零活动计时。 */

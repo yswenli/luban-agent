@@ -41,7 +41,7 @@
 		<Content Include="wwwroot\**\*" CopyToOutputDirectory="PreserveNewest" />
 		<!-- 桌宠音频：不放 wwwroot（Vite 的 emptyOutDir 会清空），构建时拷到输出目录的 wwwroot/pet-audio，
 		     由 PetAssetController 以 audio/mpeg 显式下发（静态通道白名单不含 .mp3） -->
-		<Content Include="Assets\pet-audio\*.mp3" Link="wwwroot\pet-audio\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		<Content Include="Assets\pet-audio\**\*.mp3" Link="wwwroot\pet-audio\%(RecursiveDir)%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<!-- 浏览器端「帮助」弹窗展示仓库 README：拷到输出根目录，由 /system/readme 读取 -->
 		<Content Include="..\README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<!-- 401 页把图标内联成 data URI，需要一份固定文件名的源文件（Vite 产物带内容哈希） -->

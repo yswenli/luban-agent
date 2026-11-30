@@ -2,8 +2,21 @@
 // 音频走宿主端点，不用打包产物里的独立 mp3 文件：
 // SAEA 静态通道只给白名单扩展名配 MIME，.mp3 取不到 audio/mpeg 会被浏览器拒绝解码；
 // 端点 /PetAsset/Asset?name=xxx 显式下发 audio/mpeg（见 Controllers/PetAssetController.cs）。
-const purrMp3Url = '/PetAsset/Asset?name=purr';
-const tailPokeYowlMp3Url = '/PetAsset/Asset?name=tail_poke_yowl';
+import { SYNTH_DOG_PANT } from '../../voice';
+
+const voiceUrl = (name: string): string => `/PetAsset/Asset?name=${encodeURIComponent(name)}`;
+const purrMp3Url = voiceUrl('cat-happy-purr');
+const tailPokeYowlMp3Url = voiceUrl('cat-angry-yowl');
+
+/** `playVoice` 的可选参数。 */
+interface VoicePlayOptions {
+  /** 播放音量（0–1，未计主音量）。 */
+  gain?: number;
+  /** 播放速率，用于同一段录音做变体。 */
+  rate?: number;
+  /** 取不到录音时的兜底发声（合成音）。 */
+  onFallback?: () => void;
+}
 
 class CatAudio {
   private ctx: AudioContext | null = null;
@@ -28,7 +41,7 @@ class CatAudio {
   private tailYowlGain: GainNode | null = null;
   private purrStopTimer: number | null = null;
   private currentIntensity = 0;
-  private currentPurrTone: 'normal' | 'chin' | 'knead' = 'normal';
+  private currentPurrTone: 'normal' | 'chin' | 'knead' | 'idle' = 'normal';
   private deviceWatcherAttached = false;
   private visibilityWatcherAttached = false;
   private pendingRebuildOnActivity = false;
@@ -38,6 +51,13 @@ class CatAudio {
   private lastForcedRebuildMs = 0;
   private rebuildTimer: number | null = null;
   private idleCloseTimer: number | null = null;
+  private voiceBuffers = new Map<string, AudioBuffer>();
+  private voiceLoads = new Map<string, Promise<AudioBuffer | null>>();
+  private voiceRetryAt = new Map<string, number>();
+  private loopVoiceName: string | null = null;
+  private loopVoiceSource: AudioBufferSourceNode | null = null;
+  private loopVoiceGain: GainNode | null = null;
+  private loopVoiceTarget = 0;
 
   private getEffectiveVolume(): number {
     return this.muted ? 0 : this.masterVolume;
@@ -45,6 +65,17 @@ class CatAudio {
 
   private isEffectivelyMuted(): boolean {
     return this.muted || this.masterVolume <= 0.001;
+  }
+
+  /**
+   * 呼噜通道是否允许发声。
+   *
+   * 一律跟随总音效开关；空闲呼噜（'idle'）另受 `idlePurrEnabled` 门控，踩奶（'knead'）沿用原行为只看空闲开关。
+   */
+  private isPurrToneAllowed(tone: 'normal' | 'chin' | 'knead' | 'idle'): boolean {
+    if (!this.enabled) return false;
+    if (tone === 'knead' || tone === 'idle') return this.idlePurrEnabled;
+    return true;
   }
 
   private syncOutputGain(): void {
@@ -89,6 +120,7 @@ class CatAudio {
     if (this.isEffectivelyMuted()) {
       this.setPurrIntensity(0);
       this.stopTailPokeYowl();
+      this.stopLoopVoice();
     }
   }
 
@@ -100,23 +132,23 @@ class CatAudio {
     if (this.isEffectivelyMuted()) {
       this.setPurrIntensity(0);
       this.stopTailPokeYowl();
+      this.stopLoopVoice();
     }
   }
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
     if (!enabled) {
-      if (this.currentPurrTone !== 'knead') {
-        this.setPurrIntensity(0);
-      }
+      this.setPurrIntensity(0);
       this.stopTailPokeYowl();
+      this.stopLoopVoice();
     }
   }
 
   public setIdlePurrEnabled(enabled: boolean): void {
     this.idlePurrEnabled = Boolean(enabled);
-    if (!this.idlePurrEnabled && this.currentPurrTone === 'knead' && this.currentIntensity > 0.01) {
-      this.setPurrIntensity(0, 'knead');
+    if (!this.idlePurrEnabled && this.currentPurrTone === 'idle' && this.currentIntensity > 0.01) {
+      this.setPurrIntensity(0);
     }
   }
 
@@ -157,7 +189,7 @@ class CatAudio {
 
   /** Called when the OS resumes from display sleep or system suspend to recover audio cleanly. */
   public onSystemResume(): void {
-    if (this.isEffectivelyMuted() || (!this.enabled && !this.idlePurrEnabled)) return;
+    if (this.isEffectivelyMuted() || !this.enabled) return;
     this.purrDecodeFailedCtx = null;
     this.tailYowlDecodeFailedCtx = null;
     if (this.ctx) {
@@ -346,6 +378,10 @@ class CatAudio {
     this.tailYowlBuffer = null;
     this.tailYowlDecodePromise = null;
     this.tailYowlDecodeFailedCtx = null;
+    this.stopLoopVoice();
+    this.voiceBuffers.clear();
+    this.voiceLoads.clear();
+    this.voiceRetryAt.clear();
     this.graphReady = false;
     this.lastHealthRealMs = 0;
     this.lastHealthCtxTime = 0;
@@ -368,7 +404,7 @@ class CatAudio {
     if (!this.ctx) return;
     // Keep the level the user is petting at, so a mid-stroke device switch does not stutter the purr
     const tone = this.currentPurrTone;
-    const toneAllowed = tone === 'knead' ? this.idlePurrEnabled : this.enabled;
+    const toneAllowed = this.isPurrToneAllowed(tone);
     const keepIntensity = toneAllowed && !this.isEffectivelyMuted() ? this.currentIntensity : 0;
     this.teardownGraph();
     if (keepIntensity > 0.01 && this.ensurePurrGraph() && this.ctx && this.purrGain) {
@@ -384,7 +420,7 @@ class CatAudio {
   private ensureAudioContext(): AudioContext | null {
     if (
       this.isEffectivelyMuted() ||
-      (!this.enabled && !this.idlePurrEnabled) ||
+      !this.enabled ||
       typeof window === 'undefined'
     ) {
       return null;
@@ -452,6 +488,57 @@ class CatAudio {
       out[i] = head * Math.sin(angle) + tail * Math.cos(angle);
     }
     return outBuf;
+  }
+
+  /**
+   * 通用无缝循环：去掉 MP3 编码器首尾 padding，再对尾段做等功率交叉淡化。
+   *
+   * 与呼噜专用版本的区别只是淡化长度可调（鼾声/喘气片段短，淡化要更短）。
+   */
+  private static buildSeamlessLoopBuffer(
+    ctx: AudioContext,
+    decoded: AudioBuffer,
+    maxXfadeSec = 0.25,
+  ): AudioBuffer {
+    const sr = decoded.sampleRate;
+    const raw = decoded.getChannelData(0);
+    const trim = Math.min(Math.floor(sr * 0.08), Math.floor(raw.length * 0.05));
+    const usableLen = Math.max(1024, raw.length - trim * 2);
+    const xfade = Math.min(Math.floor(sr * maxXfadeSec), Math.floor(usableLen * 0.2));
+    const loopLen = Math.max(512, usableLen - xfade);
+
+    const outBuf = ctx.createBuffer(1, loopLen, sr);
+    const out = outBuf.getChannelData(0);
+    for (let i = 0; i < loopLen; i++) {
+      out[i] = raw[trim + i];
+    }
+    for (let i = 0; i < xfade; i++) {
+      const angle = (i / xfade) * Math.PI * 0.5;
+      out[i] = out[i] * Math.sin(angle) + raw[trim + loopLen + i] * Math.cos(angle);
+    }
+    return outBuf;
+  }
+
+  /**
+   * 狗的喘气循环（合成）：每 0.63 秒一次呼吸，1.89 秒正好三个周期，循环点无台阶。
+   */
+  private static buildPantBuffer(ctx: AudioContext): AudioBuffer {
+    const sr = ctx.sampleRate;
+    const dur = 1.89;
+    const len = Math.max(1024, Math.floor(sr * dur));
+    const buf = ctx.createBuffer(1, len, sr);
+    const data = buf.getChannelData(0);
+    let low = 0;
+    for (let i = 0; i < len; i++) {
+      const cycle = (i / sr) % 0.63;
+      const exhale = cycle < 0.2 ? Math.sin((cycle / 0.2) * Math.PI) * 0.5 : 0;
+      const inhale =
+        cycle >= 0.33 && cycle < 0.5 ? Math.sin(((cycle - 0.33) / 0.17) * Math.PI) * 0.16 : 0;
+      const noise = Math.random() * 2 - 1;
+      low += (noise - low) * 0.16;
+      data[i] = low * (exhale + inhale);
+    }
+    return buf;
   }
 
   /**
@@ -539,7 +626,7 @@ class CatAudio {
         if (this.ctx !== targetCtx) return;
         this.purrBuffer = CatAudio.buildSeamlessPurrBuffer(targetCtx, decoded);
         // If user is currently petting on the temporary fallback buffer, smoothly swap to real cat audio
-        const toneAllowed = this.currentPurrTone === 'knead' ? this.idlePurrEnabled : this.enabled;
+        const toneAllowed = this.isPurrToneAllowed(this.currentPurrTone);
         if (toneAllowed && !this.isEffectivelyMuted() && this.currentIntensity > 0.01 && this.graphReady && this.purrFilter) {
           this.stopPurrSource();
           this.startPurrLoopIfNeeded(targetCtx, true);
@@ -582,27 +669,27 @@ class CatAudio {
   private applyPurrParams(
     ctx: AudioContext,
     intensity: number,
-    tone: 'normal' | 'chin' | 'knead',
+    tone: 'normal' | 'chin' | 'knead' | 'idle',
     timeConst: number,
   ): void {
     if (!this.purrGain) return;
     const now = ctx.currentTime;
     if (!Number.isFinite(now)) return;
-    const gainScale = tone === 'chin' ? 0.54 : tone === 'knead' ? 0.28 : 0.44;
+    const gainScale = tone === 'chin' ? 0.54 : tone === 'knead' ? 0.28 : tone === 'idle' ? 0.18 : 0.44;
     const targetGain = intensity > 0.01 ? intensity * gainScale : 0.0001;
     this.purrGain.gain.setTargetAtTime(targetGain, now, timeConst);
     if (this.purrFilter) {
-      const lpFreq = tone === 'chin' ? 2600 : tone === 'knead' ? 1900 : 3400;
+      const lpFreq = tone === 'chin' ? 2600 : tone === 'knead' ? 1900 : tone === 'idle' ? 2400 : 3400;
       this.purrFilter.frequency.setTargetAtTime(lpFreq, now, 0.12);
     }
     if (this.purrSource) {
-      const rate = tone === 'chin' ? 0.94 : tone === 'knead' ? 0.98 : 1.0;
+      const rate = tone === 'chin' ? 0.94 : tone === 'knead' || tone === 'idle' ? 0.98 : 1.0;
       this.purrSource.playbackRate.setTargetAtTime(rate, now, 0.12);
     }
   }
 
   private ensurePurrGraph(): boolean {
-    if ((!this.enabled && !this.idlePurrEnabled) || this.isEffectivelyMuted() || typeof window === 'undefined') return false;
+    if (!this.enabled || this.isEffectivelyMuted() || typeof window === 'undefined') return false;
     const ctx = this.ensureAudioContext();
     if (!ctx) return false;
     if (this.graphReady) return (ctx.state as string) !== 'closed';
@@ -689,10 +776,15 @@ class CatAudio {
 
   /**
    * Smoothly drives real domestic cat purring (0 = silent, 1 = full cozy purr).
-   * `tone`: 'normal' (head pet), 'chin' (deeper warm chest purr), 'knead' (gentle soft purr).
+   * `tone`: 'normal' (head pet), 'chin' (deeper warm chest purr), 'knead' (gentle soft purr),
+   * 'idle' (long idle low purr, gated by the idle-purr switch).
    */
-  public setPurrIntensity(intensity: number, tone: 'normal' | 'chin' | 'knead' = 'normal'): void {
-    const toneAllowed = tone === 'knead' ? this.idlePurrEnabled : this.enabled;
+  public setPurrIntensity(
+    intensity: number,
+    tone: 'normal' | 'chin' | 'knead' | 'idle' = 'normal',
+  ): void {
+    // 空闲呼噜受独立开关控制，其余音色跟随总音效开关
+    const toneAllowed = this.isPurrToneAllowed(tone);
     const target = toneAllowed && !this.isEffectivelyMuted() ? Math.max(0, Math.min(1, intensity)) : 0;
     if (target <= 0.01 && !this.graphReady) return;
     if (Math.abs(target - this.currentIntensity) < 0.005 && tone === this.currentPurrTone) return;
@@ -1113,6 +1205,398 @@ class CatAudio {
           lfoGain.disconnect();
           osc.disconnect();
           g.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // Never throw on blocked autoplay or missing audio hardware
+    }
+  }
+
+  /**
+   * 播放 `voice.ts` 登记的一段录音。
+   *
+   * 取不到录音（离线 / 解码失败）时调用 `onFallback`，由调用方改用合成音。
+   */
+  public playVoice(name: string, options: VoicePlayOptions = {}): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) {
+      options.onFallback?.();
+      return;
+    }
+    const volume = Math.max(0, Math.min(1, options.gain ?? 0.55));
+    const rate = options.rate && options.rate > 0 ? options.rate : 1;
+    void this.loadVoiceBuffer(name, ctx, false).then((buf) => {
+      if (!buf) {
+        options.onFallback?.();
+        return;
+      }
+      if (this.ctx !== ctx || !this.enabled || this.isEffectivelyMuted()) return;
+      try {
+        const t0 = ctx.currentTime + 0.01;
+        const dur = buf.duration / rate;
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.playbackRate.value = rate;
+        const gain = ctx.createGain();
+        gain.gain.setValueAtTime(0.0001, t0);
+        gain.gain.linearRampToValueAtTime(volume, t0 + 0.012);
+        gain.gain.setValueAtTime(volume, Math.max(t0 + 0.02, t0 + dur - 0.06));
+        gain.gain.linearRampToValueAtTime(0.0001, t0 + dur);
+        src.connect(gain);
+        gain.connect(this.getMasterOutput(ctx));
+        src.onended = () => {
+          try {
+            src.disconnect();
+            gain.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+        src.start(t0);
+      } catch {
+        options.onFallback?.();
+      }
+    });
+  }
+
+  /**
+   * 启动/更新循环声（呼噜以外的鼾声、喘气）。
+   *
+   * @param name      `voice.ts` 登记的名称；null 表示停止。
+   * @param intensity 0–1。
+   * @param level     该声源的最大音量系数。
+   */
+  public setLoopVoice(name: string | null, intensity: number, level = 0.5): void {
+    const target =
+      name && this.enabled && !this.isEffectivelyMuted()
+        ? Math.max(0, Math.min(1, intensity))
+        : 0;
+    if (!name || target <= 0.01) {
+      // 空闲时每帧都会调到，已经停了就直接返回，不重复排淡化
+      if (!this.loopVoiceName && !this.loopVoiceSource) return;
+      this.fadeOutLoopVoice();
+      return;
+    }
+    const ctx = this.getReadyContext();
+    if (!ctx) {
+      this.stopLoopVoice();
+      return;
+    }
+    if (this.loopVoiceName === name) {
+      // 已经在这个循环声上（含仍在解码）：只更新音量，避免每帧重建声源
+      this.loopVoiceTarget = target * level;
+      if (this.loopVoiceGain) this.applyLoopGain(ctx, this.loopVoiceTarget);
+      return;
+    }
+    this.stopLoopVoice();
+    this.loopVoiceTarget = target * level;
+    this.loopVoiceName = name;
+    void this.loadVoiceBuffer(name, ctx, true).then((buf) => {
+      if (this.loopVoiceName !== name) return;
+      if (!buf) {
+        // 解码失败：清掉名字让下一帧重试（loadVoiceBuffer 内部有 5 s 重试窗口）
+        if (!this.loopVoiceGain) this.loopVoiceName = null;
+        return;
+      }
+      if (this.ctx !== ctx) return;
+      if (!this.enabled || this.isEffectivelyMuted()) return;
+      try {
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        src.loop = true;
+        const gain = ctx.createGain();
+        gain.gain.value = 0.0001;
+        src.connect(gain);
+        gain.connect(this.getMasterOutput(ctx));
+        src.start();
+        this.loopVoiceSource = src;
+        this.loopVoiceGain = gain;
+        this.applyLoopGain(ctx, this.loopVoiceTarget);
+      } catch {
+        // ignore
+      }
+    });
+  }
+
+  private applyLoopGain(ctx: AudioContext, value: number): void {
+    const gain = this.loopVoiceGain;
+    if (!gain) return;
+    try {
+      gain.gain.setTargetAtTime(Math.max(0, value), ctx.currentTime, 0.18);
+    } catch {
+      try {
+        gain.gain.value = value;
+      } catch {
+        // ignore
+      }
+    }
+  }
+
+  /** 淡出并停止循环声。 */
+  private fadeOutLoopVoice(): void {
+    const src = this.loopVoiceSource;
+    const gain = this.loopVoiceGain;
+    const ctx = this.ctx;
+    this.loopVoiceTarget = 0;
+    this.loopVoiceName = null;
+    this.loopVoiceSource = null;
+    this.loopVoiceGain = null;
+    if (!src && !gain) return;
+    try {
+      if (ctx && gain) gain.gain.setTargetAtTime(0.0001, ctx.currentTime, 0.12);
+    } catch {
+      // ignore
+    }
+    const dispose = () => {
+      try {
+        src?.stop();
+      } catch {
+        // already stopped
+      }
+      try {
+        src?.disconnect();
+        gain?.disconnect();
+      } catch {
+        // ignore
+      }
+    };
+    if (typeof window !== 'undefined') {
+      window.setTimeout(dispose, 420);
+    } else {
+      dispose();
+    }
+  }
+
+  /** 立即停止循环声（重建音频图、静音时用）。 */
+  private stopLoopVoice(): void {
+    const src = this.loopVoiceSource;
+    const gain = this.loopVoiceGain;
+    this.loopVoiceTarget = 0;
+    this.loopVoiceName = null;
+    this.loopVoiceSource = null;
+    this.loopVoiceGain = null;
+    try {
+      src?.stop();
+    } catch {
+      // already stopped
+    }
+    try {
+      src?.disconnect();
+      gain?.disconnect();
+    } catch {
+      // ignore
+    }
+  }
+
+  /**
+   * 取录音缓冲。`loop` 为 true 时套用无缝循环处理。
+   *
+   * 失败后 5 秒内不再重试，避免离线时每帧发请求。
+   */
+  private loadVoiceBuffer(
+    name: string,
+    ctx: AudioContext,
+    loop: boolean,
+  ): Promise<AudioBuffer | null> {
+    const key = `${loop ? 'loop' : 'one'}:${name}`;
+    const cached = this.voiceBuffers.get(key);
+    if (cached) return Promise.resolve(cached);
+    const inflight = this.voiceLoads.get(key);
+    if (inflight) return inflight;
+    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    const retryAt = this.voiceRetryAt.get(key) ?? 0;
+    if (nowMs < retryAt) return Promise.resolve(null);
+
+    const task = (async (): Promise<AudioBuffer | null> => {
+      try {
+        const decoded =
+          name === SYNTH_DOG_PANT
+            ? CatAudio.buildPantBuffer(ctx)
+            : await CatAudio.decodeAudioBuffer(
+                ctx,
+                await CatAudio.fetchAudioArrayBuffer(voiceUrl(name)),
+              );
+        if (this.ctx !== ctx) return null;
+        const buffer = loop ? CatAudio.buildSeamlessLoopBuffer(ctx, decoded) : decoded;
+        this.voiceBuffers.set(key, buffer);
+        this.voiceRetryAt.delete(key);
+        return buffer;
+      } catch {
+        this.voiceRetryAt.set(key, nowMs + 5000);
+        return null;
+      }
+    })().finally(() => {
+      if (this.voiceLoads.get(key) === task) this.voiceLoads.delete(key);
+    });
+    this.voiceLoads.set(key, task);
+    return task;
+  }
+
+  /** 猫的哈气（无合适 CC0 录音，合成：高通噪声 + 快速衰减）。 */
+  public playHiss(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const dur = 0.55;
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const buf = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = buf.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const t = i / ctx.sampleRate;
+        const env = Math.min(1, t / 0.04) * Math.exp(-t * 3.4);
+        data[i] = (Math.random() * 2 - 1) * env;
+      }
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      const hp = ctx.createBiquadFilter();
+      hp.type = 'highpass';
+      hp.frequency.value = 2400;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.32;
+      src.connect(hp);
+      hp.connect(gain);
+      gain.connect(this.getMasterOutput(ctx));
+      src.onended = () => {
+        try {
+          src.disconnect();
+          hp.disconnect();
+          gain.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+      src.start();
+    } catch {
+      // Never throw on blocked autoplay or missing audio hardware
+    }
+  }
+
+  /**
+   * 呵欠声（无合适 CC0 猫狗录音，合成）。
+   *
+   * 低频锯齿波做声道基频、低通扫频模拟张口到闭口，再叠一段低通噪声当呼气。
+   */
+  public playYawn(species: 'cat' | 'dog' = 'cat'): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      const dur = species === 'dog' ? 1.45 : 1.1;
+      const base = species === 'dog' ? 185 : 520;
+      const out = this.getMasterOutput(ctx);
+
+      const osc = ctx.createOscillator();
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(base, t0);
+      osc.frequency.linearRampToValueAtTime(base * 1.32, t0 + dur * 0.32);
+      osc.frequency.linearRampToValueAtTime(base * 0.74, t0 + dur);
+
+      const lp = ctx.createBiquadFilter();
+      lp.type = 'lowpass';
+      lp.Q.value = 3;
+      lp.frequency.setValueAtTime(900, t0);
+      lp.frequency.linearRampToValueAtTime(1700, t0 + dur * 0.3);
+      lp.frequency.linearRampToValueAtTime(480, t0 + dur);
+
+      const gain = ctx.createGain();
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.085, t0 + 0.18);
+      gain.gain.setValueAtTime(0.075, t0 + dur * 0.62);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(out);
+      osc.start(t0);
+      osc.stop(t0 + dur + 0.02);
+
+      const len = Math.max(1, Math.floor(ctx.sampleRate * dur));
+      const breath = ctx.createBuffer(1, len, ctx.sampleRate);
+      const data = breath.getChannelData(0);
+      for (let i = 0; i < len; i++) {
+        const t = i / ctx.sampleRate;
+        const env = Math.sin((t / dur) * Math.PI) ** 1.5;
+        data[i] = (Math.random() * 2 - 1) * env * 0.5;
+      }
+      const breathSrc = ctx.createBufferSource();
+      breathSrc.buffer = breath;
+      const bp = ctx.createBiquadFilter();
+      bp.type = 'bandpass';
+      bp.frequency.value = 1100;
+      bp.Q.value = 0.7;
+      const breathGain = ctx.createGain();
+      breathGain.gain.value = 0.12;
+      breathSrc.connect(bp);
+      bp.connect(breathGain);
+      breathGain.connect(out);
+      breathSrc.start(t0);
+
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          lp.disconnect();
+          gain.disconnect();
+          breathSrc.disconnect();
+          bp.disconnect();
+          breathGain.disconnect();
+        } catch {
+          // ignore
+        }
+      };
+    } catch {
+      // Never throw on blocked autoplay or missing audio hardware
+    }
+  }
+
+  /** 猫打斗的示威长嚎（无合适 CC0 录音，合成：滑音 + 颤音 + 气声）。 */
+  public playFightYowl(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const t0 = ctx.currentTime + 0.01;
+      const dur = 0.95;
+      const osc = ctx.createOscillator();
+      const lfo = ctx.createOscillator();
+      const lfoGain = ctx.createGain();
+      const gain = ctx.createGain();
+      const lp = ctx.createBiquadFilter();
+
+      osc.type = 'sawtooth';
+      osc.frequency.setValueAtTime(520, t0);
+      osc.frequency.exponentialRampToValueAtTime(980, t0 + dur * 0.35);
+      osc.frequency.exponentialRampToValueAtTime(400, t0 + dur);
+
+      lfo.type = 'sine';
+      lfo.frequency.value = 7.5;
+      lfoGain.gain.value = 42;
+      lfo.connect(lfoGain);
+      lfoGain.connect(osc.frequency);
+
+      lp.type = 'lowpass';
+      lp.frequency.value = 2200;
+      lp.Q.value = 1.4;
+
+      gain.gain.setValueAtTime(0.0001, t0);
+      gain.gain.linearRampToValueAtTime(0.1, t0 + 0.06);
+      gain.gain.setValueAtTime(0.09, t0 + dur * 0.6);
+      gain.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
+
+      osc.connect(lp);
+      lp.connect(gain);
+      gain.connect(this.getMasterOutput(ctx));
+      osc.start(t0);
+      lfo.start(t0);
+      osc.stop(t0 + dur + 0.02);
+      lfo.stop(t0 + dur + 0.02);
+      osc.onended = () => {
+        try {
+          osc.disconnect();
+          lfo.disconnect();
+          lfoGain.disconnect();
+          lp.disconnect();
+          gain.disconnect();
         } catch {
           // ignore
         }

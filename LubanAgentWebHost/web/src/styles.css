@@ -3955,6 +3955,15 @@ a.nav-item {
   font-weight: 500;
 }
 
+/* 依赖 pointerInteract 的子开关：父开关关闭时灰化，输入框自身 disabled */
+.check-row.is-disabled {
+  cursor: not-allowed;
+}
+
+.check-row.is-disabled span {
+  opacity: 0.5;
+}
+
 .field-grid {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));

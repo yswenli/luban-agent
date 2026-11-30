@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgent.Tests
 *文件名： PetAssetControllerUnitTest
-*描述：桌宠音频下发端点的白名单与 MIME 类型
+*描述：桌宠音频下发端点的命名规则、路径安全与 MIME 类型
 *
 *****************************************************************************/
 
@@ -13,8 +13,8 @@ using SAEA.MVC.Results;
 namespace LubanAgent.Tests;
 
 /// <summary>
-/// 音频端点只按固定白名单找文件，白名单外的名字必须 404（不暴露任意路径），
-/// 命中时显式下发 audio/mpeg（静态通道不给 .mp3 配 MIME）。
+/// 音频端点只接受「物种-情绪-变体」形状的名字（如 <c>cat-happy-mew</c>），
+/// 其余名字必须 404（不暴露任意路径），命中时显式下发 audio/mpeg（静态通道不给 .mp3 配 MIME）。
 /// </summary>
 [TestClass]
 public class PetAssetControllerUnitTest
@@ -22,13 +22,24 @@ public class PetAssetControllerUnitTest
     private static PetAssetController Create() => new();
 
     [TestMethod]
-    public void Asset_UnknownName_ReturnsNotFound()
+    public void Asset_UnknownOrIllegalName_ReturnsNotFound()
     {
-        foreach (var name in new[] { "handover_yowl", "not-exist", "purr.mp3", "../purr", "" })
+        foreach (var name in new[]
+                 {
+                     // 旧命名已废弃
+                     "purr", "tail_poke_yowl",
+                     // 缺少物种前缀 / 物种不在允许范围
+                     "cat", "happy-mew", "bird-happy-mew",
+                     // 目录穿越与扩展名注入
+                     "../cat-happy-mew", "cat/../../secret", "cat\\happy", "cat-happy-mew.mp3",
+                     "cat-../dog", "..", "cat-happy.mew",
+                     // 空串与空白
+                     "", "   ",
+                 })
         {
             var result = Create().Asset(name);
             Assert.IsInstanceOfType<ContentResult>(result);
-            Assert.AreEqual(System.Net.HttpStatusCode.NotFound, ((ContentResult)result).Status, $"白名单外的 {name} 必须 404");
+            Assert.AreEqual(System.Net.HttpStatusCode.NotFound, ((ContentResult)result).Status, $"非法名字 {name} 必须 404");
         }
     }
 
@@ -41,13 +52,13 @@ public class PetAssetControllerUnitTest
     }
 
     [TestMethod]
-    public void Asset_WhitelistedExistingFile_ServesMpeg()
+    public void Asset_ValidExistingFile_ServesMpeg()
     {
-        // 白名单文件由 csproj 的 Assets\pet-audio\*.mp3 链接拷到输出目录 wwwroot/pet-audio；
+        // 素材由 csproj 的 Assets\pet-audio\**\*.mp3 递归链接拷到输出目录 wwwroot/pet-audio；
         // 这里在测试输出目录落一个占位文件，保证用例不依赖真实素材的拷贝时机。
-        var dir = Path.Combine(AppContext.BaseDirectory, "wwwroot", "pet-audio");
+        var dir = Path.Combine(AppContext.BaseDirectory, "wwwroot", "pet-audio", "cat");
         Directory.CreateDirectory(dir);
-        var file = Path.Combine(dir, "purr.mp3");
+        var file = Path.Combine(dir, "happy-mew.mp3");
         var wrote = false;
         if (!File.Exists(file))
         {
@@ -57,11 +68,15 @@ public class PetAssetControllerUnitTest
 
         try
         {
-            var result = Create().Asset("purr");
-            Assert.IsInstanceOfType<FileResult>(result);
-            var fileResult = (FileResult)result;
-            Assert.AreEqual("audio/mpeg", fileResult.ContentType);
-            Assert.AreEqual(System.Net.HttpStatusCode.OK, fileResult.Status);
+            // 名字大小写不敏感：统一转小写后再拼路径
+            foreach (var name in new[] { "cat-happy-mew", "CAT-HAPPY-MEW", " cat-happy-mew " })
+            {
+                var result = Create().Asset(name);
+                Assert.IsInstanceOfType<FileResult>(result);
+                var fileResult = (FileResult)result;
+                Assert.AreEqual("audio/mpeg", fileResult.ContentType);
+                Assert.AreEqual(System.Net.HttpStatusCode.OK, fileResult.Status);
+            }
         }
         finally
         {
@@ -73,14 +88,13 @@ public class PetAssetControllerUnitTest
     }
 
     [TestMethod]
-    public void Asset_WhitelistedMissingFile_ReturnsNotFound()
+    public void Asset_ValidNameMissingFile_ReturnsNotFound()
     {
-        var dir = Path.Combine(AppContext.BaseDirectory, "wwwroot", "pet-audio");
-        var file = Path.Combine(dir, "tail_poke_yowl.mp3");
+        var file = Path.Combine(AppContext.BaseDirectory, "wwwroot", "pet-audio", "dog", "sleep-snore.mp3");
         if (!File.Exists(file))
         {
             // 本来就不存在，直接断言；存在时先挪走再还原，避免影响其它用例。
-            var result = Create().Asset("tail_poke_yowl");
+            var result = Create().Asset("dog-sleep-snore");
             Assert.IsInstanceOfType<ContentResult>(result);
             Assert.AreEqual(System.Net.HttpStatusCode.NotFound, ((ContentResult)result).Status);
             return;
@@ -90,7 +104,7 @@ public class PetAssetControllerUnitTest
         File.Move(file, backup);
         try
         {
-            var result = Create().Asset("tail_poke_yowl");
+            var result = Create().Asset("dog-sleep-snore");
             Assert.IsInstanceOfType<ContentResult>(result);
             Assert.AreEqual(System.Net.HttpStatusCode.NotFound, ((ContentResult)result).Status);
         }

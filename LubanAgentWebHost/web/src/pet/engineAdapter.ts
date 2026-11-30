@@ -132,8 +132,10 @@ export class PetEngine {
     // 走 resolveCustomSkin 补齐派生色，否则部分材质读不到字段会退回默认色
     const resolved = resolveCustomSkin(merged);
     this.engine.setCatSkin(resolved as unknown as CatSkinConfig);
-    // 皮肤先落地，犬类体型参数再按新皮肤的头脸半径重建（吻部位置依赖它）
-    this.engine.setDogTraits(dog.dog);
+    // 皮肤先落地，犬类体型参数再按新皮肤的头脸半径重建（吻部位置依赖它）。
+    // 只在狗模式下下发：猫模式下发会白重建一次犬身（`setDogTraits` 见到
+    // `dogBodyGroup` 存在就重建），切猫品种时白白付出几何/轮廓重算。
+    if (species === 'dog') this.engine.setDogTraits(dog.dog);
     this.engine.setMuzzle(species === 'dog' ? 1 : 0);
   }
 
@@ -206,6 +208,24 @@ export class PetEngine {
       case 'sniff':
         this.engine.triggerSniffDemo();
         return;
+      case 'bellyUp':
+        // 翻肚皮是狗专属；猫收到就回坐姿（避免动作名意外串到猫身上）
+        if (dog) this.engine.triggerBellyUp();
+        else this.engine.triggerWakeDemo();
+        return;
+      case 'roll':
+        if (dog) this.engine.triggerRoll();
+        else this.engine.triggerWakeDemo();
+        return;
+      case 'chase':
+        if (dog) this.engine.triggerTailChase();
+        else this.engine.triggerWakeDemo();
+        return;
+      case 'shake':
+        // 抖毛：狗甩水；猫则是抖毛/抖爪子，沿用现成的清醒抖动
+        if (dog) this.engine.triggerShake();
+        else this.engine.triggerWakeDemo();
+        return;
       case 'travel':
         // 旅游：叼着行李箱走。引擎只做道具与步态，视口位移由外壳负责
         this.engine.setTravel(1);
@@ -273,6 +293,14 @@ export class PetEngine {
     return this.engine.hitTestCatZoneAtClientPoint(clientX, clientY);
   }
 
+  /** 命中分区 + 躯干上下半区分（狗肚子 / 猫背脊是两套反应）。 */
+  hitTestRegion(
+    clientX: number,
+    clientY: number,
+  ): { zone: CatHitZone; region: 'upper' | 'lower' } {
+    return this.engine.hitTestRegionAtClientPoint(clientX, clientY);
+  }
+
   /** 单击反馈（区域化）。 */
   tapZone(zone: CatHitZone): void {
     if (!zone) return;
@@ -280,19 +308,70 @@ export class PetEngine {
     this.engine.applyRemoteTap(mapped);
   }
 
-  /** 摸头（长按/单击头部）。 */
-  petHead(): void {
-    this.engine.applyRemotePet('head');
+  /** 摸头（长按/单击头部）；`scale` 为反应强度对时长的倍率。 */
+  petHead(scale = 1): void {
+    // 狗被摸头是「舔手 + 摇尾」，不是猫式贴头蹭手
+    if (this.species === 'dog') this.engine.triggerWagDemo(2.0 * scale);
+    else this.engine.applyRemotePet('head');
   }
 
-  /** 单击头部：眯眼 + 开心。 */
-  headTap(): void {
-    this.engine.triggerHappyDemo(1.8);
+  /** 单击头部：猫眯眼 + 开心；狗摇尾。 */
+  headTap(scale = 1): void {
+    if (this.species === 'dog') this.engine.triggerWagDemo(2.2 * scale);
+    else this.engine.triggerHappyDemo(1.8 * scale);
   }
 
-  /** 双击头部：哭 + 逃跑（原地快跑后发抖）。 */
-  headDoubleTap(): void {
-    this.engine.triggerScruffDemo(2.2);
+  /** 双击头部：猫哭 + 发抖；狗低吼警告。 */
+  headDoubleTap(scale = 1): void {
+    if (this.species === 'dog') this.engine.triggerBarkDemo(1.5 * scale);
+    else this.engine.triggerScruffDemo(2.2 * scale);
+  }
+
+  /** 单击下巴：猫抬下巴呼噜加强；狗眯眼轻嗅。 */
+  petChin(scale = 1): void {
+    if (this.species === 'dog') this.engine.triggerSniffDemo(2.2 * scale);
+    else this.engine.applyRemotePet('chin');
+  }
+
+  /** 单击背部/上身：猫舔毛蹭手；狗摇尾示好。 */
+  bodyTap(scale = 1): void {
+    if (this.species === 'dog') this.engine.triggerWagDemo(2.2 * scale);
+    else this.engine.triggerGroomDemo();
+  }
+
+  /** 单击肚子：猫禁区（抱臂 + 甩尾警告）；狗翻肚皮侧躺。 */
+  bellyTap(scale = 1): void {
+    if (this.species === 'dog') this.engine.triggerBellyUp(2.2 * scale);
+    else this.engine.triggerCrossDemo();
+  }
+
+  /** 单击尾巴：猫甩尾警告；狗回头追尾。 */
+  tailTap(scale = 1): void {
+    if (this.species === 'dog') this.engine.triggerTailChase(2.2 * scale);
+    else this.engine.applyRemoteTap('tail');
+  }
+
+  /** 双击身体：猫哈气跳开；狗就地打滚。 */
+  bodyDoubleTap(scale = 1): void {
+    if (this.species === 'dog') this.engine.triggerRoll(1.6 * scale);
+    else this.flee();
+  }
+
+  /** 抖毛（松手落地）：狗甩水；猫没有甩毛通道，落地轻抖一下。 */
+  shake(): void {
+    if (this.species === 'dog') this.engine.triggerShake();
+    else this.engine.triggerWakeDemo();
+  }
+
+  /**
+   * 抚摸一次（长按 / 滚轮）：猫呼噜加强；狗摇尾。
+   *
+   * 猫的呼噜走引擎已有的 chin/normal 音色通道，这里只负责触发一次。狗的摇尾是
+   * 持续通道，续播只延长时限，不会像抖毛那样每次重启造成连续抽搐。
+   */
+  petStroke(): void {
+    if (this.species === 'dog') this.engine.triggerWagDemo(1.6);
+    else this.engine.applyRemotePet('head');
   }
 
   /**

@@ -13,6 +13,11 @@ const DOUBLE_TAP_MS = 300;
 const TAP_SLOP_PX = 6;
 /** 距视口边缘多少像素内松手算贴边停靠。 */
 const EDGE_SNAP_PX = 40;
+/** 长按抚摸：按住这么久未移动即开始，之后按间隔续播。 */
+const LONG_PRESS_MS = 450;
+const STROKE_REPEAT_MS = 300;
+/** 滚轮抚摸节流。 */
+const WHEEL_STROKE_MS = 200;
 /** 画布基准尺寸；`scale` 在此基础上缩放。 */
 const BASE_W = 260;
 const BASE_H = 300;
@@ -32,12 +37,37 @@ function pickWeighted<T extends string>(weights: Record<T, number>): T {
 }
 
 /** 头部单击三选一的权重：按当前情绪偏移，开心偏「开心」、无聊/哭偏「打呵欠」、好奇偏「眯眼」。 */
-function headTapWeights(mood: PetMood): Record<'squint' | 'happy' | 'yawn', number> {
+function headTapWeights(
+  mood: PetMood,
+  temperament: DeskPetSettings['temperament'],
+): Record<'squint' | 'happy' | 'yawn', number> {
   const weights = { squint: 1, happy: 2, yawn: 1 };
   if (mood === 'happy') weights.happy += 2;
   else if (mood === 'bored' || mood === 'cry') weights.yawn += 2;
   else if (mood === 'curious') weights.squint += 2;
+  // 反应强度：温和偏眯眼、活泼偏开心，两头都压低打呵欠
+  if (temperament === 'gentle') {
+    weights.squint += 2;
+    weights.yawn = Math.max(0.2, weights.yawn - 0.5);
+  } else if (temperament === 'lively') {
+    weights.happy += 2;
+    weights.yawn = Math.max(0.2, weights.yawn - 0.5);
+  }
   return weights;
+}
+
+/** 猫头部双击三选一权重：强度档决定「哭 / 生气 / 逃跑」的倾向。 */
+function doubleTapWeights(
+  temperament: DeskPetSettings['temperament'],
+): Record<'cry' | 'angry' | 'flee', number> {
+  if (temperament === 'gentle') return { cry: 2, angry: 0.4, flee: 0.4 };
+  if (temperament === 'lively') return { cry: 0.4, angry: 2, flee: 2 };
+  return { cry: 1, angry: 1, flee: 1 };
+}
+
+/** 反应强度对交互动作时长的倍率：温和放慢、活泼加快。 */
+function temperamentScale(temperament: DeskPetSettings['temperament']): number {
+  return temperament === 'gentle' ? 1.2 : temperament === 'lively' ? 0.8 : 1;
 }
 
 export interface DeskPetProps {
@@ -94,6 +124,11 @@ export function DeskPet(props: DeskPetProps) {
   let lastTapX = 0;
   let lastTapY = 0;
   let singleTapTimer: number | null = null;
+  /** 长按抚摸：起播定时器与续播定时器；抬手 / 拖动 / 卸载都要清掉。 */
+  let longPressTimer: number | null = null;
+  let strokeTimer: number | null = null;
+  let stroking = false;
+  let lastWheelAt = 0;
 
   // 走/跑漫游：外壳移动容器，引擎只负责四爪步态（引擎每帧覆盖 catRoot.position，改不了位移）
   let roamRaf: number | null = null;
@@ -330,6 +365,8 @@ export function DeskPet(props: DeskPetProps) {
 
     catAudio.setEnabled(props.settings.sound);
     catAudio.setMasterVolume(props.settings.volume);
+    // 长时间无交互的低强度呼噜/喘气自动开启，跟随总音效开关，不单设 UI 项
+    catAudio.setIdlePurrEnabled(true);
     engine.setPowerSave(props.settings.powerSave);
     engine.setFpsCap(props.settings.fpsCap);
     engine.setShadow(props.settings.showShadow);
@@ -403,6 +440,19 @@ export function DeskPet(props: DeskPetProps) {
     };
     window.addEventListener('pointermove', onWindowMove);
 
+    // 滚轮抚摸：必须非 passive 才能 preventDefault，避免页面跟着滚
+    const onWheel = (event: WheelEvent) => {
+      if (!engine) return;
+      if (!props.settings.pointerInteract || !props.settings.touchPet) return;
+      event.preventDefault();
+      const at = performance.now();
+      if (at - lastWheelAt < WHEEL_STROKE_MS) return;
+      lastWheelAt = at;
+      engine.petStroke();
+      behavior?.recordActivity('happy');
+    };
+    hostRef?.addEventListener('wheel', onWheel, { passive: false });
+
     onCleanup(() => {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onWindowBlur);
@@ -410,8 +460,10 @@ export function DeskPet(props: DeskPetProps) {
       canvasRef?.removeEventListener('webglcontextlost', onContextLost, false);
       canvasRef?.removeEventListener('webglcontextrestored', onContextRestored, false);
       window.removeEventListener('pointermove', onWindowMove);
+      hostRef?.removeEventListener('wheel', onWheel);
       if (tickTimer !== null) window.clearInterval(tickTimer);
       if (singleTapTimer !== null) window.clearTimeout(singleTapTimer);
+      stopPetting();
       if (roamRaf !== null) cancelAnimationFrame(roamRaf);
       roamRaf = null;
       friendship?.stop();
@@ -480,6 +532,33 @@ export function DeskPet(props: DeskPetProps) {
     }
   });
 
+  /** 开始抚摸（长按 / 滚轮）：需 pointerInteract 与 touchPet 同时开启。 */
+  function startPetting(clientX: number, clientY: number): void {
+    if (!props.settings.pointerInteract || !props.settings.touchPet) return;
+    if (!engine?.hitTest(clientX, clientY)) return;
+    stopPetting();
+    stroking = true;
+    engine.petStroke();
+    behavior?.recordActivity('happy');
+    strokeTimer = window.setInterval(() => {
+      if (!stroking) return;
+      engine?.petStroke();
+    }, STROKE_REPEAT_MS * temperamentScale(props.settings.temperament));
+  }
+
+  /** 停止抚摸：清掉起播与续播定时器（幂等）。 */
+  function stopPetting(): void {
+    stroking = false;
+    if (strokeTimer !== null) {
+      window.clearInterval(strokeTimer);
+      strokeTimer = null;
+    }
+    if (longPressTimer !== null) {
+      window.clearTimeout(longPressTimer);
+      longPressTimer = null;
+    }
+  }
+
   function onPointerDown(event: PointerEvent): void {
     if (!hostRef) return;
     event.preventDefault();
@@ -490,12 +569,25 @@ export function DeskPet(props: DeskPetProps) {
     originX = current.x;
     originY = current.y;
     moved = false;
+    // 长按抚摸：按住不动够久才开始，移动或抬手即取消
+    stopPetting();
+    if (props.settings.pointerInteract && props.settings.touchPet) {
+      const px = event.clientX;
+      const py = event.clientY;
+      longPressTimer = window.setTimeout(() => {
+        longPressTimer = null;
+        if (moved) return;
+        startPetting(px, py);
+      }, LONG_PRESS_MS);
+    }
   }
 
   function onPointerMove(event: PointerEvent): void {
     if (!hostRef || !hostRef.hasPointerCapture(event.pointerId)) return;
     const dx = event.clientX - dragStartX;
     const dy = event.clientY - dragStartY;
+    // 一旦移动超出阈值就取消长按抚摸，避免「一边拖一边摸」
+    if (!moved && Math.hypot(dx, dy) > TAP_SLOP_PX) stopPetting();
     if (!moved && !props.settings.lockPosition && Math.hypot(dx, dy) > TAP_SLOP_PX) {
       moved = true;
       // 从永久挂边拖出：先退出躲藏，否则身体大半还在屏幕外
@@ -511,19 +603,30 @@ export function DeskPet(props: DeskPetProps) {
     if (!moved) return;
     const next = clampPos(originX + dx, originY + dy);
     setPos(next);
-    engine?.updateDragVelocity(dx);
+    // 关闭拖拽手感时只给很小的抖动，避免毛皮全程剧烈甩动
+    engine?.updateDragVelocity(props.settings.dragPhysics ? dx : dx * 0.2);
   }
 
   function onPointerUp(event: PointerEvent): void {
     if (!hostRef) return;
     hostRef.releasePointerCapture?.(event.pointerId);
+    const wasStroking = stroking;
+    stopPetting();
 
     if (moved) {
       setDragging(false);
       engine?.setDragging(false);
+      // 松手落地：开启拖拽手感才有抖毛/甩水，猫同时播落地音
+      if (props.settings.dragPhysics) {
+        engine?.shake();
+        catAudio.playSoftLand();
+      }
       finishDrag();
       return;
     }
+
+    // 长按抚摸期间的抬手不再当作单击，避免「摸完又点一下」
+    if (wasStroking) return;
 
     handleTap(event.clientX, event.clientY);
   }
@@ -559,18 +662,24 @@ export function DeskPet(props: DeskPetProps) {
   }
 
   /**
-   * 单击/双击判定。
+   * 单击/双击判定：按物种分派反应，尾巴受 `tailPrank` 约束。
    *
    * 不用引擎的 `onCatTapAtClientPoint`——它内部立即触发反馈，没有等待双击的余地，
-   * 会出现「单击效果已出、双击再叠加一次」。这里只调纯判定的 `hitTest`。
+   * 会出现「单击效果已出、双击再叠加一次」。这里只调纯判定的 `hitTestRegion`。
    */
   function handleTap(clientX: number, clientY: number): void {
     // 鼠标点击交互关闭：只响应拖拽，不做任何点击反馈
     if (!props.settings.pointerInteract) return;
+    const settings = props.settings;
+    const isDog = settings.species === 'dog';
+    /** 反应强度：温和动作放慢、活泼加快，时长按倍率缩放。 */
+    const scale = temperamentScale(settings.temperament);
     const now = performance.now();
     const isDouble =
       now - lastTapAt <= DOUBLE_TAP_MS &&
       Math.hypot(clientX - lastTapX, clientY - lastTapY) <= TAP_SLOP_PX;
+
+    const hit = () => engine?.hitTestRegion(clientX, clientY) ?? null;
 
     if (isDouble) {
       if (singleTapTimer !== null) {
@@ -578,24 +687,41 @@ export function DeskPet(props: DeskPetProps) {
         singleTapTimer = null;
       }
       lastTapAt = 0;
-      const zone = engine?.hitTest(clientX, clientY);
+      const target = hit();
+      const zone = target?.zone ?? null;
+      if (!zone) return;
+      if (zone === 'tail' && !settings.tailPrank) return;
       if (zone === 'head') {
-        // 头部双击三选一：哭 / 生气 / 逃跑（等权，逃跑由引擎内部先跑再抖）
-        const outcome = pickWeighted({ cry: 1, angry: 1, flee: 1 });
+        if (isDog) {
+          // 狗被双击头是低吼警告，不是猫式哭闹
+          engine?.headDoubleTap(scale);
+          behavior?.recordActivity('angry');
+          return;
+        }
+        // 头部双击三选一：哭 / 生气 / 逃跑（权重随反应强度偏移）
+        const outcome = pickWeighted(doubleTapWeights(settings.temperament));
         if (outcome === 'cry') {
-          engine?.headDoubleTap();
+          engine?.headDoubleTap(scale);
           behavior?.recordActivity('cry');
-          catAudio.playTailFlick(true);
         } else if (outcome === 'angry') {
-          engine?.play('scratch');
+          // 生气 = 抱臂 + 哈气（引擎既有 cross 演示），不是抓痒
+          engine?.mood('angry');
           behavior?.recordActivity('angry');
         } else {
           engine?.flee();
           behavior?.recordActivity();
         }
-      } else {
-        behavior?.interactTransient('scratch', 1600, 'angry');
+        return;
       }
+      if (zone === 'body') {
+        // 猫哈气跳开 / 狗就地打滚
+        if (!isDog) catAudio.playHiss();
+        engine?.bodyDoubleTap(scale);
+        behavior?.recordActivity(isDog ? 'happy' : 'angry');
+        if (!isDog) catAudio.playTailFlick(false);
+        return;
+      }
+      behavior?.recordActivity('angry');
       return;
     }
 
@@ -607,27 +733,57 @@ export function DeskPet(props: DeskPetProps) {
     if (singleTapTimer !== null) window.clearTimeout(singleTapTimer);
     singleTapTimer = window.setTimeout(() => {
       singleTapTimer = null;
-      const zone = engine?.hitTest(clientX, clientY);
-      if (!zone) return;
-      if (zone === 'head') {
-        // 头部单击三选一：眯眼 / 开心 / 打呵欠；权重随当前情绪偏移
-        const outcome = pickWeighted(headTapWeights(behavior?.mood ?? 'idle'));
-        if (outcome === 'squint') {
-          engine?.petHead();
-          behavior?.recordActivity('happy');
-          catAudio.playSoftLand();
-        } else if (outcome === 'happy') {
-          engine?.headTap();
-          behavior?.recordActivity('happy');
-          catAudio.playSoftLand();
-        } else {
-          engine?.play('yawn');
-          behavior?.recordActivity('bored');
+      const target = hit();
+      if (!target?.zone) return;
+      if (target.zone === 'tail' && !settings.tailPrank) return;
+      switch (target.zone) {
+        case 'head': {
+          // 头部单击三选一：眯眼 / 开心 / 打呵欠；权重随情绪与反应强度偏移
+          const outcome = pickWeighted(
+            headTapWeights(behavior?.mood ?? 'idle', settings.temperament),
+          );
+          if (outcome === 'squint') {
+            engine?.petHead(scale);
+            behavior?.recordActivity('happy');
+            catAudio.playSoftLand();
+          } else if (outcome === 'happy') {
+            engine?.headTap(scale);
+            behavior?.recordActivity('happy');
+            catAudio.playSoftLand();
+          } else {
+            engine?.play('yawn');
+            behavior?.recordActivity('bored');
+          }
+          return;
         }
-      } else {
-        engine?.tapZone(zone);
-        behavior?.interactTransient('groom', 1600);
-        catAudio.playTailFlick(false);
+        case 'nose':
+          // 鼻尖：后仰惊讶 + 喷嚏（猫狗同一套反射）
+          engine?.tapZone('nose');
+          behavior?.recordActivity('curious');
+          return;
+        case 'chin':
+          // 下巴：猫抬下巴呼噜加强；狗眯眼轻嗅
+          engine?.petChin(scale);
+          behavior?.recordActivity('happy');
+          return;
+        case 'tail':
+          // 尾巴：猫甩尾警告；狗回头追尾
+          engine?.tailTap(scale);
+          behavior?.recordActivity(isDog ? 'curious' : 'angry');
+          if (!isDog) catAudio.playTailFlick(false);
+          return;
+        case 'body':
+        default:
+          // 躯干上半 = 背/肩，下半 = 肚子，两套完全不同的反应
+          if (target.region === 'lower') {
+            engine?.bellyTap(scale);
+            behavior?.recordActivity(isDog ? 'happy' : 'angry');
+          } else {
+            engine?.bodyTap(scale);
+            behavior?.recordActivity('happy');
+          }
+          if (!isDog) catAudio.playTailFlick(false);
+          return;
       }
     }, DOUBLE_TAP_MS);
   }

@@ -12,6 +12,7 @@ import {
   type DeskPetSettings,
   type DogBreed,
   type PetSpecies,
+  type Temperament,
 } from '../../pet/storage';
 
 /** 猫品种选项；文案键与 `CAT_BREEDS` 一一对应。 */
@@ -43,6 +44,13 @@ const RATES: Array<{ id: BehaviorRate; key: MessageKey }> = [
 const FPS: Array<{ id: 30 | 60; key: MessageKey }> = [
   { id: 30, key: 'settings.deskPet.fps30' },
   { id: 60, key: 'settings.deskPet.fps60' },
+];
+
+/** 反应强度三档：控制单击/双击的随机权重与动作时长。 */
+const TEMPERAMENTS: Array<{ id: Temperament; key: MessageKey }> = [
+  { id: 'gentle', key: 'settings.deskPet.temperament.gentle' },
+  { id: 'normal', key: 'settings.deskPet.temperament.normal' },
+  { id: 'lively', key: 'settings.deskPet.temperament.lively' },
 ];
 
 /**
@@ -261,6 +269,52 @@ export function DeskPetTab() {
           />
           <span>{t('settings.deskPet.edgeDock')}</span>
         </label>
+
+        <label class="check-row" classList={{ 'is-disabled': !settings().pointerInteract }}>
+          <input
+            type="checkbox"
+            disabled={!settings().pointerInteract}
+            checked={settings().touchPet}
+            onChange={(event) => update({ touchPet: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.touchPet')}</span>
+        </label>
+
+        <label class="check-row" classList={{ 'is-disabled': !settings().pointerInteract }}>
+          <input
+            type="checkbox"
+            disabled={!settings().pointerInteract}
+            checked={settings().tailPrank}
+            onChange={(event) => update({ tailPrank: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.tailPrank')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().dragPhysics}
+            onChange={(event) => update({ dragPhysics: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.dragPhysics')}</span>
+        </label>
+
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.temperament')}</span>
+          <div class="segmented">
+            {TEMPERAMENTS.map((item) => (
+              <button
+                type="button"
+                class="btn ghost sm"
+                classList={{ active: settings().temperament === item.id }}
+                aria-pressed={settings().temperament === item.id}
+                onClick={() => update({ temperament: item.id })}
+              >
+                {t(item.key)}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <label class="check-row">
           <input

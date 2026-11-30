@@ -207,18 +207,21 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 
 ### 9.5 鼠标交互
 
-- 点击（用户已定）：命中区判定用 `hitTestCatZoneAtClientPoint` `:3528`（**纯判定、无副作用**）。**不能直接用 `onCatTapAtClientPoint` `:3563`**——它内部立即调 `applyRemoteTap(zone)`（`:3570`）产生即时反馈，没有「延迟等双击」的机制，照用会出现「单击效果先触发、双击再叠加一次」。正确做法：`pointerup` 时只调命中判定；落入 300ms 双击窗口则挂起待定，窗口内无第二次点击才执行单击效果，有则执行双击效果并丢弃单击。**头部单击** → 眯眼 / 开心 / 打呵欠（三选一随机，权重按当前情绪）；**头部双击** → 哭 / 生气 / 逃跑（逃跑 = 原地快跑几步后停下发抖再恢复）。判定阈值：两次 `pointerup` 间隔 ≤ 300ms 且位移 ≤ 6px。
-- 点击（区域反馈，沿用）：除头部外的区域按 `CatHitZone` 给不同反馈（戳尾 → 甩尾 + 喵；戳肚 → 翻躺）。头部只保留单击 / 双击，不实现按住摸头。
-- 「哭」为第 7 种常驻情绪（用户已定）：触发后进入该情绪，保持到下一次情绪转移为止，与 §9.4 的参数偏置表对应；「逃跑」= 原地快速跑几步后停下发抖，再恢复（用户已定，不涉及边缘停靠状态机）。
-- 拖拽：`pointerdown` 记录起点 → 移动超过 6px 进入拖拽态，调 `setDragging(true)` `:3237` 与 `updateDragVelocity` `:3269`；`pointerup` 落到目标点。
-- 边缘停靠：拖拽结束点距视口左 / 右边 ≤ 40px 时，调 `setPeekEdge('left'|'right')` `:3184`，宠物进入「只露头和爪」的躲藏态；鼠标离开边缘 1.5 秒后自动恢复。
-- 头部按下不额外判定时长（与单击同义，用户已去掉独立摸头）；原 `triggerChinScratchDemo` `:3439` / `triggerBoopDemo` `:3403` 不再由头部交互触发。
+- 命中判定：`catEngine3d.ts` 的 `hitTestRegionAtClientPoint`（`:4166`）为**纯判定、无副作用**，返回 `{ zone, region }`；`region` 只有 `zone === 'body'` 时有意义（命中点与躯干包围盒中线比高低：上 = 背 / 肩，下 = 肚子）。`engineAdapter.ts` `hitTestRegion`（`:297`）透传。**不能直接用** `onCatTapAtClientPoint`（`:4186`）——它内部立即调 `applyRemoteTap`，会出现「单击效果先出、双击再叠一次」。
+- 单击 / 双击：`DeskPet.tsx` `handleTap`（`:670`）在 300ms 窗口（`DOUBLE_TAP_MS`）+ 6px 位移（`TAP_SLOP_PX`）内延迟执行单击；窗口内第二次点击命中则丢弃单击。**头部单击**猫为眯眼 / 开心 / 打呵欠三选一（权重按情绪 + 反应强度），狗为摇尾；**头部双击**猫为哭 / 生气 / 逃跑三选一，狗为低吼。
+- 反应按物种分派：`engineAdapter.ts` 的 `petHead`（`:312`）/ `headTap`（`:319`）/ `headDoubleTap`（`:325`）/ `petChin`（`:331`）/ `bodyTap`（`:337`）/ `bellyTap`（`:343`）/ `tailTap`（`:349`）/ `bodyDoubleTap`（`:355`）/ `shake`（`:361`）/ `petStroke`（`:372`）在适配器内判 `species`，外壳只传反应强度倍率 `scale`。完整矩阵见 §10.7。
+- 长按 / 滚轮抚摸：`startPetting`（`DeskPet.tsx:536`）+ `onWheel`（`:444`），受 `pointerInteract` + `touchPet` 双重门控；续播间隔按 `temperamentScale` 缩放（温和 ×1.2、标准 ×1、活泼 ×0.8）。长按期间抬手不触发单击。
+- 尾巴互动：`tailPrank` 关闭时，命中尾巴的单击 / 双击直接返回，不播任何反馈。
+- 拖拽：`pointerdown` 记录起点 → 位移超过 6px 进入拖拽（`onPointerDown` `:562`）；`dragPhysics` 关闭时只下发 0.2 倍拖拽速度、松手不抖毛。松手落地按物种分叉：狗 `triggerShake` 甩水，猫 `triggerWakeDemo` 轻抖；两者都播落地音。
+- 边缘停靠：拖拽落点距视口左 / 右边 ≤ 40px 时 `setPeekEdge('left'|'right')`（`engineAdapter.ts:405`），身体移出屏幕、只留头部贴边；指针离开边缘 1.5 秒后自动恢复。猫狗共用同一通道，视觉上自然分化为「猫露头 + 前爪、狗只露头」。
+- 「哭」为第 7 种常驻情绪（用户已定）：触发后保持到下一次情绪转移，与 §9.4 的参数偏置表对应；「逃跑」= 原地快速跑几步后停下发抖再恢复（`engineAdapter.ts` `flee` `:383`，`setGait(1,3.4)` 1.2 秒 → `setGait(0)` + `triggerDizzyDemo(0.8)`）。
+- 头部按下不额外判定时长（与单击同义，用户已去掉独立摸头）；原 `triggerChinScratchDemo` / `triggerBoopDemo` 不再由头部交互触发。
 
 ### 9.6 设置页签
 
 - `pages/Settings.tsx:52` 的 `tabs` 数组新增 `{ id: 'desk-pet', labelKey: 'settings.tab.deskPet', icon: 'pet', scoped: false }`。
 - 同文件 `:240-241` 的 `<Switch>` 内新增 `<Match when={activeTab().id === 'desk-pet'}><DeskPetTab /></Match>`。
-- 新增 `pages/settings/DeskPetTab.tsx`，控件五项：显示桌宠开关、种类（猫 / 狗）、大小（`<input type="range" min="0.1" max="5" step="0.1">`，默认 1.0，右侧实时显示当前倍数）、音效开关（默认开）、省电模式开关。全部即时生效并写入 localStorage，同时广播 `deskpetchange` 事件让浮层即时跟随。
+- 新增 `pages/settings/DeskPetTab.tsx`，控件五项：显示桌宠开关、种类（猫 / 狗）、大小（`<input type="range" min="0.1" max="5" step="0.1">`，默认 1.0，右侧实时显示当前倍数）、音效开关（默认开）、省电模式开关。全部即时生效并写入 localStorage，同时广播 `deskpetchange` 事件让浮层即时跟随。**本节为最初设计记录；控件后续经 §10.5（12 项）/ §10.6（狗品种）/ §10.7（3 开关 + 1 档位）扩至 22 项，当前清单以 `storage.ts` 的 `DeskPetSettings` 为准。**
 - **i18n 收敛**：实际新增 **10 个键**——`settings.tab.deskPet`、`settings.deskPet.title` / `.enable` / `.species` / `.cat` / `.dog` / `.size` / `.sound` / `.powerSave` / `.hint`，14 个语言包各补同一块；动作名与情绪名没有展示 UI，因此 `pet/i18n.ts` 不再建表（由 `pet/storage.ts` 与 `behavior.ts` 直接持有标识）。**注意 `check.mjs` 实际校验 4 项**：①键数量一致 ②**键顺序完全一致** ③**占位符一致**（逐个比对 `{name}` 形态）④zh-CN 不得有重复键、值不得为空。因此新增键必须在 14 份语言包的**同一位置**插入，不是「各补一行」那么随意；带占位符的键要一一对应。
 
 ### 9.7 性能与暂停
@@ -324,34 +327,37 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 
 ### 10.3 行号漂移说明（重要）
 
-`catEngine3d.ts` 前后经历两轮插入（一期约 50 行 + 二期约 470 行）、一轮裁剪（删除桌面键盘 / 名牌 / 手柄 / 交接 / 喂猫条，约 1900 行）、一轮物种/设置扩展（§10.5，约 140 行）与一轮犬类造型/动作重做（§10.6，约 440 行），因此**本文档 §9.1~§9.9 中按上游 KuroCat 原文件标定的行号已整体失效**。当前文件 **5984 行**（上游 6745 行）。
+`catEngine3d.ts` 前后经历两轮插入（一期约 50 行 + 二期约 470 行）、一轮裁剪（删除桌面键盘 / 名牌 / 手柄 / 交接 / 喂猫条，约 1900 行）、一轮物种/设置扩展（§10.5，约 140 行）、一轮犬类造型/动作重做（§10.6，约 440 行）与一轮交互分化（§10.7，约 250 行），因此**本文档 §9.1~§9.9 中按上游 KuroCat 原文件标定的行号已整体失效**。当前文件 **6234 行**（上游 6745 行）。
 
 关键位置实测对照（以当前工作区源文件为准）：
 
 | 位置 | 上游原行号 | 当前实际行号 |
 |---|---|---|
-| `triggerKneadDemo` | 3737 | **3016** |
-| `triggerScratchDemo`（新增） | — | **3065** |
-| `triggerEatFishDemo`（新增） | — | **3069** |
-| `triggerHuntDemo`（新增） | — | **3079** |
-| `setTravel`（新增） | — | **3100** |
-| `setFriendPresence`（新增） | — | **3112** |
-| `setGait` | — | **3320** |
-| `setProne` | — | **3326** |
-| `setMuzzle` | — | **3335** |
-| `setSpecies`（新增，§10.5） | — | **3374** |
-| `setEyesFollowCursor`（新增，§10.5） | — | **3405** |
-| `setShadowEnabled`（新增，§10.5） | — | **3415** |
-| `buildDogBody`（§10.6，原 `ensureDogBody`） | — | **3431** |
-| `rebuildDogBody`（§10.6） | — | **3595** |
-| `setDogTraits`（§10.6） | — | **3626** |
-| `setPeekEdge` | 3721 | **3642** |
-| `getStateSummary` | 4519 | **4305** |
-| `update()` 内 `bend.x` 起四分量 | 5720~5724 | **4953 起** |
-| `update()` 内 `catRoot.position.set(...)` | 5706 | **4992**（peek 分支）/ **5000**（常驻分支） |
-| `update()` 内 `catRoot.rotation.x` | — | **5008** |
-| `update()` 内 `hindPaws` 循环 | 5759~5769 | **5021 起** |
-| `applyDogPose`（§10.6） | — | **5797** |
+| `triggerKneadDemo` | 3737 | **3056** |
+| `triggerScratchDemo`（新增） | — | **3176** |
+| `triggerEatFishDemo`（新增） | — | **3180** |
+| `triggerHuntDemo`（新增） | — | **3190** |
+| `setTravel`（新增） | — | **3211** |
+| `setFriendPresence`（新增） | — | **3223** |
+| `setGait` | — | **3431** |
+| `setProne` | — | **3437** |
+| `setMuzzle` | — | **3446** |
+| `setSpecies`（新增，§10.5） | — | **3485** |
+| `setEyesFollowCursor`（新增，§10.5） | — | **3527** |
+| `setShadowEnabled`（新增，§10.5） | — | **3537** |
+| `buildDogBody`（§10.6，原 `ensureDogBody`） | — | **3553** |
+| `rebuildDogBody`（§10.6） | — | **3717** |
+| `setDogTraits`（§10.6） | — | **3748** |
+| `setDogSit`（§10.6） | — | **3061** |
+| `setDogBellyUp` / `triggerBellyUp` / `triggerRoll` / `triggerTailChase` / `triggerShake`（§10.7） | — | **3114 / 3120 / 3133 / 3148 / 3163** |
+| `hitTestRegionAtClientPoint`（§10.7） | — | **4166** |
+| `setPeekEdge` | 3721 | **3764** |
+| `getStateSummary` | 4519 | **4470** |
+| `update()` 内 `bend.x` 起四分量 | 5720~5724 | **5119 起** |
+| `update()` 内 `catRoot.position.set(...)` | 5706 | **5158**（peek 分支）/ **5166**（常驻分支） |
+| `update()` 内 `catRoot.rotation.x` | — | **5174** |
+| `update()` 内 `hindPaws` 循环 | 5759~5769 | **5187 起** |
+| `applyDogPose`（§10.6） | — | **5987** |
 
 引本文档的前述行号时，请直接用当前源文件复核，不要按上游数值换算差额——多轮插入与裁剪叠加后偏移量不再统一。这是「文档行号可核」的已知代价，不是笔误。
 
@@ -510,6 +516,74 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 
 **未做 / 已知偏离**：造型复核是本机 vite 预览台 + swiftshader 软渲染截图（5 品种正 / 侧 + 博美坐 / 卧 / 走），与真实 GPU 下的毛发长度、抗锯齿存在差异，未在桌面端 Tauri 与浏览器实机复核；狗侧影仍复用 Lathe 头部（未重画 `BODY_SLICES`），颈与胸口的衔接靠躯干下沉与毛色过渡掩饰，正侧看仍有「头直接接在胸上」的感觉；尾巴是沿 Catmull-Rom 曲线撒球，近距离侧影可见轻微棱纹。
 
+### 10.7 猫狗交互分化与反应强度（2026-12-01，本轮）
+
+上一轮所有点击反馈都是猫的语言（蹭手、呼噜、炸毛），狗沿用同一套显得「用猫的肢体语言演狗」。本轮按物种重写交互分派，并把「怎么摸、摸哪里、拖拽手感」做成 4 个设置项。设计依据：`docs/superpowers/specs/2026-12-01-pet-interaction-species-design.md`（交互矩阵与设置项由用户 2026-12-01 逐条裁决）；实施计划 `docs/superpowers/plans/2026-12-01-pet-interaction-species-impl.md`。
+
+**用户裁定**
+
+| 项 | 裁定 |
+|---|---|
+| 交互矩阵 | 猫 / 狗逐区独立设计，全部采纳（下表） |
+| 设置项 | 3 个开关 + 1 个档位：`touchPet` / `tailPrank` / `dragPhysics` / `temperament`；**不按物种隐藏**，文案物种中立 |
+| 实现方案 | 方案 2：引擎加犬类动作通道 + 适配器按物种分派 + 外壳只做判定与设置门控 |
+
+**交互矩阵（单击 / 双击 / 拖拽）**
+
+| 交互 | 猫 | 狗 | 实现 |
+|---|---|---|---|
+| 单击头 | 蹭手 + 呼噜 | 摇尾（吐舌由品种驱动） | `petHead`：`applyRemotePet('head')` / `triggerWagDemo` |
+| 单击鼻尖 | 后仰 + 喷嚏 | 同左 | `tapZone('nose')`（引擎内部 nose→chin 反射），未分物种 |
+| 单击下巴 | 抬下巴 + 呼噜加强 | 眯眼轻嗅 | `petChin`：`applyRemotePet('chin')` / `triggerSniffDemo` |
+| 单击背 / 肩（上半） | 舔毛蹭手 | 摇尾示好 | `bodyTap`：`triggerGroomDemo` / `triggerWagDemo` |
+| 单击肚子（下半） | **禁区**：抱臂 + 哈气警告 | **翻肚皮侧躺** | `bellyTap`：`triggerCrossDemo` / `triggerBellyUp` |
+| 单击尾巴 | 甩尾 + 喵 | 回头追尾转圈 | `tailTap`：`applyRemoteTap('tail')` / `triggerTailChase`；受 `tailPrank` 门控 |
+| 双击头 | 哭 / 生气 / 逃跑三选一 | 低吼 | 外壳加权选择；生气 = `mood('angry')` + `triggerCrossDemo`；狗 `triggerBarkDemo` |
+| 双击身体 | 哈气 + 跳开 | 就地打滚 | `bodyDoubleTap`：`flee()` + `playHiss` / `triggerRoll` |
+| 长按 / 滚轮 | 呼噜渐强 | 摇尾 | `petStroke`：`applyRemotePet('head')` / `triggerWagDemo(1.6)` |
+| 拖拽 | 速度驱动毛皮甩动；松手抖毛 + 落地音 | 同左，抖毛换甩水 | `dragPhysics` 关闭时速度 ×0.2 且不抖毛；`shake` 按物种分叉 |
+| 拖到边缘 | 缩成一团挂边（露头 + 前爪） | 探头挂边（只露头） | 共用 `setPeekEdge`，头部贴边后身体移出屏幕 |
+
+**引擎新增通道（`catEngine3d.ts`，当前 6234 行）**
+
+- `hitTestRegionAtClientPoint`（`:4166`）：在 `hitTestCatZoneAtClientPoint` 之上补 `region`；躯干包围盒取 `dogBodyGroup`（狗）/ `bodyMesh`（猫），命中点与包围盒中线比 y，坐 / 卧 / 侧躺自动跟随，不写死高度。
+- 犬类持续 / 限时通道：`setDogBellyUp`（`:3114`）、`triggerBellyUp`（`:3120`）、`triggerRoll`（`:3133`）、`triggerTailChase`（`:3148`）、`triggerShake`（`:3163`）；全部走「目标值 + 每帧 `approach` 缓动」，不直接改渲染节点。
+- `applyDogPose`（`:5987`）新增翻转 / 追尾 / 抖毛三个通道：`bodyRoll = 1.30*belly - 2π*rollT`、`bodyYaw = 4π*chaseT + 抖动`，躯干绕 `pivotY = 0.55H` 旋转并同步补偿平移，避免整只狗绕脚下原点甩出去。
+- Lathe 头不在 `dogBodyGroup` 内，`bodyMesh`（`:6081`-`:6086`）与 `dogHeadOffX/Y/Z`、`dogHeadYaw/Roll`（`:6123`-`:6131`）同步写入，侧躺 / 追尾时头壳与五官一起转。
+- 一次性动作的时间戳初值为 0 而时长可能为 0，`rollT/chaseT` 会被钳到 1；必须按「已结束」取 0（`:6035`-`:6038`），否则静止姿态会带着 `-2π` 的翻滚 / `4π` 的偏航残留。
+
+**外壳与设置（`DeskPet.tsx` / `DeskPetTab.tsx` / `storage.ts`）**
+
+- `handleTap`（`DeskPet.tsx:670`）：先判双击窗口，再按 `zone + region` 分派；尾巴受 `tailPrank`、抚摸受 `touchPet`（`startPetting` `:536` / `onWheel` `:444`）门控。
+- `temperament`：`temperamentScale`（`:69`）给动作时长乘 1.2 / 1 / 0.8；`headTapWeights`（`:40`）与 `doubleTapWeights`（`:60`）同步偏移三选一权重（温和偏眯眼 / 哭，活泼偏开心 / 生气 / 逃跑）。
+- `dragPhysics`：`onPointerMove`（`:585`）按 `dragPhysics ? dx : dx*0.2` 下发拖拽速度，`onPointerUp`（`:610`）仅在开启时调 `shake()`。
+- `storage.ts`：`Temperament`（`:16`）与四个字段（`:50`-`:56`）、默认值（`:95`-`:98`）、`readTemperament`（`:156`）白名单；`loadSettings`（`:190`-`:193`）逐字段兜底，旧数据缺字段不会回退成 JS 默认值。
+- `DeskPetTab.tsx`：`touchPet`（`:277`）/ `tailPrank`（`:287`）/ `dragPhysics`（`:296`）三个 `check-row`（前两项在 `pointerInteract` 关闭时置灰），`temperament`（`:302`）为三段按钮；`.check-row.is-disabled`（`styles.css`）补禁用态。
+- 14 个语言包各新增 7 条（`settings.deskPet.touchPet` / `.tailPrank` / `.dragPhysics` / `.temperament` + `.temperament.gentle|normal|lively`），统一锚在 `settings.deskPet.edgeDock` 之后，未整文件重写；`i18n:check` 校验总键数 1020。
+
+**验证结果（本轮实测）**
+
+| 项 | 结果 |
+|---|---|
+| `npx tsc --noEmit -p tsconfig.json` | **0 错误** |
+| `npm run i18n:check` | 通过，14 个语言包 × **1020** 条 |
+| `npm run build` | exit 0；`DeskPet` chunk **764.32 kB**（gzip 203.37），`index` 1409.14 kB |
+| `dotnet build LubanAgent.slnx` | **0 警告、0 错误**（耗时 5.81 s） |
+| `dotnet test LubanAgent.Tests --no-build` | **919 通过、0 失败、0 跳过** |
+| 姿态数值验收（Edge headless + swiftshader 软渲染，临时预览探针） | `rest`：`bodyRot=[0,0,0]`、四爪 y≈-0.064；`belly`：`bellyAmt=1`、`bodyRot=[0,0,1.30]`、`bodyPos=[0.53,0.24,0]`、左侧两爪 0.05 / 0.04 近地、右侧两爪 0.45 / 0.46 抬起；`chase`：`bodyRot.y=0.17`（动画中）；`sit`：`bodyRot.x=-0.19`、`bodyPos=[0,-0.20,0.19]`；`lie`：`bodyRot.x=-0.10`、`bodyPos=[0,-0.51,0]`；`peek=left`：狗 `rootRot.z=-1.28`、头贴左边缘、身体全在屏幕外 |
+| 截图复核 | 博美 `rest` / `sit` / `lie` / `belly` / `peek` 与狸花 `peek` 共 6 张；`belly` 为左侧躺、白肚朝上、四爪收拢；`peek` 猫露头 + 前爪、狗只露头 |
+
+**未做 / 已知偏离**
+
+- **猫的「炸毛」降级为哈气 + 跳开**：毛发着色器没有可单独放大的蓬毛通道，双击身体的猫版实现为 `playHiss` + `flee()`，不是竖毛。
+- **狗「翻肚皮」实现为侧躺**：完全仰躺（`rotation.z≈π`）会让背部穿地且头部翻转 180°，改为 `rotation.z = 1.30` 的侧躺露肚，`triggerBellyUp` 时长 2.2 s。
+- **狗戳尾另起通道**：没有复用并发的 `triggerTailPokeDemo`（那是「尾尖被戳」的甩尾 + yowl），新增 `triggerTailChase` 表达「回头追自己尾巴转圈」。
+- **猫双击头的「生气」分支**：由 `play('scratch')` + `playFightYowl` 改为 `mood('angry')` → `triggerCrossDemo`（抱臂 + 哈气），音效已在引擎内，避免与外壳重复触发。
+- **未接并发会话的语音 API**：本轮不依赖 `playVoice` / `setLoopVoice` / `voice.ts`，犬类动作的声音仍走 `audio.ts` 既有合成音。
+- **挂边未按物种分两套几何**：共用 `setPeekEdge` 的「头贴边 + 身体出屏」，只是狗身比猫身紧凑，视觉上自然变成「只露头」。
+- **伏卧前爪低于 y=0 约 0.2**：`lie` 时前爪沿地面向前伸出，数值上压到地面以下；本项目没有地面网格、只有接触阴影，截图中未见穿帮，属未修项。
+- **软渲染验收**：截图来自 Edge headless + SwiftShader，毛发长度、抗锯齿与真实 GPU 有差异；未在桌面端 Tauri 与浏览器实机复核。
+
 ## 11. 风险与未决
 
 - **猫的「走」仍是坐姿躯干前倾的近似**：猫未新建站立躯干（见 §9.3、§10.5），仍是坐姿梨形体，靠根节点前倾约 0.75 rad + 前爪/后爪对角摆动 + 躯干起伏 + 外壳平移表达四足行走。近看仍能看出「坐姿动物在滑」，这是当前实现的已知视觉上限，非缺陷遗漏。狗已在 §10.6 改为独立四足躯干 + 对角小跑，不受此限。
@@ -522,7 +596,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 - **毛发着色器的性能**：`furShader3d.ts`（1016 行）在桌面端 Tauri 下表现良好，但在浏览器里与聊天主界面共享 GPU 进程，笔记本上可能发热。第 9.7 节的限帧 / 暂停 / 省电是兜底，实测仍需确认。
 - **KuroCat 音频授权**：用户已确认（Q11）。MIT 只声明代码，`assets/audio/` 下 mp3 的来源由用户确认可用；若后续发现第三方素材主张，只需替换这**两个**文件（`purr.mp3` / `tail_poke_yowl.mp3`），不影响架构。
 - **访友的内存注册表**：单实例部署成立；若宿主将来多实例，需改外部共享状态（Redis 等），本次不做。
-- **14 语言包同步**：`zh-CN.ts` 为真源，其余 13 份必须同步，缺键直接编译失败；`check.mjs` 同时校验**键顺序**与**占位符**，新增键必须插在 14 份的同一位置；`npm run i18n:check` 会拦截。§10.5 新增 22 条、§10.6 新增 6 条 `settings.deskPet.*`（dogBreed + 5 品种名，累计 37 条；总键数 1013）。
+- **14 语言包同步**：`zh-CN.ts` 为真源，其余 13 份必须同步，缺键直接编译失败；`check.mjs` 同时校验**键顺序**与**占位符**，新增键必须插在 14 份的同一位置；`npm run i18n:check` 会拦截。§10.5 新增 22 条、§10.6 新增 6 条、§10.7 新增 7 条 `settings.deskPet.*`（累计 44 条；总键数 1020）。
 - **`styles.css` 改动**：只加 `pet.css` 并在 `index.tsx` 或组件内导入，不改 `styles.css` 主体，避免触碰主题令牌一致性。
 
 ### 11.1 本轮评审已定稿（原 4 项待确认，用户已裁决）
@@ -540,7 +614,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 |---|---|---|
 | 1 | `keyboard3d` 被当作纯桌面语义整文件删除 | `keyboard3d.ts` 同时导出被主引擎高频引用的数学/几何符号（`clamp` 104 次、`mix` 98、`approach` 58、`smoothstep` 54、`Spring1D` 21、`TaperTube3D` 13、`mergeStaticGeometries` 9、`Spring3D` 3），改为摘到 `math3d.ts` / `tube3d.ts`，只删 `KeyboardAndMouse3D` 与 `disposeKeyboardCaches`（§9.2） |
 | 2 | `this.desk` 字段与 18 处引用未列入裁剪 | 已逐行列出行号并纳入删除范围（§9.2） |
-| 3 | `setFpsCap(15)` 用于省电模式 | 实现只认 30/60，15 会折成 0（不限帧）；改为省电仍用 30，靠 `setRenderScale(0.75)` 降负载（§7、§9.7、§10.7） |
+| 3 | `setFpsCap(15)` 用于省电模式 | 实现只认 30/60，15 会折成 0（不限帧）；改为省电仍用 30，靠 `setRenderScale(0.75)` 降负载（§7、§9.7、§10.5） |
 | 4 | 大小滑块写「改 `renderScale`」 | `setRenderScale` 改的是**相机距离**而非分辨率，内钳 0.2~2.0；改为只改容器 CSS 尺寸 + `renderer.setSize()`（§7） |
 | 5 | 访友注册表用 `AddSingleton` DI | 本项目控制器无构造注入、不能插自定义基类，改为 `public static class` + `static ConcurrentDictionary`；并补「必须取登录态，否则回退宿主身份」（§9.9） |
 | 6 | 音频端点路由写 `/pet-asset/{name}` | SAEA 只按 `/{controller}/{action}` 派发，改为 `GET /PetAsset/Asset?name=xxx`；`apiPrefixes` 同步为 `/PetAsset`（§9.8） |
