@@ -324,6 +324,7 @@ export function DeskPet(props: DeskPetProps) {
         autoBehavior: props.settings.autoBehavior,
         behaviorRate: props.settings.behaviorRate,
         syncAgentMood: props.settings.syncAgentMood,
+        species: props.settings.species,
       },
     );
 
@@ -333,8 +334,8 @@ export function DeskPet(props: DeskPetProps) {
     engine.setFpsCap(props.settings.fpsCap);
     engine.setShadow(props.settings.showShadow);
     engine.setEyeTrack(props.settings.eyeTrack);
-    engine.applySpecies(props.settings.species, props.settings.catBreed);
-    appliedSkinKey = `${props.settings.species}|${props.settings.catBreed}`;
+    engine.applySpecies(props.settings.species, props.settings.catBreed, props.settings.dogBreed);
+    appliedSkinKey = `${props.settings.species}|${props.settings.catBreed}|${props.settings.dogBreed}`;
 
     // 永久挂边：刷新后仍保持躲藏态（关掉边缘停靠时不再恢复）
     if (props.settings.edge !== 'none' && props.settings.edgeDock) {
@@ -444,15 +445,16 @@ export function DeskPet(props: DeskPetProps) {
     engine?.setShadow(settings.showShadow);
     engine?.setEyeTrack(settings.eyeTrack);
     // 皮肤重建会重算轮廓与毛色材质，只在物种/品种真正变化时做
-    const skinKey = `${settings.species}|${settings.catBreed}`;
+    const skinKey = `${settings.species}|${settings.catBreed}|${settings.dogBreed}`;
     if (skinKey !== appliedSkinKey) {
       appliedSkinKey = skinKey;
-      engine?.applySpecies(settings.species, settings.catBreed);
+      engine?.applySpecies(settings.species, settings.catBreed, settings.dogBreed);
     }
     behavior?.updateOptions({
       autoBehavior: settings.autoBehavior,
       behaviorRate: settings.behaviorRate,
       syncAgentMood: settings.syncAgentMood,
+      species: settings.species,
     });
     // 访友开关：关闭时立即收起同伴并停止上报
     if (settings.showFriends) {

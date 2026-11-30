@@ -964,6 +964,76 @@ class CatAudio {
   }
 
   /**
+   * Short friendly dog "woof": a filtered noise burst over a falling square tone.
+   *
+   * 两声短吠（第二声略低），整体音量压低，避免桌宠突然吓到人。
+   */
+  public playBark(): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
+      const out = this.getMasterOutput(ctx);
+      const t0 = ctx.currentTime + 0.01;
+      for (let n = 0; n < 2; n++) {
+        const at = t0 + n * 0.17;
+        const f0 = n === 0 ? 330 : 280;
+        const osc = ctx.createOscillator();
+        const g = ctx.createGain();
+        osc.type = 'square';
+        osc.frequency.setValueAtTime(f0, at);
+        osc.frequency.exponentialRampToValueAtTime(f0 * 0.55, at + 0.11);
+        g.gain.setValueAtTime(0.0001, at);
+        g.gain.linearRampToValueAtTime(0.05, at + 0.012);
+        g.gain.exponentialRampToValueAtTime(0.0001, at + 0.13);
+        osc.connect(g);
+        g.connect(out);
+        osc.start(at);
+        osc.stop(at + 0.15);
+        osc.onended = () => {
+          try {
+            osc.disconnect();
+            g.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+
+        const bufLen = Math.max(1, Math.floor(ctx.sampleRate * 0.11));
+        const buf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
+        const data = buf.getChannelData(0);
+        for (let i = 0; i < bufLen; i++) {
+          data[i] = (Math.random() * 2 - 1) * Math.exp(-i / (bufLen * 0.32));
+        }
+        const src = ctx.createBufferSource();
+        src.buffer = buf;
+        const bp = ctx.createBiquadFilter();
+        bp.type = 'bandpass';
+        bp.frequency.setValueAtTime(900, at);
+        bp.Q.setValueAtTime(0.9, at);
+        const ng = ctx.createGain();
+        ng.gain.setValueAtTime(0.055, at);
+        ng.gain.exponentialRampToValueAtTime(0.0001, at + 0.10);
+        src.connect(bp);
+        bp.connect(ng);
+        ng.connect(out);
+        src.start(at);
+        src.stop(at + 0.12);
+        src.onended = () => {
+          try {
+            src.disconnect();
+            bp.disconnect();
+            ng.disconnect();
+          } catch {
+            // ignore
+          }
+        };
+      }
+    } catch {
+      // Never throw on blocked autoplay or missing audio hardware
+    }
+  }
+
+  /**
    * Soft mochi "boing" thump on scruff landing!
    */
   public playSoftLand(): void {

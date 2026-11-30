@@ -463,6 +463,8 @@ export class FurShaderSystem {
       uTailTip: { value: new THREE.Color('#141315') },
       uTailTipAmt: { value: 0 },
       uTailStripes: { value: 0 },
+      uDogMask: { value: 0 },
+      uDogBrow: { value: 0 },
       uSpotCount: { value: 0 },
       uSpotPos: { value: Array.from({ length: MAX_CUSTOM_SPOTS }, () => new THREE.Vector4()) },
       uSpotCol: { value: Array.from({ length: MAX_CUSTOM_SPOTS }, () => new THREE.Vector4()) },
@@ -595,6 +597,7 @@ export class FurShaderSystem {
     const fragmentShader = `
       uniform vec3 uFur, uLight, uDark, uPatchA, uPatchB, uPoint, uInner, uPawColor, uEarOuter, uEarTip, uArmColor, uTailBase, uTailTip;
       uniform float uStripes, uMuzzle, uBib, uCalico, uTuxedo, uPoints, uInnerAmt, uShade, uIsDarkFur, uEarOuterAmt, uEarTipAmt, uArmColorAmt, uTailBaseAmt, uTailTipAmt, uTailStripes;
+      uniform float uDogMask, uDogBrow;
       uniform int uSpotCount;
       uniform vec4 uSpotPos[${MAX_CUSTOM_SPOTS}];
       uniform vec4 uSpotCol[${MAX_CUSTOM_SPOTS}];
@@ -676,13 +679,43 @@ export class FurShaderSystem {
             }
           }
 
+          if (uDogMask > 0.01 && hp.z > -0.10) {
+            // 犬类面罩：浅色口鼻 + 两颊 + 眉点。
+            // 用 bellyBib 色上色（二哈=雪白、德牧/田园犬=黄），所以同一套形状按品种换色
+            // 就能分别还原二哈的白口罩、德牧的黄脸颊、田园犬的眉上两点。
+            float dm = max(
+              blob(hp.xy, vec2(-0.20, -0.30), vec2(0.34, 0.30)),
+              blob(hp.xy, vec2(0.20, -0.30), vec2(0.34, 0.30))
+            );
+            dm = max(dm, blob(hp.xy, vec2(0.0, -0.50), vec2(0.38, 0.26)));
+            light = max(light, dm * uDogMask * headZone * smoothstep(-0.10, 0.18, hp.z));
+            float brow = max(
+              blob(hp.xy, vec2(-0.40, 0.42), vec2(0.15, 0.10)),
+              blob(hp.xy, vec2(0.40, 0.42), vec2(0.15, 0.10))
+            );
+            light = max(light, brow * uDogBrow * headZone * smoothstep(0.0, 0.30, hp.z));
+          }
+
           // 2) Seamless chest bib & lower torso markings (skip atan() entirely on solid breeds!)
           float bib = 0.0;
+          #ifdef QUADRUPED
+            // 犬类腿/爪/尾是独立几何，局部坐标里没有真实躯干高度；直接套胸口白斑会在
+            // 每条腿正面刷出一条白竖条纹，因此按部件权重把它们排除在白斑之外。
+            float quadTorso = 1.0 - clamp(vQuadPart.x + vQuadPart.y + vQuadPart.z, 0.0, 1.0);
+          #else
+            float quadTorso = 1.0;
+          #endif
           if (uBib > 0.01 || uTuxedo > 0.01 || uStripes > 0.01 || uCalico > 0.01 || (uPoints > 0.5 && uTuxedo > 0.5)) {
             float ang = abs(atan(p.x, p.z));
             if (uBib > 0.01 || uTuxedo > 0.01 || uCalico > 0.01) {
               float bibW = mix(0.46, 0.74, smoothstep(0.45, 1.35, p.y));
               bib = (1.0 - smoothstep(bibW * 0.88, bibW, ang)) * (1.0 - smoothstep(1.30, 1.48, p.y));
+              bib *= quadTorso;
+              #ifdef QUADRUPED
+                // 犬的胸毛是「围兜」，必须停在腿根上方；否则白斑会顺着躯干一路刷到
+                // 两条前腿之间，正面看成一条内裤。
+                bib *= smoothstep(0.92, 1.12, p.y);
+              #endif
               light = max(light, bib * max(uBib, uTuxedo));
             }
 

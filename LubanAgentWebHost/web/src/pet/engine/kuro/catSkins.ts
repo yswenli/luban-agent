@@ -13,7 +13,7 @@ export interface CatSpot {
 
 export type CatPattern = 'solid' | 'bicolor' | 'tuxedo' | 'tabby' | 'calico' | 'siamese';
 export type CatFaceShape = 'round' | 'square' | 'wide' | 'fox' | 'oval';
-export type CatEarShape = 'cat' | 'round' | 'tall' | 'small' | 'wide' | 'folded' | 'floppy';
+export type CatEarShape = 'cat' | 'round' | 'tall' | 'small' | 'wide' | 'folded' | 'floppy' | 'erect';
 export type CatPupilShape = 'oval' | 'round' | 'slit' | 'dot' | 'star';
 export type CatNoseShape = 'cat' | 'round' | 'wide' | 'small' | 'none';
 export type CatMouthShape = 'w' | 'smile' | 'flat' | 'open' | 'blep' | 'none';
@@ -196,7 +196,8 @@ export function resolveCatContour(raw?: Partial<CatSkinConfig> | null): CatConto
     esRaw === 'small' ||
     esRaw === 'wide' ||
     esRaw === 'folded' ||
-    esRaw === 'floppy'
+    esRaw === 'floppy' ||
+    esRaw === 'erect'
       ? esRaw
       : 'cat';
 
@@ -476,3 +477,287 @@ export const CAT_BREEDS: Record<CatBreedId, CatSkinConfig> = {
 
 /** 默认品种：狸花猫（用户已定）。 */
 export const DEFAULT_CAT_BREED: CatBreedId = 'tabby';
+
+/**
+ * 狗的体型/毛型参数。
+ *
+ * 这些是猫皮肤参数表达不了的犬类结构差异（吻长、腿长、卷尾、颈毛），
+ * 由引擎的犬模式读取；配色仍走 {@link CatSkinConfig} 的同一套材质。
+ */
+export interface DogTraits {
+  /** `erect` 立耳（博美/二哈/德牧/田园犬）；`drop` 垂耳（金毛）。 */
+  earStyle: 'erect' | 'drop';
+  /** 耳片大小倍率。 */
+  earScale: number;
+  /** 尾巴形态：`curl` 上卷（博美/田园犬）、`plume` 羽状下垂（金毛/德牧/二哈）。 */
+  tailStyle: 'curl' | 'plume';
+  /** 尾巴蓬松度 0~1。 */
+  tailFluff: number;
+  /** 腿长倍率，1 = 基准。德牧偏高，博美偏矮。 */
+  legLength: number;
+  /** 躯干长度倍率，1 = 基准。 */
+  bodyLength: number;
+  /** 躯干粗细倍率，1 = 基准。 */
+  bodyHeight: number;
+  /** 颈/胸蓬松度 0~1（博美浓密、田园犬稀疏）。 */
+  mane: number;
+  /** 吻部伸出长度倍率，1 = 基准。 */
+  muzzle: number;
+  /** 是否常态吐舌。 */
+  tongue: boolean;
+  /** 眉点强度 0~1：狗面罩里眼睛上方两点浅色斑（二哈/德牧/田园犬有，博美/金毛没有）。 */
+  browMask: number;
+}
+
+/** 设置页可选的狗品种 id；与 `storage.ts` 的 `DogBreed` 字符串一一对应。 */
+export type DogBreedId = 'pomeranian' | 'husky' | 'golden' | 'german' | 'tugou';
+
+/** 狗品种 = 猫皮肤的配色/图案字段 + 犬类结构参数。 */
+export interface DogBreedConfig extends CatSkinConfig {
+  dog: DogTraits;
+}
+
+const ERECT_DOG: DogTraits = {
+  earStyle: 'erect',
+  earScale: 0.92,
+  tailStyle: 'curl',
+  tailFluff: 1,
+  legLength: 0.92,
+  bodyLength: 0.92,
+  bodyHeight: 1.06,
+  mane: 1,
+  muzzle: 0.9,
+  tongue: true,
+  browMask: 0,
+};
+
+/**
+ * 设置页的 5 种狗。
+ *
+ * 判断标准是「一眼认出品种」：毛色分布、耳型、尾型、体型四个维度至少变两样。
+ */
+export const DOG_BREEDS: Record<DogBreedId, DogBreedConfig> = {
+  pomeranian: {
+    id: 'pomeranian',
+    name: '博美',
+    emoji: '🐶',
+    furColor: '#e8a752',
+    furSecondaryColor: '#f6d49a',
+    bellyBibColor: '#fbeccd',
+    earInnerColor: '#e5b9a4',
+    earTipColor: '#d99a4e',
+    noseColor: '#2a2320',
+    mouthColor: '#8c5f46',
+    eyeColorTop: '#7b4a1e',
+    eyeColorBottom: '#e2b478',
+    pupilColor: '#1d1412',
+    faceShape: 'round',
+    earShape: 'erect',
+    // 博美头宽而圆，耳朵太小会被颅骨整个吞掉、只剩一个圆疙瘩，
+    // 必须放大到耳根能露出头顶轮廓之外才读得出「立耳」
+    earScale: 0.84,
+    earSpacing: 0.94,
+    earTilt: 0.20,
+    pupilShape: 'round',
+    pupilScale: 0.95,
+    eyeScale: 0.98,
+    eyeAspect: 0.98,
+    eyeSpacing: 0.98,
+    noseShape: 'round',
+    noseScale: 1.0,
+    noseOffsetY: -0.18,
+    mouthShape: 'smile',
+    mouthScale: 1.05,
+    whiskerLength: 0.14,
+    eyebrowStyle: 'none',
+    tailFluffy: true,
+    dog: { ...ERECT_DOG, legLength: 0.82, bodyLength: 0.94, bodyHeight: 1.0 },
+  },
+  husky: {
+    id: 'husky',
+    name: '二哈',
+    emoji: '🐕',
+    furColor: '#3c4147',
+    furSecondaryColor: '#eef2f6',
+    bellyBibColor: '#f7fafc',
+    maskColor: '#f2f5f8',
+    earOuterColor: '#2b2f34',
+    tailColor: '#3c4147',
+    earInnerColor: '#c9b6b3',
+    earTipColor: '#2b2f34',
+    noseColor: '#1f1c1c',
+    mouthColor: '#6f4a4a',
+    eyeColorTop: '#5aa4d6',
+    eyeColorBottom: '#a9d8ef',
+    pupilColor: '#14171a',
+    pattern: 'solid',
+    faceShape: 'wide',
+    earShape: 'erect',
+    earScale: 0.78,
+    earSpacing: 1.04,
+    earTilt: 0.14,
+    pupilShape: 'round',
+    pupilScale: 1.1,
+    eyeScale: 0.94,
+    noseShape: 'wide',
+    noseScale: 0.96,
+    noseOffsetY: -0.16,
+    mouthShape: 'smile',
+    mouthScale: 1.06,
+    whiskerLength: 0.12,
+    eyebrowStyle: 'none',
+    tailFluffy: true,
+    dog: {
+      ...ERECT_DOG,
+      tailStyle: 'plume',
+      legLength: 1.02,
+      bodyLength: 1.02,
+      bodyHeight: 1.0,
+      mane: 0.55,
+      muzzle: 1.05,
+      tongue: false,
+      browMask: 1,
+    },
+  },
+  golden: {
+    id: 'golden',
+    name: '金毛',
+    emoji: '🦮',
+    furColor: '#e0a458',
+    furSecondaryColor: '#f3cf95',
+    bellyBibColor: '#f8e4bf',
+    maskColor: '#eab97a',
+    earInnerColor: '#dfb08c',
+    earTipColor: '#c9903f',
+    noseColor: '#2b2320',
+    mouthColor: '#8a5c40',
+    eyeColorTop: '#4d3419',
+    eyeColorBottom: '#8f6534',
+    pupilColor: '#1d1612',
+    faceShape: 'oval',
+    earShape: 'floppy',
+    earScale: 0.82,
+    earSpacing: 1.0,
+    earTilt: 0.0,
+    pupilShape: 'round',
+    pupilScale: 1.05,
+    eyeScale: 0.95,
+    noseShape: 'round',
+    noseScale: 0.94,
+    noseOffsetY: -0.16,
+    mouthShape: 'smile',
+    mouthScale: 1.08,
+    whiskerLength: 0.12,
+    eyebrowStyle: 'none',
+    tailFluffy: true,
+    dog: {
+      earStyle: 'drop',
+      earScale: 0.82,
+      tailStyle: 'plume',
+      tailFluff: 1,
+      legLength: 1.0,
+      bodyLength: 1.06,
+      bodyHeight: 1.0,
+      mane: 0.5,
+      muzzle: 1.15,
+      tongue: false,
+      browMask: 0.35,
+    },
+  },
+  german: {
+    id: 'german',
+    name: '德牧',
+    emoji: '🐕‍🦺',
+    furColor: '#3a2f28',
+    furSecondaryColor: '#c98a3e',
+    bellyBibColor: '#d9a25d',
+    maskColor: '#d19a4d',
+    earOuterColor: '#3a2f28',
+    tailColor: '#3a2f28',
+    earInnerColor: '#c9a084',
+    earTipColor: '#2a211b',
+    noseColor: '#1c1815',
+    mouthColor: '#7a5233',
+    eyeColorTop: '#8a5f2a',
+    eyeColorBottom: '#d2ad6f',
+    pupilColor: '#161110',
+    pattern: 'bicolor',
+    faceShape: 'square',
+    earShape: 'erect',
+    earScale: 0.80,
+    earSpacing: 1.0,
+    earTilt: 0.08,
+    pupilShape: 'round',
+    pupilScale: 1.0,
+    eyeScale: 0.92,
+    noseShape: 'wide',
+    noseScale: 1.0,
+    noseOffsetY: -0.14,
+    mouthShape: 'flat',
+    mouthScale: 1.1,
+    whiskerLength: 0.10,
+    eyebrowStyle: 'thick',
+    tailFluffy: true,
+    dog: {
+      earStyle: 'erect',
+      earScale: 1.02,
+      tailStyle: 'plume',
+      tailFluff: 0.7,
+      legLength: 1.16,
+      bodyLength: 1.1,
+      bodyHeight: 1.0,
+      mane: 0.35,
+      muzzle: 1.25,
+      tongue: false,
+      browMask: 0.7,
+    },
+  },
+  tugou: {
+    id: 'tugou',
+    name: '中华田园犬',
+    emoji: '🐕',
+    furColor: '#d9a253',
+    furSecondaryColor: '#f2e3c6',
+    bellyBibColor: '#fbf0da',
+    earInnerColor: '#dcae95',
+    earTipColor: '#c08a3e',
+    noseColor: '#2a2320',
+    mouthColor: '#8a5c40',
+    eyeColorTop: '#4a3520',
+    eyeColorBottom: '#8a6636',
+    pupilColor: '#1d1612',
+    faceShape: 'oval',
+    earShape: 'erect',
+    earScale: 0.90,
+    earSpacing: 1.0,
+    earTilt: 0.18,
+    pupilShape: 'round',
+    pupilScale: 1.08,
+    eyeScale: 0.96,
+    noseShape: 'round',
+    noseScale: 0.9,
+    noseOffsetY: -0.16,
+    mouthShape: 'smile',
+    mouthScale: 1.0,
+    whiskerLength: 0.12,
+    // 田园犬的标志：眉上两点黄毛
+    eyebrowStyle: 'thick',
+    tailFluffy: true,
+    dog: {
+      earStyle: 'erect',
+      earScale: 0.88,
+      tailStyle: 'curl',
+      tailFluff: 0.85,
+      legLength: 1.0,
+      bodyLength: 1.0,
+      bodyHeight: 0.98,
+      mane: 0.45,
+      muzzle: 1.1,
+      tongue: false,
+      browMask: 0.9,
+    },
+  },
+};
+
+/** 默认狗品种：博美（用户已定）。 */
+export const DEFAULT_DOG_BREED: DogBreedId = 'pomeranian';

@@ -4,25 +4,12 @@ import type { CatSkinConfig } from './engine/kuro/catSkins';
 export type PetSpecies = 'cat' | 'dog';
 
 /**
- * 各物种的默认皮肤。
+ * 各物种的默认皮肤覆盖。
  *
- * 狗目前是对猫皮肤的配色/耳型调整（垂耳 folded、方脸、圆瞳），
- * 独立几何在后续阶段替换，这里先保证物种切换有可见差异。
+ * 品种相关的配色与结构参数由 `CAT_BREEDS` / `DOG_BREEDS` 提供，这里只放
+ * 与品种无关的兜底；留空表示完全由品种表决定。
  */
 export const SPECIES_SKIN: Record<PetSpecies, Partial<CatSkinConfig>> = {
   cat: {},
-  dog: {
-    faceShape: 'square',
-    earShape: 'folded',
-    earTilt: 0.42,
-    pupilShape: 'round',
-    noseShape: 'wide',
-    mouthShape: 'open',
-    eyebrowStyle: 'soft',
-    bodyChubbiness: 0.18,
-    furColor: '#c98b4b',
-    bellyBibColor: '#f3e0c4',
-    earInnerColor: '#e0b58a',
-    tailFluffy: true,
-  },
+  dog: {},
 };

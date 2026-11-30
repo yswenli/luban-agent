@@ -4,10 +4,12 @@ import { KuroCatEngine3D } from './engine/kuro/catEngine3d';
 import {
   CAT_BREEDS,
   DEFAULT_CAT_BREED,
-  DEFAULT_BUILTIN_CATS,
+  DEFAULT_DOG_BREED,
+  DOG_BREEDS,
   resolveCustomSkin,
   type CatBreedId,
   type CatSkinConfig,
+  type DogBreedId,
 } from './engine/kuro/catSkins';
 import { SPECIES_SKIN, type PetSpecies } from './storage';
 
@@ -33,6 +35,8 @@ const MOOD_ACTION: Record<PetMood, (() => void) | null> = {
 export class PetEngine {
   private readonly engine: KuroCatEngine3D;
   private readonly canvas: HTMLCanvasElement;
+  /** 当前物种；动作名相同但犬类表现不同（如 groom → 摇尾）。 */
+  private species: PetSpecies = 'cat';
   /** 「逃跑」第二段（停下发抖）的收尾定时器；dispose 时清除，避免回调打到已销毁的引擎。 */
   private fleeTimer: number | null = null;
 
@@ -113,15 +117,23 @@ export class PetEngine {
     this.engine.setFriendPresence(present ? 1 : 0, side, isDog);
   }
 
-  /** 切换物种与猫品种：同一引擎换皮肤，避免重建 WebGL 上下文。 */
-  applySpecies(species: PetSpecies, breed: CatBreedId = DEFAULT_CAT_BREED): void {
-    // 狗用独立立体躯干；猫品种决定基底配色/图案
+  /** 切换物种与品种：同一引擎换皮肤，避免重建 WebGL 上下文。 */
+  applySpecies(
+    species: PetSpecies,
+    breed: CatBreedId = DEFAULT_CAT_BREED,
+    dogBreed: DogBreedId = DEFAULT_DOG_BREED,
+  ): void {
+    // 狗用独立犬类躯干与体型参数；猫品种决定基底配色/图案
+    this.species = species;
     this.engine.setSpecies(species);
-    const base: CatSkinConfig = species === 'dog' ? (DEFAULT_BUILTIN_CATS[0] as CatSkinConfig) : CAT_BREEDS[breed];
+    const dog = DOG_BREEDS[dogBreed];
+    const base: CatSkinConfig = species === 'dog' ? dog : CAT_BREEDS[breed];
     const merged: CatSkinConfig = { ...base, ...SPECIES_SKIN[species] };
     // 走 resolveCustomSkin 补齐派生色，否则部分材质读不到字段会退回默认色
     const resolved = resolveCustomSkin(merged);
     this.engine.setCatSkin(resolved as unknown as CatSkinConfig);
+    // 皮肤先落地，犬类体型参数再按新皮肤的头脸半径重建（吻部位置依赖它）
+    this.engine.setDogTraits(dog.dog);
     this.engine.setMuzzle(species === 'dog' ? 1 : 0);
   }
 
@@ -148,9 +160,14 @@ export class PetEngine {
       this.engine.setProne(0);
       this.engine.setTravel(0);
     }
+    // 狗坐姿是持续通道：除坐以外的动作一律先站起来
+    if (action !== 'sit') this.engine.setDogSit(0);
+    const dog = this.species === 'dog';
     switch (action) {
       case 'groom':
-        this.engine.triggerGroomDemo();
+        // 狗用摇尾代替猫式舔毛
+        if (dog) this.engine.triggerWagDemo();
+        else this.engine.triggerGroomDemo();
         return;
       case 'yawn':
         this.engine.triggerYawnDemo();
@@ -168,13 +185,26 @@ export class PetEngine {
         this.engine.triggerDrinkDemo();
         return;
       case 'hunt':
-        this.engine.triggerHuntDemo();
+        // 狗看到小动物是吠叫示警，不是猫式扑击
+        if (dog) this.engine.triggerBarkDemo();
+        else this.engine.triggerHuntDemo();
         return;
       case 'stretch':
         this.engine.triggerStretchDemo();
         return;
       case 'knead':
-        this.engine.triggerKneadDemo();
+        // 踩奶是猫专属；狗改为嗅地
+        if (dog) this.engine.triggerSniffDemo();
+        else this.engine.triggerKneadDemo();
+        return;
+      case 'bark':
+        this.engine.triggerBarkDemo();
+        return;
+      case 'wag':
+        this.engine.triggerWagDemo();
+        return;
+      case 'sniff':
+        this.engine.triggerSniffDemo();
         return;
       case 'travel':
         // 旅游：叼着行李箱走。引擎只做道具与步态，视口位移由外壳负责
@@ -183,10 +213,12 @@ export class PetEngine {
         this.engine.setGait(1, 1.6);
         return;
       case 'sit':
-        this.engine.triggerWakeDemo();
+        // 狗：后腿坐下、前腿撑地；猫：回坐姿并结束其它演示
+        if (dog) this.engine.setDogSit(1);
+        else this.engine.triggerWakeDemo();
         return;
       case 'lie':
-        // 真躺卧：引擎新增 prone 通道，不是打盹近似
+        // 真躺卧：引擎 prone 通道；狗为伏卧抬头（sphinx）
         this.engine.setProne(1);
         return;
       case 'walk':
@@ -206,15 +238,24 @@ export class PetEngine {
     // 情绪切换时停止持续位移姿态，交给行为层重新决定动作
     this.engine.setGait(0);
     this.engine.setProne(0);
+    const dog = this.species === 'dog';
     switch (mood) {
       case 'happy':
-        this.engine.triggerHappyDemo();
+        // 狗开心是摇尾；猫是蹭头
+        if (dog) this.engine.triggerWagDemo();
+        else this.engine.triggerHappyDemo();
         return;
       case 'curious':
         this.engine.triggerCuriousDemo();
         return;
       case 'angry':
-        this.engine.triggerCrossDemo();
+        // 猫抱臂生气，狗低吼吠叫
+        if (dog) {
+          this.engine.setDogSit(0);
+          this.engine.triggerBarkDemo();
+        } else {
+          this.engine.triggerCrossDemo();
+        }
         return;
       case 'cry':
         this.engine.triggerScruffDemo();

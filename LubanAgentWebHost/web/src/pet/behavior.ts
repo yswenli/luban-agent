@@ -1,6 +1,7 @@
 import type { AgentSnapshot, PetAction, PetMood } from './agentBridge';
 import { moodFromSnapshot } from './agentBridge';
 import type { BehaviorRate } from './storage';
+import type { PetSpecies } from './species';
 
 /** 无活动时间轴的档位；阈值见 `IDLE_THRESHOLDS`。 */
 export type IdleTier = 'active' | 'daze' | 'bored' | 'wander';
@@ -22,6 +23,17 @@ const IDLE_POOL: Record<Exclude<IdleTier, 'active'>, PetAction[]> = {
   wander: ['walk', 'walk', 'run', 'run', 'travel'],
 };
 
+/**
+ * 狗的动作池：剔除猫专属的踩奶/舔毛/扑猎，换成犬类动作。
+ *
+ * 坐/躺/走/跑/打呵欠/伸懒腰/吃/喝与猫共用；狗额外有叫、摇尾、嗅地。
+ */
+const IDLE_POOL_DOG: Record<Exclude<IdleTier, 'active'>, PetAction[]> = {
+  daze: ['sit', 'lie', 'wag', 'sniff'],
+  bored: ['yawn', 'sleep', 'lie', 'drink', 'wag', 'sniff', 'bark', 'stretch'],
+  wander: ['walk', 'walk', 'run', 'run', 'travel'],
+};
+
 /** 轮播频率对应的间隔区间（毫秒）。 */
 const RATE_GAP_MS: Record<BehaviorRate, { min: number; span: number }> = {
   low: { min: 20_000, span: 20_000 },
@@ -39,6 +51,9 @@ const ACTION_DURATION_MS: Partial<Record<PetAction, number>> = {
   eat: 2_600,
   drink: 2_200,
   hunt: 3_000,
+  bark: 1_400,
+  wag: 2_600,
+  sniff: 2_800,
 };
 
 export interface BehaviorHooks {
@@ -56,6 +71,8 @@ export interface BehaviorOptions {
   behaviorRate: BehaviorRate;
   /** 是否跟随 Agent 事件切换情绪与动作。 */
   syncAgentMood: boolean;
+  /** 当前物种；决定待机动作池（狗不踩奶/不舔毛）。 */
+  species: PetSpecies;
 }
 
 /**
@@ -89,6 +106,7 @@ export class PetBehavior {
       autoBehavior: options.autoBehavior ?? true,
       behaviorRate: options.behaviorRate ?? 'normal',
       syncAgentMood: options.syncAgentMood ?? true,
+      species: options.species ?? 'cat',
     };
   }
 
@@ -118,6 +136,13 @@ export class PetBehavior {
     const turnedOff = prev.autoBehavior && next.autoBehavior === false;
     const turnedOn = !prev.autoBehavior && next.autoBehavior === true;
     const rateChanged = next.behaviorRate !== undefined && next.behaviorRate !== prev.behaviorRate;
+    const speciesChanged = next.species !== undefined && next.species !== prev.species;
+    if (speciesChanged) {
+      // 换物种后旧动作可能在新物种里没有对应表现，直接回默认姿态并重排
+      this.nextIdleActAt = 0;
+      this.playAction('sit', 0);
+      return;
+    }
     if (turnedOff) {
       // 关闭自动轮播：立刻回坐姿。否则正在走/跑时 tick 会提前返回，动作永远停不下来
       this.nextIdleActAt = 0;
@@ -228,7 +253,7 @@ export class PetBehavior {
 
     // 自动轮播：按频率档位换一个原地动作
     if (now < this.nextIdleActAt) return;
-    const pool = IDLE_POOL[tier];
+    const pool = (this.options.species === 'dog' ? IDLE_POOL_DOG : IDLE_POOL)[tier];
     const pick = pool[Math.floor(this.reroll() * pool.length) % pool.length];
     const gap = RATE_GAP_MS[this.options.behaviorRate];
     this.nextIdleActAt = now + gap.min + this.reroll() * gap.span;

@@ -6,6 +6,9 @@ export { SPECIES_SKIN } from './species';
 /** 猫的品种；默认狸花猫（用户已定）。狗不使用该字段。 */
 export type CatBreed = 'black' | 'white' | 'tabby' | 'golden' | 'calico';
 
+/** 狗的品种；默认博美。只有「种类」为狗时生效。 */
+export type DogBreed = 'pomeranian' | 'husky' | 'golden' | 'german' | 'tugou';
+
 /** 待机轮播频率；三档对应不同动作间隔。 */
 export type BehaviorRate = 'low' | 'normal' | 'high';
 
@@ -16,6 +19,8 @@ export interface DeskPetSettings {
   species: PetSpecies;
   /** 猫品种；默认狸花猫。 */
   catBreed: CatBreed;
+  /** 狗品种；默认博美。 */
+  dogBreed: DogBreed;
   /** 整体缩放 0.1~5，默认 1.0；只作用于画布尺寸，不写进引擎内部缩放。 */
   scale: number;
   sound: boolean;
@@ -63,6 +68,7 @@ export const DEFAULT_SETTINGS: DeskPetSettings = {
   visible: true,
   species: 'cat',
   catBreed: 'tabby',
+  dogBreed: 'pomeranian',
   scale: 1,
   sound: true,
   volume: 1,
@@ -118,6 +124,16 @@ function readCatBreed(value: unknown): CatBreed {
     : DEFAULT_SETTINGS.catBreed;
 }
 
+function readDogBreed(value: unknown): DogBreed {
+  return value === 'pomeranian' ||
+    value === 'husky' ||
+    value === 'golden' ||
+    value === 'german' ||
+    value === 'tugou'
+    ? value
+    : DEFAULT_SETTINGS.dogBreed;
+}
+
 function readBehaviorRate(value: unknown): BehaviorRate {
   return value === 'low' || value === 'high' ? value : 'normal';
 }
@@ -137,6 +153,7 @@ export function loadSettings(): DeskPetSettings {
       visible: parsed.visible !== false,
       species: parsed.species === 'dog' ? 'dog' : 'cat',
       catBreed: readCatBreed(parsed.catBreed),
+      dogBreed: readDogBreed(parsed.dogBreed),
       scale: clampScale(parsed.scale),
       // 音效默认开启：只有显式存了 false 才关闭
       sound: parsed.sound !== false,

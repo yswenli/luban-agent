@@ -5,6 +5,7 @@ import {
   type CatContourResolved,
   type CatEarShape,
   type CatSkinConfig,
+  type DogTraits,
 } from './catSkins';
 import type { CatHitZone, PeekEdge } from './peekTypes';
 import type { PetInteractionEvent, PetTapZone } from './tapTypes';
@@ -867,6 +868,50 @@ export class KuroCatEngine3D {
   /** 吻部几何（仅狗使用）；猫为 null。 */
   private muzzleMesh: THREE.Mesh | null = null;
   private muzzleAmt = 0;
+  /** 狗模式下鼻/嘴/舌整体前移的距离；0 = 贴脸（猫）。由 `applyContourGeometry` 按品种刷新。 */
+  private faceSnoutZ = 0;
+  /** 狗的体型/毛型参数；由设置页选中的品种下发。 */
+  private dogTraits: DogTraits = {
+    earStyle: 'erect',
+    earScale: 0.92,
+    tailStyle: 'curl',
+    tailFluff: 1,
+    legLength: 0.92,
+    bodyLength: 0.92,
+    bodyHeight: 1.06,
+    mane: 1,
+    muzzle: 0.9,
+    tongue: true,
+    browMask: 0,
+  };
+  /** 狗坐姿通道：0 = 四足站立，1 = 后腿坐下前腿撑地。 */
+  private dogSitTarget = 0;
+  private dogSitAmt = 0;
+  /** 狗头随姿态的附加位移/俯仰；由犬类动作通道每帧计算。 */
+  private dogHeadDrop = 0;
+  private dogHeadPitch = 0;
+  private dogWagPhase = 0;
+  /** 狗四条腿的枢轴；随犬躯干一起重建。 */
+  private dogLegs: Array<{
+    pivot: THREE.Group;
+    shin: THREE.Mesh;
+    paw: THREE.Mesh;
+    side: -1 | 1;
+    front: boolean;
+    baseY: number;
+  }> = [];
+  
+  /** 狗尾枢轴（整条尾巴绕它摆动）。 */
+  private dogTailPivot: THREE.Group | null = null;
+  /** 狗叫/摇尾/嗅地演示的结束时刻与包络。 */
+  private dogBarkUntil = -100;
+  private dogBarkAmt = 0;
+  private dogBarkPhase = 0;
+  private dogWagUntil = -100;
+  private dogWagAmt = 0;
+  private dogWagBoost = 0;
+  private dogSniffUntil = -100;
+  private dogSniffAmt = 0;
 
   private paws: { L: PawTrack3D; R: PawTrack3D };
 
@@ -1776,6 +1821,20 @@ export class KuroCatEngine3D {
     return new THREE.ShapeGeometry(s, 10);
   }
 
+  /**
+   * 是否显示吐舌。
+   *
+   * 猫靠 `mouthShape==='blep'`；狗由品种的 `tongue` 决定（博美常态吐舌），
+   * 与嘴形解耦，方便同时保留微笑嘴线。
+   */
+  private get showRestTongue(): boolean {
+    return (
+      this.mouthEnabled &&
+      (this.currentContour.mouthShape === 'blep' ||
+        (this.species === 'dog' && this.dogTraits.tongue))
+    );
+  }
+
   private updateMouthTube(
     shape: CatContourResolved['mouthShape'],
     scale: number,
@@ -1791,7 +1850,7 @@ export class KuroCatEngine3D {
         (t, out) => {
           const x = mix(-halfW * 1.05, halfW * 1.05, t);
           const y = baseY + 0.006 - 0.034 * sc * Math.sin(t * Math.PI);
-          out.set(x, y, this.surfaceZ(x, y) + 0.024);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
         },
         () => thick,
       );
@@ -1800,7 +1859,7 @@ export class KuroCatEngine3D {
         (t, out) => {
           const x = mix(-halfW * 0.95, halfW * 0.95, t);
           const y = baseY - 0.008 + 0.004 * Math.sin(t * Math.PI);
-          out.set(x, y, this.surfaceZ(x, y) + 0.024);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
         },
         () => thick,
       );
@@ -1813,7 +1872,7 @@ export class KuroCatEngine3D {
           const a = t * Math.PI * 2;
           const x = Math.cos(a) * rx;
           const y = cy + Math.sin(a) * ry;
-          out.set(x, y, this.surfaceZ(x, y) + 0.024);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
         },
         () => thick * 1.05,
       );
@@ -1822,7 +1881,7 @@ export class KuroCatEngine3D {
         (t, out) => {
           const x = mix(-halfW, halfW, t);
           const y = baseY - 0.020 * sc * Math.sin((Math.abs(x) / Math.max(0.01, halfW)) * Math.PI);
-          out.set(x, y, this.surfaceZ(x, y) + 0.024);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
         },
         () => thick,
       );
@@ -1939,6 +1998,21 @@ export class KuroCatEngine3D {
           [0.0, 0.386],
         ];
         break;
+      case 'erect':
+        // 犬立耳：宽底、向上收成略带圆钝的尖，整体比猫耳短而宽
+        // （纯半圆收口会变成「熊耳」，看不出是立耳）
+        earPts = [
+          [0.300, -0.07],
+          [0.306, 0.04],
+          [0.292, 0.15],
+          [0.262, 0.27],
+          [0.216, 0.37],
+          [0.158, 0.445],
+          [0.096, 0.492],
+          [0.042, 0.516],
+          [0.0, 0.528],
+        ];
+        break;
       case 'folded':
         // Scottish Fold compact ear that bends smoothly forward & down at the tip
         earPts = [
@@ -2044,7 +2118,10 @@ export class KuroCatEngine3D {
   }
 
   private applyContourGeometry(skin: CatSkinConfig): void {
-    const contour = resolveCatContour(skin);
+    // 适配层传进来的是 resolveCustomSkin 的产物（带 contour 与派生色）。直接复用其 contour，
+    // 否则二次 resolve 会丢掉 earShape / whiskerLength 等原始字段，静默退回默认猫形。
+    const contour =
+      (skin as CatSkinConfig & { contour?: CatContourResolved }).contour ?? resolveCatContour(skin);
     this.currentContour = contour;
     this.tailFluffy = Boolean(skin.tailFluffy);
 
@@ -2075,6 +2152,10 @@ export class KuroCatEngine3D {
     if (key === this.lastContourKey) return;
     this.lastContourKey = key;
 
+    // 狗：鼻/嘴/舌整体前移，由吻部椭球填出短吻；猫为 0，保持贴脸
+    this.faceSnoutZ = this.species === 'dog' ? 0.13 * this.dogTraits.muzzle : 0;
+    const snoutZ = this.faceSnoutZ;
+
     const hw = contour.headWidth;
     const jawSq = contour.jawSquareness;
     const chubby = contour.bodyChubbiness;
@@ -2100,11 +2181,11 @@ export class KuroCatEngine3D {
     ];
 
     const bodyCurve = new THREE.CatmullRomCurve3(
-      // 狗：下半段收成细颈残段，藏在独立立体躯干（DogBody）里；上半段头脸保持原样
+      // 狗：下半段收成藏在犬身内的细支架，只保留 y≥1.32 的头脸侧影不变
       (this.species === 'dog'
         ? ctrlPts.map(([r, y]) => {
             if (y >= 1.32) return [r, y] as [number, number];
-            const k = 0.34 + 0.66 * smoothstep(0.0, 1.32, y);
+            const k = smoothstep(0.86, 1.32, y);
             return [r * k, y] as [number, number];
           })
         : ctrlPts
@@ -2155,7 +2236,7 @@ export class KuroCatEngine3D {
     this.earGeo = nextEarGeo;
     this.earMountX =
       (contour.earShape === 'floppy'
-        ? 0.56 * hw + jawSq * 0.055
+        ? 0.50 * hw + jawSq * 0.05
         : 0.295 * mix(1.0, hw, 0.78) +
           jawSq * 0.075 +
           (contour.earShape === 'round'
@@ -2166,7 +2247,7 @@ export class KuroCatEngine3D {
       contour.earSpacing;
     this.earMountY =
       (contour.earShape === 'floppy'
-        ? 0.22 + jawSq * 0.04
+        ? 0.10 + jawSq * 0.04
         : 0.255 +
           jawSq * 0.105 +
           (contour.earShape === 'round'
@@ -2188,12 +2269,22 @@ export class KuroCatEngine3D {
               ? 0.44
               : contour.earShape === 'floppy'
                 ? -0.24
-                : 0.06) + contour.earTilt;
+                : contour.earShape === 'erect'
+                  ? 0.12
+                  : 0.06) + contour.earTilt;
     this.earBaseScale = contour.earScale;
+    // 犬耳是「一片」耳朵，不是圆锥：压扁前后向，正视才有耳片的形状
+    const earZFlat = this.species === 'dog' ? (contour.earShape === 'floppy' ? 0.55 : 0.66) : 1;
+    if (this.species === 'dog' && contour.earShape === 'floppy') {
+      // 金毛/拉布拉多的垂耳要「挂」在脸颊两侧，且明显长过耳根，
+      // 否则只是贴在太阳穴上的两块圆片
+      this.earMountY -= 0.05;
+      this.earBaseScale *= 1.15;
+    }
     for (const e of this.ears) {
       e.mesh.geometry = nextEarGeo;
       e.tilt = this.earBaseTilt;
-      e.group.scale.set(this.earBaseScale, this.earBaseScale * 1.04, this.earBaseScale);
+      e.group.scale.set(this.earBaseScale, this.earBaseScale * 1.04, this.earBaseScale * earZFlat);
     }
     oldEarGeo.dispose();
 
@@ -2208,6 +2299,8 @@ export class KuroCatEngine3D {
     for (const e of this.eyes) {
       const lx = e.s * 0.232 * contour.eyeSpacing;
       const ly = lyEye;
+      // 猫是外眼角上挑的杏仁眼；狗压平到接近正圆，去掉猫式吊眼
+      e.mat.uniforms.uTilt.value = e.s * (this.species === 'dog' ? -0.02 : -0.09);
       const oldEye = e.mesh.geometry;
       e.mesh.geometry = this.makeCurvedFacePatchGeo(lx, ly, this.eyePatchRx, this.eyePatchRy, 0.024, 20);
       oldEye.dispose();
@@ -2258,23 +2351,41 @@ export class KuroCatEngine3D {
     const oldNoseGeo = this.noseMesh.geometry;
     this.noseMesh.geometry = this.buildNoseGeometry(contour.noseShape, contour.noseScale);
     oldNoseGeo.dispose();
-    this.noseMesh.position.set(0, NY, this.surfaceZ(0, NY) + 0.024);
+    this.noseMesh.position.set(0, NY, this.surfaceZ(0, NY) + 0.024 + snoutZ);
+    // 狗的鼻头要明显大于猫：放大并略微压扁，配短吻才有狗脸的比例
+    const dogNose = this.species === 'dog' ? 1.45 : 1;
+    this.noseMesh.scale.set(dogNose, dogNose * 0.94, 1);
 
     const mouthAnchorY = -0.092 - contour.mouthOffsetY * 0.048;
-    const yawnZ = Math.max(this.surfaceZ(0, mouthAnchorY), this.surfaceZ(0, mouthAnchorY - 0.06)) + 0.030;
+    const yawnZ =
+      Math.max(this.surfaceZ(0, mouthAnchorY), this.surfaceZ(0, mouthAnchorY - 0.06)) + 0.030 + snoutZ;
     this.yawnGroup.position.set(0, mouthAnchorY, yawnZ);
     this.yowlGroup.position.set(0, mouthAnchorY, yawnZ + 0.001);
-    this.lickTongueMesh.position.set(0, -0.112, this.surfaceZ(0, -0.112) + 0.032);
+    this.lickTongueMesh.position.set(0, -0.112, this.surfaceZ(0, -0.112) + 0.032 + snoutZ);
     this.updateMouthTube(contour.mouthShape, contour.mouthScale, NY, contour.mouthOffsetY);
 
     const blepY = NY - 0.034 - contour.mouthOffsetY * 0.048;
-    this.blepMesh.position.set(0, blepY, this.surfaceZ(0, blepY - 0.02) + 0.022);
-    this.blepMesh.scale.setScalar(contour.mouthScale);
+    // 狗吐舌：舌头挂在吻部前端正下方；猫沿用原来的贴脸位置
+    const dogTongue = this.species === 'dog' && this.dogTraits.tongue ? Math.max(0.6, this.dogTraits.muzzle) : 0;
+    if (dogTongue > 0) {
+      const muzzleTipZ = this.surfaceZ(0, -0.062) + 0.024 + snoutZ;
+      this.blepMesh.position.set(0, -0.062 - 0.082 * 0.62, muzzleTipZ - 0.012);
+      this.blepMesh.scale.set(
+        contour.mouthScale * (1 + dogTongue * 1.0),
+        contour.mouthScale * (1 + dogTongue * 0.9),
+        1,
+      );
+      this.blepMesh.rotation.x = -0.28;
+    } else {
+      this.blepMesh.position.set(0, blepY, this.surfaceZ(0, blepY - 0.02) + 0.022 + snoutZ);
+      this.blepMesh.scale.setScalar(contour.mouthScale);
+      this.blepMesh.rotation.x = 0;
+    }
 
     const oldWhiskers = this.whiskerMesh.geometry;
     this.whiskerMesh.geometry = this.buildWhiskersGeometry();
     oldWhiskers.dispose();
-    this.whiskerMesh.visible = contour.whiskerLength > 0.01;
+    this.whiskerMesh.visible = contour.whiskerLength > 0.01 && this.species !== 'dog';
 
     const oldBrows = this.eyebrowMesh.geometry;
     this.eyebrowMesh.geometry = this.buildEyebrowsGeometry(contour);
@@ -2365,7 +2476,7 @@ export class KuroCatEngine3D {
     const sHead = this.sinkWeight(HEAD_CY);
     this.headMount.position.set(
       this.bend.x * wHead,
-      HEAD_CY * (1 - this.bend.squash * sHead),
+      HEAD_CY * (1 - this.bend.squash * sHead) + (this.species === 'dog' ? this.dogHeadDrop : 0),
       this.bend.z * wHead,
     );
     this.headMount.rotation.set(this.headRot.pitch, this.headRot.yaw, this.headRot.roll, 'YXZ');
@@ -2648,7 +2759,7 @@ export class KuroCatEngine3D {
     this.faceGroup.visible = showNose || this.mouthEnabled;
     this.noseMesh.visible = showNose;
     this.mouthTube.mesh.visible = this.mouthEnabled;
-    this.blepMesh.visible = this.mouthEnabled && this.currentContour.mouthShape === 'blep';
+    this.blepMesh.visible = this.showRestTongue;
     if (p.nose) this.noseMat.color.set(p.nose);
     if (p.mouth) this.mouthMat.color.set(p.mouth);
     this.eyebrowMat.color.set(p.eyebrow || p.lid);
@@ -2904,6 +3015,51 @@ export class KuroCatEngine3D {
 
   public triggerKneadDemo(): void {
     this.startIdleVignette('knead', 4.0);
+  }
+
+  /** 狗坐姿：后腿坐下、前腿撑地（0 = 四足站立）。 */
+  public setDogSit(amt: number): void {
+    this.dogSitTarget = clamp(amt, 0, 1);
+    this.wakeRendering();
+  }
+
+  /** 犬吠：抬头、张口、尾巴快摆，并播放一声短吠。 */
+  public triggerBarkDemo(durSec = 1.4): void {
+    if (this.species !== 'dog') return;
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.idleAct = null;
+    this.dogSitTarget = 0;
+    this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + durSec);
+    this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
+    catAudio.playBark();
+    this.wakeRendering();
+  }
+
+  /** 摇尾：原地站着飞快摇尾巴。 */
+  public triggerWagDemo(durSec = 2.6): void {
+    if (this.species !== 'dog') return;
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.dogSitTarget = 0;
+    this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
+    this.wakeRendering();
+  }
+
+  /** 嗅地：低头沿地面嗅闻，鼻尖小幅抽动。 */
+  public triggerSniffDemo(durSec = 2.8): void {
+    if (this.species !== 'dog') return;
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.dogSitTarget = 0;
+    this.dogSniffUntil = Math.max(this.dogSniffUntil, this.elapsed + durSec);
+    this.wakeRendering();
   }
   /** 抓痒：后腿抬起挠身侧，停一下再挠第二下。 */
   public triggerScratchDemo(): void {
@@ -3185,19 +3341,25 @@ export class KuroCatEngine3D {
   /** 惰性构建吻部几何：挂在 headMount 上，跟随头部姿态。 */
   private ensureMuzzleMesh(): void {
     if (this.muzzleMesh) return;
+    // 狗：一个从脸面伸出的短吻椭球，前端正好托住前移后的鼻子/嘴/舌
+    const snout = this.faceSnoutZ;
+    const rx = 0.106;
+    const ry = 0.09;
+    const rz = 0.092;
+    const cy = -0.062;
     const geo = new THREE.SphereGeometry(1, 20, 14);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
+      // 后半压扁并埋进脸里，避免在腮边鼓出一个球
       const z = pos.getZ(i);
-      pos.setXYZ(i, pos.getX(i) * 1.34, pos.getY(i) * 0.92, z * (z > 0 ? 1.85 : 1.0));
+      if (z < 0) pos.setZ(i, z * 0.55);
     }
     geo.computeVertexNormals();
     const mat = this.furSystem.createMaterial('PAW');
     const mesh = new THREE.Mesh(geo, mat);
     mesh.renderOrder = 10;
-    const NY = -0.042;
-    mesh.position.set(0, NY - 0.052, this.surfaceZ(0, NY) + 0.052);
-    mesh.scale.setScalar(0.078);
+    mesh.position.set(0, cy, this.surfaceZ(0, cy) + 0.024 + snout - rz);
+    mesh.scale.set(rx, ry, rz);
     this.muzzleMesh = mesh;
     this.headMount.add(mesh);
   }
@@ -3212,7 +3374,16 @@ export class KuroCatEngine3D {
   public setSpecies(species: 'cat' | 'dog'): void {
     if (this.species === species) return;
     this.species = species;
-    this.ensureDogBody();
+    // 犬面罩/眉点由着色器按物种切换；切回猫必须归零，否则猫脸上会留两块白斑
+    this.furSystem.uniforms.uDogMask.value = species === 'dog' ? 1 : 0;
+    this.furSystem.uniforms.uDogBrow.value = species === 'dog' ? this.dogTraits.browMask : 0;
+    // 换物种时清掉犬类持续通道，避免切回狗时带着上一次的坐姿/动作
+    this.dogSitTarget = 0;
+    this.dogSitAmt = 0;
+    this.dogBarkUntil = -100;
+    this.dogWagUntil = -100;
+    this.dogSniffUntil = -100;
+    if (!this.dogBodyGroup) this.buildDogBody();
     if (this.dogBodyGroup) this.dogBodyGroup.visible = species === 'dog';
     // 命中网格随物种切换：不可见的狗躯干不能参与射线判定，否则会挡住猫的点击
     const dogHits = this.dogHitMeshes;
@@ -3248,72 +3419,224 @@ export class KuroCatEngine3D {
   }
 
   /**
-   * 狗躯干：立体胸腔 + 腹部 + 颈 + 尾。
+   * 狗躯干：水平犬身 + 蓬松颈/胸毛 + 四条真腿 + 尾。
    *
    * 复用 `furShader3d` 已内置的 `QUADRUPED` 通道（按 `quadPart` 混合腿/爪/尾的毛色），
-   * 因此和猫共用同一套调色板与图案 uniforms；几何本身是非轴对称的椭球组合，不再
-   * 是猫的旋转梨形。
+   * 因此和猫共用同一套调色板与图案 uniforms；几何本身是沿 Z 轴的水平椭球组合 + 四足，
+   * 不再是猫的旋转梨形。
+   *
+   * 头部仍由 Lathe 上半段提供（`headMount` 固定在 `HEAD_CY`），所以犬身必须停在
+   * y≤1.36 且胸前 z≤0.44，避免挡住嘴/鼻贴片。
    */
-  private ensureDogBody(): void {
-    if (this.dogBodyGroup) return;
+  private buildDogBody(): void {
+    const t = this.dogTraits;
+    const L = t.bodyLength;
+    const H = t.bodyHeight;
     const group = new THREE.Group();
     group.name = 'dogBody';
     const mat = this.furSystem.createMaterial('QUADRUPED');
 
     const addPart = (
+      parent: THREE.Object3D,
       geo: THREE.BufferGeometry,
       pos: [number, number, number],
-      quad: [number, number, number] = [0, 0, 0],
-      tailAlong = false,
-      rotX = 0,
+      quad: number[] = [0, 0, 0, 0],
+      scale?: [number, number, number],
     ): THREE.Mesh => {
       const count = geo.attributes.position.count;
       geo.setAttribute('rest', geo.attributes.position.clone());
       const along = new Float32Array(count);
       const quadPart = new Float32Array(count * 4);
-      const rest = geo.attributes.position;
       for (let i = 0; i < count; i++) {
-        const u = tailAlong ? clamp(rest.getY(i) / 0.52, 0, 1) : 0;
-        along[i] = u;
-        quadPart[i * 4] = quad[0];
-        quadPart[i * 4 + 1] = quad[1];
-        quadPart[i * 4 + 2] = quad[2];
-        quadPart[i * 4 + 3] = u;
+        along[i] = 0;
+        quadPart[i * 4] = quad[0] ?? 0;
+        quadPart[i * 4 + 1] = quad[1] ?? 0;
+        quadPart[i * 4 + 2] = quad[2] ?? 0;
+        quadPart[i * 4 + 3] = quad[3] ?? 0;
       }
       geo.setAttribute('along', new THREE.BufferAttribute(along, 1));
       geo.setAttribute('quadPart', new THREE.BufferAttribute(quadPart, 4));
       const mesh = new THREE.Mesh(geo, mat);
       mesh.position.set(pos[0], pos[1], pos[2]);
-      mesh.rotation.x = rotX;
+      if (scale) mesh.scale.set(scale[0], scale[1], scale[2]);
       mesh.frustumCulled = false;
-      group.add(mesh);
+      parent.add(mesh);
       this.dogHitMeshes.push(mesh);
       return mesh;
     };
 
-    // 腹部（下段，覆盖藏在里面的 Lathe 颈部残段）
-    const belly = new THREE.SphereGeometry(1, 26, 18);
-    belly.scale(0.55, 0.46, 0.48);
-    addPart(belly, [0, 0.45, 0.02]);
+    // 1) 躯干：一条沿 Z 轴的平滑犬身
+    // 用单个球体做「包络变形」而不是拼几个球：拼球会在接缝处留下台阶，
+    // 侧影看着像一串珠子。球体本身两端自然收圆，再把半径按胸/腰/臀的
+    // 目标轮廓乘一个包络函数，就能得到一条连续的犬身。
+    const torsoGeo = new THREE.SphereGeometry(1, 44, 28);
+    {
+      const pos = torsoGeo.attributes.position;
+      const frontZ = 0.50 * L;
+      const backZ = 1.02 * L;
+      for (let i = 0; i < pos.count; i++) {
+        const nx = pos.getX(i);
+        const ny = pos.getY(i);
+        const nz = pos.getZ(i);
+        // t: 0 = 臀尾端，1 = 胸前
+        const t = (nz + 1) * 0.5;
+        const chestBulge = Math.exp(-(((t - 0.80) / 0.30) ** 2));
+        const hipBulge = Math.exp(-(((t - 0.14) / 0.26) ** 2));
+        const waist = 0.90;
+        const prof = Math.max(waist, 0.80 + 0.20 * Math.max(chestBulge, hipBulge * 0.94));
+        const cz = nz < 0 ? nz * backZ : nz * frontZ;
+        pos.setX(i, nx * prof * 0.45 * H);
+        pos.setY(i, ny * prof * 0.37 * H + 0.97 * H);
+        pos.setZ(i, cz);
+      }
+      pos.needsUpdate = true;
+      torsoGeo.computeVertexNormals();
+    }
+    addPart(group, torsoGeo, [0, 0, 0]);
 
-    // 胸腔（上段，方胸）
-    const chest = new THREE.SphereGeometry(1, 28, 20);
-    chest.scale(0.62, 0.55, 0.50);
-    addPart(chest, [0, 1.0, 0.05]);
+    // 2) 颈：接住 Lathe 头部（y 1.12~1.60），前面留出嘴/鼻的位置
+    const neck = new THREE.SphereGeometry(1, 22, 16);
+    addPart(group, neck, [0, 1.32, 0.03], [0, 0, 0], [0.28, 0.26, 0.30]);
 
-    // 颈：上宽下窄的锥筒，向上接住 Lathe 头部
-    const neck = new THREE.CylinderGeometry(0.34, 0.44, 0.46, 20, 1, true);
-    neck.translate(0, 0.23, 0);
-    addPart(neck, [0, 1.12, 0.06], [0, 0, 0], false, -0.08);
+    // 3) 颈/胸蓬毛的「毛领」不再用椭球拼接：
+    // 扁椭球埋在躯干里只会从胸前的浅色围兜中间顶出一小块毛色（像一枚扣子），
+    // 蓬松感交给躯干包络本身 + 着色器的胸前围兜，轮廓保持连续。
 
-    // 尾：短粗上翘，尾部走 quadPart.z 的尾色/条纹通道
-    const tail = new THREE.CylinderGeometry(0.022, 0.075, 0.52, 12);
-    tail.translate(0, 0.26, 0);
-    addPart(tail, [0, 0.62, -0.40], [0, 0, 1], true, -0.72);
+    // 5) 四条腿：枢轴在肩/胯，绕 X 摆动；paw 跟在腿末端
+    const legR = 0.145 / Math.sqrt(t.legLength);
+    const addLeg = (side: -1 | 1, front: boolean) => {
+      const baseY = 0.95 * H;
+      const pivot = new THREE.Group();
+      // 前后腿都落在躯干最粗处下方（胸/臀的包络中心），腿根才不会悬在收窄的腰上
+      pivot.position.set(side * (front ? 0.225 : 0.245), baseY, front ? 0.27 : -0.72 * L);
+      group.add(pivot);
+      // 腿长由品种倍率决定；躯干在 applyDogPose 里按同一倍率下沉，保证爪子始终落地
+      const thighLen = baseY * 0.97 * t.legLength;
+      const limb = new THREE.CylinderGeometry(legR * 0.80, legR, thighLen, 12);
+      limb.translate(0, -thighLen / 2, 0);
+      const shinMesh = addPart(pivot, limb, [0, 0, 0], [1, 0, 0, 0]);
+      // 大腿上段加粗，做出犬类后腿的肌肉感（贴着躯干，不露出球形关节）
+      const thigh = new THREE.SphereGeometry(1, 16, 12);
+      addPart(pivot, thigh, [0, -0.05, 0], [1, 0, 0, 0], [legR * 1.55, 0.30, legR * 1.6]);
+      // 爪：略微前伸的圆球，比腿粗一圈；太扁会像拖鞋
+      const pawGeo = new THREE.SphereGeometry(1, 16, 12);
+      const pawMesh = addPart(pivot, pawGeo, [0, -thighLen + 0.05, 0.045], [0, 1, 0, 0], [
+        legR * 1.34,
+        0.135,
+        legR * 1.5,
+      ]);
+      this.dogLegs.push({ pivot, shin: shinMesh, paw: pawMesh, side, front, baseY });
+    };
+    for (const side of [-1, 1] as const) {
+      addLeg(side, true);
+      addLeg(side, false);
+    }
+
+    // 6) 尾巴：绕枢轴摆动；上卷（博美/田园犬）或羽状下垂（金毛/德牧/二哈）
+    const tailPivot = new THREE.Group();
+    const tailZ = -1.0 * L;
+    tailPivot.position.set(0, 1.0 * H, tailZ);
+    group.add(tailPivot);
+    const curlPts: Array<[number, number, number, number]> = [
+      [0, 0.02, 0.02, 0.105],
+      [0, 0.14, -0.10, 0.125],
+      [0, 0.34, -0.16, 0.14],
+      [0, 0.52, -0.10, 0.13],
+      [0, 0.62, 0.06, 0.11],
+      [0, 0.58, 0.20, 0.085],
+    ];
+    const plumePts: Array<[number, number, number, number]> = [
+      [0, -0.02, -0.02, 0.10],
+      [0, -0.14, -0.16, 0.12],
+      [0, -0.34, -0.26, 0.13],
+      [0, -0.54, -0.24, 0.115],
+      [0, -0.70, -0.12, 0.09],
+    ];
+    const pts = t.tailStyle === 'curl' ? curlPts : plumePts;
+    // 沿 Catmull-Rom 曲线均匀撒球，球间距远小于半径，避免看出「串珠」接缝
+    const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    const radii = pts.map((p) => p[3]);
+    const radiusAt = (u: number): number => {
+      const f = u * (radii.length - 1);
+      const i = Math.min(radii.length - 2, Math.floor(f));
+      return mix(radii[i], radii[i + 1], f - i);
+    };
+    const segs = t.tailStyle === 'curl' ? 20 : 16;
+    for (let i = 0; i < segs; i++) {
+      const u = i / (segs - 1);
+      const p = curve.getPoint(u);
+      const s = radiusAt(u) * (0.9 + 0.32 * t.tailFluff);
+      const geo = new THREE.SphereGeometry(1, 14, 10);
+      const mesh = addPart(tailPivot, geo, [p.x, p.y, p.z], [0, 0, 1, u], [
+        s * 1.12,
+        s * 0.96,
+        s * (1.12 + 0.22 * t.tailFluff),
+      ]);
+      // 尾端颜色通道：沿长度递增
+      const count = geo.attributes.position.count;
+      const quadPart = geo.attributes.quadPart as THREE.BufferAttribute;
+      const along = geo.attributes.along as THREE.BufferAttribute;
+      for (let vi = 0; vi < count; vi++) {
+        quadPart.setW(vi, u);
+        along.setX(vi, u);
+      }
+      quadPart.needsUpdate = true;
+      along.needsUpdate = true;
+      mesh.renderOrder = 1;
+    }
+    this.dogTailPivot = tailPivot;
 
     group.visible = false;
     this.catRoot.add(group);
     this.dogBodyGroup = group;
+  }
+
+  /** 重建狗躯干（品种/体型参数变化时调用）。 */
+  private rebuildDogBody(): void {
+    if (this.dogBodyGroup) {
+      for (const m of this.dogHitMeshes) {
+        const at = this.petMeshes.indexOf(m);
+        if (at >= 0) this.petMeshes.splice(at, 1);
+      }
+      this.dogHitMeshes.length = 0;
+      this.dogBodyGroup.traverse((o) => {
+        const mesh = o as THREE.Mesh;
+        if (mesh.isMesh && mesh.geometry) mesh.geometry.dispose();
+      });
+      this.catRoot.remove(this.dogBodyGroup);
+      this.dogBodyGroup = null;
+      this.dogLegs = [];
+      this.dogTailPivot = null;
+    }
+    this.buildDogBody();
+    const group = this.dogBodyGroup as THREE.Group | null;
+    if (group) group.visible = this.species === 'dog';
+    if (this.species === 'dog') {
+      for (const m of this.dogHitMeshes) {
+        if (this.petMeshes.indexOf(m) < 0) this.petMeshes.push(m);
+      }
+    }
+  }
+
+  /**
+   * 下发狗的体型/毛型参数。
+   *
+   * 品种切换会重建犬身（腿长/体长/颈毛/尾型都几何化），并重建吻部与耳朵。
+   */
+  public setDogTraits(traits: DogTraits): void {
+    this.dogTraits = { ...traits };
+    this.furSystem.uniforms.uDogBrow.value = this.species === 'dog' ? traits.browMask : 0;
+    if (this.species === 'dog' || this.dogBodyGroup) this.rebuildDogBody();
+    // 先按新参数重建侧影与面部贴片（刷新 faceSnoutZ 与头部半径），再重建吻部
+    this.lastContourKey = '';
+    if (this.currentSkin) this.applyContourGeometry(this.currentSkin);
+    if (this.muzzleMesh) {
+      this.muzzleMesh.geometry.dispose();
+      this.muzzleMesh.removeFromParent();
+      this.muzzleMesh = null;
+    }
+    if (this.muzzleAmt > 0.001) this.ensureMuzzleMesh();
+    this.wakeRendering();
   }
 
   public setPeekEdge(edge: PeekEdge): void {
@@ -4599,6 +4922,8 @@ export class KuroCatEngine3D {
     if (GAIT_W > 0.001) this.gait.phase += dt * this.gait.speed * Math.PI * 2;
     const gaitPhase = this.gait.phase;
     const prone = this.proneAmt * peekCalm;
+    // 犬类姿态/动作通道（猫时为全零，写入量均为 0）
+    this.applyDogPose(dt, gaitPhase, GAIT_W, prone);
     let targetShift = 0;
     if (scruff > 0.08) targetShift = -this.scruffSwing * 0.19 * scruff;
     else if (peekWanted) targetShift = 0;
@@ -4677,14 +5002,19 @@ export class KuroCatEngine3D {
     }
 
     // 步态/躺卧对根节点的额外姿态。rotation.x / rotation.y 无其它写入点，故无条件赋值（通道关闭时归零）。
-    // 走/跑：整体前倾约 43°，同时抬高根节点，让前后爪落到地面高度，形成四足着地行走而不是坐姿平移。
-    // 仰躺：绕 X 轴翻到背部、偏航 180° 让头朝向镜头，抬高约躯干半径避免身体穿地。
-    this.catRoot.rotation.x = prone * -1.42 + GAIT_W * 0.75 + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
-    this.catRoot.rotation.y = prone * Math.PI;
+    // 猫：走/跑整体前倾约 43°，同时抬高根节点，让前后爪落到地面高度；仰躺翻到背部。
+    // 狗：犬身本来就是水平的，根节点只留轻微起伏，姿态全部交给犬身与四条腿。
+    const dogMode = this.species === 'dog';
+    this.catRoot.rotation.x = dogMode
+      ? prone * -0.06
+      : prone * -1.42 + GAIT_W * 0.75 + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
+    this.catRoot.rotation.y = dogMode ? 0 : prone * Math.PI;
     if (GAIT_W > 0.001 || prone > 0.001) {
-      this.catRoot.rotation.z += Math.sin(gaitPhase) * 0.030 * GAIT_W;
-      this.catRoot.position.y += GAIT_W * 0.28 + prone * 0.52;
-      this.catRoot.position.z += GAIT_W * 0.05 - prone * 0.42;
+      this.catRoot.rotation.z += Math.sin(gaitPhase) * 0.030 * GAIT_W * (dogMode ? 0.4 : 1);
+      if (!dogMode) {
+        this.catRoot.position.y += GAIT_W * 0.28 + prone * 0.52;
+        this.catRoot.position.z += GAIT_W * 0.05 - prone * 0.42;
+      }
       this.catRoot.updateMatrixWorld(true);
     }
     const scruffSwingClamped = clamp(this.scruffSwing, -1.6, 1.6);
@@ -4694,7 +5024,7 @@ export class KuroCatEngine3D {
       const legPhase = gaitPhase + (hi === 0 ? Math.PI : 0);
       const lift = Math.max(0, Math.sin(legPhase)) * GAIT_W;
       const swing = Math.cos(legPhase) * GAIT_W;
-      hp.mesh.visible = peek < 0.30;
+      hp.mesh.visible = peek < 0.30 && !dogMode;
       hp.mesh.position.set(
         hp.baseX * (1 - scruff * 0.28 + prone * 0.30) + scruff * scruffSwingClamped * 0.04 + swing * 0.085,
         hp.baseY - scruff * 0.10 + Math.abs(scruffSwingClamped) * scruff * 0.015 + lift * 0.075,
@@ -4855,9 +5185,11 @@ export class KuroCatEngine3D {
         : 0;
 
     if (prone > 0.001) {
-      // 躺卧时整体前倾，头部反向抬起以朝向镜头
-      targetPitch += prone * 0.95;
+      // 猫仰躺：躯干翻转后头部反向抬起朝向镜头；狗伏卧（sphinx）只轻抬，不翻转
+      targetPitch += prone * (this.species === 'dog' ? 0 : 0.95);
     }
+    // 犬类动作（叫/嗅/伏卧）对头部俯仰的附加量，放在所有分支之后生效
+    if (this.species === 'dog') targetPitch += this.dogHeadPitch;
     this.headRot.pitch = this.sPitch.step(targetPitch, dt);
     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
     this.headRot.roll = this.sRoll.step(targetRoll, dt) + wakeShake + this.boopShake + dizzyRecoveryShake;
@@ -4885,12 +5217,12 @@ export class KuroCatEngine3D {
       }
       const showRestMouth = this.mouthEnabled && mouthOpen < 0.09;
       this.mouthTube.mesh.visible = showRestMouth;
-      this.blepMesh.visible = showRestMouth && this.currentContour.mouthShape === 'blep';
+      this.blepMesh.visible = showRestMouth && this.showRestTongue;
     } else {
       this.yawnGroup.visible = false;
       this.yowlGroup.visible = false;
       this.mouthTube.mesh.visible = this.mouthEnabled;
-      this.blepMesh.visible = this.mouthEnabled && this.currentContour.mouthShape === 'blep';
+      this.blepMesh.visible = this.showRestTongue;
     }
     if (this.groomLickAmt > 0.08) {
       this.lickTongueMesh.visible = true;
@@ -4956,10 +5288,12 @@ export class KuroCatEngine3D {
         // Hanging ears swing gently outward on excitement/wag/curiosity instead of clipping inward into cheeks!
         e.group.rotation.z = -e.s * (e.tilt - airplaneFold * 0.25 - earState * 0.24 + flick * 0.75);
         e.group.rotation.x = -0.02 + cross * 0.08 + curious * 0.06;
+        // 犬的垂耳要「贴在脸颊上」：绕 Y 转一点让耳片朝前外侧，而不是像耳机一样横支出去
+        e.group.rotation.y = this.species === 'dog' ? -e.s * 0.5 : 0;
         e.group.position.set(
           e.s * (this.earMountX + cross * 0.03),
           this.earMountY - cross * 0.02 - groomPress * 0.02,
-          0.04,
+          0.15,
         );
       } else {
         e.group.rotation.z = -e.s * (e.tilt + airplaneFold - earState * 0.28 + flick);
@@ -5046,10 +5380,14 @@ export class KuroCatEngine3D {
 
       if (showOpenEye) {
         const lidClose = dizzy > 0.05 ? 0 : Math.max(blinkClose * 0.8, dozeClose * 0.86);
+        const dogEye = this.species === 'dog';
         const eScale = this.currentContour.eyeScale;
-        const eAspect = this.currentContour.eyeAspect;
-        const irisRx = 0.156 * eScale * (1 + curious * 0.06 + scruff * 0.09 + dizzy * 0.05);
-        const irisRy = Math.max(0.018, 0.136 * eScale * eAspect * (1 + curious * 0.09 + scruff * 0.13 + dizzy * 0.08) * (1 - lidClose));
+        const eAspect = dogEye ? 1.0 : this.currentContour.eyeAspect;
+        const irisRx = (dogEye ? 0.150 : 0.156) * eScale * (1 + curious * 0.06 + scruff * 0.09 + dizzy * 0.05);
+        const irisRy = Math.max(
+          0.018,
+          (dogEye ? 0.146 : 0.136) * eScale * eAspect * (1 + curious * 0.09 + scruff * 0.13 + dizzy * 0.08) * (1 - lidClose),
+        );
 
         const boopShrink = 1 - this.boopCrossEye * 0.26;
         const pMul = this.currentContour.pupilScale * eScale;
@@ -5097,8 +5435,9 @@ export class KuroCatEngine3D {
         const py = clamp(gazeYEff * maxTy, -maxTy, maxTy);
 
         (e.mat.uniforms.uScale.value as THREE.Vector2).set(irisRx / this.eyePatchRx, irisRy / this.eyePatchRy);
-        e.mat.uniforms.uTilt.value =
-          e.s * -(0.06 * (1 - scruff * 0.8) + this.currentContour.eyeTilt);
+        e.mat.uniforms.uTilt.value = dogEye
+          ? e.s * -0.01
+          : e.s * -(0.06 * (1 - scruff * 0.8) + this.currentContour.eyeTilt);
         (e.mat.uniforms.uPupilCenter.value as THREE.Vector2).set(px / irisRx, py / irisRy);
         (e.mat.uniforms.uPupilRad.value as THREE.Vector2).set(pRx / irisRx, pRy / irisRy);
         e.mat.uniforms.uCross.value = dizzy > 0.2 ? 0 : Math.max(cross, this.tailGlanceAmt * 0.42);
@@ -5345,7 +5684,11 @@ export class KuroCatEngine3D {
     updatePaw(this.paws.R, false);
 
     const scruffBlend = scruff * peekCalm;
+    const catArmVisible = this.species !== 'dog' || peek > 0.02;
     for (const arm of this.arms) {
+      arm.limb.fill.mesh.visible = catArmVisible;
+      for (const c of arm.limb.caps) c.visible = catArmVisible;
+      arm.paw.visible = catArmVisible;
       const pawTrack = arm.s < 0 ? this.paws.L : this.paws.R;
       this.attachLocal(arm.shoulderLocal, arm.shoulder);
       arm.hand.copy(pawTrack.pos);
@@ -5443,6 +5786,99 @@ export class KuroCatEngine3D {
     }
 
     this.updateScreenEffects(dt, t, cross, dizzy);
+  }
+
+  /**
+   * 犬类姿态与动作通道。
+   *
+   * 每帧把「坐 / 伏卧 / 走跑 / 叫 / 摇尾 / 嗅地」写进犬身、四腿、尾巴与头部偏移。
+   * 猫的梨形躯干在 dog 模式下只提供头部，因此这里完全不碰 `bend` 的躯干项。
+   */
+  private applyDogPose(dt: number, gaitPhase: number, gaitAmt: number, prone: number): void {
+    if (this.species !== 'dog' || !this.dogBodyGroup) {
+      this.dogSitAmt = 0;
+      this.dogBarkAmt = 0;
+      this.dogWagAmt = 0;
+      this.dogSniffAmt = 0;
+      this.dogHeadDrop = 0;
+      this.dogHeadPitch = 0;
+      // 切回猫时清掉犬模式对 Lathe 头的下沉补偿
+      this.bodyMesh.position.y = 0;
+      return;
+    }
+    const now = this.elapsed;
+    const barkOn = now < this.dogBarkUntil ? 1 : 0;
+    this.dogBarkAmt += (barkOn - this.dogBarkAmt) * approach(barkOn > this.dogBarkAmt ? 22 : 7, dt);
+    const wagOn = now < this.dogWagUntil ? 1 : 0;
+    this.dogWagAmt += (wagOn - this.dogWagAmt) * approach(wagOn > this.dogWagAmt ? 10 : 4, dt);
+    const sniffOn = now < this.dogSniffUntil ? 1 : 0;
+    this.dogSniffAmt += (sniffOn - this.dogSniffAmt) * approach(sniffOn > this.dogSniffAmt ? 8 : 5, dt);
+    this.dogSitAmt += (this.dogSitTarget - this.dogSitAmt) * approach(6, dt);
+
+    const bark = this.dogBarkAmt;
+    const wag = this.dogWagAmt;
+    const sniff = this.dogSniffAmt;
+    const sit = this.dogSitAmt;
+    const lie = prone;
+    const gait = gaitAmt;
+
+    // 尾巴：基础慢摆，摇尾/叫/被摸时加快加大
+    this.dogWagPhase += dt * (2.0 + wag * 7.5 + bark * 4.0);
+    if (this.dogTailPivot) {
+      const amp = 0.16 + wag * 0.55 + bark * 0.30;
+      this.dogTailPivot.rotation.y = Math.sin(this.dogWagPhase) * amp;
+      this.dogTailPivot.rotation.z = Math.sin(this.dogWagPhase * 0.5) * 0.10 * amp;
+    }
+
+    // 犬身：坐 = 绕前肩把后躯压下（前腿仍是站姿），伏卧 = 整身贴地，叫 = 小跳
+    // 腿短于基准（博美）时躯干同步下沉，爪子才不会悬空；腿长于基准（德牧）时抬起
+    const restDrop = 0.95 * this.dogTraits.bodyHeight * 0.97 * (1 - this.dogTraits.legLength);
+    const drop = lie * 0.34 + restDrop;
+    const hop =
+      bark * Math.abs(Math.sin(now * 16)) * 0.03 +
+      gait * Math.abs(Math.sin(gaitPhase * 2)) * 0.02;
+    // 坐姿绕前肩旋转：肩部是旋转中心，所以前腿原地不动、后躯下沉，
+    // 比「整体下沉」更像真的坐下来（整体下沉会让前爪穿进地面）
+    const sitTheta = -0.42 * sit;
+    const shoulderY = 0.95 * this.dogTraits.bodyHeight;
+    const shoulderZ = 0.27;
+    const cs = Math.cos(sitTheta);
+    const sn = Math.sin(sitTheta);
+    const sitOffY = shoulderY - (shoulderY * cs - shoulderZ * sn);
+    const sitOffZ = shoulderZ - (shoulderY * sn + shoulderZ * cs);
+    this.dogBodyGroup.position.set(0, -drop + hop + sitOffY, sitOffZ);
+    this.dogBodyGroup.rotation.x = sitTheta - lie * 0.10 - bark * 0.04 * Math.sin(now * 16);
+    // Lathe 头不是 dogBodyGroup 的子节点，必须同步下沉，否则坐/卧时头会浮在颈环上方
+    this.bodyMesh.position.y = -drop + hop;
+
+    // 四腿：对角小跑；坐 = 前腿撑地、后腿收起；伏卧 = 四肢折到身下、前爪前伸贴地
+    const lieTuck = lie * 0.5;
+    for (const leg of this.dogLegs) {
+      const phase = gaitPhase + ((leg.front && leg.side < 0) || (!leg.front && leg.side > 0) ? 0 : Math.PI);
+      const swing = Math.cos(phase) * 0.55 * gait;
+      const lift = Math.max(0, Math.sin(phase)) * 0.65 * gait;
+      let rx = leg.front ? -swing : swing;
+      rx += leg.front
+        ? -0.05 * sit - 0.40 * lie
+        : 0.55 * sit - 1.20 * lie;
+      leg.pivot.rotation.x = rx;
+      // 伏卧时四腿折到身下、前腿沿地面向前伸直：腿整体缩短并沉到躯干底缘，
+      // 否则会像「超人飞行」一样横在半空
+      let scaleY = 1 - 0.58 * lie;
+      // 坐姿：前腿撑地保持全长，后腿折叠收短，爪子落在屁股下面
+      scaleY *= 1 - 0.42 * sit * (leg.front ? 0 : 1);
+      leg.pivot.scale.y = scaleY;
+      leg.pivot.position.y =
+        leg.baseY - lieTuck + lift * 0.10 * (1 - lie) + (leg.front ? 0 : 0.06 * sit);
+      // 伏卧时腿略向外展，避免四条腿叠在一起
+      leg.pivot.position.x = leg.side * (leg.front ? 0.225 : 0.245) * (1 + lie * 0.08);
+    }
+
+    // 头部：叫 = 抬头、嗅 = 低头；坐/伏卧随躯干一起下沉
+    const headDropTarget = -drop - sniff * 0.06 + bark * 0.02;
+    this.dogHeadDrop += (headDropTarget - this.dogHeadDrop) * approach(14, dt);
+    const headPitchTarget = -sit * 0.10 - lie * 0.26 - bark * 0.22 + sniff * 0.38;
+    this.dogHeadPitch += (headPitchTarget - this.dogHeadPitch) * approach(12, dt);
   }
 
   private updateScreenEffects(dt: number, t: number, cross: number, dizzy: number): void {

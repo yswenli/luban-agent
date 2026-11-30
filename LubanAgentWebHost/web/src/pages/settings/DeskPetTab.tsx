@@ -10,6 +10,7 @@ import {
   type BehaviorRate,
   type CatBreed,
   type DeskPetSettings,
+  type DogBreed,
   type PetSpecies,
 } from '../../pet/storage';
 
@@ -20,6 +21,15 @@ const BREEDS: Array<{ id: CatBreed; key: MessageKey }> = [
   { id: 'tabby', key: 'settings.deskPet.breed.tabby' },
   { id: 'golden', key: 'settings.deskPet.breed.golden' },
   { id: 'calico', key: 'settings.deskPet.breed.calico' },
+];
+
+/** 狗品种选项；顺序与产品定义一致，默认博美。 */
+const DOG_BREEDS_UI: Array<{ id: DogBreed; key: MessageKey }> = [
+  { id: 'pomeranian', key: 'settings.deskPet.dogBreed.pomeranian' },
+  { id: 'husky', key: 'settings.deskPet.dogBreed.husky' },
+  { id: 'golden', key: 'settings.deskPet.dogBreed.golden' },
+  { id: 'german', key: 'settings.deskPet.dogBreed.german' },
+  { id: 'tugou', key: 'settings.deskPet.dogBreed.tugou' },
 ];
 
 /** 轮播频率三档。 */
@@ -106,6 +116,25 @@ export function DeskPetTab() {
                   classList={{ active: settings().catBreed === breed.id }}
                   aria-pressed={settings().catBreed === breed.id}
                   onClick={() => update({ catBreed: breed.id })}
+                >
+                  {t(breed.key)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </Show>
+
+        <Show when={settings().species === 'dog'}>
+          <div class="field">
+            <span class="field-label">{t('settings.deskPet.dogBreed')}</span>
+            <div class="segmented">
+              {DOG_BREEDS_UI.map((breed) => (
+                <button
+                  type="button"
+                  class="btn ghost sm"
+                  classList={{ active: settings().dogBreed === breed.id }}
+                  aria-pressed={settings().dogBreed === breed.id}
+                  onClick={() => update({ dogBreed: breed.id })}
                 >
                   {t(breed.key)}
                 </button>
