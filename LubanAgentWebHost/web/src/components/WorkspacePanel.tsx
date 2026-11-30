@@ -16,6 +16,7 @@ import { fileGlyph, fileKindClass, listWorkspaceDir, type WorkspaceEntry } from 
 import { workspaceName } from '../stores/app';
 
 import { Icon } from './Icons';
+import { CodePreview } from './CodePreview';
 import { FilePreviewActions, previewPlainText } from './FilePreviewActions';
 import { Markdown } from './Markdown';
 import { t } from '../i18n';
@@ -32,7 +33,7 @@ interface DirState {
  * 右侧「工作区」面板：左列目录树 + 右侧文件预览。
  *
  * 目录按需展开（每次只列一层），文件内容复用会话里的 `/file/read` 预览能力：
- * Markdown 排版、源码纯文本、图片、HTML 沙箱 iframe，音视频直接交给浏览器流式播放。
+ * Markdown 排版、源码按扩展名着色并带行号、图片、HTML 沙箱 iframe，音视频直接交给浏览器流式播放。
  */
 export function WorkspacePanel(props: { sessionId: string; workspaceId: string | null; width: number }) {
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
@@ -342,12 +343,12 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                         </div>
                       }
                     >
-                      <pre class="ws-preview-text">{previewText()}</pre>
+                      <CodePreview text={previewText()} path={path()} />
                     </Show>
                   </Show>
 
                   <Show when={content()?.kind === 'text'}>
-                    <pre class="ws-preview-text">{previewText()}</pre>
+                    <CodePreview text={previewText()} path={path()} />
                   </Show>
 
                   <Show when={content()?.kind === 'image'}>
@@ -390,7 +391,7 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                         />
                       }
                     >
-                      <pre class="ws-preview-text">{previewText()}</pre>
+                      <CodePreview text={previewText()} path={path()} />
                     </Show>
                   </Show>
                 </div>
