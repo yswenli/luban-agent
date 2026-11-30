@@ -12,6 +12,15 @@
     "i18n:check": "node src/i18n/check.mjs"
   },
   "dependencies": {
+    "@codemirror/commands": "^6.11.2",
+    "@codemirror/lang-less": "^6.0.2",
+    "@codemirror/lang-php": "^6.0.2",
+    "@codemirror/language": "^6.13.1",
+    "@codemirror/legacy-modes": "^6.5.5",
+    "@codemirror/search": "^6.7.3",
+    "@codemirror/state": "^6.7.6",
+    "@codemirror/view": "^6.44.2",
+    "@lezer/highlight": "^1.2.5",
     "dompurify": "^3.2.4",
     "highlight.js": "^11.11.1",
     "marked": "^15.0.7",

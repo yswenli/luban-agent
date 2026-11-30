@@ -78,6 +78,13 @@ const paths: Record<string, () => JSX.Element> = {
       <path d="M14 3v5h5" />
     </>
   ),
+  'file-plus': () => (
+    <>
+      <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z" />
+      <path d="M14 3v5h5" />
+      <path d="M12 12v6M9 15h6" />
+    </>
+  ),
   image: () => (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -88,6 +95,9 @@ const paths: Record<string, () => JSX.Element> = {
   stop: () => <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />,
   'chevron-down': () => <path d="m6 9 6 6 6-6" />,
   'chevron-right': () => <path d="m9 6 6 6-6 6" />,
+  // 折叠指示用的实心三角形：收起朝下、展开朝上；填充而非描边，缩到 12px 也看得清
+  'triangle-down': () => <path d="M7 9.5h10l-5 7Z" fill="currentColor" stroke="none" />,
+  'triangle-up': () => <path d="M7 14.5h10l-5-7Z" fill="currentColor" stroke="none" />,
   'panel-left': () => (
     <>
       <rect x="3" y="4" width="18" height="16" rx="2" />
@@ -144,6 +154,12 @@ const paths: Record<string, () => JSX.Element> = {
     </>
   ),
   folder: () => <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />,
+  'folder-plus': () => (
+    <>
+      <path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" />
+      <path d="M12 11v6M9 14h6" />
+    </>
+  ),
   message: () => (
     <>
       <path d="M21 12a8.5 8.5 0 0 1-8.5 8.5H8l-4 2 1.1-3.6A8.5 8.5 0 1 1 21 12Z" />

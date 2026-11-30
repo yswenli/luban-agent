@@ -1,4 +1,4 @@
-import { Show } from 'solid-js';
+import { Show, type JSX } from 'solid-js';
 
 import { fileDownloadUrl, filePreviewName, type FilePreviewContent } from '../lib/filePreview';
 import { showToast } from '../stores/app';
@@ -62,6 +62,10 @@ export function FilePreviewActions(props: {
   content: FilePreviewContent | null;
   showingSource: boolean;
   onToggleSource: () => void;
+  /** 就地编辑中：预览正文已不是当前内容，「查看源码」与复制一并隐藏。 */
+  editing?: boolean;
+  /** 调用方额外插入的按钮（如工作区面板的「编辑」），排在通用操作之前。 */
+  children?: JSX.Element;
 }) {
   const plainText = () => previewPlainText(props.content);
 
@@ -76,21 +80,24 @@ export function FilePreviewActions(props: {
 
   return (
     <div class="file-preview-actions">
-      <Show when={hasSourceView(props.content?.kind ?? null)}>
-        <button
-          class="icon-btn"
-          classList={{ active: props.showingSource }}
-          title={props.showingSource ? t('fileActions.backToPreview') : t('fileActions.viewSource')}
-          aria-pressed={props.showingSource}
-          onClick={() => props.onToggleSource()}
-        >
-          <Icon name="code" size={16} />
+      {props.children}
+      <Show when={!props.editing}>
+        <Show when={hasSourceView(props.content?.kind ?? null)}>
+          <button
+            class="icon-btn"
+            classList={{ active: props.showingSource }}
+            title={props.showingSource ? t('fileActions.backToPreview') : t('fileActions.viewSource')}
+            aria-pressed={props.showingSource}
+            onClick={() => props.onToggleSource()}
+          >
+            <Icon name="code" size={16} />
+          </button>
+        </Show>
+
+        <button class="icon-btn" title={plainText() ? t('fileActions.copyContent') : t('fileActions.copyPath')} onClick={() => void copy()}>
+          <Icon name="copy" size={16} />
         </button>
       </Show>
-
-      <button class="icon-btn" title={plainText() ? t('fileActions.copyContent') : t('fileActions.copyPath')} onClick={() => void copy()}>
-        <Icon name="copy" size={16} />
-      </button>
 
       <a
         class="icon-btn"

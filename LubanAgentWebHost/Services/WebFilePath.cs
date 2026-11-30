@@ -201,6 +201,232 @@ public static class WebFilePath
     }
 
     /// <summary>
+    /// 把相对路径解析为工作区内已存在的文件或目录。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="TryResolve"/> 的区别：不做 <c>wiki/</c> 回落，也不要求一定是文件——
+    /// 文件管理要能对目录做重命名 / 移动 / 删除。
+    /// </remarks>
+    /// <param name="rootPath">工作区根目录。</param>
+    /// <param name="relativePath">相对路径（空白表示根目录，此时返回 false）。</param>
+    /// <param name="fullPath">命中时的真实绝对路径；失败为空串。</param>
+    /// <param name="isDirectory">命中的是目录时返回 true。</param>
+    /// <returns>命中工作区内真实条目时返回 true。</returns>
+    public static bool TryResolveEntry(string? rootPath, string? relativePath, out string fullPath, out bool isDirectory)
+    {
+        fullPath = string.Empty;
+        isDirectory = false;
+        var root = NormalizeRoot(rootPath);
+        if (root is null) return false;
+
+        var raw = relativePath?.Trim().Trim('"', '\'').Trim();
+        if (string.IsNullOrEmpty(raw) || HasReservedChars(raw)) return false;
+
+        var relative = NormalizeRelative(raw);
+        if (relative is null || HasParentSegment(relative)) return false;
+
+        var realRoot = ResolveRealPath(root);
+        if (realRoot is null) return false;
+
+        string candidate;
+        try
+        {
+            candidate = Path.GetFullPath(Path.Combine(root, relative));
+        }
+        catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
+        {
+            return false;
+        }
+
+        if (!IsWithin(root, candidate)) return false;
+
+        var real = ResolveRealPath(candidate);
+        if (real is null || !IsWithin(realRoot, real)) return false;
+
+        if (File.Exists(real))
+        {
+            fullPath = real;
+            return true;
+        }
+
+        if (Directory.Exists(real))
+        {
+            fullPath = real;
+            isDirectory = true;
+            return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 把相对路径解析为「写入目标」：父目录必须已存在且在工作区内，末级名可以还不存在。
+    /// </summary>
+    /// <remarks>
+    /// 新建与重命名都要落到一个尚不存在的目标上，<see cref="TryResolve"/> / <see cref="TryResolveDirectory"/>
+    /// 都要求目标已存在，故单列此方法。父目录仍走真实路径解析，避免经符号链接目录写出工作区。
+    /// </remarks>
+    /// <param name="rootPath">工作区根目录。</param>
+    /// <param name="relativePath">目标条目的相对路径。</param>
+    /// <param name="fullPath">可写入的绝对路径；失败为空串。</param>
+    /// <returns>父目录合法且末级名合规时返回 true。</returns>
+    public static bool TryResolveForWrite(string? rootPath, string? relativePath, out string fullPath)
+    {
+        fullPath = string.Empty;
+        var root = NormalizeRoot(rootPath);
+        if (root is null) return false;
+
+        var raw = relativePath?.Trim().Trim('"', '\'').Trim();
+        if (string.IsNullOrEmpty(raw) || HasReservedChars(raw)) return false;
+
+        // 末尾分隔符表示调用方想操作的是目录本身，不是它下面的新条目；
+        // 静默 Trim('/') 会把它当成已有的同名目录，新建 / 改名都落到错误目标上。
+        if (raw[^1] is '/' or '\\') return false;
+
+        var relative = NormalizeRelative(raw);
+        if (relative is null || HasParentSegment(relative)) return false;
+
+        var normalized = relative.Replace('\\', '/').Trim('/');
+        var slash = normalized.LastIndexOf('/');
+        var parentRelative = slash < 0 ? string.Empty : normalized[..slash];
+        var leaf = slash < 0 ? normalized : normalized[(slash + 1)..];
+        if (!IsValidEntryName(leaf)) return false;
+
+        if (!TryResolveDirectory(root, parentRelative, out var parentReal)) return false;
+
+        var candidate = Path.Combine(parentReal, leaf);
+        var realRoot = ResolveRealPath(root);
+        if (realRoot is null || !IsSameOrWithin(realRoot, candidate)) return false;
+
+        fullPath = candidate;
+        return true;
+    }
+
+    /// <summary>绝对路径是否落在工作区内（按真实路径判定，符号链接逃逸会返回 false）。</summary>
+    /// <param name="rootPath">工作区根目录。</param>
+    /// <param name="fullPath">待判定的绝对路径（可以尚未存在）。</param>
+    /// <returns>落在根内返回 true。</returns>
+    public static bool IsInsideWorkspace(string? rootPath, string? fullPath)
+    {
+        var root = NormalizeRoot(rootPath);
+        if (root is null || string.IsNullOrWhiteSpace(fullPath)) return false;
+
+        var realRoot = ResolveRealPath(root);
+        return realRoot is not null && IsSameOrWithin(realRoot, fullPath);
+    }
+
+    /// <summary>
+    /// 条目是否受保护：工作区根本身、根下的配置目录与 <c>.git</c>。
+    /// </summary>
+    /// <remarks>
+    /// 这三处改名 / 移动 / 删除会直接毁掉工作区（配置目录里还有本工具自己的规则与技能）。
+    /// 相对路径按真实根计算：根本身可能是符号链接，拿逻辑根去算会算出 <c>../..</c> 之类的假路径。
+    /// </remarks>
+    /// <param name="realRoot">工作区根的真实路径。</param>
+    /// <param name="configDirectory">配置目录（相对根）；空白按 <c>.luban-agent</c>。</param>
+    /// <param name="fullPath">待判定的绝对路径。</param>
+    /// <returns>受保护返回 true；参数不足无法判定时同样返回 true（宁拒不放）。</returns>
+    public static bool IsProtectedEntry(string? realRoot, string? configDirectory, string? fullPath)
+    {
+        if (string.IsNullOrWhiteSpace(realRoot) || string.IsNullOrWhiteSpace(fullPath)) return true;
+
+        if (string.Equals(
+                Path.TrimEndingDirectorySeparator(realRoot),
+                Path.TrimEndingDirectorySeparator(fullPath),
+                PathComparison))
+        {
+            return true;
+        }
+
+        var relative = Path.GetRelativePath(realRoot, fullPath).Replace('\\', '/').Trim('/');
+        if (relative.Length == 0) return true;
+
+        var config = (string.IsNullOrWhiteSpace(configDirectory) ? ".luban-agent" : configDirectory.Trim())
+            .Replace('\\', '/')
+            .Trim('/');
+
+        return IsSameOrUnder(relative, config) || IsSameOrUnder(relative, ".git");
+    }
+
+    /// <summary>相对路径是否就是 <paramref name="prefix"/> 或位于其下（不分大小写）。</summary>
+    /// <param name="relative">已统一为 <c>/</c> 分隔的相对路径。</param>
+    /// <param name="prefix">目录相对路径。</param>
+    /// <returns>命中返回 true。</returns>
+    private static bool IsSameOrUnder(string relative, string prefix)
+        => relative.Equals(prefix, StringComparison.OrdinalIgnoreCase)
+            || relative.StartsWith(prefix + "/", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 单个文件名 / 目录名是否可以作为工作区条目名。
+    /// </summary>
+    /// <remarks>
+    /// 只校验「名字」：分隔符会把一次操作变成跨目录写入；<c>:</c> 在 Windows 上是数据流或盘符；
+    /// 结尾的点和空格会被 Win32 自动裁掉，造成「建完却找不到」；保留设备名同样拒绝。
+    /// </remarks>
+    /// <param name="name">候选名字（不含目录）。</param>
+    /// <returns>合法返回 true。</returns>
+    public static bool IsValidEntryName(string? name)
+    {
+        if (string.IsNullOrWhiteSpace(name)) return false;
+        if (name.Length > 255) return false;
+        if (name is "." or "..") return false;
+        if (name[^1] is '.' or ' ') return false;
+
+        foreach (var ch in name)
+        {
+            // 控制字符与 Windows 保留字符；'/' 与 '\\' 一并拦住
+            if (ch < ' ' || ch is '\\' or '/' or ':' or '*' or '?' or '"' or '<' or '>' or '|') return false;
+        }
+
+        var stem = name;
+        var dot = stem.IndexOf('.');
+        if (dot >= 0) stem = stem[..dot];
+
+        return !ReservedNames.Contains(stem);
+    }
+
+    /// <summary>Windows 保留设备名（不区分大小写，带扩展名同样保留）。</summary>
+    private static readonly HashSet<string> ReservedNames = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "CON", "PRN", "AUX", "NUL", "CONIN$", "CONOUT$",
+        "COM0", "COM1", "COM2", "COM3", "COM4", "COM5", "COM6", "COM7", "COM8", "COM9",
+        "LPT0", "LPT1", "LPT2", "LPT3", "LPT4", "LPT5", "LPT6", "LPT7", "LPT8", "LPT9",
+    };
+
+    /// <summary>
+    /// 写侧路径里是否含查询串 / 数据流 / Windows 保留字符。
+    /// </summary>
+    /// <remarks>
+    /// 读侧会把这些字符当成链接里的锚点或编码裁掉；写侧不能沿用：名字里带这些字符时，
+    /// 裁掉后会指向另一个条目，等于改错 / 删错文件。宁可拒绝，让用户改名后再操作。
+    /// </remarks>
+    /// <param name="raw">尚未归一化的相对路径。</param>
+    /// <returns>含保留字符时返回 true。</returns>
+    private static bool HasReservedChars(string raw)
+    {
+        foreach (var ch in raw)
+        {
+            if (ch < ' ' || ch is '?' or '#' or ':' or '*' or '"' or '<' or '>' or '|') return true;
+        }
+
+        return false;
+    }
+
+    /// <summary>
+    /// 相对路径里是否含 <c>..</c> 段。
+    /// </summary>
+    /// <remarks>
+    /// 读侧允许 <c>docs/../a.md</c> 这类写法（最终仍落在根内），写侧一律拒绝：
+    /// 否则调用方回传给前端的「相对路径」与实际落点不一致，改名 / 删除会对不上号。
+    /// </remarks>
+    /// <param name="relative">已归一化的相对路径。</param>
+    /// <returns>含 <c>..</c> 段时返回 true。</returns>
+    private static bool HasParentSegment(string relative)
+        => relative
+            .Split(['/', '\\'], StringSplitOptions.RemoveEmptyEntries)
+            .Any(segment => segment == "..");
+
+    /// <summary>
     /// 把绝对路径逐段解析为真实路径：任一分量是符号链接或 junction 时，替换为其最终目标。
     /// </summary>
     /// <remarks>

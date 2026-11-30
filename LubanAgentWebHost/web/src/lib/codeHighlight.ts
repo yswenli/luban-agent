@@ -1,10 +1,13 @@
 import type { HLJSApi, LanguageFn } from 'highlight.js';
 
+import { highlightLanguageOf } from './codeLanguages';
+
 /**
  * 工作区源码预览的语法高亮。
  *
  * 高亮库按需加载：只有打开代码文件时才拉 `highlight.js/lib/common` 那个分块，
- * 纯文本 / 图片 / 音视频预览不付出这份体积。语言按扩展名映射，识别不了的按原文展示。
+ * 纯文本 / 图片 / 音视频预览不付出这份体积。扩展名表在 `codeLanguages.ts`，
+ * 与在线编辑器共用一份，识别不了的按原文展示。
  */
 
 /** 超过这个字符数不再着色：逐 token 解析大文件会把面板卡住，回退纯文本更稳。 */
@@ -12,74 +15,6 @@ const MAX_HIGHLIGHT_CHARS = 200_000;
 
 /** 行数上限（防止超长单行拼出来的巨型文件）。 */
 const MAX_HIGHLIGHT_LINES = 6_000;
-
-/** 扩展名 → 高亮语言；语言名用 highlight.js 的注册名（别名在库内已处理）。 */
-const LANGUAGE_BY_EXTENSION: Record<string, string> = {
-  '.cs': 'csharp',
-  '.csproj': 'xml',
-  '.props': 'xml',
-  '.targets': 'xml',
-  '.slnx': 'xml',
-  '.axaml': 'xml',
-  '.xaml': 'xml',
-  '.cshtml': 'xml',
-  '.razor': 'xml',
-  '.html': 'xml',
-  '.htm': 'xml',
-  '.xml': 'xml',
-  '.svg': 'xml',
-  '.vue': 'xml',
-  '.ts': 'typescript',
-  '.tsx': 'typescript',
-  '.js': 'javascript',
-  '.jsx': 'javascript',
-  '.mjs': 'javascript',
-  '.cjs': 'javascript',
-  '.json': 'json',
-  '.jsonc': 'json',
-  '.css': 'css',
-  '.scss': 'scss',
-  '.less': 'less',
-  '.md': 'markdown',
-  '.markdown': 'markdown',
-  '.yaml': 'yaml',
-  '.yml': 'yaml',
-  '.toml': 'ini',
-  '.ini': 'ini',
-  '.conf': 'ini',
-  '.cfg': 'ini',
-  '.properties': 'ini',
-  '.env': 'ini',
-  '.sql': 'sql',
-  '.py': 'python',
-  '.java': 'java',
-  '.kt': 'kotlin',
-  '.kts': 'kotlin',
-  '.go': 'go',
-  '.rs': 'rust',
-  '.c': 'c',
-  '.h': 'c',
-  '.cpp': 'cpp',
-  '.hpp': 'cpp',
-  '.cc': 'cpp',
-  '.m': 'objectivec',
-  '.swift': 'swift',
-  '.rb': 'ruby',
-  '.php': 'php',
-  '.lua': 'lua',
-  '.r': 'r',
-  '.pl': 'perl',
-  '.sh': 'bash',
-  '.bash': 'bash',
-  '.vb': 'vbnet',
-  '.fs': 'fsharp',
-  '.dart': 'dart',
-  '.scala': 'scala',
-  '.bat': 'dos',
-  '.cmd': 'dos',
-  '.ps1': 'powershell',
-  '.psm1': 'powershell',
-};
 
 /**
  * `common` 分块里没有、需要单独加载的语言（语言名 → 加载器）。
@@ -90,7 +25,6 @@ const EXTRA_LANGUAGE_LOADERS: Record<string, () => Promise<{ default: LanguageFn
   fsharp: () => import('highlight.js/lib/languages/fsharp'),
   dart: () => import('highlight.js/lib/languages/dart'),
   scala: () => import('highlight.js/lib/languages/scala'),
-  dos: () => import('highlight.js/lib/languages/dos'),
   powershell: () => import('highlight.js/lib/languages/powershell'),
 };
 
@@ -104,10 +38,7 @@ function loadLibrary(): Promise<HLJSApi> {
 
 /** 按扩展名取高亮语言；无扩展名、未收录的扩展名回 null（按原文展示）。 */
 export function codeLanguageOf(path: string): string | null {
-  const name = path.slice(path.lastIndexOf('/') + 1);
-  const dot = name.lastIndexOf('.');
-  if (dot <= 0) return null;
-  return LANGUAGE_BY_EXTENSION[name.slice(dot).toLowerCase()] ?? null;
+  return highlightLanguageOf(path);
 }
 
 /** 行数：与 `<pre>` 的渲染一致，末尾换行也算一行。 */

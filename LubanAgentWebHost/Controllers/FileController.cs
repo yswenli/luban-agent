@@ -13,7 +13,7 @@ namespace LubanAgentWebHost.Controllers;
 /// 工作区文件接口。
 /// </summary>
 /// <remarks>
-/// 只做路由与参数透传，业务在 <see cref="WebFileService"/>。
+/// 只做路由与参数透传：读取与列举在 <see cref="WebFileService"/>，在线编辑在 <see cref="WebFileEditService"/>。
 /// </remarks>
 public sealed class FileController : Controller
 {
@@ -39,4 +39,48 @@ public sealed class FileController : Controller
     [HttpGet]
     public Task<ActionResult> List(string? workspaceId, string? path, string? showIgnored)
         => WebFileService.ListAsync(workspaceId, path, showIgnored);
+
+    /// <summary>读取可在线编辑的文本（正文 + 原编码 + 换行风格 + 内容指纹）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="path">相对工作区根的文件路径。</param>
+    /// <returns>文本快照；不可编辑时返回对应失败壳。</returns>
+    [HttpGet]
+    public Task<ActionResult> ReadText(string? workspaceId, string? path)
+        => WebFileEditService.ReadAsync(workspaceId, path);
+
+    /// <summary>保存在线编辑的文本（按原编码、BOM 与换行写回，指纹不一致时返回 409）。</summary>
+    /// <param name="payload">包装后的 <see cref="FileSaveRequest"/> JSON。</param>
+    /// <returns>写入后的指纹与元信息。</returns>
+    [HttpPost]
+    public Task<ActionResult> SaveText(string payload) => WebFileEditService.SaveAsync(payload);
+
+    /// <summary>新建空文件。</summary>
+    /// <param name="payload">包装后的 <see cref="FileCreateRequest"/> JSON。</param>
+    /// <returns>新文件的相对路径；同名条目已存在时返回 409 与冲突清单。</returns>
+    [HttpPost]
+    public Task<ActionResult> CreateFile(string payload) => WebFileManageService.CreateFileAsync(payload);
+
+    /// <summary>新建目录。</summary>
+    /// <param name="payload">包装后的 <see cref="FileCreateRequest"/> JSON。</param>
+    /// <returns>新目录的相对路径；同名条目已存在时返回 409 与冲突清单。</returns>
+    [HttpPost]
+    public Task<ActionResult> CreateDir(string payload) => WebFileManageService.CreateDirectoryAsync(payload);
+
+    /// <summary>重命名条目（同目录内改名；目标已存在时按覆盖 / 合并处理）。</summary>
+    /// <param name="payload">包装后的 <see cref="FileRenameRequest"/> JSON。</param>
+    /// <returns>改名后的相对路径；需要用户确认覆盖时返回 409 与冲突清单。</returns>
+    [HttpPost]
+    public Task<ActionResult> Rename(string payload) => WebFileManageService.RenameAsync(payload);
+
+    /// <summary>把条目移动到另一个目录（保持原名）。</summary>
+    /// <param name="payload">包装后的 <see cref="FileMoveRequest"/> JSON。</param>
+    /// <returns>移动后的相对路径；需要用户确认覆盖时返回 409 与冲突清单。</returns>
+    [HttpPost]
+    public Task<ActionResult> Move(string payload) => WebFileManageService.MoveAsync(payload);
+
+    /// <summary>删除条目：改名移入工作区临时目录，可手动找回。</summary>
+    /// <param name="payload">包装后的 <see cref="FileDeleteRequest"/> JSON。</param>
+    /// <returns>原路径与回收路径。</returns>
+    [HttpPost]
+    public Task<ActionResult> Delete(string payload) => WebFileManageService.DeleteAsync(payload);
 }
