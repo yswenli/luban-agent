@@ -83,8 +83,9 @@ public sealed class UserAuthService
     /// <exception cref="AuthException">已有同标识账号既不是管理员也不是内置账号（数据被手工改动）。</exception>
     public async Task<AuthBootstrapResult> EnsureBuiltInAdminAsync(string? configuredPassword)
     {
-        var existing = await _users.GetByUserIdAsync(BuiltInAdminUserId).ConfigureAwait(false);
-        if (existing is not null)
+        // 含软删：内置账号被软删后同样占着 user_id 唯一索引，直接新插会撞约束、宿主起不来
+        var existing = await _users.GetAnyByUserIdAsync(BuiltInAdminUserId).ConfigureAwait(false);
+        if (existing is { IsDelete: false })
         {
             if (!existing.IsBuiltIn || !existing.IsAdmin)
             {
@@ -101,6 +102,28 @@ public sealed class UserAuthService
         if (password.Length < MinPasswordLength)
         {
             throw new AuthException(400, $"管理员密码至少 {MinPasswordLength} 位");
+        }
+
+        if (existing is not null)
+        {
+            existing.UserName = BuiltInAdminUserId;
+            existing.DisplayName = BuiltInAdminDisplayName;
+            existing.PasswordHash = PasswordHasher.Hash(password);
+            existing.IsAdmin = true;
+            existing.IsBuiltIn = true;
+            existing.Disabled = false;
+            existing.TokenVersion++;
+            existing.FailedLoginCount = 0;
+            existing.LockedUntil = null;
+            existing.IsDelete = false;
+            existing.UpdateTime = DateTime.Now;
+            if (!await _users.ReactivateAsync(existing).ConfigureAwait(false))
+            {
+                // 并发：另一个进程已抢先恢复该行，此时密码以对方写入的为准，不再回报本次生成的初始密码
+                return new AuthBootstrapResult(false, null);
+            }
+
+            return new AuthBootstrapResult(true, generated ? password : null);
         }
 
         await _users.InsertAsync(new DbAgentUser
@@ -254,28 +277,42 @@ public sealed class UserAuthService
         }
 
         var userId = userName.ToLowerInvariant();
-        if (await _users.GetAnyByUserIdAsync(userId).ConfigureAwait(false) is not null)
+        var existing = await _users.GetAnyByUserIdAsync(userId).ConfigureAwait(false);
+        if (existing is { IsDelete: false })
         {
             throw new AuthException(409, "用户名已存在");
         }
 
-        var user = new DbAgentUser
-        {
-            UserId = userId,
-            UserName = userName,
-            DisplayName = displayName,
-            Language = language,
-            PasswordHash = PasswordHasher.Hash(password),
-            IsAdmin = false,
-            IsBuiltIn = false,
-            TokenVersion = 1,
-            LastLoginAt = _time.GetUtcNow().UtcDateTime,
-            CreateTime = DateTime.Now
-        };
+        // 同名账号被删除过时复用那一行：user_id 唯一索引不含删除条件，直接新插会撞约束
+        var user = existing ?? new DbAgentUser { UserId = userId, CreateTime = DateTime.Now };
+        user.UserName = userName;
+        user.DisplayName = displayName;
+        user.Language = language;
+        user.PasswordHash = PasswordHasher.Hash(password);
+        user.IsAdmin = false;
+        user.IsBuiltIn = false;
+        user.Disabled = false;
+        user.TokenVersion = existing is null ? 1 : existing.TokenVersion + 1;
+        user.FailedLoginCount = 0;
+        user.LockedUntil = null;
+        user.LastLoginAt = _time.GetUtcNow().UtcDateTime;
+        user.UpdateTime = DateTime.Now;
 
         try
         {
-            await _users.InsertAsync(user).ConfigureAwait(false);
+            if (existing is null)
+            {
+                await _users.InsertAsync(user).ConfigureAwait(false);
+            }
+            else
+            {
+                user.IsDelete = false;
+                if (!await _users.ReactivateAsync(user).ConfigureAwait(false))
+                {
+                    // 并发：另一个注册已把这一行恢复，按同名占用处理
+                    throw new AuthException(409, "用户名已存在");
+                }
+            }
         }
         catch (Exception)
         {

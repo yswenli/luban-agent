@@ -28,10 +28,29 @@ public class AgentUserRepository : AgentRepository<DbAgentUser>
         => GetFirstAsync(u => u.UserId == userId && !u.IsDelete);
 
     /// <summary>按用户标识查找（含已删除，仅用于注册时判重）。</summary>
+    /// <remarks>
+    /// 必须绕开软删过滤器：<c>user_id</c> 上的唯一索引不含删除条件，软删行仍占着登录名，
+    /// 若这里看不到它就判为可注册，插入必然撞唯一约束。
+    /// 只清 <see cref="IDeletedFilter"/>，保留租户等其它全局过滤器，避免跨租户误判。
+    /// </remarks>
     /// <param name="userId">用户标识。</param>
     /// <returns>用户；不存在时为 <c>null</c>。</returns>
-    public Task<DbAgentUser?> GetAnyByUserIdAsync(string userId)
-        => GetFirstAsync(u => u.UserId == userId);
+    public async Task<DbAgentUser?> GetAnyByUserIdAsync(string userId)
+        => await AsQueryable()
+            .ClearFilter<IDeletedFilter>()
+            .Where(u => u.UserId == userId)
+            .FirstAsync()
+            .ConfigureAwait(false);
+
+    /// <summary>用给定内容整体覆盖一行并把软删标记恢复为未删除。</summary>
+    /// <remarks>
+    /// 走实体更新而不是 <c>SetColumns</c>：后者会被自动附加的 <c>is_delete = 0</c> 更新过滤器挡掉，
+    /// 对软删行的实际影响行数为 0。
+    /// </remarks>
+    /// <param name="user">已带主键与完整字段的用户行。</param>
+    /// <returns>更新到行返回 true；该行已被别人恢复或消失时返回 false。</returns>
+    public Task<bool> ReactivateAsync(DbAgentUser user)
+        => UpdateAsync(user, u => u.Id == user.Id && u.IsDelete == true);
 
     /// <summary>按登录名查找（大小写不敏感，未删除）。</summary>
     /// <param name="userName">登录名。</param>
