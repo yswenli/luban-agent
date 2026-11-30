@@ -218,6 +218,7 @@ export function ChatPage(props: { sessionId: string }) {
       used,
       window,
       percent,
+      total,
       estimated: fromWindow ? '' : t('chat.windowEstimated'),
     });
   };
