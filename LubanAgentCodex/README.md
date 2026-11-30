@@ -90,17 +90,16 @@ dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --reset-passw
 - **宿主常驻**：外壳退出**不会**结束宿主，网页里正在跑的回合也不受影响；需要停止时执行 `LubanAgentWebHost --stop`。同一端口只能有一个实例，第二个进程会因端口占用失败。
 - **端口与令牌**：端口取宿主配置 `LubanAgentWeb:Port`（默认 18080），宿主令牌每次启动随机生成并写入 `~/.luban-agent/webhost.json`；外壳只读该文件，不自造令牌。
 - **TLS**：Windows 上宿主默认用自签证书（CN=LuBanAgent Local，落盘 `~/.luban-agent/webhost-cert.pfx` 并装入当前用户受信任根），内嵌浏览器可直接打开 `https://127.0.0.1:18080`。
-- **非 Windows 走明文**：macOS/Linux 上宿主自签证书进不了系统信任链，内嵌浏览器只会显示证书错误，因此外壳在非 Windows 平台拉起宿主时追加 `--http`（`AgentClientOptions.UseHttp`），只监听本机回环。若接管的是已在运行的 HTTPS 实例，页面可能因证书不受信任而打不开，此时请先 `--stop` 再用外壳启动。
-- **插件目录**：外壳输出目录下的 `plugins/`（由 `LubanAgent.Plugin.NewProject` 构建时铺装）存在时，会作为 `--plugins-dir` 交给宿主扫描。
+- **非 Windows 走明文**：macOS/Linux 上宿主自签证书进不了系统信任链，内嵌浏览器只会显示证书错误，因此外壳在非 Windows 平台拉起宿主时追加 `--http`（`AgentClientOptions.UseHttp`）。注意 `--http` 只关掉 TLS，**监听地址仍是 `0.0.0.0`（全部网卡）**：同网段任何人都能以明文访问登录页、令牌与对话内容，只能在可信网络使用；需要更严边界时给宿主前置反向代理，或用防火墙限定来源。若接管的是已在运行的 HTTPS 实例，页面可能因证书不受信任而打不开，此时请先 `--stop` 再用外壳启动。
+- **插件目录**：外壳输出目录下的 `plugins/` 存在时，会作为 `--plugins-dir` 交给宿主扫描；网页端自装的插件走宿主自己的插件目录。
 
 ---
 
 ## 🪟 窗口行为
 
 - 默认 1280×820，最小 720×480；开窗后按当前显示器工作区收缩（高缩放的小屏不会超出屏幕）。
-- **F5** 重新加载当前页面（首次加载失败时的重试入口）。
-- 加载失败时标题栏会写明原因，如「界面未加载：未找到 WebView2 运行时（…），按 F5 重试」。
-- 渲染进程异常退出时窗口会变空白，标题提示「网页进程已退出，请重新启动程序」。
+- 加载失败（首次导航失败、后续导航失败、渲染进程退出）时弹出「界面未能加载」小窗，写明原因并提供「重试」；重试会重新导航到入口地址，成功后小窗自动关闭。
+- 标题栏同时写明原因，如「界面未加载：未找到 WebView2 运行时（…）」。
 - 外链（`NewWindowRequested` 且非同源）交给系统默认浏览器打开；同源地址在当前窗口内跳转。
 - 浏览器数据（缓存、Cookie、localStorage）落在 `~/.luban-agent/webview/`，删掉它等于清空网页端本地状态（登录 Cookie 会失效，需重新登录）；数据库与配置不受影响。
 - 附加调试器运行时自动开启 DevTools（`WebViewEnvironmentRequested.EnableDevTools = Debugger.IsAttached`）。
@@ -119,7 +118,8 @@ LubanAgentCodex/
 ├── Services/
 │   └── WebUiNavigation.cs      # 同源判定 + 外链交系统浏览器（含单测）
 └── Views/
-    ├── MainWindow.axaml(.cs)   # 主窗口：内嵌浏览器 + 工作区尺寸收敛 + F5
+    ├── MainWindow.axaml(.cs)   # 主窗口：内嵌浏览器 + 工作区尺寸收敛
+    ├── NavigationFailureWindow.cs # 加载失败重试提示（纯代码）
     ├── SplashWindow.axaml(.cs) # 启动闪屏
     └── StartupErrorWindow.cs   # 启动失败窗口（带异常详情）
 ```
@@ -132,9 +132,9 @@ LubanAgentCodex/
 
 | 现象 | 原因与处理 |
 |------|-----------|
-| 窗口纯白、标题写「未找到 WebView2 运行时」 | 未装 WebView2 Runtime：装 Evergreen Runtime 后按 F5 |
-| 窗口纯白但标题正常 | 页面还在加载或宿主未就绪：等待几秒，按 F5；仍不行就用 `LubanAgentWebHost --token` 确认服务在跑 |
-| 标题写「界面未加载：浏览器内核异常」 | 浏览器内核初始化失败：Linux 上先确认 WebKitGTK 4.1 / WPE 已安装；仍不行就附加调试器，外壳日志经 `Logger` 写调试输出 |
+| 窗口纯白、标题写「未找到 WebView2 运行时」 | 未装 WebView2 Runtime：装 Evergreen Runtime 后点提示窗里的「重试」 |
+| 窗口纯白但标题正常 | 页面还在加载或宿主未就绪：等待几秒；仍不行就重启程序，并用 `LubanAgentWebHost --token` 确认服务在跑 |
+| 标题写「界面未加载：无法打开 …」 | 本地服务没起来、端口被占用或证书不受信任：先用 `LubanAgentWebHost --token` 看服务状态；Linux 还要确认 WebKitGTK 4.1 / WPE 已安装 |
 | 弹「启动失败」窗口 | 服务连不上或拉不起来：窗口里有异常原因；终端执行 `LubanAgentWebHost` 看它自己的报错 |
 | 页面提示证书不受信任 | 接管的是 HTTPS 实例但证书未进信任链：`--stop` 后由外壳重新拉起（非 Windows 会自动 `--http`） |
 | 关窗后后台还有 `LubanAgentWebHost` | 这是设计：宿主常驻，用 `LubanAgentWebHost --stop` 停止 |

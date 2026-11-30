@@ -90,17 +90,16 @@ Change the password afterwards under Settings → Account; new members register 
 - **The host outlives the shell**: closing the window does **not** stop the host, and in-flight turns keep running. Stop it with `LubanAgentWebHost --stop`. One instance per port; a second process fails with a port conflict.
 - **Port and token**: the port comes from the host's `LubanAgentWeb:Port` (default 18080). The host token is regenerated on every start and written to `~/.luban-agent/webhost.json`; the shell only reads it and never invents one.
 - **TLS**: on Windows the host serves a self-signed certificate (CN=LuBanAgent Local, stored at `~/.luban-agent/webhost-cert.pfx` and installed into the current user's trusted roots), so the embedded browser opens `https://127.0.0.1:18080` directly.
-- **Plain HTTP elsewhere**: on macOS/Linux the self-signed certificate never reaches the system trust store, so the embedded browser only shows a certificate error. The shell therefore appends `--http` when it spawns the host off Windows (`AgentClientOptions.UseHttp`), listening on loopback only. If it adopts an already-running HTTPS instance instead, the page may fail on the untrusted certificate — run `--stop` and let the shell spawn it.
-- **Plugin directory**: when `plugins/` exists next to the shell's output (staged by `LubanAgent.Plugin.NewProject` during build) it is passed to the host as `--plugins-dir`.
+- **Plain HTTP elsewhere**: on macOS/Linux the self-signed certificate never reaches the system trust store, so the embedded browser only shows a certificate error. The shell therefore appends `--http` when it spawns the host off Windows (`AgentClientOptions.UseHttp`). Note that `--http` only drops TLS — **the host still listens on `0.0.0.0` (all interfaces)**: anyone on the same network can read the login page, tokens and conversation content in plaintext, so use it only on trusted networks; add a reverse proxy in front of the host or restrict sources with a firewall when you need a harder boundary. If it adopts an already-running HTTPS instance instead, the page may fail on the untrusted certificate — run `--stop` and let the shell spawn it.
+- **Plugin directory**: when `plugins/` exists next to the shell's output it is passed to the host as `--plugins-dir`; plugins installed from the web UI live in the host's own plugin directory.
 
 ---
 
 ## 🪟 Window behaviour
 
 - 1280×820 by default, minimum 720×480; clamped to the current display's working area after opening, so high-DPI small screens never lose the window edges.
-- **F5** reloads the current page (the retry path when the first load fails).
-- On a load failure the title bar states the reason, e.g. "Interface not loaded: WebView2 runtime not found (…), press F5 to retry".
-- If the renderer process terminates the window goes blank and the title says "the web process exited, please restart".
+- When a load fails (first navigation, later navigation, or renderer exit) a small "interface could not load" window states the reason and offers **Retry**; retry navigates back to the entry address and the window closes as soon as it succeeds.
+- The title bar carries the same reason, e.g. "Interface not loaded: WebView2 runtime not found (…)".
 - External links (`NewWindowRequested`, non same-origin) open in the system default browser; same-origin requests navigate in place.
 - Browser data (cache, cookies, localStorage) lives in `~/.luban-agent/webview/`. Deleting it clears web-side local state (login cookies included, so you sign in again); the database and configuration are unaffected.
 - DevTools are enabled automatically when a debugger is attached (`WebViewEnvironmentRequested.EnableDevTools = Debugger.IsAttached`).
@@ -119,7 +118,8 @@ LubanAgentCodex/
 ├── Services/
 │   └── WebUiNavigation.cs      # Same-origin check + external links to the system browser (unit-tested)
 └── Views/
-    ├── MainWindow.axaml(.cs)   # Embedded browser + working-area clamp + F5
+    ├── MainWindow.axaml(.cs)   # Embedded browser + working-area clamp
+    ├── NavigationFailureWindow.cs # Load-failure retry prompt (code-only)
     ├── SplashWindow.axaml(.cs) # Startup splash
     └── StartupErrorWindow.cs   # Startup failure window (with exception details)
 ```
@@ -132,9 +132,9 @@ Dependencies: `Avalonia` / `Avalonia.Desktop` / `Avalonia.Themes.Fluent` / `Aval
 
 | Symptom | Cause and fix |
 |---------|---------------|
-| Blank window, title says "WebView2 runtime not found" | Install the Evergreen Runtime, then press F5 |
-| Blank window, normal title | Page still loading or host not ready: wait a few seconds, press F5; if it persists, confirm the service with `LubanAgentWebHost --token` |
-| Title says "Interface not loaded: browser engine error" | Engine initialisation failed: on Linux confirm WebKitGTK 4.1 / WPE are installed; otherwise attach a debugger (shell logs go through `Logger` to debug output) |
+| Blank window, title says "WebView2 runtime not found" | Install the Evergreen Runtime, then press **Retry** in the prompt window |
+| Blank window, normal title | Page still loading or host not ready: wait a few seconds; if it persists restart the app and confirm the service with `LubanAgentWebHost --token` |
+| Title says "Interface not loaded: cannot open …" | The local service is down, the port is taken, or the certificate is untrusted: check `LubanAgentWebHost --token` first; on Linux also confirm WebKitGTK 4.1 / WPE are installed |
 | "Startup failed" window | Service unreachable or could not start: the window carries the exception; run `LubanAgentWebHost` in a terminal to see its own error |
 | Page reports an untrusted certificate | An HTTPS instance was adopted but the certificate is not trusted: `--stop` and let the shell spawn it (plain HTTP off Windows) |
 | `LubanAgentWebHost` survives window close | By design: the host outlives the shell; stop it with `LubanAgentWebHost --stop` |

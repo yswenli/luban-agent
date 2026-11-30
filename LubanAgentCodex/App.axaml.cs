@@ -77,15 +77,14 @@ public class App : Application
                     // 4) 页面已就绪：标记完成，短暂停留后关闭闪屏
                     splash.MarkReady();
                     await Task.Delay(400);
+                    splash.Close();
                 }
                 else
                 {
-                    // 加载失败时浏览器自己会显示错误页；这里让闪屏把原因说清楚再退场
-                    splash.SetStatus("界面未能加载：可按 F5 重试，或检查 LubanAgentWebHost 是否正常");
-                    await Task.Delay(2500);
+                    // 加载失败：闪屏置顶会挡住重试提示，先关闪屏再由主窗口弹「重试」
+                    splash.Close();
+                    mainWindow.PromptRetryIfLoadFailed();
                 }
-
-                splash.Close();
             }
             catch (Exception ex)
             {

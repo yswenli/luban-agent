@@ -55,8 +55,8 @@ public sealed class StartupErrorWindow : Window
                 },
                 new TextBlock
                 {
-                    Text = "常见原因：未安装 Microsoft Edge WebView2 运行时；本地服务端口被占用；"
-                           + "宿主未能拉起（可在终端执行 LubanAgentWebHost --token 查看入口状态）。",
+                    Text = "常见原因：本地服务端口被占用；宿主未能拉起"
+                           + "（可在终端执行 LubanAgentWebHost --token 查看入口状态）。",
                     TextWrapping = TextWrapping.Wrap,
                     FontSize = 12,
                     Foreground = hintBrush

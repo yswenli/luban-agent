@@ -23,6 +23,8 @@ public partial class MainWindow : Window
     private readonly NativeWebView _browser;
     private Uri? _origin;
     private bool _firstLoadCompleted;
+    private string? _lastFailureReason;
+    private NavigationFailureWindow? _failureWindow;
 
     /// <summary>
     /// 创建窗口骨架（供 XAML 加载器/设计器使用）。
@@ -38,7 +40,6 @@ public partial class MainWindow : Window
         _browser.NavigationCompleted += OnNavigationCompleted;
         _browser.NewWindowRequested += OnNewWindowRequested;
         _browser.ProcessTerminated += OnProcessTerminated;
-        KeyDown += OnKeyDown;
     }
 
     /// <summary>
@@ -125,48 +126,134 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 记录首次导航结果，供启动闪屏决定何时关闭。
+    /// 记录导航结果：成功时清掉失败提示，失败时写明原因并弹出重试入口。
     /// </summary>
     private void OnNavigationCompleted(object? sender, WebViewNavigationCompletedEventArgs e)
     {
-        if (!e.IsSuccess && !_firstLoadCompleted)
+        if (e.IsSuccess)
         {
-            // 加载失败通常是浏览器内核不可用（WebView2 未安装 / 无法创建），把原因带到标题栏便于用户自查
-            Title = $"LuBan Agent（界面未加载：{DescribeAdapterState()}，按 F5 重试）";
-            Logger.Warn($"内嵌浏览器首次导航失败：{e.Request} {DescribeAdapterState()}");
+            _lastFailureReason = null;
+            CloseFailurePrompt();
+            Title = "LuBan Agent";
+        }
+        else
+        {
+            _lastFailureReason = DescribeFailureReason();
+            Title = $"LuBan Agent（界面未加载：{_lastFailureReason}）";
+            Logger.Warn($"内嵌浏览器导航失败：{e.Request} {_lastFailureReason}");
+
+            // 首次加载失败时由 App 在关掉闪屏后再弹提示：闪屏置顶，会挡住这个窗口
+            if (_firstLoadCompleted)
+            {
+                ShowFailurePrompt();
+            }
         }
 
         CompleteFirstLoad(e.IsSuccess);
     }
 
     /// <summary>
-    /// F5 重新加载当前页面（首次加载失败时的重试入口）。
+    /// 首次加载失败、闪屏已关闭后弹出重试提示。
     /// </summary>
-    private void OnKeyDown(object? sender, KeyEventArgs e)
+    /// <remarks>加载成功时什么也不做，避免闪屏关闭后闪出一个空提示。</remarks>
+    public void PromptRetryIfLoadFailed()
     {
-        if (e.Key != Key.F5)
+        if (_lastFailureReason is not null)
+        {
+            ShowFailurePrompt();
+        }
+    }
+
+    /// <summary>
+    /// 重新导航到入口地址，供失败提示里的「重试」使用。
+    /// </summary>
+    private void Reload()
+    {
+        try
+        {
+            if (_origin is null)
+            {
+                _browser.Refresh();
+            }
+            else
+            {
+                _browser.Navigate(_origin);
+            }
+        }
+        catch (Exception ex)
+        {
+            // 浏览器内核不可用时 Navigate 会直接抛异常，把原因留在提示窗口里
+            _lastFailureReason = $"重试失败：{ex.Message}";
+            Title = $"LuBan Agent（界面未加载：{_lastFailureReason}）";
+            _failureWindow?.SetReason(_lastFailureReason);
+            Logger.Error("内嵌浏览器重试失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 弹出加载失败提示（同一时刻只保留一个）。
+    /// </summary>
+    private void ShowFailurePrompt()
+    {
+        if (_origin is null)
         {
             return;
         }
 
-        e.Handled = true;
-        _browser.Refresh();
+        if (_failureWindow is not null)
+        {
+            // 已有提示时只更新原因，避免连续失败叠出一堆窗口
+            _failureWindow.SetReason(_lastFailureReason ?? "界面未能加载");
+            return;
+        }
+
+        var window = new NavigationFailureWindow(_lastFailureReason ?? "界面未能加载", Reload);
+        window.Closed += (_, _) => _failureWindow = null;
+        _failureWindow = window;
+        window.Show(this);
     }
 
     /// <summary>
-    /// 描述当前浏览器内核的可用性，供失败提示使用。
+    /// 页面恢复后关掉失败提示。
     /// </summary>
-    private static string DescribeAdapterState()
+    private void CloseFailurePrompt()
     {
-        var info = WebViewAdapterInfo.GetAdapterInfo(WebViewAdapterType.WebView2);
-        if (!info.IsInstalled)
+        var window = _failureWindow;
+        _failureWindow = null;
+        window?.Close();
+    }
+
+    /// <summary>
+    /// 描述加载失败的原因，供标题栏与重试提示使用。
+    /// </summary>
+    /// <remarks>
+    /// 导航失败既可能是浏览器内核缺失，也可能是本地服务没起来、端口被占用或证书不受信任；
+    /// 事件只给出 <c>IsSuccess</c>，这里按平台给出都能对得上的说法，不把网络问题误报成内核缺失。
+    /// </remarks>
+    private string DescribeFailureReason()
+    {
+        var target = _origin?.ToString() ?? "入口地址";
+
+        if (OperatingSystem.IsWindows())
         {
-            return $"未找到 WebView2 运行时（{info.UnavailableReason}）";
+            var info = WebViewAdapterInfo.GetAdapterInfo(WebViewAdapterType.WebView2);
+            if (!info.IsInstalled)
+            {
+                return $"未找到 WebView2 运行时（{info.UnavailableReason}）";
+            }
+
+            if (!string.IsNullOrWhiteSpace(info.UnavailableReason))
+            {
+                return info.UnavailableReason;
+            }
+
+            return $"无法打开 {target}（本地服务未就绪、端口被占用或证书不受信任）";
         }
 
-        return string.IsNullOrWhiteSpace(info.UnavailableReason)
-            ? "浏览器内核异常"
-            : info.UnavailableReason;
+        // 非 Windows 由系统组件承载页面，不能再报「缺少 WebView2」
+        return OperatingSystem.IsMacOS()
+            ? $"无法打开 {target}（本地服务未就绪，或系统 WKWebView 不可用）"
+            : $"无法打开 {target}（本地服务未就绪，或缺少 WebKitGTK 4.1 / WPE WebKit）";
     }
 
     /// <summary>
@@ -190,13 +277,20 @@ public partial class MainWindow : Window
     }
 
     /// <summary>
-    /// 浏览器渲染进程退出：窗口会变成空白，先把首次加载判定收尾并在标题栏给出提示。
+    /// 浏览器渲染进程退出：窗口会变成空白，先记录原因并给出重试入口。
     /// </summary>
     private void OnProcessTerminated(object? sender, WebViewProcessTerminatedEventArgs e)
     {
-        CompleteFirstLoad(false);
-        Title = "LuBan Agent（网页进程已退出，请重新启动程序）";
+        _lastFailureReason = $"网页进程已退出（{e.Reason}）";
+        Title = $"LuBan Agent（界面未加载：{_lastFailureReason}）";
         Logger.Error($"内嵌浏览器进程退出：{e.Reason}");
+
+        if (_firstLoadCompleted)
+        {
+            ShowFailurePrompt();
+        }
+
+        CompleteFirstLoad(false);
     }
 
     private void CompleteFirstLoad(bool success)
