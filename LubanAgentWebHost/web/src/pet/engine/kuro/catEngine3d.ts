@@ -2992,6 +2992,15 @@ export class KuroCatEngine3D {
         gain: 0.4,
         rate: 0.96 + Math.random() * 0.1,
       });
+    } else {
+      // 狗没有呼噜：摸头用极轻短吠回应，随后由摇尾通道接上轻喘。
+      // 先开 0.55 秒的吠叫窗口，让喘气把开头让给叫声，避免两层叠在一起。
+      this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.55);
+      this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
+      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+        gain: 0.25,
+        rate: 1.04 + Math.random() * 0.05,
+      });
     }
     this.wakeRendering();
   }
@@ -3090,6 +3099,8 @@ export class KuroCatEngine3D {
     this.isCross = false;
     this.annoy = 0;
     this.dogSitTarget = 0;
+    // 先开吠叫窗口再摇尾：否则喘气与开头那声短吠重叠，听上去像边叫边喘
+    this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.55);
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
     catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
       gain: 0.5,

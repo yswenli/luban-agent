@@ -27,7 +27,7 @@ interface PetVoiceSet {
  */
 export const PET_VOICES: Record<PetSpecies, Record<PetVoiceEmotion, PetVoiceSet>> = {
   cat: {
-    happy: { oneShot: ['cat-happy-mew', 'cat-happy-chirp'] },
+    happy: { oneShot: ['cat-happy-mew'] },
     angry: { oneShot: ['cat-angry-yowl'] },
     scared: { oneShot: ['cat-scared-mew'] },
     // 猫打斗与呵欠没有合适的 CC0 录音，走合成（见 audio.ts 的 playFightYowl / playYawn）

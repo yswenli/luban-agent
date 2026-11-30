@@ -27,15 +27,17 @@ web/src/pet/engine/kuro/tube3d.ts
 
 其余上游文件（`keyboard3d.ts` / `keyboardLayout.ts` / `trackpad.ts` / `macbook*` / `catNameTag*` / `tailKeyTypes.ts` / `gamepadTypes.ts` / `petInteraction.ts` / `handoverStage.ts` / `siameseHandover.ts` / `handoverLite/**` / `treatTypes.ts` / `catEngine.ts`）已整体移除，只把其中仍被主引擎引用的纯数学、几何与类型摘到上表的四个新文件里。
 
-猫叫录音 `Assets/pet-audio/cat/happy-purr.mp3`（源文件原名 `purr.mp3`）与 `Assets/pet-audio/cat/angry-yowl.mp3`（源文件原名 `tail_poke_yowl.mp3`）经用户确认为 KuroCat 项目自有素材，随本项目一同使用。
+猫叫录音 `Assets/pet-audio/cat/happy-purr.mp3`（源文件原名 `purr.mp3`，呼噜通道的录音底本）与 `Assets/pet-audio/cat/angry-yowl.mp3`（源文件原名 `tail_poke_yowl.mp3`）经用户确认为 KuroCat 项目自有素材，随本项目一同使用。
 
 ### 猫狗叫声（CC0 公共领域）
 
 其余叫声取自 OpenGameArt 的 CC0 素材，已转码为 24 kHz / 单声道 / 48 kbps MP3 并做响度归一（峰值约 -3.5 dBFS），**内容未做实质改动**：
 
+`cat/scared-mew.mp3` 原先比同类一次性叫声响约 8 dB，已按同档响度重做归一，峰值约 -11.8 dBFS。各文件对应关系如下：
+
 | 来源作品 | 作者 | 许可 | 本项目文件 |
 |---------|------|------|-----------|
-| [Cat purr meow](https://opengameart.org/content/cat-purr-meow) | Kerzoven | CC0 | `cat/happy-mew.mp3`、`cat/happy-chirp.mp3`、`cat/sleep-purr.mp3` |
+| [Cat purr meow](https://opengameart.org/content/cat-purr-meow) | Kerzoven | CC0 | `cat/happy-mew.mp3`、`cat/sleep-purr.mp3` |
 | [Kitten mew](https://opengameart.org/content/kitten-mew) | AntumDeluge | CC0 | `cat/scared-mew.mp3` |
 | [Dog sounds](https://opengameart.org/content/dog-sounds) | pauliuw | CC0 | `dog/happy-bark1.mp3`～`dog/happy-bark3.mp3`、`dog/scared-whine.mp3` |
 | [Dog snarl grunt grumble](https://opengameart.org/content/dog-snarl-grunt-grumble) | qubodup | CC0 | `dog/angry-growl.mp3`、`dog/angry-grumble.mp3`、`dog/fight-snarl.mp3` |
