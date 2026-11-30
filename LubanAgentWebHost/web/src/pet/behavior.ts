@@ -113,9 +113,19 @@ export class PetBehavior {
 
   /** 设置页改动后下发，无需重建状态机。 */
   updateOptions(next: Partial<BehaviorOptions>): void {
-    this.options = { ...this.options, ...next };
-    // 关掉自动轮播时同时清掉待轮播时刻，重新打开后立即从当前档位开始
-    if (next.autoBehavior === false) this.nextIdleActAt = 0;
+    const prev = this.options;
+    this.options = { ...prev, ...next };
+    const turnedOff = prev.autoBehavior && next.autoBehavior === false;
+    const turnedOn = !prev.autoBehavior && next.autoBehavior === true;
+    const rateChanged = next.behaviorRate !== undefined && next.behaviorRate !== prev.behaviorRate;
+    if (turnedOff) {
+      // 关闭自动轮播：立刻回坐姿。否则正在走/跑时 tick 会提前返回，动作永远停不下来
+      this.nextIdleActAt = 0;
+      if (this.curAction !== 'sit') this.playAction('sit', 0);
+      return;
+    }
+    // 重新打开或换频率：清掉旧等待时刻，让新档位立即生效
+    if (turnedOn || rateChanged) this.nextIdleActAt = 0;
   }
 
   /** 用户交互：最高优先级，立即唤醒并清零活动计时。 */

@@ -288,6 +288,26 @@ a {
   font-size: 12px;
 }
 
+/* 分段选择：一组互斥按钮，选中项用强调色底 + 描边区分 */
+.segmented {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.segmented .btn {
+  justify-content: center;
+  min-width: 56px;
+}
+
+.segmented .btn.active,
+.segmented .btn.active:hover {
+  border-color: var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-weight: 600;
+}
+
 .spacer {
   flex: 1;
 }

@@ -1,4 +1,4 @@
-import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, onCleanup, onMount, Show, untrack } from 'solid-js';
 
 import { t } from '../i18n';
 import { PetBehavior } from './behavior';
@@ -63,6 +63,10 @@ export function DeskPet(props: DeskPetProps) {
   let peekEdge: PetEdge | null = null;
   /** 窗口是否在前台；失焦时与切标签页一样暂停渲染。 */
   let windowFocused = true;
+  /** 已下发的皮肤键（物种|品种）；只在真正变化时重建皮肤，避免拖滑块时反复重算几何。 */
+  let appliedSkinKey = '';
+  /** 已下发的缩放；缩放变化后需要把容器重新收进视口。 */
+  let appliedScale = props.settings.scale;
 
   /** 首次落位：未落位过就按右下角默认偏移摆放，之后沿用持久化坐标。 */
   function initialPos(settings: DeskPetSettings): { x: number; y: number } {
@@ -330,6 +334,7 @@ export function DeskPet(props: DeskPetProps) {
     engine.setShadow(props.settings.showShadow);
     engine.setEyeTrack(props.settings.eyeTrack);
     engine.applySpecies(props.settings.species, props.settings.catBreed);
+    appliedSkinKey = `${props.settings.species}|${props.settings.catBreed}`;
 
     // 永久挂边：刷新后仍保持躲藏态（关掉边缘停靠时不再恢复）
     if (props.settings.edge !== 'none' && props.settings.edgeDock) {
@@ -438,7 +443,12 @@ export function DeskPet(props: DeskPetProps) {
     engine?.setFpsCap(settings.fpsCap);
     engine?.setShadow(settings.showShadow);
     engine?.setEyeTrack(settings.eyeTrack);
-    engine?.applySpecies(settings.species, settings.catBreed);
+    // 皮肤重建会重算轮廓与毛色材质，只在物种/品种真正变化时做
+    const skinKey = `${settings.species}|${settings.catBreed}`;
+    if (skinKey !== appliedSkinKey) {
+      appliedSkinKey = skinKey;
+      engine?.applySpecies(settings.species, settings.catBreed);
+    }
     behavior?.updateOptions({
       autoBehavior: settings.autoBehavior,
       behaviorRate: settings.behaviorRate,
@@ -456,8 +466,16 @@ export function DeskPet(props: DeskPetProps) {
       engine?.setPeekEdge('none');
       persist({ edge: 'none' });
     }
-    // 尺寸变化后必须 resize，否则画布仍是旧尺寸
-    requestAnimationFrame(() => engine?.resize());
+    // 缩放变化后容器尺寸变了，原定位可能越界；收进视口并落盘，画布也跟上新尺寸
+    if (settings.scale !== appliedScale) {
+      appliedScale = settings.scale;
+      const clamped = untrack(() => clampPos(pos().x, pos().y));
+      if (clamped.x !== pos().x || clamped.y !== pos().y) {
+        setPos(clamped);
+        persist({ x: clamped.x, y: clamped.y });
+      }
+      requestAnimationFrame(() => engine?.resize());
+    }
   });
 
   function onPointerDown(event: PointerEvent): void {

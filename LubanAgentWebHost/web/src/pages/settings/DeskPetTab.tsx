@@ -1,4 +1,4 @@
-import { Show, createSignal } from 'solid-js';
+import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 
 import { t, type MessageKey } from '../../i18n';
 import {
@@ -51,6 +51,17 @@ export function DeskPetTab() {
     window.dispatchEvent(new CustomEvent<DeskPetSettings>('deskpetchange', { detail: merged }));
   }
 
+  // 桌宠自身落盘的改动（拖动坐标、贴边方向）也要同步回来，
+  // 否则这里下一次合并设置会带着旧坐标写回去
+  onMount(() => {
+    const onChange = (event: Event) => {
+      const detail = (event as CustomEvent<DeskPetSettings>).detail;
+      if (detail) setSettings(detail);
+    };
+    window.addEventListener('deskpetchange', onChange);
+    onCleanup(() => window.removeEventListener('deskpetchange', onChange));
+  });
+
   return (
     <div class="settings-form">
       <div class="settings-form-head">
@@ -75,6 +86,7 @@ export function DeskPetTab() {
                 type="button"
                 class="btn ghost sm"
                 classList={{ active: settings().species === species }}
+                aria-pressed={settings().species === species}
                 onClick={() => update({ species })}
               >
                 {t(species === 'cat' ? 'settings.deskPet.cat' : 'settings.deskPet.dog')}
@@ -92,6 +104,7 @@ export function DeskPetTab() {
                   type="button"
                   class="btn ghost sm"
                   classList={{ active: settings().catBreed === breed.id }}
+                  aria-pressed={settings().catBreed === breed.id}
                   onClick={() => update({ catBreed: breed.id })}
                 >
                   {t(breed.key)}
@@ -157,6 +170,7 @@ export function DeskPetTab() {
                 type="button"
                 class="btn ghost sm"
                 classList={{ active: settings().behaviorRate === rate.id }}
+                aria-pressed={settings().behaviorRate === rate.id}
                 onClick={() => update({ behaviorRate: rate.id })}
               >
                 {t(rate.key)}
@@ -236,6 +250,7 @@ export function DeskPetTab() {
                 type="button"
                 class="btn ghost sm"
                 classList={{ active: settings().fpsCap === fps.id }}
+                aria-pressed={settings().fpsCap === fps.id}
                 onClick={() => update({ fpsCap: fps.id })}
               >
                 {t(fps.key)}

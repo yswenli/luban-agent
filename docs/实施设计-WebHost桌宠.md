@@ -411,7 +411,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 |---|---|---|---|
 | 猫品种选择 | `catBreed` | `tabby` | `engineAdapter.applySpecies(species, breed)` 取 `CAT_BREEDS[breed]` 作基底 |
 | 音量滑块 | `volume` | `1` | `catAudio.setMasterVolume` |
-| 自动行为总开关 | `autoBehavior` | `true` | `PetBehavior.updateOptions`；关闭后 `tick()` 不推进轮播 |
+| 自动行为总开关 | `autoBehavior` | `true` | `PetBehavior.updateOptions`；关闭后强制回坐姿，`tick()` 不推进轮播 |
 | 轮播频率 | `behaviorRate` | `normal` | `RATE_GAP_MS`（低 20~40 s / 中 8~20 s / 高 3~8 s） |
 | Agent 情绪联动 | `syncAgentMood` | `true` | `PetBehavior.onAgent` 首行短路；`angry` 交给 `engine.mood()` 的 `triggerCrossDemo`，行为层不再叠 scratch |
 | 鼠标点击交互 | `pointerInteract` | `true` | `handleTap` 直接返回 |
@@ -424,14 +424,20 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 
 **行为层调整**：`IDLE_POOL` 的 `daze` 档去掉进食类；`bored` 档补 `drink`/`hunt`/`knead`；`wander` 档 `travel` 降权（`walk`/`run` 各两项）；`ACTION_DURATION_MS` 给出各短暂动作时长，播完回坐；睡觉期间不轮播（`sleeping` 短路）。
 
+**设置页选中态与复核修正（同日追加）**
+
+- 选中态样式：`styles.css` 新增 `.segmented` 布局与 `.segmented .btn.active`（强调色底 + 描边 + 加粗）。此前模板只写了 `classList={{ active }}` 而没有对应 CSS，选中项与未选中项外观完全一致；同时给四组分段按钮补 `aria-pressed`。
+- 复核修正 4 处：① 关「自动行为」时若正在走 / 跑，`tick()` 提前返回会让漫游停不下来 → `updateOptions` 立即回坐姿；② 改「轮播频率」原先要等旧等待时刻到期才生效，改为立即重排；③ 改「大小」后容器可能越出视口，设置 effect 按新尺寸收进视口并落盘；④ `applySpecies` 原本每次设置变化都重算轮廓与毛色材质（拖音量滑块会反复重建），改为仅在物种 / 品种变化时下发。
+- 设置同步：`PetMount` 在桌宠自身落盘（拖动坐标 / 贴边方向）后回广播 `deskpetchange`，`DeskPetTab` 订阅该事件，避免设置页拿旧坐标把位置覆盖回去。
+
 **验证结果（本轮实测）**
 
 | 项 | 结果 |
 |---|---|
 | `npx tsc --noEmit -p tsconfig.json` | **0 错误** |
 | `npm run i18n:check` | 通过，14 个语言包 × **1007** 条（新增 22 条 `settings.deskPet.*`） |
-| `npm run build` | exit 0；`DeskPet` chunk **734.64 kB**（gzip 194.70），`index` 1396.01 kB |
-| `dotnet build LubanAgent.slnx` | **0 个错误**（6 个既有警告；首次因运行中的宿主进程 22188 锁 `LubanAgentCore.dll` 失败，停进程后重建通过） |
+| `npm run build` | exit 0；`DeskPet` chunk **735.12 kB**（gzip 194.82），`index` 1396.71 kB |
+| `dotnet build LubanAgent.slnx` | **0 个错误**（6 个既有警告；首次因运行中的宿主进程 16488 锁插件与 `LubanAgentCore.dll` 失败，停进程后重建通过） |
 | `dotnet test LubanAgent.Tests --no-build` | **919 通过、0 失败** |
 
 **未做 / 已知偏离**：走 / 跑仍复用坐姿梨形躯干（仅靠前倾 + 四爪摆动 + 位移表达四足行走），未新建站立躯干；狗躯干是基础几何体拼装，未重做 Lathe 侧影曲线；仰躺 / 挂边的最终视觉效果只做了静态代码核对，未在浏览器内截图复核。

@@ -42,6 +42,9 @@ export function PetMount(props: { sessionId: string | null }) {
           onChange={(next) => {
             setSettings(next);
             saveSettings(next);
+            // 回广播一次：桌宠自身落盘（拖动/贴边）时，设置页要同步到最新值，
+            // 否则它下一次合并设置会用旧的坐标覆盖回去
+            window.dispatchEvent(new CustomEvent<DeskPetSettings>('deskpetchange', { detail: next }));
           }}
         />
       </Suspense>
