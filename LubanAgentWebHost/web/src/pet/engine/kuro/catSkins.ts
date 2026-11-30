@@ -1,3 +1,5 @@
+// 裁剪自 KuroCat (MIT)，见仓库根 THIRD-PARTY-NOTICES.md
+
 export interface CatSpot {
   part: 'head' | 'body' | 'leftArm' | 'rightArm';
   x: number;

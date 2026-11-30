@@ -34,6 +34,8 @@ const apiPrefixes = [
   '/file',
   // 桌宠音频：显式指定 audio/mpeg 下发，绕开 SAEA 静态 MIME 白名单
   '/PetAsset',
+  // 桌宠访友：上报 / 好友列表 / 下线
+  '/PetPresence',
 ];
 
 const proxy = Object.fromEntries(

@@ -1,7 +1,7 @@
-import type { CatSkinConfig } from './engine/kuro/catSkins';
+import type { PetSpecies } from './species';
 
-/** 物种标识；新增物种需同时提供皮肤预设与可选外观参数覆盖。 */
-export type PetSpecies = 'cat' | 'dog';
+export type { PetSpecies } from './species';
+export { SPECIES_SKIN } from './species';
 
 /** 桌宠持久化偏好。字段变化需自带默认值兜底（存量用户没有这个键）。 */
 export interface DeskPetSettings {
@@ -16,6 +16,8 @@ export interface DeskPetSettings {
   x: number;
   y: number;
   edge: PetEdge;
+  /** 是否已完成首次落位；为 false 时挂载后按右下角默认位置落位。 */
+  placed: boolean;
 }
 
 export type PetEdge = 'none' | 'left' | 'right';
@@ -36,6 +38,7 @@ export const DEFAULT_SETTINGS: DeskPetSettings = {
   x: 16,
   y: 8,
   edge: 'none',
+  placed: false,
 };
 
 function clampScale(value: unknown): number {
@@ -72,6 +75,7 @@ export function loadSettings(): DeskPetSettings {
       x: readOffset(parsed.x, DEFAULT_SETTINGS.x),
       y: readOffset(parsed.y, DEFAULT_SETTINGS.y),
       edge: readEdge(parsed.edge),
+      placed: parsed.placed === true,
     };
   } catch {
     return { ...DEFAULT_SETTINGS };
@@ -86,27 +90,3 @@ export function saveSettings(settings: DeskPetSettings): void {
     /* 忽略：本次仍然生效，只是刷新后回到上次可用值 */
   }
 }
-
-/**
- * 各物种的默认皮肤。
- *
- * 狗目前是对猫皮肤的配色/耳型调整（垂耳 folded、方脸、圆瞳），
- * 独立几何在后续阶段替换，这里先保证物种切换有可见差异。
- */
-export const SPECIES_SKIN: Record<PetSpecies, Partial<CatSkinConfig>> = {
-  cat: {},
-  dog: {
-    faceShape: 'square',
-    earShape: 'folded',
-    earTilt: 0.42,
-    pupilShape: 'round',
-    noseShape: 'wide',
-    mouthShape: 'open',
-    eyebrowStyle: 'soft',
-    bodyChubbiness: 0.18,
-    furColor: '#c98b4b',
-    bellyBibColor: '#f3e0c4',
-    earInnerColor: '#e0b58a',
-    tailFluffy: true,
-  },
-};

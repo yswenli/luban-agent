@@ -26,10 +26,12 @@ const MOOD_ACTION: Record<PetMood, (() => void) | null> = {
 export class PetEngine {
   private readonly engine: KuroCatEngine3D;
   private readonly canvas: HTMLCanvasElement;
+  /** 「逃跑」第二段（停下发抖）的收尾定时器；dispose 时清除，避免回调打到已销毁的引擎。 */
+  private fleeTimer: number | null = null;
 
   constructor(canvas: HTMLCanvasElement, species: PetSpecies) {
     this.canvas = canvas;
-    // embedded: true 跳过 HandoverStage（桌面交接动画），网页不需要
+    // embedded: true 按内嵌（网页）节奏运行：更快打盹，且不使用全局屏幕光标
     this.engine = new KuroCatEngine3D(canvas, { embedded: true });
     this.engine.setFpsCap(30);
     this.engine.setEyeGazeMode('screen');
@@ -68,6 +70,10 @@ export class PetEngine {
   }
 
   dispose(): void {
+    if (this.fleeTimer !== null) {
+      window.clearTimeout(this.fleeTimer);
+      this.fleeTimer = null;
+    }
     this.engine.dispose();
   }
 
@@ -75,9 +81,29 @@ export class PetEngine {
     return this.engine.isContextLost();
   }
 
-  /** 省电模式：帧率仍封顶 30（引擎只认 30/60），靠拉远相机降负载。 */
+  /**
+   * 省电模式：帧率仍封顶 30（引擎只认 30/60），
+   * 再加「相机拉远」与「渲染像素比上限 1.0」两项降负载（毛发为单层，无额外层可关）。
+   */
   setPowerSave(on: boolean): void {
     this.engine.setRenderScale(on ? 0.75 : 1);
+    this.engine.setDprCap(on ? 1 : 1.5);
+  }
+
+  /** 旅游：叼行李箱（0 = 收起，1 = 叼着）。视口位移由外壳负责。 */
+  setTravel(amt: number): void {
+    this.engine.setTravel(amt);
+  }
+
+  /**
+   * 访友：让同伴出现在旁边。
+   *
+   * @param present 是否有同伴在场。
+   * @param side    同伴站位（-1 左 / 1 右）。
+   * @param isDog   同伴物种，决定耳型。
+   */
+  setFriend(present: boolean, side = 1, isDog = false): void {
+    this.engine.setFriendPresence(present ? 1 : 0, side, isDog);
   }
 
   /** 切换物种：同一引擎换皮肤，避免重建 WebGL 上下文；狗额外启用吻部几何。 */
@@ -92,10 +118,11 @@ export class PetEngine {
 
   /** 播放动作；未知动作退回静止待机。 */
   play(action: string): void {
-    // 除走/跑/躺以外的动作都先复位这两个持续通道，避免姿态叠加
-    if (action !== 'walk' && action !== 'run' && action !== 'lie') {
+    // 除走/跑/躺/旅游以外的动作都先复位这些持续通道，避免姿态叠加
+    if (action !== 'walk' && action !== 'run' && action !== 'lie' && action !== 'travel') {
       this.engine.setGait(0);
       this.engine.setProne(0);
+      this.engine.setTravel(0);
     }
     switch (action) {
       case 'groom':
@@ -108,8 +135,28 @@ export class PetEngine {
         this.engine.triggerSleepDemo();
         return;
       case 'scratch':
-        // 引擎无「抓痒」专名动作，用踩奶近似（前爪交替抓挠），二期再补专属动作
+        this.engine.triggerScratchDemo();
+        return;
+      case 'eat':
+        this.engine.triggerEatFishDemo();
+        return;
+      case 'drink':
+        this.engine.triggerDrinkDemo();
+        return;
+      case 'hunt':
+        this.engine.triggerHuntDemo();
+        return;
+      case 'stretch':
+        this.engine.triggerStretchDemo();
+        return;
+      case 'knead':
         this.engine.triggerKneadDemo();
+        return;
+      case 'travel':
+        // 旅游：叼着行李箱走。引擎只做道具与步态，视口位移由外壳负责
+        this.engine.setTravel(1);
+        this.engine.setProne(0);
+        this.engine.setGait(1, 1.6);
         return;
       case 'sit':
         this.engine.triggerWakeDemo();
@@ -183,9 +230,24 @@ export class PetEngine {
     this.engine.triggerScruffDemo(2.2);
   }
 
-  /** 逃跑表现：原地快跑几步后停下发抖。引擎无跑步循环，用左右甩动近似。 */
+  /**
+   * 逃跑表现：原地快跑约 1.2 秒，随后停下发抖。
+   *
+   * 先用 `setGait` 驱动四爪步态（不叠加外壳位移），到点归零后接 `triggerDizzyDemo`。
+   * 两段都走引擎公开通道，不新增引擎接口。
+   */
   flee(): void {
-    this.engine.triggerDizzyDemo(2.0);
+    if (this.fleeTimer !== null) {
+      window.clearTimeout(this.fleeTimer);
+      this.fleeTimer = null;
+    }
+    this.engine.setProne(0);
+    this.engine.setGait(1, 3.4);
+    this.fleeTimer = window.setTimeout(() => {
+      this.fleeTimer = null;
+      this.engine.setGait(0);
+      this.engine.triggerDizzyDemo(0.8);
+    }, 1200);
   }
 
   setDragging(dragging: boolean): void {

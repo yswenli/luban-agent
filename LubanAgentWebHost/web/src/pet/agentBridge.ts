@@ -19,7 +19,9 @@ export type PetAction =
   | 'hunt'
   | 'eat'
   | 'drink'
-  | 'travel';
+  | 'travel'
+  | 'stretch'
+  | 'knead';
 
 export interface AgentSnapshot {
   streaming: boolean;

@@ -1,3 +1,4 @@
+// 裁剪自 KuroCat (MIT)，见仓库根 THIRD-PARTY-NOTICES.md
 import * as THREE from 'three';
 import {
   resolveCatContour,

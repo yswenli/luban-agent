@@ -13,9 +13,12 @@ const IDLE_THRESHOLDS = {
 
 /** 各档位可轮播的动作；只含首版已实现动作，二期动作落地后补入。 */
 const IDLE_POOL: Record<Exclude<IdleTier, 'active'>, PetAction[]> = {
-  daze: ['sit', 'lie'],
-  bored: ['yawn', 'sleep', 'lie'],
-  wander: ['walk', 'run'],
+  // 3 分钟档：发呆 + 吃东西 / 喝水（用户定：3 分钟无互动即开始进食类动作）
+  daze: ['sit', 'lie', 'scratch', 'eat', 'drink', 'stretch'],
+  // 5 分钟档：无聊 → 打呵欠 / 睡觉为主；伸懒腰与踩奶归入原地放松类
+  bored: ['yawn', 'sleep', 'lie', 'groom', 'scratch', 'drink', 'hunt', 'stretch', 'knead'],
+  // 10 分钟档：原地徘徊（二期补旅游后并入）
+  wander: ['walk', 'run', 'travel'],
 };
 
 export interface BehaviorHooks {
@@ -86,6 +89,18 @@ export class PetBehavior {
     this.sleeping = false;
     if (mood) this.applyMood(mood);
     this.playAction(action, durationMs);
+  }
+
+  /**
+   * 只刷新活动计时与情绪，不切换动作。
+   *
+   * 头部点击的效果由引擎的 `trigger*Demo` 直接驱动（走行为层的 `play` 会先复位
+   * 步态通道、把刚触发的效果冲掉），这里只负责把「刚有过交互」同步给时间轴。
+   */
+  recordActivity(mood?: PetMood): void {
+    this.lastActivityAt = Date.now();
+    this.sleeping = false;
+    if (mood) this.applyMood(mood);
   }
 
   /** Agent 事件到达。 */
