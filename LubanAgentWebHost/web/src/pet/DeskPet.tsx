@@ -13,8 +13,6 @@ const DOUBLE_TAP_MS = 300;
 const TAP_SLOP_PX = 6;
 /** 距视口边缘多少像素内松手算贴边停靠。 */
 const EDGE_SNAP_PX = 40;
-/** 贴边后鼠标离开多久恢复。 */
-const PEEK_RESTORE_MS = 1500;
 /** 画布基准尺寸；`scale` 在此基础上缩放。 */
 const BASE_W = 260;
 const BASE_H = 300;
@@ -61,8 +59,7 @@ export function DeskPet(props: DeskPetProps) {
   let engine: PetEngine | null = null;
   let behavior: PetBehavior | null = null;
   let tickTimer: number | null = null;
-  let peekTimer: number | null = null;
-  /** 当前贴边方向；非 null 时等待指针离开边缘后恢复。 */
+  /** 当前贴边方向；非 null 时为永久挂边，只有拖离边缘才恢复。 */
   let peekEdge: PetEdge | null = null;
   /** 窗口是否在前台；失焦时与切标签页一样暂停渲染。 */
   let windowFocused = true;
@@ -139,6 +136,8 @@ export function DeskPet(props: DeskPetProps) {
       stopRoam();
       return;
     }
+    // 永久挂边期间不漫游，避免把躲藏中的宠物平移出画面
+    if (peekEdge !== null) return;
     roamSpeed = speed;
     if (roamRaf !== null) return;
     roamMoved = false;
@@ -186,6 +185,7 @@ export function DeskPet(props: DeskPetProps) {
    */
   function startTravel(): void {
     if (travelRaf !== null) return;
+    if (peekEdge !== null) return;
     const { w, h } = size();
     const maxX = Math.max(0, window.innerWidth - w);
     const maxY = Math.max(0, window.innerHeight - h);
@@ -242,6 +242,10 @@ export function DeskPet(props: DeskPetProps) {
    */
   function applyFriends(friends: PetFriends): void {
     if (!engine) return;
+    if (!props.settings.showFriends) {
+      engine.setFriend(false);
+      return;
+    }
     const friend = friends.friends[0];
     if (!friend) {
       engine.setFriend(false);
@@ -253,42 +257,14 @@ export function DeskPet(props: DeskPetProps) {
     engine.setFriend(true, side, friend.species === 'dog');
   }
 
-  onMount(() => {
-    if (!canvasRef) return;
-    engine = new PetEngine(canvasRef, props.settings.species);
-    behavior = new PetBehavior({
-      play: (action) => {
-        // 省电模式：位移类动作改为原地待机，避免长时间 GPU 占用
-        if (props.settings.powerSave && (action === 'walk' || action === 'run' || action === 'travel')) {
-          stopRoam();
-          stopTravel();
-          engine?.play('sit');
-          return;
-        }
-        engine?.play(action);
-        // 走/跑时由外壳平移容器；旅游沿底边往返；其余动作立即停下
-        if (action === 'walk') {
-          stopTravel();
-          setRoam(WALK_SPEED * props.settings.scale);
-        } else if (action === 'run') {
-          stopTravel();
-          setRoam(RUN_SPEED * props.settings.scale);
-        } else if (action === 'travel') {
-          stopRoam();
-          engine?.setTravel(1);
-          startTravel();
-        } else stopRoam();
-      },
-      mood: (mood) => {
-        engine?.mood(mood);
-        stopRoam();
-      },
-    });
-
-    catAudio.setEnabled(props.settings.sound);
-    engine.setPowerSave(props.settings.powerSave);
-
-    // 访友：每 8 秒上报位置并拉取同伴；离线或未登录时静默跳过
+  /**
+   * 访友轮询的启停。
+   *
+   * `PetFriendship.stop()` 是终态（内部 dispose 并清空订阅），因此重新打开开关
+   * 必须新建实例，不能复用旧对象。
+   */
+  function startFriendship(): void {
+    if (friendship) return;
     friendship = new PetFriendship(() => ({
       species: props.settings.species,
       scale: props.settings.scale,
@@ -299,6 +275,70 @@ export function DeskPet(props: DeskPetProps) {
     }));
     friendship.subscribe((friends: PetFriends) => applyFriends(friends));
     friendship.start();
+  }
+
+  function stopFriendship(): void {
+    friendship?.stop();
+    friendship = null;
+    engine?.setFriend(false);
+  }
+
+  onMount(() => {
+    if (!canvasRef) return;
+    engine = new PetEngine(canvasRef, props.settings.species);
+    behavior = new PetBehavior(
+      {
+        play: (action) => {
+          // 省电模式：位移类动作改为原地待机，避免长时间 GPU 占用
+          if (props.settings.powerSave && (action === 'walk' || action === 'run' || action === 'travel')) {
+            stopRoam();
+            stopTravel();
+            engine?.play('sit');
+            return;
+          }
+          engine?.play(action);
+          // 走/跑时由外壳平移容器；旅游沿底边往返；其余动作立即停下
+          if (action === 'walk') {
+            stopTravel();
+            setRoam(WALK_SPEED * props.settings.scale);
+          } else if (action === 'run') {
+            stopTravel();
+            setRoam(RUN_SPEED * props.settings.scale);
+          } else if (action === 'travel') {
+            stopRoam();
+            engine?.setTravel(1);
+            startTravel();
+          } else stopRoam();
+        },
+        mood: (mood) => {
+          engine?.mood(mood);
+          stopRoam();
+        },
+      },
+      Math.random,
+      {
+        autoBehavior: props.settings.autoBehavior,
+        behaviorRate: props.settings.behaviorRate,
+        syncAgentMood: props.settings.syncAgentMood,
+      },
+    );
+
+    catAudio.setEnabled(props.settings.sound);
+    catAudio.setMasterVolume(props.settings.volume);
+    engine.setPowerSave(props.settings.powerSave);
+    engine.setFpsCap(props.settings.fpsCap);
+    engine.setShadow(props.settings.showShadow);
+    engine.setEyeTrack(props.settings.eyeTrack);
+    engine.applySpecies(props.settings.species, props.settings.catBreed);
+
+    // 永久挂边：刷新后仍保持躲藏态（关掉边缘停靠时不再恢复）
+    if (props.settings.edge !== 'none' && props.settings.edgeDock) {
+      peekEdge = props.settings.edge;
+      engine.setPeekEdge(peekEdge);
+    }
+
+    // 访友：每 8 秒上报位置并拉取同伴；离线或未登录时静默跳过
+    if (props.settings.showFriends) startFriendship();
 
     // 首帧后再 start：等布局完成，resize 读到正确容器尺寸
     requestAnimationFrame(() => {
@@ -312,7 +352,7 @@ export function DeskPet(props: DeskPetProps) {
 
     // 每秒推进一次时间轴；页面隐藏或窗口失焦时停掉（与引擎暂停一致）
     tickTimer = window.setInterval(() => {
-      if (document.hidden || !windowFocused) return;
+      if (document.hidden || !windowFocused || dragging()) return;
       behavior?.tick();
     }, 1000);
 
@@ -354,7 +394,6 @@ export function DeskPet(props: DeskPetProps) {
       const relY = (event.clientY - rect.top) / Math.max(1, rect.height);
       const overCat = relX >= 0 && relX <= 1 && relY >= 0 && relY <= 1;
       engine.onWindowCursor(relX, relY, overCat);
-      updatePeekRestore(event.clientX);
     };
     window.addEventListener('pointermove', onWindowMove);
 
@@ -366,7 +405,6 @@ export function DeskPet(props: DeskPetProps) {
       canvasRef?.removeEventListener('webglcontextrestored', onContextRestored, false);
       window.removeEventListener('pointermove', onWindowMove);
       if (tickTimer !== null) window.clearInterval(tickTimer);
-      if (peekTimer !== null) window.clearTimeout(peekTimer);
       if (singleTapTimer !== null) window.clearTimeout(singleTapTimer);
       if (roamRaf !== null) cancelAnimationFrame(roamRaf);
       roamRaf = null;
@@ -395,8 +433,29 @@ export function DeskPet(props: DeskPetProps) {
     const settings = props.settings;
     if (!loaded()) return;
     catAudio.setEnabled(settings.sound);
+    catAudio.setMasterVolume(settings.volume);
     engine?.setPowerSave(settings.powerSave);
-    engine?.applySpecies(settings.species);
+    engine?.setFpsCap(settings.fpsCap);
+    engine?.setShadow(settings.showShadow);
+    engine?.setEyeTrack(settings.eyeTrack);
+    engine?.applySpecies(settings.species, settings.catBreed);
+    behavior?.updateOptions({
+      autoBehavior: settings.autoBehavior,
+      behaviorRate: settings.behaviorRate,
+      syncAgentMood: settings.syncAgentMood,
+    });
+    // 访友开关：关闭时立即收起同伴并停止上报
+    if (settings.showFriends) {
+      startFriendship();
+    } else {
+      stopFriendship();
+    }
+    // 关掉边缘停靠时，正躲藏中的宠物立即回到常态
+    if (!settings.edgeDock && peekEdge !== null) {
+      peekEdge = null;
+      engine?.setPeekEdge('none');
+      persist({ edge: 'none' });
+    }
     // 尺寸变化后必须 resize，否则画布仍是旧尺寸
     requestAnimationFrame(() => engine?.resize());
   });
@@ -417,8 +476,14 @@ export function DeskPet(props: DeskPetProps) {
     if (!hostRef || !hostRef.hasPointerCapture(event.pointerId)) return;
     const dx = event.clientX - dragStartX;
     const dy = event.clientY - dragStartY;
-    if (!moved && Math.hypot(dx, dy) > TAP_SLOP_PX) {
+    if (!moved && !props.settings.lockPosition && Math.hypot(dx, dy) > TAP_SLOP_PX) {
       moved = true;
+      // 从永久挂边拖出：先退出躲藏，否则身体大半还在屏幕外
+      if (peekEdge !== null) {
+        peekEdge = null;
+        engine?.setPeekEdge('none');
+        persist({ edge: 'none' });
+      }
       setDragging(true);
       engine?.setDragging(true);
       stopRoam();
@@ -447,8 +512,9 @@ export function DeskPet(props: DeskPetProps) {
   function finishDrag(): void {
     const current = pos();
     const { w } = size();
-    const nearLeft = current.x <= EDGE_SNAP_PX;
-    const nearRight = current.x + w >= window.innerWidth - EDGE_SNAP_PX;
+    // 关掉边缘停靠时松手就停在原地，不吸附也不进入躲藏
+    const nearLeft = props.settings.edgeDock && current.x <= EDGE_SNAP_PX;
+    const nearRight = props.settings.edgeDock && current.x + w >= window.innerWidth - EDGE_SNAP_PX;
     let edge: PetEdge = 'none';
     let snappedX = current.x;
     if (nearLeft) {
@@ -472,36 +538,6 @@ export function DeskPet(props: DeskPetProps) {
     }
   }
 
-  /** 恢复常态：退出躲藏并清掉贴边记录。 */
-  function restorePeek(): void {
-    peekTimer = null;
-    peekEdge = null;
-    engine?.setPeekEdge('none');
-    persist({ edge: 'none' });
-  }
-
-  /**
-   * 躲藏态下按指针位置决定何时恢复。
-   *
-   * 设计口径是「鼠标离开边缘 1.5 秒后恢复」而不是「松手后计时」：
-   * 只有指针离开停靠的那条边才起计时，回到边缘立刻取消；计时到期才退出躲藏。
-   */
-  function updatePeekRestore(clientX: number): void {
-    if (peekEdge === null) return;
-    const nearEdge =
-      peekEdge === 'left' ? clientX <= EDGE_SNAP_PX : clientX >= window.innerWidth - EDGE_SNAP_PX;
-    if (nearEdge) {
-      if (peekTimer !== null) {
-        window.clearTimeout(peekTimer);
-        peekTimer = null;
-      }
-      return;
-    }
-    if (peekTimer === null) {
-      peekTimer = window.setTimeout(restorePeek, PEEK_RESTORE_MS);
-    }
-  }
-
   /**
    * 单击/双击判定。
    *
@@ -509,6 +545,8 @@ export function DeskPet(props: DeskPetProps) {
    * 会出现「单击效果已出、双击再叠加一次」。这里只调纯判定的 `hitTest`。
    */
   function handleTap(clientX: number, clientY: number): void {
+    // 鼠标点击交互关闭：只响应拖拽，不做任何点击反馈
+    if (!props.settings.pointerInteract) return;
     const now = performance.now();
     const isDouble =
       now - lastTapAt <= DOUBLE_TAP_MS &&

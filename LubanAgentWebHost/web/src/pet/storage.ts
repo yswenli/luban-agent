@@ -3,15 +3,45 @@ import type { PetSpecies } from './species';
 export type { PetSpecies } from './species';
 export { SPECIES_SKIN } from './species';
 
+/** 猫的品种；默认狸花猫（用户已定）。狗不使用该字段。 */
+export type CatBreed = 'black' | 'white' | 'tabby' | 'golden' | 'calico';
+
+/** 待机轮播频率；三档对应不同动作间隔。 */
+export type BehaviorRate = 'low' | 'normal' | 'high';
+
 /** 桌宠持久化偏好。字段变化需自带默认值兜底（存量用户没有这个键）。 */
 export interface DeskPetSettings {
   /** 是否显示桌宠；默认显示（用户已定）。 */
   visible: boolean;
   species: PetSpecies;
+  /** 猫品种；默认狸花猫。 */
+  catBreed: CatBreed;
   /** 整体缩放 0.1~5，默认 1.0；只作用于画布尺寸，不写进引擎内部缩放。 */
   scale: number;
   sound: boolean;
+  /** 主音量 0~1；0 等同于静音。 */
+  volume: number;
   powerSave: boolean;
+  /** 自动待机轮播总开关；关闭后只保持坐姿与眨眼。 */
+  autoBehavior: boolean;
+  /** 待机轮播频率。 */
+  behaviorRate: BehaviorRate;
+  /** 是否跟随 Agent 事件切换情绪与动作。 */
+  syncAgentMood: boolean;
+  /** 是否响应鼠标点击 / 双击。 */
+  pointerInteract: boolean;
+  /** 眼睛是否跟随鼠标。 */
+  eyeTrack: boolean;
+  /** 是否显示其他在线宠物。 */
+  showFriends: boolean;
+  /** 锁定位置：开启后不可拖动。 */
+  lockPosition: boolean;
+  /** 拖到边缘时是否进入躲藏态。 */
+  edgeDock: boolean;
+  /** 是否显示落地阴影。 */
+  showShadow: boolean;
+  /** 渲染帧率上限。 */
+  fpsCap: 30 | 60;
   /** 相对视口右下角的偏移，单位 px；停靠时记录贴边方向。 */
   x: number;
   y: number;
@@ -32,9 +62,21 @@ const STORAGE_KEY = 'luban.web.deskPet';
 export const DEFAULT_SETTINGS: DeskPetSettings = {
   visible: true,
   species: 'cat',
+  catBreed: 'tabby',
   scale: 1,
   sound: true,
+  volume: 1,
   powerSave: false,
+  autoBehavior: true,
+  behaviorRate: 'normal',
+  syncAgentMood: true,
+  pointerInteract: true,
+  eyeTrack: true,
+  showFriends: true,
+  lockPosition: false,
+  edgeDock: true,
+  showShadow: true,
+  fpsCap: 30,
   x: 16,
   y: 8,
   edge: 'none',
@@ -54,6 +96,32 @@ function readOffset(value: unknown, fallback: number): number {
   return typeof value === 'number' && Number.isFinite(value) ? value : fallback;
 }
 
+/** 布尔字段：未存过就沿用默认值，只有显式 `true` / `false` 才覆盖。 */
+function readBool(value: unknown, fallback: boolean): boolean {
+  return typeof value === 'boolean' ? value : fallback;
+}
+
+function readVolume(value: unknown): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return DEFAULT_SETTINGS.volume;
+  // 兼容早期可能传入的 0~100 形式
+  const normalized = value > 1 ? value / 100 : value;
+  return Math.min(1, Math.max(0, normalized));
+}
+
+function readCatBreed(value: unknown): CatBreed {
+  return value === 'black' ||
+    value === 'white' ||
+    value === 'tabby' ||
+    value === 'golden' ||
+    value === 'calico'
+    ? value
+    : DEFAULT_SETTINGS.catBreed;
+}
+
+function readBehaviorRate(value: unknown): BehaviorRate {
+  return value === 'low' || value === 'high' ? value : 'normal';
+}
+
 /**
  * 读偏好：任何字段缺失或类型不符都退回默认值。
  *
@@ -68,10 +136,23 @@ export function loadSettings(): DeskPetSettings {
     return {
       visible: parsed.visible !== false,
       species: parsed.species === 'dog' ? 'dog' : 'cat',
+      catBreed: readCatBreed(parsed.catBreed),
       scale: clampScale(parsed.scale),
       // 音效默认开启：只有显式存了 false 才关闭
       sound: parsed.sound !== false,
+      volume: readVolume(parsed.volume),
       powerSave: parsed.powerSave === true,
+      // 行为与交互类开关默认开启，只有显式 false 才关闭
+      autoBehavior: readBool(parsed.autoBehavior, DEFAULT_SETTINGS.autoBehavior),
+      behaviorRate: readBehaviorRate(parsed.behaviorRate),
+      syncAgentMood: readBool(parsed.syncAgentMood, DEFAULT_SETTINGS.syncAgentMood),
+      pointerInteract: readBool(parsed.pointerInteract, DEFAULT_SETTINGS.pointerInteract),
+      eyeTrack: readBool(parsed.eyeTrack, DEFAULT_SETTINGS.eyeTrack),
+      showFriends: readBool(parsed.showFriends, DEFAULT_SETTINGS.showFriends),
+      lockPosition: readBool(parsed.lockPosition, DEFAULT_SETTINGS.lockPosition),
+      edgeDock: readBool(parsed.edgeDock, DEFAULT_SETTINGS.edgeDock),
+      showShadow: readBool(parsed.showShadow, DEFAULT_SETTINGS.showShadow),
+      fpsCap: parsed.fpsCap === 60 ? 60 : 30,
       x: readOffset(parsed.x, DEFAULT_SETTINGS.x),
       y: readOffset(parsed.y, DEFAULT_SETTINGS.y),
       edge: readEdge(parsed.edge),

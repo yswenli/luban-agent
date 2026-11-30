@@ -392,3 +392,87 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     accentSideColor: '#2563eb',
   },
 ];
+
+/** 设置页可选的猫品种 id；与 `storage.ts` 的 `CatBreed` 字符串一一对应。 */
+export type CatBreedId = 'black' | 'white' | 'tabby' | 'golden' | 'calico';
+
+/**
+ * 设置页的 5 种猫。
+ *
+ * `tabby` / `calico` 由 `furShader3d` 绘制条纹与斑块，`solid` 为纯色；
+ * 具体配色只做「一眼能分辨品种」的区分，不追求血统鉴定级还原。
+ */
+export const CAT_BREEDS: Record<CatBreedId, CatSkinConfig> = {
+  black: {
+    id: 'black',
+    name: '小黑猫',
+    emoji: '🐈‍⬛',
+    furColor: '#141314',
+    eyeColorTop: '#d4f044',
+    eyeColorBottom: '#a8c92c',
+    accentColor: '#d2f244',
+    accentSideColor: '#8cb014',
+  },
+  white: {
+    id: 'white',
+    name: '白猫',
+    emoji: '🐱',
+    furColor: '#f6f3ea',
+    furSecondaryColor: '#ffffff',
+    earInnerColor: '#f3c9cc',
+    eyeColorTop: '#4c8fd0',
+    eyeColorBottom: '#a8d8f0',
+    noseColor: '#e79aa2',
+    mouthColor: '#b9777e',
+    tailFluffy: true,
+  },
+  tabby: {
+    id: 'tabby',
+    name: '狸花猫',
+    emoji: '🐈',
+    furColor: '#9a8562',
+    pattern: 'tabby',
+    stripeColor: '#3b3228',
+    bellyBibColor: '#eee2c9',
+    maskColor: '#8a7452',
+    eyeColorTop: '#a8c94a',
+    eyeColorBottom: '#d6e88a',
+    noseColor: '#c98d86',
+    tailStripes: true,
+    tailFluffy: true,
+  },
+  golden: {
+    id: 'golden',
+    name: '金渐层',
+    emoji: '🐱',
+    furColor: '#e7c78d',
+    furSecondaryColor: '#f7e7c6',
+    pattern: 'tabby',
+    stripeColor: '#c9a35f',
+    bellyBibColor: '#f8efdc',
+    earTipColor: '#8a6a3a',
+    tailTipColor: '#7a5c30',
+    eyeColorTop: '#7ba843',
+    eyeColorBottom: '#c8e08a',
+    noseColor: '#c58f7c',
+    tailStripes: true,
+    tailFluffy: true,
+  },
+  calico: {
+    id: 'calico',
+    name: '三花猫',
+    emoji: '🐱',
+    furColor: '#f5f0e6',
+    pattern: 'calico',
+    calicoPatchColor: '#3a3533',
+    maskColor: '#c8793f',
+    bellyBibColor: '#fffaf0',
+    eyeColorTop: '#c9a13b',
+    eyeColorBottom: '#e8cf82',
+    noseColor: '#e0a0a0',
+    tailFluffy: true,
+  },
+};
+
+/** 默认品种：狸花猫（用户已定）。 */
+export const DEFAULT_CAT_BREED: CatBreedId = 'tabby';

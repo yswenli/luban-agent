@@ -1,5 +1,6 @@
 import type { AgentSnapshot, PetAction, PetMood } from './agentBridge';
 import { moodFromSnapshot } from './agentBridge';
+import type { BehaviorRate } from './storage';
 
 /** 无活动时间轴的档位；阈值见 `IDLE_THRESHOLDS`。 */
 export type IdleTier = 'active' | 'daze' | 'bored' | 'wander';
@@ -13,12 +14,31 @@ const IDLE_THRESHOLDS = {
 
 /** 各档位可轮播的动作；只含首版已实现动作，二期动作落地后补入。 */
 const IDLE_POOL: Record<Exclude<IdleTier, 'active'>, PetAction[]> = {
-  // 3 分钟档：发呆 + 吃东西 / 喝水（用户定：3 分钟无互动即开始进食类动作）
-  daze: ['sit', 'lie', 'scratch', 'eat', 'drink', 'stretch'],
+  // 3 分钟档：发呆与原地放松（进食类归入无聊档，避免刚闲下来就吃）
+  daze: ['sit', 'lie', 'scratch', 'stretch'],
   // 5 分钟档：无聊 → 打呵欠 / 睡觉为主；伸懒腰与踩奶归入原地放松类
   bored: ['yawn', 'sleep', 'lie', 'groom', 'scratch', 'drink', 'hunt', 'stretch', 'knead'],
-  // 10 分钟档：原地徘徊（二期补旅游后并入）
-  wander: ['walk', 'run', 'travel'],
+  // 10 分钟档：原地徘徊；重复 walk/run 降低 travel 权重
+  wander: ['walk', 'walk', 'run', 'run', 'travel'],
+};
+
+/** 轮播频率对应的间隔区间（毫秒）。 */
+const RATE_GAP_MS: Record<BehaviorRate, { min: number; span: number }> = {
+  low: { min: 20_000, span: 20_000 },
+  normal: { min: 8_000, span: 12_000 },
+  high: { min: 3_000, span: 5_000 },
+};
+
+/** 各动作的默认时长；0 表示持续动作，直到下一次切换。 */
+const ACTION_DURATION_MS: Partial<Record<PetAction, number>> = {
+  groom: 3_800,
+  scratch: 2_200,
+  yawn: 2_600,
+  stretch: 2_600,
+  knead: 3_000,
+  eat: 2_600,
+  drink: 2_200,
+  hunt: 3_000,
 };
 
 export interface BehaviorHooks {
@@ -26,6 +46,16 @@ export interface BehaviorHooks {
   play(action: PetAction, durationMs: number): void;
   /** 情绪切换。 */
   mood(mood: PetMood): void;
+}
+
+/** 行为层可调参数；设置页改动后由外壳实时下发。 */
+export interface BehaviorOptions {
+  /** 自动待机轮播总开关；关闭后只保持坐姿与眨眼。 */
+  autoBehavior: boolean;
+  /** 轮播频率。 */
+  behaviorRate: BehaviorRate;
+  /** 是否跟随 Agent 事件切换情绪与动作。 */
+  syncAgentMood: boolean;
 }
 
 /**
@@ -36,6 +66,7 @@ export interface BehaviorHooks {
  */
 export class PetBehavior {
   private readonly hooks: BehaviorHooks;
+  private options: BehaviorOptions;
   private lastActivityAt = Date.now();
   private currentMood: PetMood = 'idle';
   private idleTier: IdleTier = 'active';
@@ -47,9 +78,18 @@ export class PetBehavior {
   private nextIdleActAt = 0;
   private readonly reroll: () => number;
 
-  constructor(hooks: BehaviorHooks, random: () => number = Math.random) {
+  constructor(
+    hooks: BehaviorHooks,
+    random: () => number = Math.random,
+    options: Partial<BehaviorOptions> = {},
+  ) {
     this.hooks = hooks;
     this.reroll = random;
+    this.options = {
+      autoBehavior: options.autoBehavior ?? true,
+      behaviorRate: options.behaviorRate ?? 'normal',
+      syncAgentMood: options.syncAgentMood ?? true,
+    };
   }
 
   /** 开始计时；外壳在组件挂载后调用一次。 */
@@ -69,6 +109,13 @@ export class PetBehavior {
 
   get tier(): IdleTier {
     return this.idleTier;
+  }
+
+  /** 设置页改动后下发，无需重建状态机。 */
+  updateOptions(next: Partial<BehaviorOptions>): void {
+    this.options = { ...this.options, ...next };
+    // 关掉自动轮播时同时清掉待轮播时刻，重新打开后立即从当前档位开始
+    if (next.autoBehavior === false) this.nextIdleActAt = 0;
   }
 
   /** 用户交互：最高优先级，立即唤醒并清零活动计时。 */
@@ -105,6 +152,7 @@ export class PetBehavior {
 
   /** Agent 事件到达。 */
   onAgent(snapshot: AgentSnapshot): void {
+    if (!this.options.syncAgentMood) return;
     const eventMood = moodFromSnapshot(snapshot);
     if (!eventMood) return;
 
@@ -118,9 +166,9 @@ export class PetBehavior {
     this.applyMood(eventMood);
     if (this.sleeping) return;
 
-    if (eventMood === 'focus' || eventMood === 'angry') {
-      this.playAction(eventMood === 'angry' ? 'scratch' : 'sit', 0);
-    }
+    // 生气由引擎抱臂叫唤演示直接驱动；行为层再叠 scratch 会把刚触发的姿态冲掉
+    if (eventMood === 'angry') return;
+    if (eventMood === 'focus') this.playAction('sit', 0);
   }
 
   /**
@@ -138,21 +186,10 @@ export class PetBehavior {
           ? 'daze'
           : 'active';
 
-    if (tier !== this.idleTier) {
+    const changed = tier !== this.idleTier;
+    if (changed) {
       this.idleTier = tier;
-      if (tier === 'daze') {
-        // 3 分钟：发呆；情绪交给轮播后的 applyMood
-        if (!this.sleeping) this.applyMood('idle');
-        this.nextIdleActAt = 0;
-      } else if (tier === 'bored') {
-        this.applyMood('bored');
-        this.nextIdleActAt = 0;
-      } else if (tier === 'wander') {
-        this.applyMood('bored');
-        this.nextIdleActAt = 0;
-      } else {
-        this.applyMood('idle');
-      }
+      if (tier !== 'active') this.nextIdleActAt = 0;
     }
 
     // 短暂动作播完回坐
@@ -161,15 +198,31 @@ export class PetBehavior {
       this.playAction(this.sleeping ? 'sleep' : 'sit', 0);
     }
 
-    if (tier === 'active') return;
+    // 自动轮播关闭：只保持当前动作与眨眼，不再推进情绪/动作
+    if (!this.options.autoBehavior) return;
 
-    // 自动轮播：每 8~20 秒换一个原地动作
+    if (changed) {
+      if (tier === 'daze') {
+        // 3 分钟：发呆；情绪交给轮播后的 applyMood
+        if (!this.sleeping) this.applyMood('idle');
+      } else if (tier === 'bored' || tier === 'wander') {
+        this.applyMood('bored');
+      } else {
+        this.applyMood('idle');
+      }
+    }
+
+    if (tier === 'active') return;
+    // 睡觉期间不轮播，等用户交互唤醒
+    if (this.sleeping) return;
+
+    // 自动轮播：按频率档位换一个原地动作
     if (now < this.nextIdleActAt) return;
     const pool = IDLE_POOL[tier];
     const pick = pool[Math.floor(this.reroll() * pool.length) % pool.length];
-    const gapMs = 8_000 + this.reroll() * 12_000;
-    this.nextIdleActAt = now + gapMs;
-    this.playAction(pick, 0);
+    const gap = RATE_GAP_MS[this.options.behaviorRate];
+    this.nextIdleActAt = now + gap.min + this.reroll() * gap.span;
+    this.playAction(pick, ACTION_DURATION_MS[pick] ?? 0);
   }
 
   /** 唤醒（用户交互已覆盖，保留显式入口给外壳的「摸醒」场景）。 */

@@ -1,15 +1,39 @@
-import { createSignal } from 'solid-js';
+import { Show, createSignal } from 'solid-js';
 
-import { t } from '../../i18n';
+import { t, type MessageKey } from '../../i18n';
 import {
   loadSettings,
   saveSettings,
   SCALE_MAX,
   SCALE_MIN,
   SCALE_STEP,
+  type BehaviorRate,
+  type CatBreed,
   type DeskPetSettings,
   type PetSpecies,
 } from '../../pet/storage';
+
+/** 猫品种选项；文案键与 `CAT_BREEDS` 一一对应。 */
+const BREEDS: Array<{ id: CatBreed; key: MessageKey }> = [
+  { id: 'black', key: 'settings.deskPet.breed.black' },
+  { id: 'white', key: 'settings.deskPet.breed.white' },
+  { id: 'tabby', key: 'settings.deskPet.breed.tabby' },
+  { id: 'golden', key: 'settings.deskPet.breed.golden' },
+  { id: 'calico', key: 'settings.deskPet.breed.calico' },
+];
+
+/** 轮播频率三档。 */
+const RATES: Array<{ id: BehaviorRate; key: MessageKey }> = [
+  { id: 'low', key: 'settings.deskPet.rate.low' },
+  { id: 'normal', key: 'settings.deskPet.rate.normal' },
+  { id: 'high', key: 'settings.deskPet.rate.high' },
+];
+
+/** 帧率上限两档。 */
+const FPS: Array<{ id: 30 | 60; key: MessageKey }> = [
+  { id: 30, key: 'settings.deskPet.fps30' },
+  { id: 60, key: 'settings.deskPet.fps60' },
+];
 
 /**
  * 桌宠设置页。
@@ -59,6 +83,24 @@ export function DeskPetTab() {
           </div>
         </div>
 
+        <Show when={settings().species === 'cat'}>
+          <div class="field">
+            <span class="field-label">{t('settings.deskPet.breed')}</span>
+            <div class="segmented">
+              {BREEDS.map((breed) => (
+                <button
+                  type="button"
+                  class="btn ghost sm"
+                  classList={{ active: settings().catBreed === breed.id }}
+                  onClick={() => update({ catBreed: breed.id })}
+                >
+                  {t(breed.key)}
+                </button>
+              ))}
+            </div>
+          </div>
+        </Show>
+
         <div class="field">
           <span class="field-label">{t('settings.deskPet.size')}</span>
           <div class="slider-row">
@@ -82,6 +124,125 @@ export function DeskPetTab() {
           />
           <span>{t('settings.deskPet.sound')}</span>
         </label>
+
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.volume')}</span>
+          <div class="slider-row">
+            <input
+              type="range"
+              min={0}
+              max={1}
+              step={0.05}
+              value={settings().volume}
+              onInput={(event) => update({ volume: Number(event.currentTarget.value) })}
+            />
+            <span class="slider-value">{Math.round(settings().volume * 100)}%</span>
+          </div>
+        </div>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().autoBehavior}
+            onChange={(event) => update({ autoBehavior: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.autoBehavior')}</span>
+        </label>
+
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.behaviorRate')}</span>
+          <div class="segmented">
+            {RATES.map((rate) => (
+              <button
+                type="button"
+                class="btn ghost sm"
+                classList={{ active: settings().behaviorRate === rate.id }}
+                onClick={() => update({ behaviorRate: rate.id })}
+              >
+                {t(rate.key)}
+              </button>
+            ))}
+          </div>
+        </div>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().syncAgentMood}
+            onChange={(event) => update({ syncAgentMood: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.syncAgentMood')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().pointerInteract}
+            onChange={(event) => update({ pointerInteract: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.pointerInteract')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().eyeTrack}
+            onChange={(event) => update({ eyeTrack: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.eyeTrack')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().showFriends}
+            onChange={(event) => update({ showFriends: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.showFriends')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().lockPosition}
+            onChange={(event) => update({ lockPosition: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.lockPosition')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().edgeDock}
+            onChange={(event) => update({ edgeDock: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.edgeDock')}</span>
+        </label>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().showShadow}
+            onChange={(event) => update({ showShadow: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.showShadow')}</span>
+        </label>
+
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.fps')}</span>
+          <div class="segmented">
+            {FPS.map((fps) => (
+              <button
+                type="button"
+                class="btn ghost sm"
+                classList={{ active: settings().fpsCap === fps.id }}
+                onClick={() => update({ fpsCap: fps.id })}
+              >
+                {t(fps.key)}
+              </button>
+            ))}
+          </div>
+        </div>
 
         <label class="check-row">
           <input

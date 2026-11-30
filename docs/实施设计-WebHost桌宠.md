@@ -324,27 +324,31 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 
 ### 10.3 行号漂移说明（重要）
 
-`catEngine3d.ts` 前后经历两轮插入（一期约 50 行 + 二期约 470 行）与一轮裁剪（删除桌面键盘 / 名牌 / 手柄 / 交接 / 喂猫条，约 1900 行），因此**本文档 §9.1~§9.9 中按上游 KuroCat 原文件标定的行号已整体失效**。当前文件 **5410 行**（上游 6745 行，裁剪后比上游少 1335 行）。
+`catEngine3d.ts` 前后经历两轮插入（一期约 50 行 + 二期约 470 行）、一轮裁剪（删除桌面键盘 / 名牌 / 手柄 / 交接 / 喂猫条，约 1900 行）与一轮物种/设置扩展（§10.5，约 140 行），因此**本文档 §9.1~§9.9 中按上游 KuroCat 原文件标定的行号已整体失效**。当前文件 **5548 行**（上游 6745 行）。
 
 关键位置实测对照（以当前工作区源文件为准）：
 
 | 位置 | 上游原行号 | 当前实际行号 |
 |---|---|---|
-| `triggerKneadDemo` | 3737 | **2884** |
-| `triggerScratchDemo`（新增） | — | **2888** |
-| `triggerEatFishDemo`（新增） | — | **2892** |
-| `triggerHuntDemo`（新增） | — | **2902** |
-| `setTravel`（新增） | — | **2923** |
-| `setFriendPresence`（新增） | — | **2935** |
-| `setGait` | — | **3143** |
-| `setProne` | — | **3149** |
-| `setMuzzle` | — | **3158** |
-| `setPeekEdge` | 3721 | **3184** |
-| `getStateSummary` | 4519 | **3847** |
-| `update()` 内 `bend.x` 起四分量 | 5720~5724 | **4493 起** |
-| `update()` 内 `catRoot.position.set(...)` | 5706 | **4532**（peek 分支）/ **4540**（常驻分支） |
-| `update()` 内 `catRoot.rotation.x` | — | **4545** |
-| `update()` 内 `hindPaws` 循环 | 5759~5769 | **4553~4564** |
+| `triggerKneadDemo` | 3737 | **2905** |
+| `triggerScratchDemo`（新增） | — | **2909** |
+| `triggerEatFishDemo`（新增） | — | **2913** |
+| `triggerHuntDemo`（新增） | — | **2923** |
+| `setTravel`（新增） | — | **2944** |
+| `setFriendPresence`（新增） | — | **2956** |
+| `setGait` | — | **3164** |
+| `setProne` | — | **3170** |
+| `setMuzzle` | — | **3179** |
+| `setSpecies`（新增，§10.5） | — | **3212** |
+| `setEyesFollowCursor`（新增，§10.5） | — | **3234** |
+| `setShadowEnabled`（新增，§10.5） | — | **3244** |
+| `ensureDogBody`（新增，§10.5） | — | **3257** |
+| `setPeekEdge` | 3721 | **3319** |
+| `getStateSummary` | 4519 | **3982** |
+| `update()` 内 `bend.x` 起四分量 | 5720~5724 | **4628 起** |
+| `update()` 内 `catRoot.position.set(...)` | 5706 | **4667**（peek 分支）/ **4675**（常驻分支） |
+| `update()` 内 `catRoot.rotation.x` | — | **4682** |
+| `update()` 内 `hindPaws` 循环 | 5759~5769 | **4691 ~ 4702** |
 
 引本文档的前述行号时，请直接用当前源文件复核，不要按上游数值换算差额——多轮插入与裁剪叠加后偏移量不再统一。这是「文档行号可核」的已知代价，不是笔误。
 
@@ -387,10 +391,55 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 | `dotnet build LubanAgent.slnx` | **0 个错误**（6 个既有警告） |
 | `dotnet test LubanAgent.Tests --no-build` | **919 通过、0 失败** |
 
+### 10.5 五项裁定与 12 项设置开关（2026-11-30，本轮）
+
+上一轮遗留的 4 项需求 + 设置页缺项，用户已就 5 组方案逐项裁定，本轮按裁定落地。
+
+**用户裁定**
+
+| 项 | 裁定 | 实现落点 |
+|---|---|---|
+| 走 / 跑 | 四足贴地行走 | `catEngine3d.ts` `update()`：根节点 `rotation.x = GAIT_W*0.75` 前倾 + 抬高，前爪局部 `(0.10+lift*0.12, 0.52+swing*0.16)` 经 `attachLocal` 折算到世界高度 ≈ 0，后爪对角反相摆动（`hindPaws` 循环 4691 起） |
+| 躺 | 仰躺露肚 | `rotation.order='YXZ'`；`rotation.y = prone*π`、`rotation.x = prone*-1.42`、`position.y += prone*0.52`、`position.z -= prone*0.42`；头部 `targetPitch += prone*0.95` 补回面部朝向 |
+| 边缘停靠 | 永久挂边 | `DeskPet.tsx` 删 `PEEK_RESTORE_MS`/`updatePeekRestore`，`peekEdge` 非 null 期间禁漫游（`setRoam`）与旅游（`startTravel`），只有拖离边缘才退出并持久化 `edge:'none'` |
+| 狗躯干 | 新建立体躯干 | `ensureDogBody()`（3257）用 `QUADRUPED` 毛发通道建腹部 / 胸腔 / 颈 / 尾，挂 `catRoot`；原 Lathe 只保留上半段头部，下半段收成颈部残段（`applyContourGeometry` 内按 `this.species` 压半径） |
+| 设置页 | 12 项开关全选 | `DeskPetTab.tsx` 控件 + `storage.ts` 字段/兜底 + `DeskPet.tsx` 设置 effect 接线 |
+
+**12 项设置开关**
+
+| 开关 | 字段 | 默认 | 生效点 |
+|---|---|---|---|
+| 猫品种选择 | `catBreed` | `tabby` | `engineAdapter.applySpecies(species, breed)` 取 `CAT_BREEDS[breed]` 作基底 |
+| 音量滑块 | `volume` | `1` | `catAudio.setMasterVolume` |
+| 自动行为总开关 | `autoBehavior` | `true` | `PetBehavior.updateOptions`；关闭后 `tick()` 不推进轮播 |
+| 轮播频率 | `behaviorRate` | `normal` | `RATE_GAP_MS`（低 20~40 s / 中 8~20 s / 高 3~8 s） |
+| Agent 情绪联动 | `syncAgentMood` | `true` | `PetBehavior.onAgent` 首行短路；`angry` 交给 `engine.mood()` 的 `triggerCrossDemo`，行为层不再叠 scratch |
+| 鼠标点击交互 | `pointerInteract` | `true` | `handleTap` 直接返回 |
+| 眼神跟随鼠标 | `eyeTrack` | `true` | 引擎 `eyesFollowCursor`；关闭时视线通道回正 |
+| 访友显示 | `showFriends` | `true` | 关闭时 `friendship.stop()` + `setFriend(false)` |
+| 拖拽锁定 | `lockPosition` | `false` | `onPointerMove` 不进入拖拽态 |
+| 边缘停靠开关 | `edgeDock` | `true` | `finishDrag` 不吸附；关闭时立即退出躲藏态 |
+| 落地阴影 | `showShadow` | `true` | `catShadow.visible` 三个写入点统一与 `shadowEnabled` 取与 |
+| 帧率上限 | `fpsCap` | `30` | `engine.setFpsCap`（只认 30/60） |
+
+**行为层调整**：`IDLE_POOL` 的 `daze` 档去掉进食类；`bored` 档补 `drink`/`hunt`/`knead`；`wander` 档 `travel` 降权（`walk`/`run` 各两项）；`ACTION_DURATION_MS` 给出各短暂动作时长，播完回坐；睡觉期间不轮播（`sleeping` 短路）。
+
+**验证结果（本轮实测）**
+
+| 项 | 结果 |
+|---|---|
+| `npx tsc --noEmit -p tsconfig.json` | **0 错误** |
+| `npm run i18n:check` | 通过，14 个语言包 × **1007** 条（新增 22 条 `settings.deskPet.*`） |
+| `npm run build` | exit 0；`DeskPet` chunk **734.64 kB**（gzip 194.70），`index` 1396.01 kB |
+| `dotnet build LubanAgent.slnx` | **0 个错误**（6 个既有警告；首次因运行中的宿主进程 22188 锁 `LubanAgentCore.dll` 失败，停进程后重建通过） |
+| `dotnet test LubanAgent.Tests --no-build` | **919 通过、0 失败** |
+
+**未做 / 已知偏离**：走 / 跑仍复用坐姿梨形躯干（仅靠前倾 + 四爪摆动 + 位移表达四足行走），未新建站立躯干；狗躯干是基础几何体拼装，未重做 Lathe 侧影曲线；仰躺 / 挂边的最终视觉效果只做了静态代码核对，未在浏览器内截图复核。
+
 ## 11. 风险与未决
 
-- **「走」是四肢摆动 + 容器平移的组合，不是真正的站姿行走**：最终实现未新建站立躯干（见 §9.3），猫仍是坐姿梨形体，靠前爪/后爪对角摆动 + 躯干起伏 + 外壳平移表达行走。近看仍能看出「坐姿动物在滑行」，这是当前实现的已知视觉上限，非缺陷遗漏。
-- **狗的躯干仍是猫的梨形轮廓**：只多了吻部 mesh 与皮肤参数，未替换 `LatheGeometry` 侧影。若要真正的狗体型，需重做 `BODY_SLICES` 侧影曲线，属未做项。
+- **「走」仍是坐姿躯干前倾的近似**：最终实现未新建站立躯干（见 §9.3、§10.5），猫仍是坐姿梨形体，靠根节点前倾约 0.75 rad + 前爪/后爪对角摆动 + 躯干起伏 + 外壳平移表达四足行走。近看仍能看出「坐姿动物在滑」，这是当前实现的已知视觉上限，非缺陷遗漏。
+- **狗的躯干是基础几何体拼装**：`ensureDogBody()` 用球/柱体拼腹部、胸腔、颈、尾（走 `QUADRUPED` 毛发通道），头脸仍复用猫的 Lathe 上半段，因此狗是「立体躯干 + 猫脸」的组合；要真正的犬种侧影仍需重做 `BODY_SLICES` 曲线，属未做项。
 - **二期新增道具均为程序化简化模型**：鱼 / 水碗 / 老鼠 / 行李箱 / 访友同伴全部由基础几何体拼装，造型是「一眼认得出是什么」的量级，达不到 KuroCat 本体（毛发着色器 + 精修轮廓）的精致度。要提升需要外部美术资源，属未做项。
 - **访友的同伴渲染是简化体**：访客不使用毛发系统（避免为访客再开一次 WebGL 上下文与材质编译），所以访客比本体明显粗糙。若访客也用完整毛发系统，需评估同屏双份着色器的 GPU 开销。
 - **访友只表现「有同伴在场」**：取好友列表首位渲染，不并发渲染多只（浮层会拥挤）。用户需求里的「舔毛、打闹等互动」目前是各自播放自己的动作，未做真正的双方动作同步（那需要事件双向通信，本次未做）。
@@ -399,7 +448,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 - **毛发着色器的性能**：`furShader3d.ts`（1016 行）在桌面端 Tauri 下表现良好，但在浏览器里与聊天主界面共享 GPU 进程，笔记本上可能发热。第 9.7 节的限帧 / 暂停 / 省电是兜底，实测仍需确认。
 - **KuroCat 音频授权**：用户已确认（Q11）。MIT 只声明代码，`assets/audio/` 下 mp3 的来源由用户确认可用；若后续发现第三方素材主张，只需替换这**两个**文件（`purr.mp3` / `tail_poke_yowl.mp3`），不影响架构。
 - **访友的内存注册表**：单实例部署成立；若宿主将来多实例，需改外部共享状态（Redis 等），本次不做。
-- **14 语言包新增 10 个键**：`zh-CN.ts` 为真源，其余 13 份必须同步，缺键直接编译失败；`check.mjs` 同时校验**键顺序**与**占位符**，新增键必须插在 14 份的同一位置；`npm run i18n:check` 会拦截。
+- **14 语言包同步**：`zh-CN.ts` 为真源，其余 13 份必须同步，缺键直接编译失败；`check.mjs` 同时校验**键顺序**与**占位符**，新增键必须插在 14 份的同一位置；`npm run i18n:check` 会拦截。§10.5 本轮新增 22 条 `settings.deskPet.*`（deskPet 相关累计 31 条）。
 - **`styles.css` 改动**：只加 `pet.css` 并在 `index.tsx` 或组件内导入，不改 `styles.css` 主体，避免触碰主题令牌一致性。
 
 ### 11.1 本轮评审已定稿（原 4 项待确认，用户已裁决）

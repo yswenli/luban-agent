@@ -852,8 +852,18 @@ export class KuroCatEngine3D {
    * `amt` 为 0 时所有相关项都乘 0，与原始坐姿逐帧等价。
    */
   private gait = { amt: 0, phase: 0, speed: 1 };
-  /** 躺卧通道：0 = 坐姿，1 = 完全伏卧。 */
+  /** 躺卧通道：0 = 坐姿，1 = 完全仰躺（露肚）。 */
   private proneAmt = 0;
+  /** 物种：狗使用独立立体躯干，猫沿用整条 Lathe 侧影。 */
+  private species: 'cat' | 'dog' = 'cat';
+  /** 狗躯干组；首次切到狗时惰性构建。 */
+  private dogBodyGroup: THREE.Group | null = null;
+  /** 狗躯干参与命中判定的网格；仅狗物种时挂到 `petMeshes`。 */
+  private readonly dogHitMeshes: THREE.Object3D[] = [];
+  /** 眼睛是否跟随鼠标；关闭后视线回正。 */
+  private eyesFollowCursor = true;
+  /** 是否显示落地接触阴影。 */
+  private shadowEnabled = true;
   /** 吻部几何（仅狗使用）；猫为 null。 */
   private muzzleMesh: THREE.Mesh | null = null;
   private muzzleAmt = 0;
@@ -1099,6 +1109,8 @@ export class KuroCatEngine3D {
     // 1) Original KuroCat Continuous One-Piece Mochi-Pear Silhouette (exact BODY_SLICES proportions!)
     this.catRoot.position.copy(this.homePos);
     this.catRoot.scale.setScalar(0.90);
+    // 仰躺时绕自身前后轴翻转 + 偏航 180°，用 YXZ 让偏航作用在翻转之后
+    this.catRoot.rotation.order = 'YXZ';
     this.scene.add(this.catRoot);
 
     // Soft studio contact shadow underneath the plush sitting body
@@ -2058,6 +2070,7 @@ export class KuroCatEngine3D {
       contour.eyebrowStyle,
       contour.blushScale.toFixed(3),
       contour.bodyChubbiness.toFixed(3),
+      this.species,
     ].join('|');
     if (key === this.lastContourKey) return;
     this.lastContourKey = key;
@@ -2087,7 +2100,15 @@ export class KuroCatEngine3D {
     ];
 
     const bodyCurve = new THREE.CatmullRomCurve3(
-      ctrlPts.map(([r, y]) => new THREE.Vector3(r, y, 0)),
+      // 狗：下半段收成细颈残段，藏在独立立体躯干（DogBody）里；上半段头脸保持原样
+      (this.species === 'dog'
+        ? ctrlPts.map(([r, y]) => {
+            if (y >= 1.32) return [r, y] as [number, number];
+            const k = 0.34 + 0.66 * smoothstep(0.0, 1.32, y);
+            return [r * k, y] as [number, number];
+          })
+        : ctrlPts
+      ).map(([r, y]) => new THREE.Vector3(r, y, 0)),
       false,
       'centripetal',
     );
@@ -2708,7 +2729,7 @@ export class KuroCatEngine3D {
       this.catShadow.visible = false;
     } else {
       this.renderer.setClearColor(0x000000, 0);
-      this.catShadow.visible = clamp(this.peekAmt, 0, 1) < 0.35;
+      this.catShadow.visible = this.shadowEnabled && clamp(this.peekAmt, 0, 1) < 0.35;
     }
   }
 
@@ -3179,6 +3200,120 @@ export class KuroCatEngine3D {
     mesh.scale.setScalar(0.078);
     this.muzzleMesh = mesh;
     this.headMount.add(mesh);
+  }
+
+  /**
+   * 切换物种。
+   *
+   * 狗不重做整条 Lathe 曲线，而是把躯干下半段收成藏在独立立体躯干里的「颈部残段」，
+   * 再由 {@link ensureDogBody} 构建立体胸腔/腹部/颈/尾。头脸仍复用同一套 Lathe 与
+   * 面部贴片，因此换物种不会破坏眼睛/鼻子/胡须的贴合（`surfaceZ` 只依赖上半段半径）。
+   */
+  public setSpecies(species: 'cat' | 'dog'): void {
+    if (this.species === species) return;
+    this.species = species;
+    this.ensureDogBody();
+    if (this.dogBodyGroup) this.dogBodyGroup.visible = species === 'dog';
+    // 命中网格随物种切换：不可见的狗躯干不能参与射线判定，否则会挡住猫的点击
+    const dogHits = this.dogHitMeshes;
+    for (const mesh of dogHits) {
+      const at = this.petMeshes.indexOf(mesh);
+      if (species === 'dog') {
+        if (at < 0) this.petMeshes.push(mesh);
+      } else if (at >= 0) {
+        this.petMeshes.splice(at, 1);
+      }
+    }
+    // 物种决定下半段侧影，必须让 contour 缓存失效后重建
+    this.lastContourKey = '';
+    if (this.currentSkin) this.applyContourGeometry(this.currentSkin);
+    this.wakeRendering();
+  }
+
+  /** 眼睛是否跟随鼠标；关闭时视线平滑回正。 */
+  public setEyesFollowCursor(on: boolean): void {
+    this.eyesFollowCursor = Boolean(on);
+    if (!this.eyesFollowCursor) {
+      this.cursorNdc.set(0, 0);
+      this.cursorActiveAt = -100;
+    }
+    this.wakeRendering();
+  }
+
+  /** 是否显示落地接触阴影。 */
+  public setShadowEnabled(on: boolean): void {
+    this.shadowEnabled = Boolean(on);
+    this.catShadow.visible = this.shadowEnabled && this.chromaKeyBg === null && this.peekAmt < 0.35;
+    this.wakeRendering();
+  }
+
+  /**
+   * 狗躯干：立体胸腔 + 腹部 + 颈 + 尾。
+   *
+   * 复用 `furShader3d` 已内置的 `QUADRUPED` 通道（按 `quadPart` 混合腿/爪/尾的毛色），
+   * 因此和猫共用同一套调色板与图案 uniforms；几何本身是非轴对称的椭球组合，不再
+   * 是猫的旋转梨形。
+   */
+  private ensureDogBody(): void {
+    if (this.dogBodyGroup) return;
+    const group = new THREE.Group();
+    group.name = 'dogBody';
+    const mat = this.furSystem.createMaterial('QUADRUPED');
+
+    const addPart = (
+      geo: THREE.BufferGeometry,
+      pos: [number, number, number],
+      quad: [number, number, number] = [0, 0, 0],
+      tailAlong = false,
+      rotX = 0,
+    ): THREE.Mesh => {
+      const count = geo.attributes.position.count;
+      geo.setAttribute('rest', geo.attributes.position.clone());
+      const along = new Float32Array(count);
+      const quadPart = new Float32Array(count * 4);
+      const rest = geo.attributes.position;
+      for (let i = 0; i < count; i++) {
+        const u = tailAlong ? clamp(rest.getY(i) / 0.52, 0, 1) : 0;
+        along[i] = u;
+        quadPart[i * 4] = quad[0];
+        quadPart[i * 4 + 1] = quad[1];
+        quadPart[i * 4 + 2] = quad[2];
+        quadPart[i * 4 + 3] = u;
+      }
+      geo.setAttribute('along', new THREE.BufferAttribute(along, 1));
+      geo.setAttribute('quadPart', new THREE.BufferAttribute(quadPart, 4));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      mesh.rotation.x = rotX;
+      mesh.frustumCulled = false;
+      group.add(mesh);
+      this.dogHitMeshes.push(mesh);
+      return mesh;
+    };
+
+    // 腹部（下段，覆盖藏在里面的 Lathe 颈部残段）
+    const belly = new THREE.SphereGeometry(1, 26, 18);
+    belly.scale(0.55, 0.46, 0.48);
+    addPart(belly, [0, 0.45, 0.02]);
+
+    // 胸腔（上段，方胸）
+    const chest = new THREE.SphereGeometry(1, 28, 20);
+    chest.scale(0.62, 0.55, 0.50);
+    addPart(chest, [0, 1.0, 0.05]);
+
+    // 颈：上宽下窄的锥筒，向上接住 Lathe 头部
+    const neck = new THREE.CylinderGeometry(0.34, 0.44, 0.46, 20, 1, true);
+    neck.translate(0, 0.23, 0);
+    addPart(neck, [0, 1.12, 0.06], [0, 0, 0], false, -0.08);
+
+    // 尾：短粗上翘，尾部走 quadPart.z 的尾色/条纹通道
+    const tail = new THREE.CylinderGeometry(0.022, 0.075, 0.52, 12);
+    tail.translate(0, 0.26, 0);
+    addPart(tail, [0, 0.62, -0.40], [0, 0, 1], true, -0.72);
+
+    group.visible = false;
+    this.catRoot.add(group);
+    this.dogBodyGroup = group;
   }
 
   public setPeekEdge(edge: PeekEdge): void {
@@ -4455,7 +4590,7 @@ export class KuroCatEngine3D {
     this.squintAmt += ((anyCozySquint ? 1 : 0) - this.squintAmt) * approach(boopActive ? 32 : 12, dt);
 
     // 3) Contact shadow follows the Edge-Peek slide
-    this.catShadow.visible = this.chromaKeyBg === null && peek < 0.35;
+    this.catShadow.visible = this.shadowEnabled && this.chromaKeyBg === null && peek < 0.35;
 
     // 4) Spine lean, hunch, squash & breathing on continuous one-piece body (+ scruff lift & pendulum!)
     const peekCalm = 1 - peek;
@@ -4541,12 +4676,15 @@ export class KuroCatEngine3D {
       this.catRoot.rotation.z = baseRotZ;
     }
 
-    // 步态/躺卧对根节点的额外姿态。rotation.x 无其它写入点，故无条件赋值（通道关闭时归零）。
-    this.catRoot.rotation.x = prone * -1.32 + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
+    // 步态/躺卧对根节点的额外姿态。rotation.x / rotation.y 无其它写入点，故无条件赋值（通道关闭时归零）。
+    // 走/跑：整体前倾约 43°，同时抬高根节点，让前后爪落到地面高度，形成四足着地行走而不是坐姿平移。
+    // 仰躺：绕 X 轴翻到背部、偏航 180° 让头朝向镜头，抬高约躯干半径避免身体穿地。
+    this.catRoot.rotation.x = prone * -1.42 + GAIT_W * 0.75 + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
+    this.catRoot.rotation.y = prone * Math.PI;
     if (GAIT_W > 0.001 || prone > 0.001) {
       this.catRoot.rotation.z += Math.sin(gaitPhase) * 0.030 * GAIT_W;
-      this.catRoot.position.y -= prone * 0.16;
-      this.catRoot.position.z += prone * 0.30;
+      this.catRoot.position.y += GAIT_W * 0.28 + prone * 0.52;
+      this.catRoot.position.z += GAIT_W * 0.05 - prone * 0.42;
       this.catRoot.updateMatrixWorld(true);
     }
     const scruffSwingClamped = clamp(this.scruffSwing, -1.6, 1.6);
@@ -4622,7 +4760,7 @@ export class KuroCatEngine3D {
       targetYaw = this.petX * 0.16;
       targetPitch = -0.10;
       targetRoll = Math.sin(this.rub) * 0.14;
-    } else if (lookCursor && curiousNow) {
+    } else if (this.eyesFollowCursor && lookCursor && curiousNow) {
       targetYaw = gx * (0.20 + curious * 0.14);
       targetPitch = -0.04 - gy * 0.14;
       targetRoll = gx * (0.05 + curious * 0.13);
@@ -5033,7 +5171,7 @@ export class KuroCatEngine3D {
     }
 
     const fluffyMul = this.tailFluffy ? 1.38 : 1.0;
-    const showTail = peek < 0.50;
+    const showTail = peek < 0.50 && this.species === 'cat';
     this.tailLimb.fill.mesh.visible = showTail;
     for (const c of this.tailLimb.caps) c.visible = showTail;
     if (showTail) {

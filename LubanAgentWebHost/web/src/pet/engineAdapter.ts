@@ -1,7 +1,14 @@
 import type { PetMood } from './agentBridge';
 import type { CatHitZone, PeekEdge } from './engine/kuro/peekTypes';
 import { KuroCatEngine3D } from './engine/kuro/catEngine3d';
-import { DEFAULT_BUILTIN_CATS, resolveCustomSkin, type CatSkinConfig } from './engine/kuro/catSkins';
+import {
+  CAT_BREEDS,
+  DEFAULT_CAT_BREED,
+  DEFAULT_BUILTIN_CATS,
+  resolveCustomSkin,
+  type CatBreedId,
+  type CatSkinConfig,
+} from './engine/kuro/catSkins';
 import { SPECIES_SKIN, type PetSpecies } from './storage';
 
 /** 情绪对应的引擎动作序列；`null` 表示该情绪不主动触发动作，只切表情。 */
@@ -106,14 +113,31 @@ export class PetEngine {
     this.engine.setFriendPresence(present ? 1 : 0, side, isDog);
   }
 
-  /** 切换物种：同一引擎换皮肤，避免重建 WebGL 上下文；狗额外启用吻部几何。 */
-  applySpecies(species: PetSpecies): void {
-    const base = DEFAULT_BUILTIN_CATS[0] as CatSkinConfig;
+  /** 切换物种与猫品种：同一引擎换皮肤，避免重建 WebGL 上下文。 */
+  applySpecies(species: PetSpecies, breed: CatBreedId = DEFAULT_CAT_BREED): void {
+    // 狗用独立立体躯干；猫品种决定基底配色/图案
+    this.engine.setSpecies(species);
+    const base: CatSkinConfig = species === 'dog' ? (DEFAULT_BUILTIN_CATS[0] as CatSkinConfig) : CAT_BREEDS[breed];
     const merged: CatSkinConfig = { ...base, ...SPECIES_SKIN[species] };
     // 走 resolveCustomSkin 补齐派生色，否则部分材质读不到字段会退回默认色
     const resolved = resolveCustomSkin(merged);
     this.engine.setCatSkin(resolved as unknown as CatSkinConfig);
     this.engine.setMuzzle(species === 'dog' ? 1 : 0);
+  }
+
+  /** 帧率上限；引擎只认 30 / 60。 */
+  setFpsCap(cap: 30 | 60): void {
+    this.engine.setFpsCap(cap);
+  }
+
+  /** 落地接触阴影开关。 */
+  setShadow(on: boolean): void {
+    this.engine.setShadowEnabled(on);
+  }
+
+  /** 眼神跟随鼠标开关。 */
+  setEyeTrack(on: boolean): void {
+    this.engine.setEyesFollowCursor(on);
   }
 
   /** 播放动作；未知动作退回静止待机。 */
@@ -190,7 +214,7 @@ export class PetEngine {
         this.engine.triggerCuriousDemo();
         return;
       case 'angry':
-        this.engine.triggerDizzyDemo();
+        this.engine.triggerCrossDemo();
         return;
       case 'cry':
         this.engine.triggerScruffDemo();
