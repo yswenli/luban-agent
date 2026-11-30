@@ -383,7 +383,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 |---|---|
 | `npx tsc --noEmit -p tsconfig.json` | **0 错误** |
 | `npm run i18n:check` | 通过，14 个语言包 × 985 条 |
-| `npm run build` | exit 0；`DeskPet` chunk 从 895.63 kB 降到 **729.96 kB**（gzip 193.12），`index` 1376.53 kB |
+| `npm run build` | exit 0；`DeskPet` chunk 从 895.63 kB 降到 **730.01 kB**（gzip 193.13），`index` 1376.53 kB |
 | `dotnet build LubanAgent.slnx` | **0 个错误**（6 个既有警告） |
 | `dotnet test LubanAgent.Tests --no-build` | **919 通过、0 失败** |
 
@@ -394,7 +394,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 - **二期新增道具均为程序化简化模型**：鱼 / 水碗 / 老鼠 / 行李箱 / 访友同伴全部由基础几何体拼装，造型是「一眼认得出是什么」的量级，达不到 KuroCat 本体（毛发着色器 + 精修轮廓）的精致度。要提升需要外部美术资源，属未做项。
 - **访友的同伴渲染是简化体**：访客不使用毛发系统（避免为访客再开一次 WebGL 上下文与材质编译），所以访客比本体明显粗糙。若访客也用完整毛发系统，需评估同屏双份着色器的 GPU 开销。
 - **访友只表现「有同伴在场」**：取好友列表首位渲染，不并发渲染多只（浮层会拥挤）。用户需求里的「舔毛、打闹等互动」目前是各自播放自己的动作，未做真正的双方动作同步（那需要事件双向通信，本次未做）。
-- **three.js 打包体积未压缩**：`index` chunk 1376.53 kB（gzip 401 量级）、`DeskPet` chunk 729.96 kB（gzip 193.12）。桌宠已懒加载分离，但主 chunk 仍偏大，要再降需拆 vendor 分组（本次未做）。
+- **three.js 打包体积未压缩**：`index` chunk 1376.53 kB（gzip 401 量级）、`DeskPet` chunk 730.01 kB（gzip 193.13）。桌宠已懒加载分离，但主 chunk 仍偏大，要再降需拆 vendor 分组（本次未做）。
 - **mp3 静态 MIME 的最终一环未直证**：我未拿到 SAEA 静态 MIME 表的确切内容（`SAEA.MVC.dll` 字符串表里连 `text/html` 都没有，应查 `SAEA.Http`；反射加载失败：`Could not load file or assembly 'SAEA.Http'`）。因此「mp3 不能走静态托管」的结论依据是两条独立注释 + 白名单本身，属推断。本设计用新增音频端点绕开该不确定性，无论推断是否成立都能工作。
 - **毛发着色器的性能**：`furShader3d.ts`（1016 行）在桌面端 Tauri 下表现良好，但在浏览器里与聊天主界面共享 GPU 进程，笔记本上可能发热。第 9.7 节的限帧 / 暂停 / 省电是兜底，实测仍需确认。
 - **KuroCat 音频授权**：用户已确认（Q11）。MIT 只声明代码，`assets/audio/` 下 mp3 的来源由用户确认可用；若后续发现第三方素材主张，只需替换这**两个**文件（`purr.mp3` / `tail_poke_yowl.mp3`），不影响架构。
