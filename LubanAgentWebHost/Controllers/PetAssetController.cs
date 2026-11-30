@@ -17,7 +17,7 @@ namespace LubanAgentWebHost.Controllers;
 /// （.html/.htm/.css/.js/.png/.jpg/.jpeg/.gif/.svg/.ico/.txt），
 /// 打包产物里的 .mp3 走静态托管取不到可用的 Content-Type，浏览器会拒绝解码。
 /// 这里用 <see cref="BigDataResult"/> 显式指定 <c>audio/mpeg</c> 下发，绕开静态 MIME 限制。
-/// 只允许固定白名单里的三个文件，不接受任意路径，避免目录穿越。
+/// 只允许固定白名单里的文件，不接受任意路径，避免目录穿越。
 /// </remarks>
 public sealed class PetAssetController : Controller
 {
@@ -25,7 +25,6 @@ public sealed class PetAssetController : Controller
     private static readonly HashSet<string> AllowedNames = new(StringComparer.OrdinalIgnoreCase)
     {
         "purr",
-        "handover_yowl",
         "tail_poke_yowl",
     };
 

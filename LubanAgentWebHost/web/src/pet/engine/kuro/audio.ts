@@ -4,53 +4,10 @@
 const purrMp3Url = '/PetAsset/Asset?name=purr';
 const tailPokeYowlMp3Url = '/PetAsset/Asset?name=tail_poke_yowl';
 
-export type TypingSoundSlot =
-  | 'k0'
-  | 'k1'
-  | 'k2'
-  | 'k3'
-  | 'k4'
-  | 'k5'
-  | 'k6'
-  | 'k7'
-  | 'up0'
-  | 'up1'
-  | 'up2'
-  | 'up3'
-  | 'space0'
-  | 'space1'
-  | 'space_up'
-  | 'enter'
-  | 'enter_up'
-  | 'backspace'
-  | 'mouse_down0'
-  | 'mouse_up0'
-  | 'mouse_down1';
-
-const KEY_DOWN_SLOTS: readonly TypingSoundSlot[] = ['k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7'];
-const KEY_UP_SLOTS: readonly TypingSoundSlot[] = ['up0', 'up1', 'up2', 'up3'];
-const ALL_TYPING_SLOTS: readonly TypingSoundSlot[] = [
-  'k0', 'k1', 'k2', 'k3', 'k4', 'k5', 'k6', 'k7',
-  'up0', 'up1', 'up2', 'up3',
-  'space0', 'space1', 'space_up',
-  'enter', 'enter_up', 'backspace',
-  'mouse_down0', 'mouse_up0', 'mouse_down1',
-];
-const TYPING_SOUND_URLS = import.meta.glob<string>('./assets/audio/typing/*.mp3', {
-  eager: true,
-  import: 'default',
-  query: '?url',
-});
-
-function getTypingSoundUrl(slot: TypingSoundSlot): string | undefined {
-  return TYPING_SOUND_URLS[`./assets/audio/typing/${slot}.mp3`];
-}
-
 class CatAudio {
   private ctx: AudioContext | null = null;
   private enabled = true;
   private idlePurrEnabled = false;
-  private typingSoundEnabled = false;
   private masterVolume = 1.0;
   private muted = false;
   private graphReady = false;
@@ -80,13 +37,6 @@ class CatAudio {
   private lastForcedRebuildMs = 0;
   private rebuildTimer: number | null = null;
   private idleCloseTimer: number | null = null;
-  private typingBuffers: Map<TypingSoundSlot, AudioBuffer> | null = null;
-  private typingDecodePromise: Promise<void> | null = null;
-  private typingDecodeFailedCtx: AudioContext | null = null;
-  private typingDecodeRetryAfterMs = 0;
-  private keyDownIndex = 0;
-  private keyUpIndex = 0;
-  private spaceIndex = 0;
 
   private getEffectiveVolume(): number {
     return this.muted ? 0 : this.masterVolume;
@@ -138,8 +88,6 @@ class CatAudio {
     if (this.isEffectivelyMuted()) {
       this.setPurrIntensity(0);
       this.stopTailPokeYowl();
-    } else if (wasMuted && this.typingSoundEnabled && !this.typingBuffers && !this.typingDecodePromise) {
-      this.prewarmTypingBuffers();
     }
   }
 
@@ -151,8 +99,6 @@ class CatAudio {
     if (this.isEffectivelyMuted()) {
       this.setPurrIntensity(0);
       this.stopTailPokeYowl();
-    } else if (wasMuted && this.typingSoundEnabled && !this.typingBuffers && !this.typingDecodePromise) {
-      this.prewarmTypingBuffers();
     }
   }
 
@@ -170,24 +116,6 @@ class CatAudio {
     this.idlePurrEnabled = Boolean(enabled);
     if (!this.idlePurrEnabled && this.currentPurrTone === 'knead' && this.currentIntensity > 0.01) {
       this.setPurrIntensity(0, 'knead');
-    }
-  }
-
-  public setTypingSoundEnabled(enabled: boolean): void {
-    const next = Boolean(enabled);
-    if (this.typingSoundEnabled === next) {
-      if (next && !this.typingBuffers && !this.typingDecodePromise) {
-        this.prewarmTypingBuffers();
-      }
-      return;
-    }
-    this.typingSoundEnabled = next;
-    if (next) {
-      this.prewarmTypingBuffers();
-    } else {
-      this.typingBuffers = null;
-      this.typingDecodePromise = null;
-      this.typingDecodeFailedCtx = null;
     }
   }
 
@@ -213,8 +141,6 @@ class CatAudio {
       this.visibilityWatcherAttached = true;
       const onWake = () => {
         if (document.hidden) return;
-        this.typingDecodeFailedCtx = null;
-        this.typingDecodeRetryAfterMs = 0;
         if (this.pendingRebuildOnActivity) {
           this.scheduleRebuild();
         } else if (this.ctx) {
@@ -230,9 +156,7 @@ class CatAudio {
 
   /** Called when the OS resumes from display sleep or system suspend to recover audio cleanly. */
   public onSystemResume(): void {
-    if (this.isEffectivelyMuted() || (!this.enabled && !this.idlePurrEnabled && !this.typingSoundEnabled)) return;
-    this.typingDecodeFailedCtx = null;
-    this.typingDecodeRetryAfterMs = 0;
+    if (this.isEffectivelyMuted() || (!this.enabled && !this.idlePurrEnabled)) return;
     this.purrDecodeFailedCtx = null;
     this.tailYowlDecodeFailedCtx = null;
     if (this.ctx) {
@@ -349,7 +273,7 @@ class CatAudio {
     if (typeof window === 'undefined') return;
     this.clearIdleCloseTimer();
     // Reclaim Chromium's ~8 MB AudioService helper process after complete audio silence
-    const delayMs = this.typingSoundEnabled ? 90_000 : 30_000;
+    const delayMs = 30_000;
     this.idleCloseTimer = window.setTimeout(() => {
       this.idleCloseTimer = null;
       if (!this.ctx) return;
@@ -422,10 +346,6 @@ class CatAudio {
     this.tailYowlDecodePromise = null;
     this.tailYowlDecodeFailedCtx = null;
     this.graphReady = false;
-    this.typingBuffers = null;
-    this.typingDecodePromise = null;
-    this.typingDecodeFailedCtx = null;
-    this.typingDecodeRetryAfterMs = 0;
     this.lastHealthRealMs = 0;
     this.lastHealthCtxTime = 0;
     this.suspendedSinceMs = 0;
@@ -458,15 +378,12 @@ class CatAudio {
         // Ignore scheduling errors if audio device vanished again mid-rebuild
       }
     }
-    if (this.typingSoundEnabled && !this.isEffectivelyMuted()) {
-      this.prewarmTypingBuffers();
-    }
   }
 
   private ensureAudioContext(): AudioContext | null {
     if (
       this.isEffectivelyMuted() ||
-      (!this.enabled && !this.idlePurrEnabled && !this.typingSoundEnabled) ||
+      (!this.enabled && !this.idlePurrEnabled) ||
       typeof window === 'undefined'
     ) {
       return null;
@@ -726,14 +643,6 @@ class CatAudio {
     return ctx;
   }
 
-  private getTypingContext(): AudioContext | null {
-    if (!this.typingSoundEnabled || this.isEffectivelyMuted()) return null;
-    const ctx = this.ensureAudioContext();
-    if (!ctx) return null;
-    if (!Number.isFinite(ctx.currentTime)) return null;
-    return ctx;
-  }
-
   private static async fetchAudioArrayBuffer(url: string): Promise<ArrayBuffer> {
     const resp = await fetch(url);
     if (!resp.ok) {
@@ -775,184 +684,6 @@ class CatAudio {
         reject(err);
       }
     });
-  }
-
-  private prewarmTypingBuffers(): void {
-    if (!this.typingSoundEnabled) return;
-    const ctx = this.ensureAudioContext();
-    if (!ctx) return;
-    const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-    if (
-      this.typingBuffers ||
-      this.typingDecodePromise ||
-      (this.typingDecodeFailedCtx === ctx && nowMs < this.typingDecodeRetryAfterMs)
-    ) {
-      return;
-    }
-
-    const targetCtx = ctx;
-    const decodeTask = (async () => {
-      const decodedMap = new Map<TypingSoundSlot, AudioBuffer>();
-      await Promise.all(
-        ALL_TYPING_SLOTS.map(async (slot) => {
-          if (this.ctx !== targetCtx || !this.typingSoundEnabled) return;
-          try {
-            const url = getTypingSoundUrl(slot);
-            if (!url) return;
-            const ab = await CatAudio.fetchAudioArrayBuffer(url);
-            const decoded = await CatAudio.decodeAudioBuffer(targetCtx, ab);
-            if (this.ctx === targetCtx && this.typingSoundEnabled) {
-              decodedMap.set(slot, CatAudio.trimLeadingSilence(targetCtx, decoded));
-            }
-          } catch {
-            // Ignore per-slot decode failure on restricted WebView backends
-          }
-        }),
-      );
-      if (this.ctx === targetCtx && this.typingSoundEnabled) {
-        if (decodedMap.size > 0) {
-          this.typingBuffers = decodedMap;
-          this.typingDecodeFailedCtx = null;
-          this.typingDecodeRetryAfterMs = 0;
-        } else if (typeof document === 'undefined' || !document.hidden) {
-          // Back off briefly instead of permanently poisoning this AudioContext (#119)
-          this.typingDecodeFailedCtx = targetCtx;
-          this.typingDecodeRetryAfterMs =
-            (typeof performance !== 'undefined' ? performance.now() : Date.now()) + 5000;
-        }
-      }
-    })()
-      .catch(() => {})
-      .finally(() => {
-        if (this.typingDecodePromise === decodeTask) {
-          this.typingDecodePromise = null;
-        }
-      });
-
-    this.typingDecodePromise = decodeTask;
-  }
-
-  private randRange(min: number, max: number): number {
-    return min + Math.random() * (max - min);
-  }
-
-  private playTypingSlot(slot: TypingSoundSlot, gain: number, playbackRate: number, pan: number): void {
-    if (!this.typingSoundEnabled) return;
-    try {
-      const ctx = this.getTypingContext();
-      if (!ctx) return;
-      if (!this.typingBuffers) {
-        this.prewarmTypingBuffers();
-        return;
-      }
-      const buf = this.typingBuffers.get(slot);
-      if (!buf) return;
-
-      const src = ctx.createBufferSource();
-      src.buffer = buf;
-      src.playbackRate.value = playbackRate;
-
-      const gainNode = ctx.createGain();
-      gainNode.gain.value = gain;
-
-      let panNode: StereoPannerNode | null = null;
-      const clampedPan = Number.isFinite(pan) ? Math.max(-0.38, Math.min(0.38, pan)) : 0;
-      if (Math.abs(clampedPan) > 0.001 && typeof ctx.createStereoPanner === 'function') {
-        try {
-          panNode = ctx.createStereoPanner();
-          panNode.pan.value = clampedPan;
-        } catch {
-          panNode = null;
-        }
-      }
-
-      const out = this.getMasterOutput(ctx);
-      src.connect(gainNode);
-      if (panNode) {
-        gainNode.connect(panNode);
-        panNode.connect(out);
-      } else {
-        gainNode.connect(out);
-      }
-
-      src.onended = () => {
-        try {
-          src.disconnect();
-          gainNode.disconnect();
-          panNode?.disconnect();
-        } catch {
-          // ignore
-        }
-      };
-
-      src.start();
-    } catch {
-      // Never throw on macOS WKWebView / Linux WebKitGTK / missing audio hardware
-    }
-  }
-
-  public playKeyDown(vk: number, pan = 0): void {
-    if (!this.typingSoundEnabled || this.isEffectivelyMuted()) return;
-    try {
-      let slot: TypingSoundSlot;
-      if (vk === 0x20) {
-        slot = this.spaceIndex++ % 2 === 0 ? 'space0' : 'space1';
-      } else if (vk === 0x0d || vk === 0x10d) {
-        slot = 'enter';
-      } else if (vk === 0x08) {
-        slot = 'backspace';
-      } else {
-        slot = KEY_DOWN_SLOTS[this.keyDownIndex++ % KEY_DOWN_SLOTS.length];
-      }
-      const gain = 0.58 * this.randRange(0.93, 1.05);
-      const rate = this.randRange(0.985, 1.015);
-      this.playTypingSlot(slot, gain, rate, pan);
-    } catch {
-      // Never throw on blocked autoplay or missing audio hardware
-    }
-  }
-
-  public playKeyUp(vk: number, pan = 0): void {
-    if (!this.typingSoundEnabled || this.isEffectivelyMuted()) return;
-    try {
-      let slot: TypingSoundSlot;
-      if (vk === 0x20) {
-        slot = 'space_up';
-      } else if (vk === 0x0d || vk === 0x10d) {
-        slot = 'enter_up';
-      } else {
-        slot = KEY_UP_SLOTS[this.keyUpIndex++ % KEY_UP_SLOTS.length];
-      }
-      const gain = 0.52 * this.randRange(0.93, 1.05);
-      const rate = this.randRange(0.985, 1.015);
-      this.playTypingSlot(slot, gain, rate, pan);
-    } catch {
-      // Never throw on blocked autoplay or missing audio hardware
-    }
-  }
-
-  public playMouseDown(button: string): void {
-    if (!this.typingSoundEnabled || this.isEffectivelyMuted()) return;
-    try {
-      const isAlt = button === 'right' || button === 'middle';
-      const slot: TypingSoundSlot = isAlt ? 'mouse_down1' : 'mouse_down0';
-      const rate = isAlt ? this.randRange(0.96, 0.99) : this.randRange(0.985, 1.015);
-      const gain = 0.44 * this.randRange(0.94, 1.04);
-      this.playTypingSlot(slot, gain, rate, 0.24);
-    } catch {
-      // Never throw on blocked autoplay or missing audio hardware
-    }
-  }
-
-  public playMouseUp(_button: string): void {
-    if (!this.typingSoundEnabled || this.isEffectivelyMuted()) return;
-    try {
-      const rate = this.randRange(0.985, 1.015);
-      const gain = 0.48 * this.randRange(0.94, 1.04);
-      this.playTypingSlot('mouse_up0', gain, rate, 0.24);
-    } catch {
-      // Never throw on blocked autoplay or missing audio hardware
-    }
   }
 
   /**
@@ -1319,255 +1050,6 @@ class CatAudio {
       // Never throw on blocked autoplay or missing audio hardware
     }
   }
-
-  /**
-   * Soft, cozy synthesized notification chime for AI Companion events (done / waiting / error).
-   * Respects the global sound toggle and leaves zero persistent audio nodes behind.
-   */
-  public playAgentNotice(kind: 'done' | 'waiting' | 'error'): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    const notes: Array<{ freq: number; delay: number; dur: number; gain: number }> =
-      kind === 'done'
-        ? [
-            { freq: 587.33, delay: 0.0, dur: 0.16, gain: 0.085 },
-            { freq: 880.0, delay: 0.095, dur: 0.24, gain: 0.095 },
-          ]
-        : kind === 'waiting'
-          ? [{ freq: 659.25, delay: 0.0, dur: 0.22, gain: 0.075 }]
-          : [
-              { freq: 311.13, delay: 0.0, dur: 0.14, gain: 0.075 },
-              { freq: 246.94, delay: 0.11, dur: 0.20, gain: 0.075 },
-            ];
-
-    try {
-      const out = this.getMasterOutput(ctx);
-      const t0 = ctx.currentTime + 0.01;
-      for (const n of notes) {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = kind === 'error' ? 'triangle' : 'sine';
-        osc.frequency.setValueAtTime(n.freq, t0 + n.delay);
-        g.gain.setValueAtTime(0.0001, t0 + n.delay);
-        g.gain.linearRampToValueAtTime(n.gain, t0 + n.delay + 0.018);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.delay + n.dur);
-        osc.connect(g);
-        g.connect(out);
-        osc.start(t0 + n.delay);
-        osc.stop(t0 + n.delay + n.dur + 0.02);
-        osc.onended = () => {
-          try {
-            osc.disconnect();
-            g.disconnect();
-          } catch {
-            // ignore
-          }
-        };
-      }
-    } catch {
-      // Never throw on blocked autoplay or missing audio hardware
-    }
-  }
-
-  /**
-   * Soft wet kitty licking pulse for the "喂猫条" (Churu treat) interaction.
-   * Layered gentle band-passed brush + warm slurp blip, routed through master volume.
-   */
-  public playTreatLick(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    try {
-      const out = this.getMasterOutput(ctx);
-      const t0 = ctx.currentTime + 0.006;
-
-      // 1) Gentle wet tongue-brush micro-burst (~65ms filtered noise)
-      const dur = 0.072;
-      const bufLen = Math.max(256, Math.floor(ctx.sampleRate * dur));
-      const noiseBuf = ctx.createBuffer(1, bufLen, ctx.sampleRate);
-      const data = noiseBuf.getChannelData(0);
-      for (let i = 0; i < bufLen; i++) {
-        const u = i / bufLen;
-        const env = Math.sin(u * Math.PI);
-        data[i] = (Math.random() * 2 - 1) * env;
-      }
-      const noise = ctx.createBufferSource();
-      noise.buffer = noiseBuf;
-      const bp = ctx.createBiquadFilter();
-      bp.type = 'bandpass';
-      const jitter = 0.9 + Math.random() * 0.22;
-      bp.frequency.setValueAtTime(1650 * jitter, t0);
-      bp.frequency.exponentialRampToValueAtTime(980 * jitter, t0 + dur);
-      bp.Q.setValueAtTime(2.6, t0);
-      const ng = ctx.createGain();
-      ng.gain.setValueAtTime(0.0001, t0);
-      ng.gain.linearRampToValueAtTime(0.062, t0 + 0.018);
-      ng.gain.exponentialRampToValueAtTime(0.0001, t0 + dur);
-      noise.connect(bp);
-      bp.connect(ng);
-      ng.connect(out);
-      noise.start(t0);
-      noise.stop(t0 + dur + 0.01);
-      noise.onended = () => {
-        try {
-          noise.disconnect();
-          bp.disconnect();
-          ng.disconnect();
-        } catch {
-          // ignore
-        }
-      };
-
-      // 2) Soft warm lip-smack / slurp harmonic
-      const osc = ctx.createOscillator();
-      const og = ctx.createGain();
-      osc.type = 'sine';
-      osc.frequency.setValueAtTime(340 * jitter, t0 + 0.01);
-      osc.frequency.exponentialRampToValueAtTime(640 * jitter, t0 + 0.055);
-      og.gain.setValueAtTime(0.0001, t0 + 0.01);
-      og.gain.linearRampToValueAtTime(0.044, t0 + 0.024);
-      og.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.068);
-      osc.connect(og);
-      og.connect(out);
-      osc.start(t0 + 0.01);
-      osc.stop(t0 + 0.075);
-      osc.onended = () => {
-        try {
-          osc.disconnect();
-          og.disconnect();
-        } catch {
-          // ignore
-        }
-      };
-    } catch {
-      // Never throw on blocked autoplay or missing audio hardware
-    }
-  }
-
-  /**
-   * Playful tiny impatient chirp + soft paw-bap when teased near the mouth without squeezing.
-   */
-  public playTreatSwat(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    try {
-      const out = this.getMasterOutput(ctx);
-      const t0 = ctx.currentTime + 0.008;
-      const osc = ctx.createOscillator();
-      const lp = ctx.createBiquadFilter();
-      const g = ctx.createGain();
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(520, t0);
-      osc.frequency.exponentialRampToValueAtTime(790, t0 + 0.065);
-      osc.frequency.exponentialRampToValueAtTime(460, t0 + 0.14);
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(1900, t0);
-      g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.068, t0 + 0.022);
-      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.155);
-      osc.connect(lp);
-      lp.connect(g);
-      g.connect(out);
-      osc.start(t0);
-      osc.stop(t0 + 0.17);
-      osc.onended = () => {
-        try {
-          osc.disconnect();
-          lp.disconnect();
-          g.disconnect();
-        } catch {
-          // ignore
-        }
-      };
-    } catch {
-      // ignore
-    }
-  }
-
-  /**
-   * Satisfied happy trill-meow + warm sparkle triad upon finishing a full Churu cat treat!
-   */
-  public playTreatFinish(): void {
-    const ctx = this.getReadyContext();
-    if (!ctx) return;
-
-    try {
-      const out = this.getMasterOutput(ctx);
-      const t0 = ctx.currentTime + 0.01;
-
-      // Cute rising satisfied kitty trill ("mrrp~!")
-      const voice = ctx.createOscillator();
-      const lfo = ctx.createOscillator();
-      const lfoGain = ctx.createGain();
-      const lp = ctx.createBiquadFilter();
-      const vg = ctx.createGain();
-      voice.type = 'triangle';
-      voice.frequency.setValueAtTime(520, t0);
-      voice.frequency.exponentialRampToValueAtTime(780, t0 + 0.14);
-      voice.frequency.exponentialRampToValueAtTime(660, t0 + 0.30);
-      lfo.type = 'sine';
-      lfo.frequency.setValueAtTime(28, t0);
-      lfoGain.gain.setValueAtTime(22, t0);
-      lfo.connect(lfoGain);
-      lfoGain.connect(voice.frequency);
-      lp.type = 'lowpass';
-      lp.frequency.setValueAtTime(2100, t0);
-      vg.gain.setValueAtTime(0.0001, t0);
-      vg.gain.linearRampToValueAtTime(0.072, t0 + 0.035);
-      vg.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.32);
-      voice.connect(lp);
-      lp.connect(vg);
-      vg.connect(out);
-      voice.start(t0);
-      lfo.start(t0);
-      voice.stop(t0 + 0.34);
-      lfo.stop(t0 + 0.34);
-      voice.onended = () => {
-        try {
-          voice.disconnect();
-          lfo.disconnect();
-          lfoGain.disconnect();
-          lp.disconnect();
-          vg.disconnect();
-        } catch {
-          // ignore
-        }
-      };
-
-      // Warm cozy celebratory sparkle triad (C5 -> E5 -> G5)
-      const sparkleNotes = [
-        { freq: 523.25, delay: 0.12, dur: 0.18, gain: 0.055 },
-        { freq: 659.25, delay: 0.19, dur: 0.20, gain: 0.062 },
-        { freq: 783.99, delay: 0.26, dur: 0.28, gain: 0.068 },
-      ];
-      for (const n of sparkleNotes) {
-        const osc = ctx.createOscillator();
-        const g = ctx.createGain();
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(n.freq, t0 + n.delay);
-        g.gain.setValueAtTime(0.0001, t0 + n.delay);
-        g.gain.linearRampToValueAtTime(n.gain, t0 + n.delay + 0.016);
-        g.gain.exponentialRampToValueAtTime(0.0001, t0 + n.delay + n.dur);
-        osc.connect(g);
-        g.connect(out);
-        osc.start(t0 + n.delay);
-        osc.stop(t0 + n.delay + n.dur + 0.02);
-        osc.onended = () => {
-          try {
-            osc.disconnect();
-            g.disconnect();
-          } catch {
-            // ignore
-          }
-        };
-      }
-    } catch {
-      // Never throw on blocked autoplay or missing audio hardware
-    }
-  }
-
 }
 
 export const TAIL_YOWL_DURATION_SEC = 0.96;

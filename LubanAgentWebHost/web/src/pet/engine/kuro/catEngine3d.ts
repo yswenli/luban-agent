@@ -8,7 +8,6 @@ import {
 import type { CatHitZone, PeekEdge } from './peekTypes';
 import type { PetInteractionEvent, PetTapZone } from './tapTypes';
 import { catAudio, sampleTailYowlMouth } from './audio';
-import { TREAT_FLAVORS, type TreatFlavor, type TreatPhase, type TreatStatusSnapshot } from './treatTypes';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -591,244 +590,6 @@ function createHeadsetMaterial(
 }
 
 /**
- * Satin laminated foil / creamy puree 3D material sampling a crisp procedural CanvasTexture
- * under the exact same studio key light as KuroCat's volumetric fur.
- */
-function createTexturedTreatMaterial(
-  tex: THREE.CanvasTexture,
-  specStrength = 0.20,
-  rimStrength = 0.16,
-  rimHex = '#ffffff',
-  specPower = 30.0,
-): THREE.ShaderMaterial {
-  return new THREE.ShaderMaterial({
-    uniforms: {
-      uMap: { value: tex },
-      uRim: { value: new THREE.Color(rimHex) },
-      uSpec: { value: specStrength },
-      uSpecPow: { value: specPower },
-      uRimAmt: { value: rimStrength },
-      uIs3D: { value: 1 },
-    },
-    vertexShader: `
-      varying vec3 vNormalV;
-      varying vec3 vViewPos;
-      varying vec2 vUv;
-      void main() {
-        vUv = uv;
-        vec4 mvPos = modelViewMatrix * vec4(position, 1.0);
-        vViewPos = -mvPos.xyz;
-        vNormalV = normalize(normalMatrix * normal);
-        gl_Position = projectionMatrix * mvPos;
-      }
-    `,
-    fragmentShader: `
-      uniform sampler2D uMap;
-      uniform vec3 uRim;
-      uniform float uSpec;
-      uniform float uSpecPow;
-      uniform float uRimAmt;
-      uniform float uIs3D;
-      varying vec3 vNormalV;
-      varying vec3 vViewPos;
-      varying vec2 vUv;
-      void main() {
-        vec3 baseCol = texture2D(uMap, vUv).rgb;
-        vec3 col = baseCol;
-        if (uIs3D > 0.5) {
-          vec3 N = normalize(vNormalV);
-          vec3 V = normalize(vViewPos);
-          vec3 L = normalize(vec3(-0.32, 0.74, 0.58));
-          float ndl = dot(N, L);
-          float wrap = clamp(ndl * 0.44 + 0.64, 0.34, 1.12);
-          col = baseCol * mix(0.70, 1.12, wrap);
-          vec3 H = normalize(L + V);
-          float spec = pow(max(dot(N, H), 0.0), uSpecPow) * uSpec;
-          float fres = pow(1.0 - max(dot(N, V), 0.0), 2.6) * uRimAmt;
-          col += vec3(spec) + uRim * fres;
-        }
-        gl_FragColor = vec4(col, 1.0);
-        #include <colorspace_fragment>
-      }
-    `,
-  });
-}
-
-function buildTreatPouchTexture(flavor: TreatFlavor): THREE.CanvasTexture {
-  const spec = TREAT_FLAVORS[flavor];
-  const W = 512;
-  const H = 512;
-  const c = document.createElement('canvas');
-  c.width = W;
-  c.height = H;
-  const g = c.getContext('2d')!;
-
-  // Remember: CylinderGeometry rotated Y(PI) then Z(-PI/2) puts:
-  //   u = 0.50 (x = 256) facing straight at camera (+Z),
-  //   u = 0.25 (x = 128) = top heat-seal edge, u = 0.75 (x = 384) = bottom heat-seal edge.
-  //   With CanvasTexture flipY = true: y = H (bottom of canvas) = nozzle end (x=0), y = 0 (top) = tail end (x=1)!
-  // Base warm matte pearl-ivory foil background
-  g.fillStyle = spec.pouchBase;
-  g.fillRect(0, 0, W, H);
-
-  // Soft gourmet lower-pouch color band (tail half: y = 0 .. 255) with refined satin gradient
-  const tailGrad = g.createLinearGradient(0, 0, 0, 265);
-  tailGrad.addColorStop(0.0, spec.tubeDark);
-  tailGrad.addColorStop(0.32, spec.tubePrimary);
-  tailGrad.addColorStop(0.92, spec.tubePrimary);
-  tailGrad.addColorStop(1.0, spec.tubeLight);
-  g.fillStyle = tailGrad;
-  g.fillRect(0, 0, W, 252);
-
-  // Subtle pastel flavor tint band near the torn nozzle collar (y = 448..512)
-  const tipGrad = g.createLinearGradient(0, 444, 0, 512);
-  tipGrad.addColorStop(0.0, spec.pouchBase);
-  tipGrad.addColorStop(0.38, spec.tubeLight);
-  tipGrad.addColorStop(1.0, spec.tubePrimary);
-  g.fillStyle = tipGrad;
-  g.fillRect(0, 444, W, 68);
-
-  // Brushed champagne-gold gourmet divider pinstripes
-  g.fillStyle = spec.stripeColor;
-  g.fillRect(0, 250, W, 9);
-  g.fillStyle = 'rgba(255, 250, 236, 0.75)';
-  g.fillRect(0, 259, W, 3);
-  g.fillStyle = spec.stripeColor;
-  g.fillRect(0, 441, W, 6);
-
-  // Delicate matte-satin foil diagonal reflection bands across the pouch
-  const sheen = g.createLinearGradient(0, 0, W, 0);
-  sheen.addColorStop(0.0, 'rgba(255,255,255,0)');
-  sheen.addColorStop(0.36, 'rgba(255,255,255,0.16)');
-  sheen.addColorStop(0.45, 'rgba(255,255,255,0.03)');
-  sheen.addColorStop(0.62, 'rgba(0,0,0,0.06)');
-  sheen.addColorStop(1.0, 'rgba(255,255,255,0)');
-  g.fillStyle = sheen;
-  g.fillRect(0, 0, W, H);
-
-  // Front label graphics centered around u = 0.50 (+Z camera-facing center)
-  // Note: with CylinderGeometry rotated Y(PI) then Z(-PI/2):
-  //   -canvasY (v: 0->1) points along +X (nozzle -> tail = left-to-right),
-  //   +canvasX (u: 0.25->0.75) points along -Y (top edge -> bottom edge = top-to-bottom),
-  //   so rotating by -PI/2 aligns local +X rightwards and local +Y downwards upright!
-  const drawFaceLabel = (cx: number) => {
-    g.save();
-    g.translate(cx, 348);
-    g.rotate(-Math.PI * 0.5);
-
-    // Cute minimal Japanese Churu-style flavor pill on the creamy ivory half
-    g.fillStyle = spec.tubePrimary;
-    g.beginPath();
-    g.roundRect(-64, -26, 128, 36, 18);
-    g.fill();
-
-    // Subtle crisp ivory typography inside pill
-    g.fillStyle = '#fffaf2';
-    g.font = '800 22px "PingFang SC", "Microsoft YaHei", system-ui, sans-serif';
-    g.textAlign = 'center';
-    g.textBaseline = 'middle';
-    g.fillText(spec.shortName, 0, -7);
-
-    // Subtle tiny English subtitle below pill
-    g.fillStyle = spec.tubeDark;
-    g.font = '700 13px "Segoe UI", system-ui, sans-serif';
-    g.fillText(spec.labelEn, 0, 24);
-    g.restore();
-
-    // Minimal cute fish emblem on the lower muted-color tail section!
-    g.save();
-    g.translate(cx, 138);
-    g.rotate(-Math.PI * 0.5);
-    g.fillStyle = 'rgba(255, 248, 236, 0.86)';
-    // Simple charming stylized fish silhouette
-    g.beginPath();
-    g.ellipse(-6, 0, 26, 14, 0, 0, Math.PI * 2);
-    g.fill();
-    g.beginPath();
-    g.moveTo(16, 0);
-    g.lineTo(32, -13);
-    g.lineTo(29, 0);
-    g.lineTo(32, 13);
-    g.closePath();
-    g.fill();
-    // Tiny eye dot
-    g.fillStyle = spec.tubeDark;
-    g.beginPath();
-    g.arc(-18, -3, 2.8, 0, Math.PI * 2);
-    g.fill();
-    g.restore();
-  };
-  drawFaceLabel(W * 0.5);
-
-  // Subtle pinched flat laminated heat-seal side edges at u = 0.25 (top) and u = 0.75 (bottom)
-  for (const sx of [W * 0.25, W * 0.75]) {
-    g.fillStyle = 'rgba(232, 227, 218, 0.72)';
-    g.fillRect(sx - 10, 0, 20, H);
-    g.fillStyle = 'rgba(130, 122, 114, 0.22)';
-    g.fillRect(sx - 11, 0, 2, H);
-    g.fillRect(sx + 9, 0, 2, H);
-  }
-
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.anisotropy = 4;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function buildTreatPureeTexture(flavor: TreatFlavor): THREE.CanvasTexture {
-  const spec = TREAT_FLAVORS[flavor];
-  const S = 128;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const g = c.getContext('2d')!;
-  g.fillStyle = spec.pureeColor;
-  g.fillRect(0, 0, S, S);
-  // Subtle organic meat-mousse micro-specks & creamy swirl shading
-  let seed = flavor.charCodeAt(0) * 137 + 19;
-  const rand = () => {
-    seed = (seed * 16807) % 2147483647;
-    return (seed - 1) / 2147483646;
-  };
-  for (let i = 0; i < 64; i++) {
-    g.fillStyle = i % 3 === 0 ? spec.pureeHighlight : spec.pureeSpeck;
-    g.globalAlpha = 0.14 + rand() * 0.16;
-    g.beginPath();
-    g.ellipse(rand() * S, rand() * S, 2 + rand() * 5, 1.5 + rand() * 3, rand() * Math.PI, 0, Math.PI * 2);
-    g.fill();
-  }
-  g.globalAlpha = 1;
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-function buildTreatCrimpTexture(): THREE.CanvasTexture {
-  const S = 128;
-  const c = document.createElement('canvas');
-  c.width = S;
-  c.height = S;
-  const g = c.getContext('2d')!;
-  g.fillStyle = '#cfd5dd';
-  g.fillRect(0, 0, S, S);
-  // Fine brushed metallic heat-seal crimp grooves!
-  for (let y = 0; y < S; y += 6) {
-    g.fillStyle = 'rgba(255,255,255,0.42)';
-    g.fillRect(0, y, S, 2);
-    g.fillStyle = 'rgba(72,82,96,0.22)';
-    g.fillRect(0, y + 3, S, 2);
-  }
-  const tex = new THREE.CanvasTexture(c);
-  tex.colorSpace = THREE.SRGBColorSpace;
-  tex.wrapS = THREE.RepeatWrapping;
-  tex.wrapT = THREE.RepeatWrapping;
-  tex.needsUpdate = true;
-  return tex;
-}
-
-/**
  * Original KuroCat 3D Engine:
  * Sculpted directly from KuroCat's iconic continuous BODY_SLICES mochi-pear silhouette
  * (NO KeyCat white sticker rim, NO bobblehead neck seam, NO tall KeyCat ears, NO wired mouse).
@@ -1309,55 +1070,7 @@ export class KuroCatEngine3D {
   private sleepTrimSent = false;
   public onDeepSleep: (() => void) | null = null;
   public onInteractionSync: ((ev: PetInteractionEvent) => void) | null = null;
-  public onTreatUpdate: ((status: TreatStatusSnapshot) => void) | null = null;
 
-  // Interactive "喂猫条" (Churu squeeze-tube treat) 3D prop & 5-phase state machine
-  private treatGroup = new THREE.Group();
-  private treatBodyMesh!: THREE.Mesh;
-  private treatNozzleMesh!: THREE.Mesh;
-  private treatRolledMesh!: THREE.Mesh;
-  private treatPureeMesh!: THREE.Mesh;
-  private treatBodyMat!: THREE.ShaderMaterial;
-  private treatPureeMat!: THREE.ShaderMaterial;
-  private readonly treatPouchTexCache = new Map<TreatFlavor, THREE.CanvasTexture>();
-  private readonly treatPureeTexCache = new Map<TreatFlavor, THREE.CanvasTexture>();
-  private treatActive = false;
-  private treatFlavor: TreatFlavor = 'tuna';
-  private treatPhase: TreatPhase = 'idle';
-  private treatAmount = 1.0;
-  private treatFedCount = 0;
-  private treatAutoDemo = false;
-  private treatAutoStartMs = 0;
-  private treatSqueezing = false;
-  private treatHasPointer = false;
-  private treatPointerClientX = 0;
-  private treatPointerClientY = 0;
-  private treatNearTime = 0;
-  private treatSwatUntil = -100;
-  private treatSwatSide: -1 | 1 = 1;
-  private treatAfterglowUntil = -100;
-  private treatLickAmt = 0;
-  private treatHugAmt = 0;
-  private treatBlissAmt = 0;
-  private treatImpatientAmt = 0;
-  private treatPopScale = 0;
-  private treatLickPhase = 0;
-  private treatPawBouncePhase = 0;
-  private treatSniffPhase = 0;
-  private treatLastLickCycle = 0;
-  private treatNextHeartAt = 0;
-  private treatLastEmitMs = 0;
-  private readonly treatPos = new THREE.Vector3(0.65, 1.32, 0.56);
-  private readonly treatGoalPos = new THREE.Vector3(0.65, 1.32, 0.56);
-  private readonly treatMouthWorld = new THREE.Vector3(0, 1.36, 0.25);
-  private readonly treatDirVec = new THREE.Vector3(0.86, -0.42, 0.24).normalize();
-  private readonly treatGripL = new THREE.Vector3();
-  private readonly treatGripR = new THREE.Vector3();
-  private readonly treatPlane = new THREE.Plane(new THREE.Vector3(0, 0, 1), -0.56);
-  private readonly treatHit = new THREE.Vector3();
-  private readonly treatNdc = new THREE.Vector2();
-  private readonly treatQuat = new THREE.Quaternion();
-  private readonly treatXAxis = new THREE.Vector3(1, 0, 0);
   private readonly viewportSize = new THREE.Vector2();
   private readonly handleContextRestored = (): void => {
     this.applyChromaKeyState();
@@ -1822,9 +1535,6 @@ export class KuroCatEngine3D {
       this.scene.add(star);
       this.dizzyStars.push(star);
     }
-
-    // 12) Sculpted 3D Churu Squeeze-Tube Cat Treat ("喂猫条") — hidden & zero draw calls until activated!
-    this.buildTreatProp();
 
     this.canvas.addEventListener('webglcontextrestored', this.handleContextRestored);
     this.applyChromaKeyState();
@@ -2759,10 +2469,6 @@ export class KuroCatEngine3D {
         mat.dispose();
       }
     });
-    for (const tex of this.treatPouchTexCache.values()) tex.dispose();
-    this.treatPouchTexCache.clear();
-    for (const tex of this.treatPureeTexCache.values()) tex.dispose();
-    this.treatPureeTexCache.clear();
     this.capGeoStart.dispose();
     this.capGeoEnd.dispose();
     disposeSpriteTexCache();
@@ -2828,10 +2534,6 @@ export class KuroCatEngine3D {
       this.tailGlanceAmt > 0.02 ||
       this.tailYowlAmt > 0.02 ||
       this.tailRecoil > 0.02 ||
-      this.treatActive ||
-      this.treatPopScale > 0.01 ||
-      this.treatLickAmt > 0.01 ||
-      this.treatBlissAmt > 0.01 ||
       this.elapsed < this.curiousUntil ||
       
       this.fxList.some((fx) => fx.kind !== 'z') ||
@@ -2903,7 +2605,6 @@ export class KuroCatEngine3D {
   public setCatSkin(skin: CatSkinConfig): void {
     this.currentSkin = skin;
     if (skin.id === 'dafeiyu') {
-      if (this.treatActive) this.stopTreatMode();
       return;
     }
     this.applyContourGeometry(skin);
@@ -4205,474 +3906,6 @@ export class KuroCatEngine3D {
     };
   }
 
-  // ---- Interactive "喂猫条" (Churu Cat Treat) Public API & 3D Prop ----
-
-  public startTreatMode(flavor?: TreatFlavor): void {
-    if (this.currentSkin?.id === 'dafeiyu') return;
-    if (flavor) {
-      this.treatFlavor = flavor;
-      this.applyTreatFlavorMaterials();
-    }
-    this.wake('gentle');
-    this.isCross = false;
-    this.annoy = 0;
-    this.idleAct = null;
-    this.treatActive = true;
-    this.treatAmount = 1.0;
-    this.treatPhase = 'tracking';
-    this.treatNearTime = 0;
-    this.treatSwatUntil = -100;
-    this.treatAfterglowUntil = -100;
-    this.treatLastLickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
-    this.treatNextHeartAt = this.elapsed + 0.25;
-    // Start tube gracefully off to upper-right of the cat's head
-    this.computeTreatMouthWorld();
-    this.treatGoalPos.set(
-      this.treatMouthWorld.x + 0.72,
-      this.treatMouthWorld.y + 0.14,
-      this.treatMouthWorld.z + 0.28,
-    );
-    if (this.treatPopScale < 0.05) {
-      this.treatPos.copy(this.treatGoalPos);
-    }
-    this.wakeRendering();
-    this.emitTreatStatus(true);
-  }
-
-  public stopTreatMode(): void {
-    const wasActive = this.treatActive || this.treatPhase !== 'idle' || this.treatAutoDemo;
-    this.treatActive = false;
-    this.treatAutoDemo = false;
-    this.treatSqueezing = false;
-    this.treatHasPointer = false;
-    this.treatPhase = 'idle';
-    this.treatNearTime = 0;
-    this.treatSwatUntil = -100;
-    this.treatAfterglowUntil = -100;
-    if (wasActive) {
-      this.wakeRendering();
-      this.emitTreatStatus(true);
-    }
-  }
-
-  public setTreatFlavor(flavor: TreatFlavor): void {
-    this.treatFlavor = flavor;
-    this.applyTreatFlavorMaterials();
-    this.emitTreatStatus(true);
-  }
-
-  public setTreatPointer(clientX: number, clientY: number, squeezing: boolean): void {
-    this.treatPointerClientX = clientX;
-    this.treatPointerClientY = clientY;
-    this.treatHasPointer = true;
-    this.treatSqueezing = Boolean(squeezing);
-    if (this.treatActive) {
-      this.lastInput = this.elapsed;
-      this.wakeRendering();
-    }
-  }
-
-  public setTreatAutoDemo(enabled: boolean): void {
-    const next = Boolean(enabled);
-    this.treatAutoDemo = next;
-    this.treatAutoStartMs = performance.now();
-    if (next && (!this.treatActive || this.treatPhase === 'idle' || this.treatPhase === 'afterglow')) {
-      this.startTreatMode(this.treatFlavor);
-    }
-    this.wakeRendering();
-    this.emitTreatStatus(true);
-  }
-
-  public getTreatStatus(): TreatStatusSnapshot {
-    return {
-      active: this.treatActive,
-      phase: this.treatPhase,
-      amount: clamp(this.treatAmount, 0, 1),
-      flavor: this.treatFlavor,
-      fedCount: this.treatFedCount,
-      autoDemo: this.treatAutoDemo,
-    };
-  }
-
-  private emitTreatStatus(force = false): void {
-    if (!this.onTreatUpdate) return;
-    const nowMs = performance.now();
-    if (!force && nowMs - this.treatLastEmitMs < 65) return;
-    this.treatLastEmitMs = nowMs;
-    this.onTreatUpdate(this.getTreatStatus());
-  }
-
-  private getTreatPouchTexture(flavor: TreatFlavor): THREE.CanvasTexture {
-    let tex = this.treatPouchTexCache.get(flavor);
-    if (!tex) {
-      tex = buildTreatPouchTexture(flavor);
-      this.treatPouchTexCache.set(flavor, tex);
-    }
-    return tex;
-  }
-
-  private getTreatPureeTexture(flavor: TreatFlavor): THREE.CanvasTexture {
-    let tex = this.treatPureeTexCache.get(flavor);
-    if (!tex) {
-      tex = buildTreatPureeTexture(flavor);
-      this.treatPureeTexCache.set(flavor, tex);
-    }
-    return tex;
-  }
-
-  private buildTreatProp(): void {
-    const spec = TREAT_FLAVORS[this.treatFlavor];
-    const pouchTex = this.getTreatPouchTexture(this.treatFlavor);
-    const pureeTex = this.getTreatPureeTexture(this.treatFlavor);
-    const crimpTex = buildTreatCrimpTexture();
-
-    this.treatBodyMat = createTexturedTreatMaterial(pouchTex, 0.22, 0.16, spec.pouchBase, 34.0);
-    this.treatPureeMat = createTexturedTreatMaterial(pureeTex, 0.30, 0.18, spec.pureeHighlight, 22.0);
-    const foilMat = createHeadsetMaterial('#d5dce5', 0.44, 0.22, '#f5f8fc');
-    const foilInnerMat = createHeadsetMaterial('#695446', 0.08, 0.05, '#8a705d');
-    const crimpMat = createTexturedTreatMaterial(crimpTex, 0.48, 0.24, '#eef3f9', 26.0);
-    this.headsetShaderMats.push(this.treatBodyMat, this.treatPureeMat, foilMat, foilInnerMat, crimpMat);
-
-    // Local space: (0,0,0) = organic creamy meat-puree dollop emerging from torn foil spout; pouch extends along +X!
-    const pureePartA = new THREE.SphereGeometry(0.048, 18, 14);
-    pureePartA.scale(1.26, 0.88, 0.88);
-    const pureePartB = new THREE.SphereGeometry(0.036, 16, 12);
-    pureePartB.scale(1.12, 0.96, 0.92);
-    pureePartB.translate(0.024, 0.010, 0.008);
-    const mergedPureeGeo = mergeStaticGeometries([{ geo: pureePartA }, { geo: pureePartB }]);
-    pureePartA.dispose();
-    pureePartB.dispose();
-    this.treatPureeMesh = new THREE.Mesh(mergedPureeGeo, this.treatPureeMat);
-    this.treatPureeMesh.position.set(-0.014, 0, 0);
-    this.treatPureeMesh.renderOrder = 32;
-
-    // Torn brushed-aluminum foil collar + tiny shaded mouth opening where puree squeezes out
-    const nozzleGeo = new THREE.CylinderGeometry(0.068, 0.042, 0.072, 20);
-    nozzleGeo.rotateZ(-Math.PI / 2);
-    nozzleGeo.scale(1.0, 1.0, 0.46);
-    this.treatNozzleMesh = new THREE.Mesh(nozzleGeo, foilMat);
-    this.treatNozzleMesh.position.set(0.042, 0, 0);
-    this.treatNozzleMesh.renderOrder = 31;
-
-    const cavityGeo = new THREE.CircleGeometry(0.036, 14);
-    cavityGeo.rotateY(-Math.PI / 2);
-    cavityGeo.scale(1.0, 1.0, 0.48);
-    const cavityMesh = new THREE.Mesh(cavityGeo, foilInnerMat);
-    cavityMesh.position.set(0.005, 0, 0);
-    cavityMesh.renderOrder = 31;
-
-    // Authentic laminated satin Churu sachet body:
-    // rotateY(PI) BEFORE rotateZ(-PI/2) centers u = 0.5 cleanly toward +Z (front camera, zero UV seam!).
-    const bodyGeo = new THREE.CylinderGeometry(0.088, 0.070, 1.0, 24);
-    bodyGeo.rotateY(Math.PI);
-    bodyGeo.rotateZ(-Math.PI / 2);
-    bodyGeo.translate(0.5, 0, 0);
-    bodyGeo.scale(1.0, 1.0, 0.44);
-    this.treatBodyMesh = new THREE.Mesh(bodyGeo, this.treatBodyMat);
-    this.treatBodyMesh.position.set(0.076, 0, 0);
-    this.treatBodyMesh.renderOrder = 30;
-
-    // Ribbed metallic heat-seal / rolled foil tail that slides forward & thickens slightly as tube empties!
-    const rolledGeo = new THREE.CylinderGeometry(0.028, 0.028, 0.195, 16);
-    this.treatRolledMesh = new THREE.Mesh(rolledGeo, crimpMat);
-    this.treatRolledMesh.position.set(0.68, 0, 0);
-    this.treatRolledMesh.renderOrder = 31;
-
-    this.treatGroup.add(
-      this.treatPureeMesh,
-      cavityMesh,
-      this.treatNozzleMesh,
-      this.treatBodyMesh,
-      this.treatRolledMesh,
-    );
-    this.treatGroup.visible = false;
-    this.scene.add(this.treatGroup);
-  }
-
-  private applyTreatFlavorMaterials(): void {
-    const spec = TREAT_FLAVORS[this.treatFlavor];
-    if (!this.treatBodyMat) return;
-    this.treatBodyMat.uniforms.uMap.value = this.getTreatPouchTexture(this.treatFlavor);
-    (this.treatBodyMat.uniforms.uRim.value as THREE.Color).set(spec.pouchBase);
-    this.treatPureeMat.uniforms.uMap.value = this.getTreatPureeTexture(this.treatFlavor);
-    (this.treatPureeMat.uniforms.uRim.value as THREE.Color).set(spec.pureeHighlight);
-  }
-
-  private computeTreatMouthWorld(): void {
-    this.headMount.updateMatrixWorld(false);
-    const mz = this.surfaceZ(0, -0.105) + 0.06;
-    this.treatMouthWorld.set(0, -0.105, mz).applyMatrix4(this.headMount.matrixWorld);
-  }
-
-  private updateTreatState3D(dt: number, t: number): void {
-    if (!this.treatActive) {
-      this.treatPopScale += (0 - this.treatPopScale) * approach(14, dt);
-      if (this.treatPopScale < 0.005) this.treatPopScale = 0;
-      this.treatLickAmt += (0 - this.treatLickAmt) * approach(14, dt);
-      this.treatHugAmt += (0 - this.treatHugAmt) * approach(12, dt);
-      this.treatBlissAmt += (0 - this.treatBlissAmt) * approach(9, dt);
-      this.treatImpatientAmt += (0 - this.treatImpatientAmt) * approach(12, dt);
-      if (this.treatPopScale <= 0.005) {
-        this.treatGroup.visible = false;
-      }
-      return;
-    }
-
-    // Auto-cancel cleanly on privacy mode or edge-peek
-    if (this.privacyMode || this.peekEdge !== 'none') {
-      this.stopTreatMode();
-      return;
-    }
-
-    this.lastInput = t;
-    this.computeTreatMouthWorld();
-    const feedZ = this.treatMouthWorld.z + 0.16;
-    // Compensate for the 24.5° studio camera pitch so the puree dollop aligns flush with the pink tongue tip!
-    const mouthTargetY = this.treatMouthWorld.y + 0.052;
-
-    // 1) Resolve desired 3D treat tip position (either Auto-Demo choreography or live user pointer!)
-    let squeezingNow = this.treatSqueezing;
-    if (this.treatAutoDemo) {
-      const autoSec = (performance.now() - this.treatAutoStartMs) / 1000;
-      if (this.treatPhase === 'afterglow') {
-        squeezingNow = false;
-      } else if (autoSec < 0.85) {
-        // Wave playfully outside the approach radius so tracking eyes & eager paw hops show cleanly
-        const u = autoSec / 0.85;
-        this.treatGoalPos.set(
-          this.treatMouthWorld.x + (0.68 + Math.sin(u * Math.PI * 2) * 0.16),
-          mouthTargetY + 0.08 + Math.cos(u * Math.PI * 2) * 0.12,
-          feedZ + 0.05,
-        );
-        squeezingNow = false;
-      } else if (autoSec < 1.25) {
-        // Glide smoothly straight to the cat's mouth (approach / sniff beat)
-        const u = smoothstep(0.85, 1.25, autoSec);
-        this.treatGoalPos.set(
-          mix(this.treatMouthWorld.x + 0.68, this.treatMouthWorld.x + 0.01, u),
-          mix(mouthTargetY + 0.20, mouthTargetY, u),
-          mix(feedZ + 0.05, feedZ, u),
-        );
-        squeezingNow = false;
-      } else {
-        // Hold right on the pink tongue & squeeze smoothly until empty!
-        const sway = Math.sin(this.treatLickPhase * 0.25) * 0.016;
-        this.treatGoalPos.set(
-          this.treatMouthWorld.x + 0.01 + sway,
-          mouthTargetY,
-          feedZ,
-        );
-        squeezingNow = true;
-      }
-    } else if (this.treatHasPointer) {
-      const rect = this.canvas.getBoundingClientRect();
-      if (rect.width > 4 && rect.height > 4) {
-        const nx = clamp(((this.treatPointerClientX - rect.left) / rect.width) * 2 - 1, -1.05, 1.05);
-        const ny = clamp(1 - ((this.treatPointerClientY - rect.top) / rect.height) * 2, -1.05, 1.05);
-        this.treatNdc.set(nx, ny);
-        this.camera.updateMatrixWorld(false);
-        this.raycaster.setFromCamera(this.treatNdc, this.camera);
-        this.treatPlane.constant = -feedZ;
-        if (this.raycaster.ray.intersectPlane(this.treatPlane, this.treatHit)) {
-          this.treatGoalPos.set(
-            clamp(this.treatHit.x, this.treatMouthWorld.x - 1.55, this.treatMouthWorld.x + 1.55),
-            clamp(this.treatHit.y, 0.32, this.treatMouthWorld.y + 0.72),
-            feedZ,
-          );
-        }
-      }
-    }
-
-    // 2) Phase transitions (afterglow > licking > impatient swat > approach > tracking)
-    const prevPhase = this.treatPhase;
-    const distToMouth = Math.hypot(
-      this.treatGoalPos.x - this.treatMouthWorld.x,
-      this.treatGoalPos.y - mouthTargetY,
-    );
-    const nearMouth = distToMouth < 0.62;
-
-    if (this.treatPhase === 'afterglow') {
-      if (t >= this.treatAfterglowUntil) {
-        if (this.treatAutoDemo) {
-          // Loop smoothly into a fresh Churu treat in auto-demo mode
-          this.treatAmount = 1.0;
-          this.treatPhase = 'tracking';
-          this.treatAutoStartMs = performance.now();
-          this.treatNearTime = 0;
-        } else {
-          this.stopTreatMode();
-          return;
-        }
-      }
-    } else if (nearMouth && squeezingNow && this.treatAmount > 0.001) {
-      this.treatPhase = 'licking';
-      this.treatNearTime = 0;
-      this.treatSwatUntil = -100;
-      // Gently magnetize the puree tip right onto the pink licking tongue!
-      this.treatGoalPos.x = mix(this.treatGoalPos.x, this.treatMouthWorld.x + 0.01, 0.72);
-      this.treatGoalPos.y = mix(this.treatGoalPos.y, mouthTargetY, 0.76);
-      this.treatGoalPos.z = feedZ;
-
-      this.treatAmount = Math.max(0, this.treatAmount - dt * 0.235);
-      this.treatLickPhase = (this.treatLickPhase + dt * 15.8) % (Math.PI * 200);
-      const lickCycle = Math.floor(this.treatLickPhase / (Math.PI * 2));
-      if (lickCycle !== this.treatLastLickCycle) {
-        this.treatLastLickCycle = lickCycle;
-        catAudio.playTreatLick();
-        this.sSquash.kick(0.14);
-      }
-
-      if (t >= this.treatNextHeartAt) {
-        this.treatNextHeartAt = t + 0.36 + Math.random() * 0.20;
-        const side = Math.random() < 0.5 ? -1 : 1;
-        const hPos = new THREE.Vector3(
-          this.treatMouthWorld.x + side * (0.34 + Math.random() * 0.16),
-          this.treatMouthWorld.y + 0.18 + Math.random() * 0.12,
-          this.treatMouthWorld.z + 0.14,
-        );
-        this.spawnFx('heart', hPos, new THREE.Vector3(side * 0.10, 0.46, 0.02), 0.22, 1.35);
-      }
-
-      if (this.treatAmount <= 0.001) {
-        this.treatAmount = 0;
-        this.treatPhase = 'afterglow';
-        this.treatAfterglowUntil = t + 2.55;
-        this.treatFedCount += 1;
-        catAudio.playTreatFinish();
-        this.sSquash.kick(-0.36);
-        for (const side of [-1, 0, 1] as const) {
-          this.spawnFx(
-            side === 0 ? 'sparkle' : 'heart',
-            new THREE.Vector3(
-              this.treatMouthWorld.x + side * 0.34,
-              this.treatMouthWorld.y + 0.24 + (side === 0 ? 0.14 : 0),
-              this.treatMouthWorld.z + 0.16,
-            ),
-            new THREE.Vector3(side * 0.24, 0.54, 0.05),
-            side === 0 ? 0.26 : 0.24,
-            1.45,
-          );
-        }
-        this.emitTreatStatus(true);
-      }
-    } else if (nearMouth) {
-      this.treatNearTime += dt;
-      if (this.treatNearTime > 3.0 && t > this.treatSwatUntil + 1.4) {
-        // Tease Easter Egg: hovering near mouth >3s without squeezing triggers a cute playful paw swat!
-        this.treatSwatUntil = t + 0.95;
-        this.treatSwatSide = this.treatGoalPos.x < this.treatMouthWorld.x ? -1 : 1;
-        this.treatNearTime = 1.2;
-        catAudio.playTreatSwat();
-        this.sSquash.kick(0.28);
-        this.spawnFx(
-          'sparkle',
-          new THREE.Vector3(this.treatPos.x, this.treatPos.y + 0.12, this.treatPos.z + 0.06),
-          new THREE.Vector3(this.treatSwatSide * 0.2, 0.28, 0.04),
-          0.19,
-          0.55,
-        );
-      }
-      this.treatPhase = t < this.treatSwatUntil ? 'impatient' : 'approach';
-    } else {
-      this.treatNearTime = Math.max(0, this.treatNearTime - dt * 1.4);
-      this.treatPhase = t < this.treatSwatUntil ? 'impatient' : 'tracking';
-    }
-
-    // 3) Smooth phase-accumulated oscillators (AGENTS.md: strictly incremental phase accumulation!)
-    if (this.treatPhase === 'afterglow') {
-      this.treatLickPhase = (this.treatLickPhase + dt * 7.8) % (Math.PI * 200);
-    } else if (this.treatPhase !== 'licking') {
-      this.treatPawBouncePhase = (this.treatPawBouncePhase + dt * (this.treatPhase === 'approach' ? 9.5 : 6.4)) % (Math.PI * 2);
-      this.treatSniffPhase = (this.treatSniffPhase + dt * 13.0) % (Math.PI * 2);
-    }
-
-    // 4) Smooth spring-like envelopes for visual continuity
-    const isLicking = this.treatPhase === 'licking';
-    const isAfterglow = this.treatPhase === 'afterglow';
-    const isImpatient = this.treatPhase === 'impatient';
-    this.treatLickAmt += ((isLicking ? 1 : 0) - this.treatLickAmt) * approach(isLicking ? 18 : 12, dt);
-    this.treatHugAmt += ((isLicking ? 1 : 0) - this.treatHugAmt) * approach(isLicking ? 14 : 10, dt);
-    this.treatBlissAmt += ((isLicking || isAfterglow ? 1 : 0) - this.treatBlissAmt) * approach(12, dt);
-    this.treatImpatientAmt += ((isImpatient ? 1 : 0) - this.treatImpatientAmt) * approach(16, dt);
-    const wantPop = isAfterglow ? 0 : 1;
-    this.treatPopScale += (wantPop - this.treatPopScale) * approach(wantPop ? 18 : 14, dt);
-
-    // Move live 3D treat tip smoothly toward goal (with a gentle nudge back during swat!)
-    this.treatPos.lerp(this.treatGoalPos, approach(isLicking ? 24 : 20, dt));
-    if (isImpatient) {
-      const swatWave = Math.sin(clamp((this.treatSwatUntil - t) / 0.95, 0, 1) * Math.PI);
-      this.treatPos.x += this.treatSwatSide * swatWave * 0.04;
-    }
-
-    // Update live 3D orientation & tube roll-up geometry
-    const sideSign = this.treatPos.x < this.treatMouthWorld.x - 0.14 ? -1 : 1;
-    this.treatDirVec.set(sideSign * 0.80, -0.50, 0.32).normalize();
-    // Compute clean left/right plush paw hug anchors flanking opposite sides of the Churu tube (zero clipping!)
-    const perpX = -this.treatDirVec.y * sideSign;
-    const perpY = this.treatDirVec.x * sideSign;
-    const lickPulse = Math.sin(this.treatLickPhase) * 0.014;
-    const nearAlong = 0.24;
-    const farAlong = 0.36;
-    if (sideSign > 0) {
-      // Tube angles down-right: left paw clasps snugly onto underside/left of upper shaft, right paw hugs upper-right flank!
-      this.treatGripL.set(
-        this.treatPos.x + this.treatDirVec.x * nearAlong - perpX * 0.105 - 0.015,
-        this.treatPos.y + this.treatDirVec.y * nearAlong - perpY * 0.105 + 0.02 + lickPulse,
-        this.treatPos.z + this.treatDirVec.z * nearAlong + 0.075,
-      );
-      this.treatGripR.set(
-        this.treatPos.x + this.treatDirVec.x * farAlong + perpX * 0.135 + 0.02,
-        this.treatPos.y + this.treatDirVec.y * farAlong + perpY * 0.135 - lickPulse,
-        this.treatPos.z + this.treatDirVec.z * farAlong + 0.075,
-      );
-    } else {
-      // Tube angles down-left: mirrored symmetry
-      this.treatGripL.set(
-        this.treatPos.x + this.treatDirVec.x * farAlong - perpX * 0.135 - 0.02,
-        this.treatPos.y + this.treatDirVec.y * farAlong - perpY * 0.135 + lickPulse,
-        this.treatPos.z + this.treatDirVec.z * farAlong + 0.075,
-      );
-      this.treatGripR.set(
-        this.treatPos.x + this.treatDirVec.x * nearAlong + perpX * 0.105 + 0.015,
-        this.treatPos.y + this.treatDirVec.y * nearAlong + perpY * 0.105 + 0.02 - lickPulse,
-        this.treatPos.z + this.treatDirVec.z * nearAlong + 0.075,
-      );
-    }
-
-    if (prevPhase !== this.treatPhase || isLicking) {
-      this.emitTreatStatus(prevPhase !== this.treatPhase);
-    }
-  }
-
-  private syncTreatPropTransform(): void {
-    if (this.treatPopScale <= 0.008) {
-      this.treatGroup.visible = false;
-      return;
-    }
-    this.treatGroup.visible = true;
-    this.treatGroup.position.copy(this.treatPos);
-    this.treatQuat.setFromUnitVectors(this.treatXAxis, this.treatDirVec);
-    this.treatGroup.quaternion.copy(this.treatQuat);
-    this.treatGroup.scale.setScalar(this.treatPopScale);
-
-    // Visually squeeze/roll the Churu packet shorter from the back as treatAmount goes 1 -> 0!
-    const rem = clamp(this.treatAmount, 0.12, 1.0);
-    const bodyLen = 0.24 + rem * 0.52;
-    this.treatBodyMesh.scale.set(bodyLen, 1.0, 1.0);
-    this.treatRolledMesh.position.x = 0.076 + bodyLen + 0.014;
-    const rollThick = 1.0 + (1 - rem) * 0.62;
-    this.treatRolledMesh.scale.set(rollThick, 1.0, rollThick);
-
-    // Plump creamy puree blob swells while squeezing & compresses subtly with each tongue lick!
-    const isLicking = this.treatPhase === 'licking';
-    const lickBite = isLicking ? 0.5 + 0.5 * Math.sin(this.treatLickPhase) : 0;
-    const pureeS = this.treatAmount > 0.01
-      ? (isLicking ? 1.08 + 0.24 * (1 - lickBite) : this.treatSqueezing ? 1.18 : 0.82)
-      : 0.01;
-    this.treatPureeMesh.scale.setScalar(pureeS);
-    this.treatPureeMesh.visible = this.treatAmount > 0.01;
-  }
-
   // ---- Internal helpers ----
 
   private wakeRendering(): void {
@@ -4891,9 +4124,6 @@ export class KuroCatEngine3D {
     if (this.tailYowlAmt < 0.004 && tailYowlSample.open <= 0) this.tailYowlAmt = 0;
     this.tailYowlWidth += (tailYowlSample.width - this.tailYowlWidth) * approach(28, dt);
 
-    // Interactive "喂猫条" (Churu squeeze-tube treat) state machine
-    this.updateTreatState3D(dt, t);
-
     const sleepAfterSec = this.embedded ? 20 : 28;
     const idleSec = t - this.lastInput;
     const blockingSleep =
@@ -4902,7 +4132,6 @@ export class KuroCatEngine3D {
       peekWanted ||
       boopActive ||
       chinActive ||
-      this.treatActive ||
       this.petting ||
       (this.idleAct !== null && ['doze', 'yawn', 'stretch', 'groom', 'knead'].includes(this.idleAct.kind));
     if (!this.asleep && !this.privacyMode && !blockingSleep && idleSec > sleepAfterSec) {
@@ -4940,7 +4169,7 @@ export class KuroCatEngine3D {
       !scruffWanted &&
       !boopActive &&
       !dizzyActive &&
-      (t < this.curiousUntil || (this.treatActive && (this.treatPhase === 'tracking' || this.treatPhase === 'approach')));
+      t < this.curiousUntil;
     const curious = clamp(this.sCurious.step(curiousNow ? 1 : 0, dt), 0, 1);
 
     // Grumpy annoyance state
@@ -4979,7 +4208,6 @@ export class KuroCatEngine3D {
       !dizzyActive &&
       !chinActive &&
       !petActive &&
-      !this.treatActive &&
       !this.isCross &&
       !curiousNow
     ) {
@@ -5376,31 +4604,6 @@ export class KuroCatEngine3D {
       // Gentle shy head tilt while covering both eyes with plush paws!
       targetPitch = 0.09;
       targetRoll = 0.05;
-    } else if (this.treatActive && this.treatPhase !== 'idle') {
-      const dx = this.treatPos.x - this.treatMouthWorld.x;
-      const dy = this.treatPos.y - this.treatMouthWorld.y;
-      const lookX = Math.tanh(dx * 1.35);
-      const lookY = Math.tanh(dy * 1.45);
-      if (this.treatPhase === 'licking') {
-        const bob = Math.sin(this.treatLickPhase) * 0.068;
-        targetYaw = clamp(lookX * 0.16, -0.22, 0.22);
-        targetPitch = 0.06 + bob;
-        targetRoll = Math.sin(this.treatLickPhase * 0.5) * 0.09;
-        targetGazeX = clamp(lookX * 0.6, -0.6, 0.6);
-        targetGazeY = -0.35;
-      } else if (this.treatPhase === 'afterglow') {
-        targetYaw = Math.sin(this.treatLickPhase * 0.5) * 0.11;
-        targetPitch = -0.05;
-        targetRoll = Math.sin(this.treatLickPhase * 0.45) * 0.12;
-        targetGazeX = 0;
-        targetGazeY = 0;
-      } else {
-        targetYaw = clamp(lookX * 0.34, -0.38, 0.38);
-        targetPitch = clamp(-0.04 - lookY * 0.22, -0.28, 0.20);
-        targetRoll = clamp(lookX * 0.16, -0.20, 0.20);
-        targetGazeX = clamp(lookX * 1.02, -1, 1);
-        targetGazeY = clamp(lookY * 0.95, -1, 1);
-      }
     } else if (this.asleep) {
       targetPitch = 0.16;
       targetRoll = 0.08;
@@ -5550,40 +4753,20 @@ export class KuroCatEngine3D {
       this.mouthTube.mesh.visible = this.mouthEnabled;
       this.blepMesh.visible = this.mouthEnabled && this.currentContour.mouthShape === 'blep';
     }
-    const treatTongueLick = this.treatPhase === 'licking' ? 0.52 + 0.48 * Math.sin(this.treatLickPhase) : 0;
-    const treatAfterglowLip =
-      this.treatPhase === 'afterglow' ? Math.max(0, Math.sin(this.treatLickPhase)) * 0.72 : 0;
-    const treatTongueEff = Math.max(treatTongueLick * this.treatLickAmt, treatAfterglowLip);
-    if (this.groomLickAmt > 0.08 || treatTongueEff > 0.08) {
+    if (this.groomLickAmt > 0.08) {
       this.lickTongueMesh.visible = true;
       const baseZ = this.surfaceZ(0, -0.112) + 0.032;
-      if (treatTongueEff >= this.groomLickAmt) {
-        const ls = 0.58 + 0.62 * Math.min(1, treatTongueEff);
-        const sweepX = this.treatPhase === 'afterglow' ? Math.sin(this.treatLickPhase * 0.5) * 0.036 : 0;
-        const dropY = this.treatPhase === 'licking' ? -0.106 - treatTongueLick * 0.034 : -0.106;
-        const pokeZ = this.treatPhase === 'licking' ? baseZ + 0.014 + treatTongueLick * 0.022 : baseZ + 0.012;
-        this.lickTongueMesh.position.set(sweepX, dropY, pokeZ);
-        this.lickTongueMesh.scale.set(0.95 * ls, 1.24 * ls, 1);
-      } else {
-        const ls = 0.4 + 0.65 * Math.min(1, this.groomLickAmt);
-        this.lickTongueMesh.position.set(0, -0.112, baseZ);
-        this.lickTongueMesh.scale.set(0.88 * ls, 1.08 * ls, 1);
-      }
+      const ls = 0.4 + 0.65 * Math.min(1, this.groomLickAmt);
+      this.lickTongueMesh.position.set(0, -0.112, baseZ);
+      this.lickTongueMesh.scale.set(0.88 * ls, 1.08 * ls, 1);
     } else {
       this.lickTongueMesh.visible = false;
     }
     if (this.noseMesh) {
-      const treatSniff =
-        this.treatPhase === 'approach'
-          ? Math.sin(this.treatSniffPhase) * 0.011
-          : this.treatPhase === 'licking'
-            ? Math.sin(this.treatLickPhase) * 0.008
-            : 0;
       this.noseMesh.position.y =
         this.noseBaseY +
         this.boopCrossEye * 0.018 +
-        Math.max(this.yawnAmt, this.tailYowlAmt * 0.85) * 0.014 +
-        treatSniff;
+        Math.max(this.yawnAmt, this.tailYowlAmt * 0.85) * 0.014;
     }
 
     // 5b) Smooth drop-on gaming headset animation + reactive KuroCat-lime/cyan RGB earcup glow!
@@ -5615,10 +4798,7 @@ export class KuroCatEngine3D {
     const earTarget =
       0.12 * this.excite * (1 - cross) +
       0.16 * curious +
-      0.14 * peek * (0.4 + 0.6 * this.peekHover) +
-      (this.treatActive && (this.treatPhase === 'tracking' || this.treatPhase === 'approach') ? 0.16 : 0) -
-      0.20 * this.treatBlissAmt -
-      0.34 * this.treatImpatientAmt -
+      0.14 * peek * (0.4 + 0.6 * this.peekHover) -
       (petActive ? 0.15 : 0) -
       0.56 * cross -
       0.22 * scruff -
@@ -5676,7 +4856,6 @@ export class KuroCatEngine3D {
       !forceOpenEye &&
       (yawnClose > 0.48 ||
         stretchClose > 0.52 ||
-        this.treatBlissAmt > 0.36 ||
         (this.chinAmt > 0.36 && blinkClose < 0.3));
     const isPetSquint = !isSleepOrPrivacy && !forceOpenEye && !isHappyArc && (this.squintAmt > 0.38 || groomClose > 0.48) && blinkClose < 0.3;
     const isBlinkClosed = !isSleepOrPrivacy && !forceOpenEye && !isHappyArc && !isPetSquint && blinkClose > 0.58;
@@ -5685,7 +4864,6 @@ export class KuroCatEngine3D {
     const blushFloor = this.currentContour.blushAlways ? 0.38 : 0;
     const blushGoal = Math.max(
       blushFloor,
-      this.treatBlissAmt * 0.66,
       this.privacyClose > 0.25
         ? 0.46 * this.privacyClose
         : this.chinAmt > 0.22
@@ -5703,9 +4881,7 @@ export class KuroCatEngine3D {
     const showBlush = this.blushMat.opacity > 0.004;
 
     if (!this.privacyMode && !scruffWanted && !dizzyActive) {
-      if (this.treatPhase === 'licking') {
-        catAudio.setPurrIntensity(0.76, 'normal');
-      } else if (this.chinAmt > 0.25) {
+      if (this.chinAmt > 0.25) {
         catAudio.setPurrIntensity(this.chinAmt, 'chin');
       } else if (petActive) {
         catAudio.setPurrIntensity(0.85, 'normal');
@@ -5786,7 +4962,7 @@ export class KuroCatEngine3D {
           e.s * -(0.06 * (1 - scruff * 0.8) + this.currentContour.eyeTilt);
         (e.mat.uniforms.uPupilCenter.value as THREE.Vector2).set(px / irisRx, py / irisRy);
         (e.mat.uniforms.uPupilRad.value as THREE.Vector2).set(pRx / irisRx, pRy / irisRy);
-        e.mat.uniforms.uCross.value = dizzy > 0.2 ? 0 : Math.max(cross, this.tailGlanceAmt * 0.42, this.treatImpatientAmt * 0.62);
+        e.mat.uniforms.uCross.value = dizzy > 0.2 ? 0 : Math.max(cross, this.tailGlanceAmt * 0.42);
         e.mat.uniforms.uCurious.value = Math.max(curious, scruff * 0.55);
         e.mat.uniforms.uDizzy.value = dizzy;
         e.mat.uniforms.uDizzyPhase.value = this.dizzyPhase;
@@ -5815,11 +4991,10 @@ export class KuroCatEngine3D {
     this.thumpLift += (targetThumpLift - this.thumpLift) * approach(38, dt);
     this.thumpLash += (targetThumpLash - this.thumpLash) * approach(18, dt);
 
-    const treatTailBoost = this.treatActive ? (this.treatPhase === 'licking' ? 2.1 : 1.75) : 0;
-    const swayRate = (mix(1.0, 2.5, this.excite) + treatTailBoost) * (1 - 0.75 * this.sleepAmt);
+    const swayRate = mix(1.0, 2.5, this.excite) * (1 - 0.75 * this.sleepAmt);
     this.tailPhase = (this.tailPhase + dt * swayRate) % (Math.PI * 200);
     const tailSway =
-      (1 - 0.7 * this.sleepAmt) * (1 + 0.42 * curious + (this.treatActive ? 0.55 : 0)) +
+      (1 - 0.7 * this.sleepAmt) * (1 + 0.42 * curious) +
       (act && act.kind === 'tail' ? 1.35 * actEnv : 0);
 
     const attached = this.tmpTailAttached;
@@ -5872,20 +5047,10 @@ export class KuroCatEngine3D {
     const privacyCover = smoothstep(0.05, 0.92, this.privacyClose) * peekCalm;
     const updatePaw = (paw: PawTrack3D, isLeft: boolean) => {
       const activeForPrivacy = this.privacyClose > 0.05 && peek < 0.25;
-      const activeForTreat =
-        !activeForPrivacy &&
-        scruff < 0.12 &&
-        peek < 0.25 &&
-        this.treatActive &&
-        (this.treatPhase === 'licking' ||
-          this.treatPhase === 'impatient' ||
-          this.treatPhase === 'approach' ||
-          this.treatPhase === 'tracking');
       const activeForScruff = !activeForPrivacy && scruff > 0.14 && !this.privacyMode;
       const activeForPeek = !activeForPrivacy && !activeForScruff && peek > 0.22;
       const activeForGroom =
         !activeForPrivacy &&
-        !activeForTreat &&
         !activeForScruff &&
         !activeForPeek &&
         act !== null &&
@@ -5893,15 +5058,14 @@ export class KuroCatEngine3D {
         ((act.side < 0 && isLeft) || (act.side > 0 && !isLeft)) &&
         this.groomAmt > 0.08;
       const activeForStretch =
-        !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && this.stretchAmt > 0.10;
+        !activeForPrivacy && !activeForScruff && !activeForPeek && this.stretchAmt > 0.10;
       const activeForKnead =
-        !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && this.kneadAmt > 0.10;
+        !activeForPrivacy && !activeForScruff && !activeForPeek && this.kneadAmt > 0.10;
       const activeForHunt =
-        !activeForPrivacy && !activeForTreat && !activeForScruff && !activeForPeek && this.huntAmt > 0.10;
+        !activeForPrivacy && !activeForScruff && !activeForPeek && this.huntAmt > 0.10;
 
       const wantTuck =
         !activeForPrivacy &&
-        !activeForTreat &&
         !activeForScruff &&
         !activeForPeek &&
         !activeForGroom &&
@@ -5928,45 +5092,6 @@ export class KuroCatEngine3D {
         paw.pos.lerp(this.tmpV1, approach(20, dt));
         paw.spring.x.copy(paw.pos);
         paw.spring.v.set(0, 0, 0);
-        paw.last.copy(paw.pos);
-        return;
-      }
-
-      if (activeForTreat) {
-        if (this.treatPhase === 'licking') {
-          // Lift BOTH chubby plush paws smoothly up to hug/steady the Churu squeeze tube!
-          const grip = isLeft ? this.treatGripL : this.treatGripR;
-          paw.pos.lerp(grip, approach(18, dt));
-          paw.spring.x.copy(paw.pos);
-          paw.spring.v.set(0, 0, 0);
-          paw.last.copy(paw.pos);
-          return;
-        }
-        if (this.treatPhase === 'impatient' && ((this.treatSwatSide < 0 && isLeft) || (this.treatSwatSide > 0 && !isLeft))) {
-          // Cute impatient paw bat toward the teasing Churu tip!
-          const swatU = clamp(1 - (this.treatSwatUntil - t) / 0.95, 0, 1);
-          const swatSwing = Math.sin(swatU * Math.PI * 2) * (1 - swatU * 0.35);
-          this.tmpV1.set(
-            mix(this.homePos.x + paw.side * 0.34, this.treatPos.x - paw.side * 0.04, Math.max(0, swatSwing)),
-            mix(0.42, this.treatPos.y - 0.04, Math.abs(swatSwing)),
-            mix(this.homePos.z + 0.62, this.treatPos.z + 0.05, Math.abs(swatSwing)),
-          );
-          paw.pos.lerp(this.tmpV1, approach(28, dt));
-          paw.spring.x.copy(paw.pos);
-          paw.spring.v.set(0, 0, 0);
-          paw.last.copy(paw.pos);
-          return;
-        }
-        // Excited alternating paw-hop anticipation while tracking/approaching the treat!
-        const hopPhase = this.treatPawBouncePhase + (isLeft ? 0 : Math.PI);
-        const hop = Math.max(0, Math.sin(hopPhase));
-        const reachBias = this.treatPhase === 'approach' ? 0.14 : 0.07;
-        this.tmpV1.set(
-          this.homePos.x + paw.side * 0.30,
-          0.24 + hop * reachBias,
-          this.homePos.z + 0.68 + (this.treatPhase === 'approach' ? 0.08 : 0),
-        );
-        paw.pos.copy(paw.spring.step(this.tmpV1, dt));
         paw.last.copy(paw.pos);
         return;
       }
@@ -6178,7 +5303,6 @@ export class KuroCatEngine3D {
       }
     }
 
-    this.syncTreatPropTransform();
     this.updateScreenEffects(dt, t, cross, dizzy);
   }
 
