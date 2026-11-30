@@ -43,3 +43,5 @@
 
 # 头脑风暴可视化窗口的本地产物
 /.superpowers/
+/.luban-agent-artifacts
+/.verify-out/Debug/net10.0
