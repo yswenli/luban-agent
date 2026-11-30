@@ -59,6 +59,16 @@ public sealed record AgentClientOptions
     /// </remarks>
     public string? WebPluginsDirectory { get; init; }
 
+    /// <summary>
+    /// 拉起子进程时是否改用明文 HTTP（追加 <c>--http</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 仅用于「客户端自带浏览器、但其所在平台不信任宿主自签证书」的场景：宿主默认 HTTPS，
+    /// 自签证书没进系统信任链时内嵌浏览器会直接把页面拦在证书错误页。
+    /// 只在拉起新实例时生效；接管已有宿主时以宿主的实际配置为准。
+    /// </remarks>
+    public bool UseHttp { get; init; }
+
     /// <summary>等待服务就绪的超时时间。</summary>
     public TimeSpan StartupTimeout { get; init; } = TimeSpan.FromSeconds(60);
 

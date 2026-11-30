@@ -8,6 +8,8 @@
     <ImplicitUsings>enable</ImplicitUsings>
     <StartupObject>LubanAgentCodex.Program</StartupObject>
     <ApplicationIcon>favicon.ico</ApplicationIcon>
+    <!-- 内嵌浏览器通过 Win32 子窗口承载，必须在清单里声明 supportedOS，否则创建子窗口失败 -->
+    <ApplicationManifest>app.manifest</ApplicationManifest>
   </PropertyGroup>
 
   <ItemGroup>
@@ -15,15 +17,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Remove="appsettings.json" />
-  </ItemGroup>
-
-  <ItemGroup>
-    <Content Include="appsettings.json">
-      <PackagePath>tools/</PackagePath>
-      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
-      <Pack>true</Pack>
-    </Content>
     <Content Include="favicon.ico" />
   </ItemGroup>
 
@@ -32,9 +25,8 @@
     <PackageReference Include="Avalonia.Desktop" Version="12.2.0" />
     <PackageReference Include="Avalonia.Themes.Fluent" Version="12.2.0" />
     <PackageReference Include="Avalonia.Fonts.Inter" Version="12.2.0" />
-    <PackageReference Include="Avalonia.ReactiveUI" Version="11.3.8" />
-    <PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
-    <PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
+    <!-- 内嵌浏览器控件：Windows 走 WebView2、macOS 走 WKWebView、Linux 走 WebKitGTK/WPE，不打包浏览器内核 -->
+    <PackageReference Include="Avalonia.Controls.WebView" Version="12.1.2" />
   </ItemGroup>
 
   <ItemGroup>

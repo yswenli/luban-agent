@@ -2,13 +2,13 @@
 
 **基于 Microsoft Agent Framework 的完整 AI Agent 解决方案**
 
-*一套核心运行时，三端统一：命令行 TUI + 跨平台桌面客户端 + 本地 Agent 服务*
+*一套核心运行时，三端统一：命令行 TUI + 桌面外壳（内嵌网页工作台）+ 本地 Agent 服务*
 
 [![NuGet](https://img.shields.io/nuget/v/LuBan.AIAgent.svg)](https://www.nuget.org/packages/LuBan.AIAgent/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Terminal.Gui](https://img.shields.io/badge/Terminal.Gui-2.6.0--develop.61-blue.svg)](https://gui-cs.github.io/Terminal.Gui/)
-[![Avalonia](https://img.shields.io/badge/Avalonia-12.1.6-blue.svg)](https://avaloniaui.net/)
+[![Avalonia](https://img.shields.io/badge/Avalonia-12.2.0-blue.svg)](https://avaloniaui.net/)
 
 [English](README.en.md) | 中文
 
@@ -26,7 +26,7 @@
 |------|------|------|
 | **[LubanAgentCore](LubanAgentCore/)** | 核心类库 | Agent 运行时、工具系统、技能系统、会话存储、LLM Wiki 检索、工作区管理、连接器（含云效）、插件宿主、传输协议（DTO/路由/SSE 帧）、客户端 SDK（HTTP 实现与子进程启动器） |
 | **[LubanAgentCli](LubanAgentCli/)** | 命令行 TUI | 基于 Terminal.Gui v2 的全屏终端界面（Claude Code 风格），可安装为 dotnet tool |
-| **[LubanAgentCodex](LubanAgentCodex/)** | 桌面客户端 | 基于 Avalonia UI 的跨平台图形界面，双栏布局（侧边栏 + 对话区）+ 暗色主题 |
+| **[LubanAgentCodex](LubanAgentCodex/)** | 桌面外壳 | Avalonia + WebView 薄壳：把 WebHost 托管的网页工作台装进原生窗口，界面只有网页这一份 |
 | **[LubanAgentWebHost](LubanAgentWebHost/)** | 本地 Agent 服务 | 基于 SAEA.MVC 的轻量高性能 HTTP/SSE 宿主：IOCP 完成端口、自宿主，不依赖 ASP.NET Core / Kestrel；把对话、会话、工作区能力暴露为本地接口 |
 | **[LubanAgent.Plugin.NewProject](LubanAgent.Plugin.NewProject/)** | Codex 插件 | 「新建项目」插件，纯代码 UI，构建后自动铺装到 Codex 运行目录 `plugins/` |
 | **[LubanAgent.Tests](LubanAgent.Tests/)** | 测试工程 | MSTest 自动化测试（连接器、NewProject 插件、Skill/Rule 后端、传输协议等） |
@@ -40,7 +40,7 @@
 - 😖 模型 Provider 切换困难——从 Provider A 换到 Provider B 需要重写大量代码？
 - 😩 命令行不够直观，想要图形界面，又不想重复造一套 Agent 基础设施？
 
-**LuBan Agent 为你提供完整的 AI Agent 基础设施**——核心能力沉淀在 LubanAgentCore 中，CLI 与 Codex 共用同一套运行时，一次实现，处处可用。
+**LuBan Agent 为你提供完整的 AI Agent 基础设施**——核心能力沉淀在 LubanAgentCore 中，CLI 与桌面外壳共用同一套运行时（外壳直接显示网页工作台），一次实现，处处可用。
 
 ---
 
@@ -90,7 +90,7 @@
 
 ## 🖥️ 跟着界面走：从打开网页到完成第一次对话
 
-不用装客户端，浏览器就是你的 Agent 工作台。下面按你打开页面后会依次碰到的位置，逐一说清每个区域能做什么、怎么上手。
+不用另行安装网页客户端：浏览器打开 `LubanAgentWebHost` 就是你的 Agent 工作台，桌面外壳里显示的也是这一套页面。下面按你打开页面后会依次碰到的位置，逐一说清每个区域能做什么、怎么上手。
 
 ### ① 进入工作台
 
@@ -227,10 +227,10 @@
 
 ### 📎 附件支持（图片 + 文本文件）
 - **两种附件类型**：图片（PNG/JPEG/GIF/WebP/BMP/TIFF/HEIC，需 vision 模型）与文本文件（代码、配置、日志等）
-- **多入口添加**：CLI 支持 `@路径` 引用、`Ctrl+O` 文件选择器与终端拖拽；Codex 支持 📎 按钮、拖入窗口与 `Ctrl+V`（剪贴板文件或截屏位图）
+- **多入口添加**：CLI 支持 `@路径` 引用、`Ctrl+O` 文件选择器与终端拖拽；网页工作台（桌面外壳显示的也是它）用输入框左下角「+」选择图片与文件
 - **体积分级**：每条消息最多 5 个附件；≤50KB 的文本内联进消息，>50KB 仅注入路径指引，由模型按需用文件工具读取；**`.log` 附件（50KB–1GB）自动流式聚合出概览**（级别分布/时间范围/Top 错误签名），再由模型用 `log` 工具按需钻取
 - **图片预处理**：本地缩放（最大边 2000px）后以 base64 `DataContent` 发送；非 vision 模型自动拦截并提示切换
-- **轻量持久化**：会话仅保存路径与元数据（不存 base64），历史回放时从磁盘重建或显示占位；Codex 附件条与消息区渲染缩略图，点击可查看大图
+- **轻量持久化**：会话仅保存路径与元数据（不存 base64），历史回放时从磁盘重建或显示占位
 
 ### 🛡️ 安全与规则引擎
 - **路径访问规则**：工作区内路径直接放行，工作区外路径经用户确认后放行
@@ -257,7 +257,7 @@
 
 ### 📂 工作区与知识库
 - **工作区隔离**：每个工作区拥有独立的根目录、会话历史和配置目录（`.luban-agent/`）
-- **工作区 ID 稳定**：工作区 ID 由归一化后的根路径派生，CLI 与 Codex 在同一目录得到同一 ID，进而跨宿主共享长期记忆
+- **工作区 ID 稳定**：工作区 ID 由归一化后的根路径派生，CLI 与网页工作台（含桌面外壳）在同一目录得到同一 ID，进而跨宿主共享长期记忆
 - **LLM Wiki 知识库**：特殊工作区类型，支持文件索引与语义检索，自动检索增强问答
 - **向量存储隔离**：不同工作区的索引数据完全隔离，互不串读
 - **路径授权管理**：工作区内路径直接放行；工作区外路径经用户确认后放行，授权按路径所在根记忆（本次/本轮/本会话三档）
@@ -269,6 +269,7 @@
 ### 环境要求
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download) 或更高版本
+- 使用桌面外壳（LubanAgentCodex）时另需浏览器内核：Windows 需 WebView2 Runtime，Linux 需 WebKitGTK 4.1 或 WPE，macOS 用系统 WKWebView（详见 [LubanAgentCodex README](LubanAgentCodex/README.md)）
 
 ### 1. 克隆仓库
 
@@ -305,13 +306,13 @@ luban-agent-cli
 
 启动后进入 Terminal.Gui 全屏界面，输入普通文本直接与 Agent 对话，`/` 开头进入命令面板。
 
-#### 方式二：桌面客户端（LubanAgentCodex）
+#### 方式二：桌面外壳（LubanAgentCodex）
 
 ```bash
 dotnet run --project LubanAgentCodex/LubanAgentCodex.csproj
 ```
 
-启动后选择工作区，即可在图形界面中与 Agent 对话。
+启动先显示闪屏，自动接管或拉起本地 `LubanAgentWebHost`，再用内嵌浏览器打开同一套网页工作台——登录、会话、设置与插件都在网页里完成，外壳不含业务界面。首次管理员密码的获取方式、宿主常驻与停止、平台浏览器内核依赖，见 [LubanAgentCodex README](LubanAgentCodex/README.md)。
 
 #### 方式三：本地 Agent 服务（LubanAgentWebHost）
 
@@ -440,7 +441,7 @@ dotnet publish LubanAgentCli/LubanAgentCli.csproj -c Release -r linux-x64 --self
 dotnet publish LubanAgentCli/LubanAgentCli.csproj -c Release -r linux-arm64 --self-contained true -p:PublishSingleFile=true
 ```
 
-#### 桌面客户端（LubanAgentCodex）
+#### 桌面外壳（LubanAgentCodex）
 
 ```powershell
 # Windows 10/11 x64
@@ -462,6 +463,8 @@ dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r linux-x64 --
 dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r linux-arm64 --self-contained true -p:PublishSingleFile=true
 ```
 
+> 外壳产物**不含浏览器内核**：Windows 目标机需 WebView2 Runtime，Linux 需 WebKitGTK 4.1 或 WPE；也**不含** `LubanAgentWebHost`，独立分发时需把宿主发布产物放到外壳同目录，或用环境变量 `LUBAN_AGENT_WEBHOST` 指定路径。
+
 ### 产物位置
 
 | 项目 | 产物路径 |
@@ -476,7 +479,7 @@ dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r linux-arm64 
 - **NativeAOT 暂不支持**：项目依赖 Terminal.Gui / Avalonia 的大量反射机制，`PublishAot=true` 会导致运行时异常
 - **跨平台编译限制**：macOS 和 Linux 的 native 依赖（如 `libSkiaSharp`）需在对应平台上编译，建议在目标平台上直接执行 `dotnet publish`
 - **Playwright 浏览器**：首次使用浏览器工具时自动安装驱动到 `~/.luban-agent/playwright-driver/{version}`，无需手工指定版本；自动安装失败时按提示执行 `PlaywrightDriverResolver.GetInstallBrowsersHint()` 给出的命令
-- **配置文件**：发布后 `appsettings.json` 会随产物一起输出，可在运行前修改；用户配置保存在用户主目录下的 `.luban-agent/`（Windows 即 `%USERPROFILE%\.luban-agent\`，Linux/macOS 为 `~/.luban-agent/`）
+- **配置文件**：`LubanAgentWebHost` 发布后 `appsettings.json` 会随产物一起输出，可在运行前修改（桌面外壳自身不读配置文件）；用户配置保存在用户主目录下的 `.luban-agent/`（Windows 即 `%USERPROFILE%\.luban-agent\`，Linux/macOS 为 `~/.luban-agent/`）
 
 ---
 
@@ -517,13 +520,10 @@ luban-agent/
 │   ├── Services/             # 转圈提示服务
 │   └── Program.cs            # 程序入口
 │
-├── LubanAgentCodex/          # 桌面客户端（Avalonia UI · net10.0）
-│   ├── Views/                # Avalonia 视图
-│   ├── ViewModels/           # MVVM ViewModel 层
-│   ├── Services/             # UI 服务
-│   ├── Converters/           # 值转换器
-│   ├── Plugins/              # 插件 UI 调度
-│   ├── Styles/               # 样式主题
+├── LubanAgentCodex/          # 桌面外壳（Avalonia + WebView · net10.0）
+│   ├── Views/                # 主窗口（内嵌浏览器）/ 闪屏 / 启动失败窗口
+│   ├── Services/             # 同源导航与外链处理
+│   ├── app.manifest          # Windows 清单（supportedOS + PerMonitorV2，子窗口承载浏览器必需）
 │   └── Program.cs            # 程序入口
 │
 ├── LubanAgentWebHost/        # 本地 Agent 服务（SAEA.MVC · net10.0）+ 浏览器端站点
@@ -546,7 +546,7 @@ luban-agent/
 ```
 ┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐
 │   LubanAgentCli     │  │   LubanAgentCodex   │  │  LubanAgentWebHost  │
-│   (Terminal.Gui)    │  │     (Avalonia)      │  │     (SAEA.MVC)      │
+│   (Terminal.Gui)    │  │ (Avalonia + WebView)│  │     (SAEA.MVC)      │
 └──────────┬──────────┘  └──────────┬──────────┘  └──────────┬──────────┘
            │                        │                        │
            └────────────────────────┼────────────────────────┘
@@ -566,7 +566,7 @@ luban-agent/
          OpenAI / Kimi / DeepSeek / Claude / ... (20+ Providers)
 ```
 
-- **UI 与业务分离**：CLI 与 Codex 只负责交互与渲染，全部 Agent 能力由 Core 提供
+- **UI 与业务分离**：CLI 负责终端渲染，桌面外壳只承载内嵌浏览器，全部 Agent 能力由 Core 提供
 - **统一服务入口**：对话、会话、工作区经 `LubanAgentWebHost` 暴露，传输协议（`Core/Protocol/`）与客户端实现（`Core/Client/`）同属 `LubanAgentCore`，接入方式见上方「统一 Agent 服务」
 - **嵌入模型单一来源**：`bge-small-zh-v1.5.zip` 仅在 Core 中维护，经 ProjectReference 内容传播带入各客户端输出目录；本地缺包且配置了 `LuBanAgent:Tools:Retrieval:DownloadUrl` 时，启动阶段会先下载到 `<数据根>/models/{modelId}.zip` 再解压（容器镜像即走这条路，因此不带 52 MB 模型包）
 - **统一配置**：两个客户端共享用户主目录下 `.luban-agent/`（Windows：`%USERPROFILE%\.luban-agent\`，Linux/macOS：`~/.luban-agent/`）中的用户配置；会话数据库 `luban-ai-agent.db` 由 WebHost 独占，落在同一根目录（`appsettings.json` 中的 `Data Source=./luban-ai-agent.db` 是相对路径，宿主会改写到 `~/.luban-agent/luban-ai-agent.db`），客户端不打开数据库
@@ -575,7 +575,7 @@ luban-agent/
 
 ## 🔗 统一 Agent 服务（WebHost）
 
-`LubanAgentWebHost` 用 SAEA.MVC 把 Agent 能力暴露为 HTTP/SSE 接口，客户端（CLI / Codex）只需负责界面交互：
+`LubanAgentWebHost` 用 SAEA.MVC 把 Agent 能力暴露为 HTTP/SSE 接口，客户端（CLI / 桌面外壳里的网页）只需负责界面交互：
 
 | 路由 | 说明 |
 |------|------|
@@ -613,7 +613,7 @@ luban-agent/
 - **数据库由 WebHost 独占**：会话数据是用户级目录下的 `luban-ai-agent.db`（`~/.luban-agent/luban-ai-agent.db`；`appsettings.json` 里的相对连接串会被改写到该目录）。客户端不再打开数据库，工作目录只影响相对路径类的输入。升级前留在宿主程序目录的 `ai_sessions.db` / `luban-ai-agent.db` 会在宿主首次启动时自动移入该目录（客户端输出目录里的旧库不会被读取，需要自己搬到宿主程序目录或该用户目录），已有同名库时以现有库为准。
 - **编排进度在宿主侧**：worktree 启动对账在 WebHost 内按用户工作区完成；子代理编排进度经 `orchestration.progress` 帧下发，客户端还原后投递到本地进度出口，界面订阅方式与本地运行一致。
 - **知识库后台任务降级为同步**：索引/重建/ingest 的 `Start*` 入口依赖宿主侧进度事件，客户端没有该通道，因此远程模式下一律回落到同步路径（`--wait` 语义），调用期间界面遮罩需自行展示。
-- **插件目录**：桌面端（Codex）的插件经 `--plugins-dir` 交给 WebHost 扫描；网页「插件」页安装的插件落在独立根（`LubanAgentWeb:WebPluginsDir` / `--web-plugins-dir`，缺省 `~/.luban-agent/webhost/plugins`，状态文件 `plugin-states.json`）。两个根都会被扫描，但管理页只列出并操作 Web 根下的插件，桌面端的安装与启用状态不受影响。
+- **插件目录**：桌面外壳输出目录下的 `plugins/` 经 `--plugins-dir` 交给 WebHost 扫描；网页「插件」页安装的插件落在独立根（`LubanAgentWeb:WebPluginsDir` / `--web-plugins-dir`，缺省 `~/.luban-agent/webhost/plugins`，状态文件 `plugin-states.json`）。两个根都会被扫描，但管理页只列出并操作 Web 根下的插件，桌面端的安装与启用状态不受影响。
 - **长连接的超时口径**：SSE 动作不参与 SAEA 的动作超时（`ActionTimeout` 未启用），回合再长也不会被 `408` 截断。`LubanAgentWeb:TimeoutSeconds`（默认 86400，即 24 小时）决定 SAEA 的 socket 同步等待与会话空闲回收上限；SSE 在写出响应头前已用 `SetNoTimeout` 摘出会话空闲回收。客户端侧连续 45 秒收不到任何数据（含 15 秒一次的心跳）即按断线处理，自动探活并 `attach` 续流；页面从后台切回前台或网络恢复时也会主动重连，并按已收到的最大帧序号（SSE 帧自带 `id:`）增量续传，不重放已渲染内容。服务端每 30 分钟主动收口一次单条 SSE 连接（用于回收对端已消失却无法判死的半开连接，取值刻意远小于 `TimeoutSeconds`），客户端同样按断线续接。
 - **工具确认**：确认等待上限取 `LuBanAgent:Confirmation:TimeoutSeconds`（默认 60），超时按拒绝处理；编排子代理发起时确认框在工具名下方显示「来源：编排节点 …」，主代理发起时不显示。
 - **交互提问**：模型调用 `AskUserQuestion` 时推 `tool.question` 帧（`questionId` / `questions` / `timeoutSeconds` / `origin?`），客户端用 `POST /agent/answer` 逐题回答案（按问题正文匹配）或带 `cancelled:true` 取消；提问与工具确认共用同一个串行门，同一会话同一时刻只有一个交互在途。等待上限取 `LuBanAgent:Interaction:TimeoutSeconds`（WebHost 配 300；未配置时回退 `LuBanAgent:Confirmation:TimeoutSeconds`），超时按「用户取消」收尾（返回 `cancelled:true`，不计拒绝、不失败节点）。远程回合中提问未被答完就刷新页面时，`run.snapshot` 会带回进行中的提问，浏览器据此恢复提问弹窗；提问工具收尾（已作答/已取消）后快照不再带回旧提问。
@@ -648,7 +648,7 @@ npm run build          # 产物落 LubanAgentWebHost/wwwroot
 | 凭据 | 谁用 | 出厂行为 |
 |------|------|----------|
 | 登录令牌（`luban_auth` Cookie，入口地址里的 `?t=`） | 浏览器 | 登录或注册成功后签发；默认 15 分钟有效，剩余不足一半时由门禁自动续期，但默认 24 小时后必须重新登录（`SessionMaxHours` 默认 24，0 表示不设上限）；改密、被管理员重置或账号被禁用后立即失效 |
-| 宿主令牌（`Authorization: Bearer`） | CLI / Codex / 插件 / 自研客户端 | 启动随机生成（可用 `LubanAgentWeb:Token` 固定），进程内不变 |
+| 宿主令牌（`Authorization: Bearer`） | CLI / 插件 / 自研客户端 | 启动随机生成（可用 `LubanAgentWeb:Token` 固定），进程内不变 |
 
 ### 账号与登录
 
@@ -670,7 +670,7 @@ npm run build          # 产物落 LubanAgentWebHost/wwwroot
 | 多台设备 | 每台设备各自登录（同一账号可以多处同时登录）；入口短码解析一次即失效，各设备用自己的登录 Cookie，改密或重置会让所有设备一起失效 |
 | 超过会话绝对上限后 | 默认 24 小时（`LubanAgentWeb:SessionMaxHours` 默认 24，0 表示不设上限）；到点后一律需要重新登录，也可用 `LubanAgentWebHost --token` 取新入口 |
 | 宿主重启后 | 短链与宿主令牌都是进程内的，重启即失效，需用新打印的地址进入；浏览器 Cookie 只要还没到期就继续有效（JWT 签名密钥落盘复用），到期后重新登录 |
-| CLI / Codex / 插件 | 自动带 `Authorization: Bearer <宿主令牌>`，令牌从发现文件读取，无需手工填写 |
+| CLI / 插件 / 自研客户端 | 自动带 `Authorization: Bearer <宿主令牌>`，令牌从发现文件读取，无需手工填写 |
 
 - **令牌形态**：登录令牌是 HS256 签名的 JWT，只承载用户标识、显示名、是否管理员、令牌版本与有效期；宿主令牌是 32 字节密码学随机数（`RandomNumberGenerator`）的 Base64Url 文本，43 个字符。两者不是同一种东西，不能混用。
 - **JWT 签名密钥**：默认落在 `~/.luban-agent/webhost/jwt.key`（可用 `LubanAgentWeb:JwtKeyPath` 换位置），文件权限只靠 ACL 保护。删掉它会让所有已登录浏览器立即失效，下一次启动重新生成。
@@ -755,7 +755,7 @@ npm run build          # 产物落 LubanAgentWebHost/wwwroot
 | **LuBan.AIAgent** | Agent 运行时框架（多模型路由 / MCP / 编排） |
 | **Microsoft.Extensions.AI** | 统一聊天客户端抽象 |
 | **Terminal.Gui 2.6.0-develop.61** | CLI 全屏 TUI 框架（24-bit TrueColor，alt-screen） |
-| **Avalonia 12.1.6** | Codex 跨平台桌面 UI 框架 |
+| **Avalonia 12.2.0** | 桌面外壳 UI 框架（内嵌 `Avalonia.Controls.WebView`） |
 | **CommunityToolkit.Mvvm** | MVVM 框架 |
 | **Microsoft.Playwright** | 浏览器自动化引擎 |
 | **Microsoft.ML.OnnxRuntime** | ONNX 模型推理（语义检索） |
@@ -765,9 +765,9 @@ npm run build          # 产物落 LubanAgentWebHost/wwwroot
 
 ## 💡 小贴士
 
-- 🖥️ **多种客户端，一套核心**：CLI 适合终端党与服务器环境，Codex 适合喜欢图形界面的用户，两者也可统一走本地 WebHost 服务；配置与会话完全共享
+- 🖥️ **多种客户端，一套核心**：CLI 适合终端党与服务器环境；桌面外壳把同一套网页工作台装进原生窗口，适合习惯点界面的用户；也可直接用浏览器访问 WebHost；配置与会话完全共享
 - ⌨️ **CLI 快捷键**：`Esc` 取消任务、`Shift+Tab` 切换权限模式、`Tab` 切换任务视图、`Ctrl+Q` 退出、`Ctrl+O` 添加附件
-- 🧠 **`@` 技能候选**：CLI / Codex / 网页版均在输入框键入 `@`（或 `@内容`）时列出当前可用技能——只含已启用项，含内置、自定义与工作区技能；候选按输入内容过滤（id / 名称 / 描述 / 分类任一包含即命中，id 或名称前缀命中的排前面）；`↑`/`↓` 选择、`Tab`/`Enter` 插入 `@技能名`，`Esc` 关闭。插入的只是文本，由模型依据系统提示里的技能目录决定是否调用 `UseSkill`
+- 🧠 **`@` 技能候选**：CLI / 网页版（含桌面外壳）均在输入框键入 `@`（或 `@内容`）时列出当前可用技能——只含已启用项，含内置、自定义与工作区技能；候选按输入内容过滤（id / 名称 / 描述 / 分类任一包含即命中，id 或名称前缀命中的排前面）；`↑`/`↓` 选择、`Tab`/`Enter` 插入 `@技能名`，`Esc` 关闭。插入的只是文本，由模型依据系统提示里的技能目录决定是否调用 `UseSkill`
 - 🛡️ **四模式权限**：Default / Plan / AcceptEdits / BypassPermissions，工作区内免确认、工作区外与敏感操作经用户确认（本次/本轮/本会话三档授权）
 - 💬 模型路由使用 `provider:model` 格式，支持 20+ 种 AI Provider
 - 🧩 **多 Agent 编排**：AI 自动识别复合任务，拆解为 DAG 并由 SubAgent 串行/并行混合执行，子代理同时继承工作区长期记忆

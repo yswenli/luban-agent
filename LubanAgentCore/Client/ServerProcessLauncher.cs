@@ -199,6 +199,12 @@ public sealed class ServerProcessLauncher : IAsyncDisposable
             args.Add("--debug");
         }
 
+        // 内嵌浏览器所在平台不信任宿主自签证书时，改用明文 HTTP；只在拉起新实例时生效
+        if (options.UseHttp)
+        {
+            args.Add("--http");
+        }
+
         return args;
     }
 

@@ -2,13 +2,13 @@
 
 **A Complete AI Agent Solution Based on Microsoft Agent Framework**
 
-*One shared core runtime, three ways to use it: command-line TUI + cross-platform desktop client + local Agent service*
+*One shared core runtime, three ways to use it: command-line TUI + desktop shell (embedded web workbench) + local Agent service*
 
 [![NuGet](https://img.shields.io/nuget/v/LuBan.AIAgent.svg)](https://www.nuget.org/packages/LuBan.AIAgent/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
 [![Terminal.Gui](https://img.shields.io/badge/Terminal.Gui-2.6.0--develop.61-blue.svg)](https://gui-cs.github.io/Terminal.Gui/)
-[![Avalonia](https://img.shields.io/badge/Avalonia-12.1.6-blue.svg)](https://avaloniaui.net/)
+[![Avalonia](https://img.shields.io/badge/Avalonia-12.2.0-blue.svg)](https://avaloniaui.net/)
 
 English | [中文](README.md)
 
@@ -26,7 +26,7 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 |---------|------|-------------|
 | **[LubanAgentCore](LubanAgentCore/)** | Core Library | Agent runtime, tool system, skill system, session storage, LLM Wiki retrieval, workspace management, connectors (including Aliyun DevOps), plugin hosting, transport protocol (DTOs/routes/SSE frames), client SDK (HTTP implementations + child-process launcher) |
 | **[LubanAgentCli](LubanAgentCli/)** | Command-line TUI | Full-screen terminal UI based on Terminal.Gui v2 (Claude Code style), installable as a dotnet tool |
-| **[LubanAgentCodex](LubanAgentCodex/)** | Desktop Client | Cross-platform GUI based on Avalonia UI, two-pane layout (sidebar + conversation) + dark theme |
+| **[LubanAgentCodex](LubanAgentCodex/)** | Desktop Shell | Avalonia + WebView thin shell: shows the WebHost-served web workbench in a native window, so the UI exists once |
 | **[LubanAgentWebHost](LubanAgentWebHost/)** | Local Agent Service | Lightweight, high-performance HTTP/SSE host on SAEA.MVC: IOCP completion ports, self-hosted, no ASP.NET Core / Kestrel dependency; exposes chat, session and workspace capabilities as local endpoints |
 | **[LubanAgent.Plugin.NewProject](LubanAgent.Plugin.NewProject/)** | Codex Plugin | The "new project" plugin with a pure-code UI, staged into the Codex `plugins/` directory on build |
 | **[LubanAgent.Tests](LubanAgent.Tests/)** | Test Project | MSTest automated tests (connectors, NewProject plugin, Skill/Rule backends, transport protocol, etc.) |
@@ -40,7 +40,7 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 - 😖 Difficulty switching model providers—rewriting tons of code just to go from Provider A to Provider B?
 - 😩 Command line not intuitive enough—want a GUI without rebuilding an entire Agent infrastructure?
 
-**LuBan Agent provides complete AI Agent infrastructure**—all core capabilities live in LubanAgentCore, shared by both CLI and Codex. Implement once, run everywhere.
+**LuBan Agent provides complete AI Agent infrastructure**—all core capabilities live in LubanAgentCore, shared by the CLI and the desktop shell (which simply shows the web workbench). Implement once, run everywhere.
 
 ---
 
@@ -90,7 +90,7 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 ## 🖥️ Walkthrough: From Opening the Page to Your First Conversation
 
-No desktop client to install — the browser is your Agent workspace. Below is a tour of each area you'll meet after opening the page, what it does and how to get started.
+No separate web client to install — a browser pointed at `LubanAgentWebHost` is your Agent workspace, and the desktop shell shows exactly the same pages. Below is a tour of each area you'll meet after opening the page, what it does and how to get started.
 
 ### ① Entering the workspace
 
@@ -227,10 +227,10 @@ Operate through natural language—zero learning curve:
 
 ### 📎 Attachment Support (Images + Text Files)
 - **Two attachment kinds**: images (PNG/JPEG/GIF/WebP/BMP/TIFF/HEIC, requires a vision model) and text files (code, config, logs, etc.)
-- **Multiple input paths**: CLI supports `@path` references, the `Ctrl+O` file picker, and terminal drag-and-drop; Codex supports the 📎 button, dropping onto the window, and `Ctrl+V` (clipboard files or screenshots)
+- **Multiple input paths**: CLI supports `@path` references, the `Ctrl+O` file picker, and terminal drag-and-drop; the web workbench (also what the desktop shell shows) uses the "+" button at the bottom left of the composer to pick images and files
 - **Size tiers**: up to 5 attachments per message; text ≤50KB is inlined into the message, >50KB injects only a path hint so the model can read it on demand with file tools; **`.log` attachments (50KB–1GB) are streamed into an aggregated overview** (level distribution/time range/top error signatures), and the model then drills down on demand with the `log` tool
 - **Image preprocessing**: locally resized (max edge 2000px) then sent as base64 `DataContent`; automatically blocked with a prompt when the current model lacks vision
-- **Lightweight persistence**: sessions store only paths and metadata (no base64); history replays rebuild from disk or show placeholders. Codex renders thumbnails in the attachment bar and message area, click to view full size
+- **Lightweight persistence**: sessions store only paths and metadata (no base64); history replays rebuild from disk or show placeholders
 
 ### 🛡️ Security & Rule Engine
 - **Path Access Rules**: Paths inside the workspace are allowed directly; paths outside the workspace are allowed after user confirmation
@@ -257,7 +257,7 @@ Operate through natural language—zero learning curve:
 
 ### 📂 Workspace & Knowledge Base
 - **Workspace Isolation**: Each workspace has its own root directory, session history, and configuration directory (`.luban-agent/`)
-- **Stable Workspace ID**: The workspace ID is derived from the normalized root path, so CLI and Codex yield the same ID for the same directory and thus share long-term memory across hosts
+- **Stable Workspace ID**: The workspace ID is derived from the normalized root path, so the CLI and the web workbench (desktop shell included) yield the same ID for the same directory and thus share long-term memory across hosts
 - **LLM Wiki Knowledge Base**: Special workspace type supporting file indexing and semantic retrieval with auto-retrieval-augmented Q&A
 - **Vector Store Isolation**: Index data from different workspaces is completely isolated
 - **Path Authorization Management**: Paths inside the workspace are allowed directly; paths outside the workspace are allowed after user confirmation, with grants remembered per path root (this-time/this-turn/this-session tiers)
@@ -269,6 +269,7 @@ Operate through natural language—zero learning curve:
 ### Prerequisites
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download) or later
+- The desktop shell (LubanAgentCodex) additionally needs a browser engine: WebView2 Runtime on Windows, WebKitGTK 4.1 or WPE on Linux, system WKWebView on macOS (see the [LubanAgentCodex README](LubanAgentCodex/README.en.md))
 
 ### 1. Clone the Repository
 
@@ -305,13 +306,13 @@ luban-agent-cli
 
 On launch, it enters the Terminal.Gui full-screen interface. Type plain text to chat with the Agent; prefix with `/` to open the command panel.
 
-#### Option 2: Desktop Client (LubanAgentCodex)
+#### Option 2: Desktop Shell (LubanAgentCodex)
 
 ```bash
 dotnet run --project LubanAgentCodex/LubanAgentCodex.csproj
 ```
 
-Select a workspace on startup, then chat with the Agent in the graphical interface.
+It shows a splash, adopts or spawns the local `LubanAgentWebHost`, then loads the same web workbench in an embedded browser — login, sessions, settings and plugins all happen in the page; the shell carries no business UI. How to obtain the initial admin password, host residency and stopping, and per-platform browser engine requirements are covered in the [LubanAgentCodex README](LubanAgentCodex/README.en.md).
 
 #### Option 3: Local Agent Service (LubanAgentWebHost)
 
@@ -440,7 +441,7 @@ dotnet publish LubanAgentCli/LubanAgentCli.csproj -c Release -r linux-x64 --self
 dotnet publish LubanAgentCli/LubanAgentCli.csproj -c Release -r linux-arm64 --self-contained true -p:PublishSingleFile=true
 ```
 
-#### Desktop Client (LubanAgentCodex)
+#### Desktop Shell (LubanAgentCodex)
 
 ```powershell
 # Windows 10/11 x64
@@ -462,6 +463,8 @@ dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r linux-x64 --
 dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r linux-arm64 --self-contained true -p:PublishSingleFile=true
 ```
 
+> The shell output ships **no browser engine** (WebView2 Runtime on Windows, WebKitGTK 4.1 / WPE on Linux) and **no `LubanAgentWebHost`**: for standalone distribution put the host's published output next to the shell or set `LUBAN_AGENT_WEBHOST`.
+
 ### Output Location
 
 | Project | Output Path |
@@ -476,7 +479,7 @@ dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r linux-arm64 
 - **NativeAOT not supported**: The project relies heavily on reflection from Terminal.Gui / Avalonia; `PublishAot=true` will cause runtime exceptions
 - **Cross-compilation limitations**: Native dependencies for macOS and Linux (e.g., `libSkiaSharp`) must be compiled on the target platform; it is recommended to run `dotnet publish` directly on the target platform
 - **Playwright browser**: Drivers are installed automatically into `~/.luban-agent/playwright-driver/{version}` on first use of the browser tools; no manual version pinning is required. If automatic installation fails, run the command returned by `PlaywrightDriverResolver.GetInstallBrowsersHint()`
-- **Configuration files**: After publishing, `appsettings.json` is output with the artifacts and can be modified before running; user configuration is saved under `.luban-agent/` in the user's home directory (on Windows: `%USERPROFILE%\.luban-agent\`; on Linux/macOS: `~/.luban-agent/`)
+- **Configuration files**: the `LubanAgentWebHost` output includes `appsettings.json`, which can be modified before running (the desktop shell itself reads no configuration file); user configuration is saved under `.luban-agent/` in the user's home directory (on Windows: `%USERPROFILE%\.luban-agent\`; on Linux/macOS: `~/.luban-agent/`)
 
 ---
 
@@ -517,13 +520,10 @@ luban-agent/
 │   ├── Services/             # Spinner service
 │   └── Program.cs            # Entry point
 │
-├── LubanAgentCodex/          # Desktop client (Avalonia UI · net10.0)
-│   ├── Views/                # Avalonia views
-│   ├── ViewModels/           # MVVM ViewModel layer
-│   ├── Services/             # UI services
-│   ├── Converters/           # Value converters
-│   ├── Plugins/              # Plugin UI dispatching
-│   ├── Styles/               # Style themes
+├── LubanAgentCodex/          # Desktop shell (Avalonia + WebView · net10.0)
+│   ├── Views/                # Main window (embedded browser) / splash / startup error
+│   ├── Services/             # Same-origin navigation and external links
+│   ├── app.manifest          # Windows manifest (supportedOS + PerMonitorV2, required for the browser child window)
 │   └── Program.cs            # Entry point
 │
 ├── LubanAgentWebHost/        # Local Agent service (SAEA.MVC · net10.0) + browser site
@@ -546,7 +546,7 @@ luban-agent/
 ```
 ┌─────────────────────┐  ┌─────────────────────┐  ┌─────────────────────┐
 │   LubanAgentCli     │  │   LubanAgentCodex   │  │  LubanAgentWebHost  │
-│   (Terminal.Gui)    │  │     (Avalonia)      │  │     (SAEA.MVC)      │
+│   (Terminal.Gui)    │  │ (Avalonia + WebView)│  │     (SAEA.MVC)      │
 └──────────┬──────────┘  └──────────┬──────────┘  └──────────┬──────────┘
            │                        │                        │
            └────────────────────────┼────────────────────────┘
@@ -566,7 +566,7 @@ luban-agent/
          OpenAI / Kimi / DeepSeek / Claude / ... (20+ Providers)
 ```
 
-- **UI/Business Separation**: CLI and Codex handle only interaction and rendering; all Agent capabilities come from Core
+- **UI/Business Separation**: the CLI handles terminal rendering and the desktop shell only hosts the embedded browser; all Agent capabilities come from Core
 - **Unified Service Entry**: chat, sessions and workspaces are exposed by `LubanAgentWebHost`; the transport protocol (`Core/Protocol/`) and the client implementation (`Core/Client/`) both live in `LubanAgentCore` — see "Unified Agent Service" above
 - **Single Source for Embedding Models**: `bge-small-zh-v1.5.zip` is maintained only in Core and propagated to each client's output directory via ProjectReference content flow; when the bundle is missing and `LuBanAgent:Tools:Retrieval:DownloadUrl` is set, startup downloads it to `<data root>/models/{modelId}.zip` before unzipping (this is how the container image works, so it carries no 52 MB model bundle)
 - **Unified Configuration**: Both clients share the user configuration in `.luban-agent/` under the user's home directory (Windows: `%USERPROFILE%\.luban-agent\`; Linux/macOS: `~/.luban-agent/`); the session database `luban-ai-agent.db` is owned exclusively by the WebHost and lives in the same root (`Data Source=./luban-ai-agent.db` in `appsettings.json` is a relative path that the host rewrites to `~/.luban-agent/luban-ai-agent.db`), and clients never open it
@@ -575,7 +575,7 @@ luban-agent/
 
 ## 🔗 Unified Agent Service (WebHost)
 
-`LubanAgentWebHost` exposes Agent capabilities as HTTP/SSE endpoints via SAEA.MVC, so clients (CLI / Codex) only handle UI interaction:
+`LubanAgentWebHost` exposes Agent capabilities as HTTP/SSE endpoints via SAEA.MVC, so clients (the CLI / the page inside the desktop shell) only handle UI interaction:
 
 | Route | Description |
 |-------|-------------|
@@ -613,7 +613,7 @@ Constraints and known limitations:
 - **Database owned by the WebHost**: session data is `luban-ai-agent.db` in the user-level directory (`~/.luban-agent/luban-ai-agent.db`; relative connection strings are rebased onto that directory). Clients no longer open the database; the working directory only affects relative-path inputs. An `ai_sessions.db` / `luban-ai-agent.db` left in the host program directory by an older build is moved into that directory the first time the host starts (a database in a client output directory is not read — move it into the host program directory or the user-level directory yourself); an existing database at the destination wins.
 - **Orchestration progress lives on the host side**: the startup worktree reconciliation runs inside the WebHost per user workspace; sub-agent orchestration progress is streamed as `orchestration.progress` frames and replayed by the client into its local progress outlet, so UI subscriptions behave the same as when running locally.
 - **Knowledge-base background tasks degrade to synchronous calls**: the `Start*` entry points rely on host-side progress events, which the client has no channel for, so remote mode always falls back to the synchronous path (the `--wait` semantics); callers must show their own busy overlay while it runs.
-- **Plugin directories**: Codex plugins are handed to the WebHost via `--plugins-dir`; plugins installed from the web "Plugins" page live in a separate root (`LubanAgentWeb:WebPluginsDir` / `--web-plugins-dir`, default `~/.luban-agent/webhost/plugins`, state file `plugin-states.json`). Both roots are scanned, but the management page only lists and manages the web root, leaving Codex installs and their enabled state untouched.
+- **Plugin directories**: plugins from the desktop shell's output directory are handed to the WebHost via `--plugins-dir`; plugins installed from the web "Plugins" page live in a separate root (`LubanAgentWeb:WebPluginsDir` / `--web-plugins-dir`, default `~/.luban-agent/webhost/plugins`, state file `plugin-states.json`). Both roots are scanned, but the management page only lists and manages the web root, leaving desktop installs and their enabled state untouched.
 - **Timeout semantics for long-lived streams**: SSE actions do not participate in SAEA's action timeout (`ActionTimeout` is left disabled), so a round is never cut off by a `408`, no matter how long it runs. `LubanAgentWeb:TimeoutSeconds` (default 86400, i.e. 24 hours) sets SAEA's socket sync-wait and session idle-reclaim limits; before writing the SSE response headers the connection is excluded from idle reclaim via `SetNoTimeout`. On the client side, 45 seconds without any bytes (including the 15-second heartbeat) is treated as a dropped connection, followed by an automatic liveness probe and `attach` resume; returning to the foreground or regaining network also reconnect on purpose and continue incrementally from the highest frame id received (every SSE frame carries `id:`), so already-rendered content is not replayed. The server also closes each SSE connection after 30 minutes on purpose (to reclaim half-open links whose peer is gone but cannot be declared dead; the value is deliberately far below `TimeoutSeconds`), and the client resumes the same way.
 - **Tool confirmation**: the wait limit comes from `LuBanAgent:Confirmation:TimeoutSeconds` (default 60); a timeout is treated as a denial. When an orchestration sub-agent asks, the dialog shows a "来源：编排节点 …" line under the tool name; main-agent requests show no such line.
 - **Interactive questions**: when the model calls `AskUserQuestion`, the host pushes a `tool.question` frame (`questionId` / `questions` / `timeoutSeconds` / `origin?`); clients submit per-question answers via `POST /agent/answer` (matched by question text) or cancel with `cancelled:true`. Questions share the same serial gate with tool confirmations, so one interaction is in flight per session at a time. The wait limit comes from `LuBanAgent:Interaction:TimeoutSeconds` (WebHost sets 300; falls back to `LuBanAgent:Confirmation:TimeoutSeconds` when unset); a timeout ends as "cancelled" (`cancelled:true`, not a denial and not a node failure). If the page is refreshed while an unanswered question is still pending in a remote round, `run.snapshot` carries it back and the browser restores the question dialog; once the question tool finishes (answered or cancelled) the snapshot no longer carries it.
@@ -648,7 +648,7 @@ The host binds its listening socket to `0.0.0.0` (SAEA.MVC exposes no bind-addre
 | Credential | Who uses it | Out-of-the-box behaviour |
 |------------|-------------|--------------------------|
 | Login token (`luban_auth` cookie, `?t=` in the entry address) | Browsers | Issued after a successful sign-in or registration; valid for 15 minutes by default and renewed by the gate once less than half remains, but a fresh sign-in is required after 24 hours by default (`SessionMaxHours` defaults to 24; 0 disables the ceiling); invalidated immediately by a password change, an administrator reset, or disabling the account |
-| Host token (`Authorization: Bearer`) | CLI / Codex / plugins / your own client | Random on start (pin it with `LubanAgentWeb:Token`); unchanged for the process lifetime |
+| Host token (`Authorization: Bearer`) | CLI / plugins / your own client | Random on start (pin it with `LubanAgentWeb:Token`); unchanged for the process lifetime |
 
 ### Accounts and login
 
@@ -670,7 +670,7 @@ The host binds its listening socket to `0.0.0.0` (SAEA.MVC exposes no bind-addre
 | Multiple devices | Sign in on each device (the same account may be signed in on several at once); a short code works exactly once, each device keeps its own cookie, and a password change or reset invalidates them all |
 | Session ceiling reached | 24 hours by default (`LubanAgentWeb:SessionMaxHours` defaults to 24; 0 disables the ceiling); at that point you must sign in again, or fetch an entry with `LubanAgentWebHost --token` |
 | After a restart | Short links and the host token live in the process and die with it, so use the newly printed address; a browser cookie stays valid until its own expiry (the JWT signing key is persisted and reused) and then requires signing in again |
-| CLI / Codex / plugins | Send `Authorization: Bearer <host token>` automatically, reading the token from the discovery file — no manual input |
+| CLI / plugins / your own client | Send `Authorization: Bearer <host token>` automatically, reading the token from the discovery file — no manual input |
 
 - **Token shape**: the login token is an HS256-signed JWT carrying only the user ID, display name, administrator flag, token version and validity window; the host token is Base64Url text of 32 cryptographically random bytes (`RandomNumberGenerator`), 43 characters. They are different things and cannot be used interchangeably.
 - **JWT signing key**: stored at `~/.luban-agent/webhost/jwt.key` by default (change it with `LubanAgentWeb:JwtKeyPath`) and protected only by file ACLs. Deleting it invalidates every signed-in browser immediately; the next start generates a new one.
@@ -755,7 +755,7 @@ User configurations (Providers, custom Skills, rules, connector declarations, et
 | **LuBan.AIAgent** | Agent runtime framework (multi-model routing / MCP / orchestration) |
 | **Microsoft.Extensions.AI** | Unified chat client abstraction |
 | **Terminal.Gui 2.6.0-develop.61** | CLI full-screen TUI framework (24-bit TrueColor, alt-screen) |
-| **Avalonia 12.1.6** | Codex cross-platform desktop UI framework |
+| **Avalonia 12.2.0** | Desktop shell UI framework (embedded `Avalonia.Controls.WebView`) |
 | **CommunityToolkit.Mvvm** | MVVM framework |
 | **Microsoft.Playwright** | Browser automation engine |
 | **Microsoft.ML.OnnxRuntime** | ONNX model inference (semantic retrieval) |
@@ -765,9 +765,9 @@ User configurations (Providers, custom Skills, rules, connector declarations, et
 
 ## 💡 Tips
 
-- 🖥️ **Multiple Clients, One Core**: CLI suits terminal lovers and server environments; Codex suits GUI users—both can also go through the local WebHost service; configuration and sessions are fully shared
+- 🖥️ **Multiple Clients, One Core**: the CLI suits terminal lovers and server environments; the desktop shell shows the same web workbench in a native window for people who prefer clicking; the browser can also hit the WebHost directly; configuration and sessions are fully shared
 - ⌨️ **CLI Shortcuts**: `Esc` cancel task, `Shift+Tab` cycle permission modes, `Tab` toggle task view, `Ctrl+Q` quit, `Ctrl+O` add attachments
-- 🧠 **`@` skill picker**: in the CLI, Codex and the web UI, typing `@` (or `@prefix`) in the composer lists the currently available skills — enabled ones only, including built-in, custom and workspace skills; `↑`/`↓` to move, `Tab`/`Enter` to insert `@skill`, `Esc` to close. It only inserts text; the model decides whether to call `UseSkill` based on the skill catalog in its system prompt
+- 🧠 **`@` skill picker**: in the CLI and the web UI (desktop shell included), typing `@` (or `@prefix`) in the composer lists the currently available skills — enabled ones only, including built-in, custom and workspace skills; `↑`/`↓` to move, `Tab`/`Enter` to insert `@skill`, `Esc` to close. It only inserts text; the model decides whether to call `UseSkill` based on the skill catalog in its system prompt
 - 🛡️ **Four Permission Modes**: Default / Plan / AcceptEdits / BypassPermissions — in-workspace operations need no confirmation, while out-of-workspace and sensitive operations require user confirmation (this-time/turn/session grant tiers)
 - 💬 Model routing uses `provider:model` format, supporting 20+ AI providers
 - 🧩 **Multi-Agent Orchestration**: AI auto-decomposes complex tasks into DAG with serial/parallel SubAgent execution, and SubAgents inherit workspace long-term memory
