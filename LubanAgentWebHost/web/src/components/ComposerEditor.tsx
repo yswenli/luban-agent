@@ -39,6 +39,8 @@ export interface ComposerEditorHandle {
   focus(): void;
   /** 光标前的 `@token`；不满足条件返回 null。 */
   tokenAtCaret(): MentionToken | null;
+  /** 光标是否在首行（含空内容）；多行内容里 ↑ 属于光标移动，不做历史召回。 */
+  caretAtFirstLine(): boolean;
   /** 把 token 原地替换成技能胶囊（token 必须是最近一次 `tokenAtCaret` 的返回值）。 */
   applyToken(token: MentionToken, skill: ComposerSkill): void;
 }
@@ -232,6 +234,22 @@ export function ComposerEditor(props: ComposerEditorProps) {
     };
   }
 
+  /**
+   * 光标之前是否没有换行：`<br>` 由 Shift+Enter 产生，`div` / `p` 由粘贴带入，
+   * 序列化时都还原成换行（见 `serialize`），因此一并算作已跨行。
+   */
+  function caretAtFirstLine(): boolean {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return false;
+    const range = selection.getRangeAt(0);
+    // 有选区时 ↑ 先收拢选区，不做召回
+    if (!range.collapsed || !editorEl.contains(range.startContainer)) return false;
+    const before = range.cloneRange();
+    before.selectNodeContents(editorEl);
+    before.setEnd(range.startContainer, range.startOffset);
+    return !before.cloneContents().querySelector('br, div, p');
+  }
+
   function applyToken(token: MentionToken, skill: ComposerSkill): void {
     const { node } = token;
     if (!node.isConnected || !editorEl.contains(node)) return;
@@ -409,6 +427,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
     clear,
     focus,
     tokenAtCaret,
+    caretAtFirstLine,
     applyToken,
   };
   props.api?.(handle);
