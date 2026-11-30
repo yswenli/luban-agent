@@ -1,5 +1,6 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 
+import { t } from '../i18n';
 import { PetBehavior } from './behavior';
 import { PetEngine } from './engineAdapter';
 import { subscribeAgent, watchSession, type PetMood } from './agentBridge';
@@ -593,7 +594,7 @@ export function DeskPet(props: DeskPetProps) {
       <canvas ref={canvasRef} class="desk-pet-canvas" />
       <Show when={contextLost()}>
         {/* WebGL 上下文丢失且未恢复：保留首帧位置上的静态占位，提示降级而非空白 */}
-        <div class="desk-pet-fallback" role="img" aria-label="pet unavailable">
+        <div class="desk-pet-fallback" role="img" aria-label={t('settings.tab.deskPet')}>
           🐾
         </div>
       </Show>
