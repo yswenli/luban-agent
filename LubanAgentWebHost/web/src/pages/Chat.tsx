@@ -11,6 +11,7 @@ import { ScreenshotOverlay } from '../components/screenshot/ScreenshotOverlay';
 import { isCaptureSupported } from '../components/screenshot/capture';
 import { WorkspacePanel } from '../components/WorkspacePanel';
 import { post } from '../lib/api';
+import { composerHistory, rememberComposerInput } from '../lib/composerHistory';
 import {
   formatBytes,
   formatCompactDuration,
@@ -137,6 +138,14 @@ export function ChatPage(props: { sessionId: string }) {
   let scrollEl!: HTMLDivElement;
   let threadEl!: HTMLDivElement;
   let composerApi: ComposerEditorHandle | undefined;
+  /**
+   * ↑/↓ 历史召回状态：`-1` 表示未在浏览历史。
+   * 进入浏览前的草稿只在 ↓ 越过最新一条时恢复，误按 ↑ 不会丢掉正在写的内容。
+   */
+  let historyCursor = -1;
+  let historyDraft = '';
+  /** 历史写入触发的 onInput 不算用户编辑，否则一召回就退出浏览状态。 */
+  let historyApplying = false;
   let fileInputEl!: HTMLInputElement;
 
   /** 距底部容差：滚轮惯性与小数像素下，这个距离内仍按「贴底」处理。 */
@@ -616,6 +625,60 @@ export function ChatPage(props: { sessionId: string }) {
     }
   }
 
+  /** 历史文本落到输入框：按 `@id` 还原胶囊，光标放到末尾方便接着改。 */
+  function applyHistoryText(text: string): void {
+    historyApplying = true;
+    composerApi?.setText(text);
+    historyApplying = false;
+    composerApi?.focus();
+  }
+
+  /** 退出历史浏览并恢复进入前的草稿。 */
+  function leaveHistory(): void {
+    const draft = historyDraft;
+    historyCursor = -1;
+    historyDraft = '';
+    applyHistoryText(draft);
+  }
+
+  /**
+   * 召回历史输入；返回 true 表示已消费这次 ↑/↓。
+   *
+   * ↑ 只在光标位于首行时进入浏览（多行内容里的 ↑ 仍用于移动光标）；
+   * 进入浏览后不再看光标位置，任何编辑都会退出浏览（见 onInput）。
+   */
+  function recallHistory(direction: 'older' | 'newer'): boolean {
+    // 编辑器未挂载，或处于只读态（未归属会话 / 优化中）时不召回：否则会往不能发送的输入框里写内容
+    if (!composerApi || optimizing() || unassigned()) return false;
+    const entries = composerHistory();
+
+    if (direction === 'older') {
+      if (historyCursor === -1) {
+        if (entries.length === 0) return false;
+        // 空输入没有选区信息可用，直接按首行处理
+        if (input().trim() && !composerApi?.caretAtFirstLine()) return false;
+        historyDraft = input();
+        historyCursor = 0;
+      } else if (historyCursor + 1 < entries.length) {
+        historyCursor += 1;
+      } else {
+        // 已到最早一条：不拦截，让 ↑ 照常移动光标
+        return false;
+      }
+      applyHistoryText(entries[historyCursor] ?? '');
+      return true;
+    }
+
+    if (historyCursor === -1) return false;
+    if (historyCursor === 0) {
+      leaveHistory();
+      return true;
+    }
+    historyCursor -= 1;
+    applyHistoryText(entries[historyCursor] ?? '');
+    return true;
+  }
+
   async function submit() {
     if (optimizing()) return;
 
@@ -655,6 +718,7 @@ export function ChatPage(props: { sessionId: string }) {
       return;
     }
 
+    rememberComposerInput(text);
     composerApi?.clear();
     closeMention();
     // 自己发的消息必须立刻可见：无论直接发出还是排队，都重新上锁并贴底
@@ -1066,6 +1130,10 @@ export function ChatPage(props: { sessionId: string }) {
               onInput={(text) => {
                 setInput(text);
                 setCommandIndex(0);
+                // 历史写入不算用户编辑：否则一召回就退出浏览状态，↑ 只能回填一条
+                if (historyApplying) return;
+                historyCursor = -1;
+                historyDraft = '';
               }}
               onCaret={() => updateMention()}
               onFocus={() => setFocused(true)}
@@ -1121,6 +1189,24 @@ export function ChatPage(props: { sessionId: string }) {
                     composerApi?.clear();
                     return;
                   }
+                }
+
+                // ↑/↓ 召回历史输入：带 Shift/Ctrl/Alt 的组合仍交给编辑器（如 Shift+↑ 选区）
+                if (!event.shiftKey && !event.altKey && !event.ctrlKey && !event.metaKey) {
+                  if (event.key === 'ArrowUp' && recallHistory('older')) {
+                    event.preventDefault();
+                    return;
+                  }
+                  if (event.key === 'ArrowDown' && recallHistory('newer')) {
+                    event.preventDefault();
+                    return;
+                  }
+                }
+
+                if (event.key === 'Escape' && historyCursor !== -1) {
+                  event.preventDefault();
+                  leaveHistory();
+                  return;
                 }
 
                 if (event.key === 'Enter' && !event.shiftKey) {
