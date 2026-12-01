@@ -44,6 +44,8 @@ class CatAudio {
   private currentPurrTone: 'normal' | 'chin' | 'knead' | 'idle' = 'normal';
   private deviceWatcherAttached = false;
   private visibilityWatcherAttached = false;
+  /** 首次用户手势解锁音频的监听是否已挂上（浏览器 autoplay 策略要求手势内 resume）。 */
+  private gestureUnlockAttached = false;
   private pendingRebuildOnActivity = false;
   private lastHealthRealMs = 0;
   private lastHealthCtxTime = 0;
@@ -138,7 +140,10 @@ class CatAudio {
 
   public setEnabled(enabled: boolean): void {
     this.enabled = enabled;
-    if (!enabled) {
+    if (enabled) {
+      // 声音开启就挂上「首次手势解锁」，否则上下文会被 autoplay 策略长期挂起
+      this.attachGestureUnlock();
+    } else {
       this.setPurrIntensity(0);
       this.stopTailPokeYowl();
       this.stopLoopVoice();
@@ -293,6 +298,46 @@ class CatAudio {
     } catch {
       // Autoplay policy or unavailable audio hardware on macOS WKWebView / Linux WebKitGTK
     }
+  }
+
+  /**
+   * 首次用户手势解锁音频。
+   *
+   * 浏览器 autoplay 策略要求 AudioContext 必须在用户手势内创建/resume，否则会一直
+   * 停在 suspended、内部时钟不前进、所有声音都不播（控制台会报
+   * "The AudioContext was not allowed to start"）。桌宠的声音触发点（入场问候、
+   * 延时 250ms 的单击反应、行为轮播）都不在手势调用栈里，所以必须在全局捕获到第一
+   * 次 pointerdown/keydown/touchstart 时就主动解锁：在手势内建好上下文、resume，
+   * 并播一帧静音缓冲兜住「必须真正播放过一次」的内核；解锁成功后移除监听。
+   */
+  private attachGestureUnlock(): void {
+    if (this.gestureUnlockAttached || typeof window === 'undefined') return;
+    this.gestureUnlockAttached = true;
+    const unlock = (): void => {
+      if (!this.enabled || this.isEffectivelyMuted()) return;
+      const ctx = this.ensureAudioContext();
+      if (ctx) {
+        this.safeResume(ctx);
+        try {
+          // 静音单帧：有些内核对「只 resume 不播放」仍不激活，播一帧最稳
+          const buf = ctx.createBuffer(1, 1, ctx.sampleRate || 44100);
+          const src = ctx.createBufferSource();
+          src.buffer = buf;
+          src.connect(ctx.destination);
+          src.start(0);
+        } catch {
+          // ignore
+        }
+      }
+      if (this.ctx && (this.ctx.state as string) === 'running') {
+        window.removeEventListener('pointerdown', unlock, true);
+        window.removeEventListener('keydown', unlock, true);
+        window.removeEventListener('touchstart', unlock, true);
+      }
+    };
+    window.addEventListener('pointerdown', unlock, { capture: true, passive: true });
+    window.addEventListener('keydown', unlock, { capture: true, passive: true });
+    window.addEventListener('touchstart', unlock, { capture: true, passive: true });
   }
 
   private clearIdleCloseTimer(): void {

@@ -186,4 +186,14 @@
 6. **狗尾步态摆**：`applyDogPose` `amp += gait*0.30`、`dogWagPhase += dt*gait*3.0`。
 7. **深度审查修复·头旋转枢轴**：头壳前移后若仍绕 z=0 转、而 `headMount`（五官）绕自身转，转头会裂脸。新增 `uHeadPivotZ`（猫=站姿前移量、狗=`DOG_HEAD_FWD`），着色器旋转 `rel.z` 先减 `uHeadPivotZ*headW`、转完加回，绕前移后的头心转，与 `headMount` 贴合。
 
-验证：`npx tsc --noEmit` exit 0；`npm run build` exit 0；headless Edge + CDP（临时验证台 + 剪影 ASCII，用后已删）：猫/狗走姿头世界坐标移到前腿之前、抬升，颈球收窄；狗尾尖 NDC 由 ≈−1.10（被裁）回到 ≈−0.91（入画），尾摆幅随步态增大；猫躯干拉长、背线平直。坐/卧回归：猫坐姿头居中四足隐藏、狗坐/卧头由颈球接住不架空。**因当前环境无法读图，最终观感以实机验收为准（未运行实机桌面观察）。**
+验证：`npx tsc --noEmit` exit 0；`npm run build` exit 0；headless Edge + CDP（临时验证台 + 剪影 ASCII，用后已删）：猫/狗走姿头世界坐标移到前腿之前、抬升，颈球收窄；狗尾尖 NDC 由 ≈−1.10（被裁）回到 ≈−0.91（入画），尾摆幅随步态增大；猫躯干拉长、背线平直。坐/卧回归：猫坐姿头居中四足隐藏、狗坐/卧头由颈球接住不架空。**因当前环境无法读图，最终观感以实机验收为准（未运行实机桌面观测）。**
+
+## 15. 音频手势解锁（用户反馈：音效开却全无声；根因 autoplay 策略）
+
+现象：控制台报 `The AudioContext was not allowed to start. It must be resumed (or created) after a user gesture`，声音全无。根因（纯前端，与后端 `/PetAsset` 无关——后端/素材/鉴权实测均正常）：浏览器 autoplay 策略要求 AudioContext 必须在**用户手势内**创建/resume；本工程的声音触发点（入场问候、延时 250ms 的单击反应、行为轮播）**都不在手势调用栈**，`safeResume` 里的 `ctx.resume()` 被拒 → 上下文长期 `suspended` → 全无声。偶发「上午有声」是某次 resume 恰好落在手势有效窗口内。
+
+改法（`audio.ts`，单文件）：
+- 新增 `attachGestureUnlock()`：在 `window` 的 `pointerdown/keydown/touchstart` **capture 阶段**挂一次性监听（`passive`），在手势内 `ensureAudioContext()` + `safeResume()` 并播一帧静音缓冲彻底激活；`ctx.state==='running'` 后移除三个监听。
+- `setEnabled(true)` 时调用 `attachGestureUnlock()` 挂上（声音开启即武装）；`setEnabled(false)` 不变。
+
+验证：`npx tsc --noEmit` exit 0；`npm run build` exit 0；headless Edge + CDP（**不加 autoplay 绕过**、真实 `Input.dispatchMouseEvent` 手势）：`after-load ctx=suspended` → 点击后 `ctx=running` → 延时 `playVoice` 成功（`fell=false、cached=1`）。实机桌面/真实浏览器观察 **未运行**。
