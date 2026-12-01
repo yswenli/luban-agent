@@ -7335,18 +7335,18 @@ export class KuroCatEngine3D {
     this.dogWagPhase += dt * (2.0 + wag * 7.5 + bark * 4.0 + gait * 3.0);
     if (this.dogTailPivot) {
       const amp = 0.16 + wag * 0.55 + bark * 0.30 + gait * 0.30;
-      // 坐姿时把尾巴伸到身侧翘起（侧倾 roll 为主、偏航微调），随 dogSitAmt 平滑混入；
-      // 行走/站立 sit→0，恢复原有左右摆。侧倾够大，正面视角才能看到尾巴从身侧探出。
-      const sitCurlYaw = sit * 0.25;
-      const sitCurlRoll = sit * 1.45;
+      // 坐姿时尾巴沿身侧垂下、盘到前爪旁（参考图：尾贴左侧下行到爪），随 dogSitAmt 平滑混入；
+      // 行走/站立 sit→0，恢复原有左右摆。
+      const sitCurlYaw = sit * 1.6;
+      const sitCurlRoll = sit * 0.25;
       this.dogTailPivot.rotation.y = Math.sin(this.dogWagPhase) * amp + sitCurlYaw;
       this.dogTailPivot.rotation.z = Math.sin(this.dogWagPhase * 0.5) * 0.10 * amp + sitCurlRoll;
       // 羽状尾（金毛/德牧/哈士奇）静止时垂到近地面：行走/奔跑时绕 X 抬起，
       // 让尾从背后斜向上伸出并与步态同起落；卷尾品种本来就上卷，不需要抬。
       const liftTarget = this.dogTraits.tailStyle === 'plume' ? 1.35 * gait : 0;
       this.dogTailLift += (liftTarget - this.dogTailLift) * approach(liftTarget > this.dogTailLift ? 8 : 5, dt);
-      // 坐姿把尾巴像猫一样伸到侧边翘起（侧倾为主），正面也能看到从身侧探出的尾
-      this.dogTailPivot.rotation.x = this.dogTailLift + sit * 0.15;
+      // 坐姿尾巴下垂贴地、不抬起，沿左侧盘到前爪旁
+      this.dogTailPivot.rotation.x = this.dogTailLift + sit * 0.1;
     }
 
     // 犬身：坐 = 绕前肩把后躯压下（前腿仍是站姿），伏卧 = 整身贴地，叫 = 小跳
@@ -7395,8 +7395,9 @@ export class KuroCatEngine3D {
       const swing = Math.cos(phase) * 0.55 * gait;
       const lift = Math.max(0, Math.sin(phase)) * 0.65 * gait;
       let rx = leg.front ? -swing : swing;
+      // 前腿抵消躯干 sitTheta，保持竖直撑地（参考猫/参考图：前腿直、后躯沉）
       rx += leg.front
-        ? -0.05 * sit - 0.40 * lie
+        ? -sitTheta - 0.40 * lie
         : 0.72 * sit - 1.20 * lie;
       // 侧躺/打滚时四腿往身下收；追尾时小碎步倒腾
       rx +=
