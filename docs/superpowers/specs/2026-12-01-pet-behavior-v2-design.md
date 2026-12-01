@@ -109,7 +109,7 @@
 
 ### 3.6 狗头与尾巴比例
 
-- 头：`headMount.scale.setScalar(this.species === 'dog' ? 0.9 : 1)`；`applyContourGeometry` 里狗的头段控制点**以 `HEAD_CY`（1.56）为轴**缩 0.9（`r *= 0.9`、`y = HEAD_CY + (y - HEAD_CY) * 0.9`），与 `headMount` 的缩放轴一致，避免头壳与脸各缩各的导致五官浮离/陷入。**不改** `headMount.position`——同轴缩放不需要补偏移。
+- 头：`headMount.scale.setScalar(this.species === 'dog' ? 0.9 : 1)`；`applyContourGeometry` 里狗的头段控制点**以 `HEAD_CY`（1.56）为轴**缩 0.9（`r *= 0.9`、`y = HEAD_CY + (y - HEAD_CY) * 0.9`），与 `headMount` 的缩放轴一致，避免头壳与脸各缩各的导致五官浮离/陷入。缩放本身**不动** `headMount.position`——同轴缩放不需要补偏移（头的前移是另一件事，见 §3.9，那里确实要改 `headMount.position.z`，且只对头壳与五官施加同一量）。
 - 尾：`buildDogBody` 生成 `curlPts/plumePts` 时把每个点的 y、z 乘 `DOG_TAIL_LENGTH = 1.15`，球半径与 `tailFluff` 不动，做到「变长不变粗」。尾根首球相对枢轴只偏移 0.02，放大后位移约 3mm，仍被首球半径包住，不会脱体。品种级 `tailLength` 夹取留到第二批（随品种几何参数一起做）。
 
 ### 3.7 品种差异
@@ -146,6 +146,16 @@
 
 落点：行为层 `PetBehavior.setSuspended()`（`behavior.ts`）承担状态与早退（`tick()` / `onAgent()` / `updateOptions()` / `start()`），引擎侧 `engineAdapter.resetIdlePose()` 负责姿态复位，`catEngine3d.ts` 在 `peekEdge !== 'none'` 时早退 `onWindowCursor()` 并压掉发声通道。
 
+### 3.9 行走姿态：侧身朝向、犬头前移、竖尾
+
+三处都不是渲染抖动，而是姿态通道缺失或写死；改动全在 `catEngine3d.ts`（外壳 `DeskPet.tsx` 的位移恒沿水平 X，未改）。
+
+1. **猫站姿行走必须整体侧身 ±90°**：旧版 `gaitYaw` 在站姿时用 `mix(π/2, 38°, stanceAmt)`，站起后只转 38°，而外壳位移恒沿水平 X —— 横向分量 `cos38°≈0.79`，身体朝向与行进方向差约 52°，四腿沿身体轴前后摆，看起来是横着滑走。现改为 `this.roamFacing * (π/2) * peekCalm`，与位移方向一致。犬模式本来就走 90°（`species === 'cat'` 才吃 `stanceAmt`），不受影响。
+2. **犬头前移**：头壳与五官复用猫的直立梨形头，`headMount` 锚点 z=0 落在躯干中段；而犬身沿 Z 轴更长（前腿枢轴 z=+0.27、胸口 z=+0.5*bodyLength），头就整个缩在胸口之后，像长在背上。Lathe 是绕 Y 轴的旋转体，无法单独平移头段，故新增 `dogHeadFwd(y) = DOG_HEAD_FWD(0.22) * smoothstep(1.02, 1.42, y)`，在 `applyContourGeometry` 的顶点循环里把 Lathe 上半段按高度前移（相当于给脖子加前伸），`placeHeadAndCollar` 的 `headMount.z`、项圈的 z 施加同一量，五官才跟着头壳走。`buildDogBody` 的颈部球同步前移放大（`[0, 1.34, 0.16]`、`[0.30, 0.30, 0.44]`）接住头底。**副作用**：`hop`（行走/叫的起落）本来只进 `dogBodyGroup` 与 `bodyMesh`，头在 `headMount` 上会与头壳错开，故 `headDropTarget` 补 `+ hop`。
+3. **竖尾**：`plume` 尾型（金毛/德牧/哈士奇）控制点本身向下，`applyDogPose` 只给 `rotation.y/z` 的左右摆，行走时拖地。新增 `dogTailLift`，按 `tailStyle === 'plume' ? 1.35 * gait : 0` 抬 `dogTailPivot.rotation.x`（起 8 / 落 5 两种趋近速率，停步回落）；`curl` 品种（博美/田园犬）本来就上卷，恒为 0。切回猫时清零。
+
+已知未修（另案，见 §7）：吻部椭球与脸只有**切点相接**，3/4 侧视可见吻/鼻与脸之间一圈背景，像悬空。
+
 ## 4. 方案比选
 
 | 方案 | 内容 | 代价 / 风险 | 适合 |
@@ -175,12 +185,15 @@
 - `npm run build` exit 0。
 - `dotnet build LubanAgent.slnx` 0 警告 0 错误；`dotnet test LubanAgent.Tests`（先停 `LubanAgentWebHost` 进程，避免锁 `bin\Debug\net10.0`）。
 - 实机清单（猫 / 狗各一遍）：刷新看入场；右键喂食 / 洗澡 / 退出；切到别的窗口看是否继续动；省电模式开/关对比；把四段阈值调小观察 走动→无聊→发呆→睡觉 顺序与动作；听一遍摸头/摸身体/空闲是否有不匹配音；看狗头尾比例；切 5 猫 5 狗看体型与瞳色；拖到左右边缘观察是否完全静默（无迈步/道具/呼噜/情绪变化）、拖出后是否恢复轮播，刷新后是否仍静默。
+- 行走姿态（§3.9）：猫走/跑时看是否整体侧身（不再横滑）；狗走时看头是否落在前腿之上、颈肩是否有断缝、起落时五官是否跟头壳同步；金毛/德牧/哈士奇走动时尾是否离地，停步后是否落回；坐/伏卧/嗅地时犬头是否越出前爪。
 - 未运行项必须写明「未运行」，不得口头声称通过。
 
 ## 7. 风险
 
 - `catEngine3d.ts` 约 6100 行且 `play()` 会先复位 gait/prone/travel；新动作必须走「目标值 + 每帧缓动」通道，不能在外壳改 `rotation`。
 - 狗耳/头/颈在同一 `headMount`，缩头会牵动胡须、鼻子、眼睛与行李箱位置，需要整组缩放而不是单独缩脸。
+- 犬头前移是对 Lathe 顶点做的按高度偏移，`surfaceZ` / `outlineSamplePts` 仍按未偏移的半径算：面部贴片靠「头壳与 `headMount` 同量前移」保持贴合，后续若单独改头壳或五官的 z，两者会立刻错开。
+- **已知缺陷（未修）**：`ensureMuzzleMesh` 把吻部椭球放到 `surfaceZ + 0.024 + snout - rz`，后端只压缩到 0.55rz，导致椭球后缘落在脸面前方约 0.018（局部），与脸仅切点相接；3/4 侧视能看到吻/鼻像悬在脸外一圈。修法是加大 `rz`（0.092 → 约 0.125）让后端埋进脸里，前端位置不变。
 - 时间轴字段语义互换会影响存量用户读数，属预期而非 bug。
 - i18n 14 包必须按锚点插入，禁止整文件重写。
 - 自动浏览器可能因合成音/WebAudio 自动播放策略静音，实机验证需一次用户手势（点击页面）。

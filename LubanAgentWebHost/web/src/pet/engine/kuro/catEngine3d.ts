@@ -36,6 +36,13 @@ const BODY_H = 1.98;
 const HEAD_CY = 1.56;
 /** 狗头整体缩放：以 `HEAD_CY` 为轴同时缩侧影与 `headMount`（眼耳口鼻），避免脸与头型错位。 */
 const DOG_HEAD_SCALE = 0.9;
+/**
+ * 狗头前移量（Lathe 局部 z），由 `dogHeadFwd` 按高度渐变施加。
+ *
+ * 头壳与 `headMount` 复用猫的直立梨形头，锚点 z=0 落在躯干中段；狗的前腿枢轴在
+ * z=+0.27、胸口在 z=+0.5*bodyLength，不前移会让头球整个缩在胸口之后，像长在背上。
+ */
+const DOG_HEAD_FWD = 0.22;
 /** 狗尾整体长度倍率：只拉长 y/z，球半径不变，做到「变长不变粗」。 */
 const DOG_TAIL_LENGTH = 1.15;
 /** 全局吻长倍率：品种 `muzzle` 是相对基准，最终伸出量再统一放大一档，让犬吻更明显。 */
@@ -957,6 +964,8 @@ export class KuroCatEngine3D {
   
   /** 狗尾枢轴（整条尾巴绕它摆动）。 */
   private dogTailPivot: THREE.Group | null = null;
+  /** 狗尾抬升量（弧度）：羽状尾行走时离地，停步后落回；卷尾品种恒为 0。 */
+  private dogTailLift = 0;
   /** 狗叫/摇尾/嗅地演示的结束时刻与包络。 */
   private dogBarkUntil = -100;
   private dogBarkAmt = 0;
@@ -2311,7 +2320,7 @@ export class KuroCatEngine3D {
           }
         }
       }
-      bPos.setXYZ(i, x, y, z * Z_SCALE);
+      bPos.setXYZ(i, x, y, z * Z_SCALE + this.dogHeadFwd(y));
     }
     nextBodyGeo.computeVertexNormals();
     nextBodyGeo.setAttribute('rest', nextBodyGeo.attributes.position.clone());
@@ -2483,6 +2492,19 @@ export class KuroCatEngine3D {
     this.eyebrowMesh.visible = contour.eyebrowStyle !== 'none';
   }
 
+  /**
+   * 狗头前移量（Lathe 局部 z），按顶点高度渐变：躯干段为 0，颈部往上到满值。
+   *
+   * 犬躯干沿 Z 轴拉得比猫的 Lathe 长（前腿枢轴 z=+0.27、胸口 z=+0.5*bodyLength），
+   * 头壳留在 z=0 会整个缩在胸口之后。Lathe 是绕 Y 轴的旋转体，没法单独平移头段，
+   * 只能把上半段按高度整体前移，相当于给脖子加一点前伸；装着五官的 `headMount`
+   * 必须同步前移同样的量，否则脸会从头上浮出去。
+   */
+  private dogHeadFwd(y: number): number {
+    if (this.species !== 'dog') return 0;
+    return DOG_HEAD_FWD * smoothstep(1.02, 1.42, y);
+  }
+
   /** Mathematically exact Z depth on the front face of our Lathe/squircle body at headMount-local (x, y). */
   private surfaceZ(x: number, y: number): number {
     const ly = HEAD_CY + y;
@@ -2578,7 +2600,7 @@ export class KuroCatEngine3D {
       HEAD_CY * (1 - this.bend.squash * sHead) +
         (isDog ? this.dogHeadDrop + this.dogHeadOffY : 0) -
         stanceDrop,
-      this.bend.z * wHead + this.dogHeadOffZ,
+      this.bend.z * wHead + this.dogHeadFwd(HEAD_CY) + this.dogHeadOffZ,
     );
     this.headMount.rotation.set(
       this.headRot.pitch,
@@ -2597,7 +2619,7 @@ export class KuroCatEngine3D {
     this.collarGroup.position.set(
       this.bend.x * w,
       y * (1 - this.bend.squash * this.sinkWeight(y)),
-      this.bend.z * w,
+      this.bend.z * w + this.dogHeadFwd(y),
     );
     const tx = clamp(Math.atan(this.bend.z * dw) * 0.45, -0.16, 0.16);
     const tz = clamp(-Math.atan(this.bend.x * dw) * 0.45, -0.16, 0.16);
@@ -4087,9 +4109,10 @@ export class KuroCatEngine3D {
     }
     addPart(group, torsoGeo, [0, 0, 0]);
 
-    // 2) 颈：接住 Lathe 头部（y 1.12~1.60），前面留出嘴/鼻的位置
+    // 2) 颈：接住 Lathe 头部（y 1.12~1.60）。头已按 DOG_HEAD_FWD 前移到 z≈+0.22，
+    // 颈也要跟着前伸、上顶，否则头会像悬在身前的一颗球；后半埋进躯干，前半托住头底。
     const neck = new THREE.SphereGeometry(1, 22, 16);
-    addPart(group, neck, [0, 1.32, 0.03], [0, 0, 0], [0.28, 0.26, 0.30]);
+    addPart(group, neck, [0, 1.34, 0.16], [0, 0, 0], [0.30, 0.30, 0.44]);
 
     // 3) 颈/胸蓬毛的「毛领」不再用椭球拼接：
     // 扁椭球埋在躯干里只会从胸前的浅色围兜中间顶出一小块毛色（像一枚扣子），
@@ -5715,12 +5738,10 @@ export class KuroCatEngine3D {
     // rotation.order 为 YXZ，偏航最后作用，不会打乱躺卧的翻滚与鼻尖朝向。
     this.roamFacing += (this.roamFacingTarget - this.roamFacing) * approach(9, dt);
     if (this.roamFacingTarget === 0 && Math.abs(this.roamFacing) < 0.001) this.roamFacing = 0;
-    // 站姿四足时只转 3/4 侧面（约 ±38°），既看得出朝向，又不至于整体横过来；
-    // 未站起（例如老式前倾步态）仍保持原来的 ±90°
+    // 横向行走必须整体侧身 ±90°：外壳的位移恒沿水平 X，身体只转 3/4（旧版曾用 38°）
+    // 会让朝向与行进方向差出 50° 以上，四腿沿身体轴前后摆，看起来是在横向滑走。
     const yawScale = Math.PI / 2;
-    const stanceYaw = (38 * Math.PI) / 180;
-    const gaitYaw =
-      this.roamFacing * mix(yawScale, stanceYaw, this.species === 'cat' ? this.stanceAmt : 0) * peekCalm;
+    const gaitYaw = this.roamFacing * yawScale * peekCalm;
     // 退场：整转 180° 背对镜头走开。走姿收起的过渡期（stanceAmt 未到 1）也只是短短几步，
     // 用比步态朝向更快的进给让「调头」先完成，避免看起来在倒退。
     this.exitTurn += (this.exitTurnTarget - this.exitTurn) * approach(12, dt);
@@ -6648,6 +6669,7 @@ export class KuroCatEngine3D {
       this.dogHeadOffX = 0;
       this.dogHeadOffY = 0;
       this.dogHeadOffZ = 0;
+      this.dogTailLift = 0;
       // 切回猫时清掉犬模式对 Lathe 头的下沉补偿与侧躺位移
       this.bodyMesh.position.set(0, 0, 0);
       this.bodyMesh.rotation.set(0, 0, 0);
@@ -6694,6 +6716,11 @@ export class KuroCatEngine3D {
       const amp = 0.16 + wag * 0.55 + bark * 0.30;
       this.dogTailPivot.rotation.y = Math.sin(this.dogWagPhase) * amp;
       this.dogTailPivot.rotation.z = Math.sin(this.dogWagPhase * 0.5) * 0.10 * amp;
+      // 羽状尾（金毛/德牧/哈士奇）静止时垂到近地面：行走/奔跑时绕 X 抬起，
+      // 让尾从背后斜向上伸出并与步态同起落；卷尾品种本来就上卷，不需要抬。
+      const liftTarget = this.dogTraits.tailStyle === 'plume' ? 1.35 * gait : 0;
+      this.dogTailLift += (liftTarget - this.dogTailLift) * approach(liftTarget > this.dogTailLift ? 8 : 5, dt);
+      this.dogTailPivot.rotation.x = this.dogTailLift;
     }
 
     // 犬身：坐 = 绕前肩把后躯压下（前腿仍是站姿），伏卧 = 整身贴地，叫 = 小跳
@@ -6764,8 +6791,9 @@ export class KuroCatEngine3D {
       leg.pivot.position.x = leg.side * (leg.front ? 0.225 : 0.245) * (1 + lie * 0.08);
     }
 
-    // 头部：叫 = 抬头、嗅 = 低头；坐/伏卧随躯干一起下沉
-    const headDropTarget = -drop - sniff * 0.06 + bark * 0.02;
+    // 头部：叫 = 抬头、嗅 = 低头；坐/伏卧随躯干一起下沉，起落（hop）也要跟上，
+    // 否则躯干与头壳在起伏里错开，五官会脱离头壳
+    const headDropTarget = -drop + hop - sniff * 0.06 + bark * 0.02;
     this.dogHeadDrop += (headDropTarget - this.dogHeadDrop) * approach(14, dt);
     const headPitchTarget = -sit * 0.10 - lie * 0.26 - bark * 0.22 + sniff * 0.38;
     this.dogHeadPitch += (headPitchTarget - this.dogHeadPitch) * approach(12, dt);

@@ -150,3 +150,15 @@
 4. **`DeskPet.tsx`**：`finishDrag()` 吸附分支 `setPeekEdge` → `resetIdlePose` → `setSuspended(true)` → `setFriend(false)`；非吸附分支、拖出边缘（`onPointerMove`）、关掉边缘停靠（设置 effect）均 `setSuspended(false)`；挂载恢复持久化贴边时同样复位 + 挂起；`applyFriends()` 贴边时直接收起同伴；`playEntrance()` 的贴边分支不再 `play('sit')`。
 
 验证：`npx tsc --noEmit` 0 错误、`npm run i18n:check` 14 包 × 1043 条、`npm run build` exit 0、`dotnet test LubanAgent.Tests` 919/919。实机贴边观察（迈步/道具/呼噜/刷新保持）**未运行**，待实机验收。
+## 12. 行走姿态（用户反馈：猫走像侧滑 / 狗头位置不对 / 狗尾应竖起）
+
+口径与根因见设计 §3.9，全部落在 `catEngine3d.ts`：
+
+1. **猫站姿朝向 `gaitYaw`**：删掉 `mix(π/2, 38°, stanceAmt)`，站姿恒 `roamFacing * π/2 * peekCalm`。外壳位移恒沿 X，38° 时朝向与行进差 52°，侧滑的根因就在这里。
+2. **犬头 `dogHeadFwd(y)`**：Lathe 顶点循环里按高度前移 `DOG_HEAD_FWD(0.22) * smoothstep(1.02, 1.42, y)`；`placeHeadAndCollar` 的 `headMount.z` 与项圈 z 同量前移；`buildDogBody` 颈部球改 `[0, 1.34, 0.16] / [0.30, 0.30, 0.44]`。坐/卧/嗅地/翻肚仍走原 `dogHeadDrop`/`dogHeadOff*` 通道。
+3. **起落同步**：`headDropTarget` 补 `+ hop`（原来只有 `dogBodyGroup` / `bodyMesh` 吃 `hop`，五官与头壳会错开）。
+4. **竖尾**：新增 `dogTailLift`，`plume` 品种按 `1.35 * gait` 抬 `dogTailPivot.rotation.x`（起 8 / 落 5），`curl` 品种恒 0；切回猫清零。
+
+验证：`npx tsc --noEmit` 0 错误；`npm run build` exit 0；headless Edge + CDP 截图（临时验证台 `web/__walkreview.ts`，用后已删）对照改动前后的侧视：猫由 38° 横移改为整体侧身、犬头由躯干中段移到前腿之上且颈部连续、金毛羽状尾由拖地改为斜向上。实机走/跑观察 **未运行**，待实机验收。
+
+吻部椭球与脸只有切点相接（侧视像悬空）为**既有缺陷**，本轮按要求只报告未修，修法记在设计 §7。
