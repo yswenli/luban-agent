@@ -34,6 +34,10 @@ const EYE_MAX_RY = 0.160;
 const Z_SCALE = 0.82;
 const BODY_H = 1.98;
 const HEAD_CY = 1.56;
+/** 狗头整体缩放：以 `HEAD_CY` 为轴同时缩侧影与 `headMount`（眼耳口鼻），避免脸与头型错位。 */
+const DOG_HEAD_SCALE = 0.9;
+/** 狗尾整体长度倍率：只拉长 y/z，球半径不变，做到「变长不变粗」。 */
+const DOG_TAIL_LENGTH = 1.15;
 
 interface PawTrack3D {
   side: -1 | 1;
@@ -793,6 +797,20 @@ export class KuroCatEngine3D {
     new THREE.Vector3(0.76, -0.56, -0.06),
     new THREE.Vector3(0.66, -0.62, 0.0),
   ];
+  /**
+   * 竖尾姿态：高兴 / 打招呼时尾巴在背后立起来。
+   *
+   * 与 `tailRestPts` 同一数组长度，按 `tailRaiseAmt` 插值；
+   * 幅度小、位置靠背后，避免挡到身体或穿出头。
+   */
+  private readonly tailHappyPts = [
+    new THREE.Vector3(0.52, 0.26, -0.16),
+    new THREE.Vector3(0.66, 0.54, -0.22),
+    new THREE.Vector3(0.74, 0.88, -0.26),
+    new THREE.Vector3(0.74, 1.20, -0.28),
+    new THREE.Vector3(0.66, 1.46, -0.26),
+    new THREE.Vector3(0.54, 1.62, -0.22),
+  ];
   private readonly tailRecoilPts = [
     new THREE.Vector3(0.52, 0.16, -0.12),
     new THREE.Vector3(0.68, 0.12, 0.04),
@@ -858,6 +876,33 @@ export class KuroCatEngine3D {
   private gait = { amt: 0, phase: 0, speed: 1 };
   /** 躺卧通道：0 = 坐姿，1 = 完全仰躺（露肚）。 */
   private proneAmt = 0;
+  /**
+   * 引擎自带的待机节奏（打盹、打呵欠、随机小动作、自动入睡）。
+   *
+   * 关闭后由行为层统一驱动待机时间轴，避免两套作息互相覆盖；
+   * 各 `trigger*Demo` 与 `startIdleVignette` 仍可被显式调用。
+   */
+  private idlePacingEnabled = true;
+  /** 横向行走朝向（-1 左 / 0 正对屏幕 / 1 右）的平滑值与目标值。 */
+  private roamFacing = 0;
+  private roamFacingTarget = 0;
+  /** 猫的四足站姿躯干组；首次站起时惰性构建，坐回后隐藏。 */
+  private catQuadGroup: THREE.Group | null = null;
+  /** 站姿躯干的四条腿；随 `catQuadGroup` 一起重建。 */
+  private catQuadLegs: Array<{
+    pivot: THREE.Group;
+    side: -1 | 1;
+    front: boolean;
+    baseY: number;
+  }> = [];
+  /** 站姿躯干参与命中判定的网格；仅站姿可见时挂到 `petMeshes`。 */
+  private readonly catQuadHits: THREE.Object3D[] = [];
+  /** 站姿躯干里的长尾枢轴。 */
+  private catQuadTailPivot: THREE.Group | null = null;
+  /** 站姿权重 0~1：走/跑时抬起四足躯干，坐下时平滑收回坐姿梨形。 */
+  private stanceAmt = 0;
+  /** 站姿时头部与项圈的下沉量，由 `applyCatStance` 每帧写入。 */
+  private stanceHeadDrop = 0;
   /** 物种：狗使用独立立体躯干，猫沿用整条 Lathe 侧影。 */
   private species: 'cat' | 'dog' = 'cat';
   /** 狗躯干组；首次切到狗时惰性构建。 */
@@ -976,6 +1021,9 @@ export class KuroCatEngine3D {
   private squintAmt = 0;
   private asleep = false;
   private sleepAmt = 0;
+  /** 竖尾通道：`tailRaiseAmt` 为插值权重，`tailRaiseUntil` 为自动落下的时刻。 */
+  private tailRaiseAmt = 0;
+  private tailRaiseUntil = -100;
   private wakeAt = -100;
   private nextBlink = 2.8;
   private nextZ = 0;
@@ -2146,6 +2194,9 @@ export class KuroCatEngine3D {
       (skin as CatSkinConfig & { contour?: CatContourResolved }).contour ?? resolveCatContour(skin);
     this.currentContour = contour;
     this.tailFluffy = Boolean(skin.tailFluffy);
+    // 狗头整体缩小 10%：headMount 与下面的 Lathe 头段用同一个轴（HEAD_CY），
+    // 眼睛/鼻子/耳朵/胡须与头型一起缩，不会出现面部贴片浮离或陷进去。
+    this.headMount.scale.setScalar(this.species === 'dog' ? DOG_HEAD_SCALE : 1);
 
     const key = [
       contour.faceShape,
@@ -2206,7 +2257,10 @@ export class KuroCatEngine3D {
       // 狗：下半段收成藏在犬身内的细支架，只保留 y≥1.32 的头脸侧影不变
       (this.species === 'dog'
         ? ctrlPts.map(([r, y]) => {
-            if (y >= 1.32) return [r, y] as [number, number];
+            if (y >= 1.32) {
+              // 头段以 HEAD_CY 为轴缩 0.9，与 headMount 缩放轴一致
+              return [r * DOG_HEAD_SCALE, HEAD_CY + (y - HEAD_CY) * DOG_HEAD_SCALE] as [number, number];
+            }
             const k = smoothstep(0.86, 1.32, y);
             return [r * k, y] as [number, number];
           })
@@ -2490,6 +2544,7 @@ export class KuroCatEngine3D {
       this.headRot.pitch,
       this.headRot.yaw,
       this.headRot.roll,
+      this.species === 'cat' ? this.stanceAmt : 0,
     );
   }
 
@@ -2497,10 +2552,13 @@ export class KuroCatEngine3D {
     const wHead = this.spineWeight(HEAD_CY);
     const sHead = this.sinkWeight(HEAD_CY);
     const isDog = this.species === 'dog';
+    // 猫站起后四足躯干的颈高约 1.24，头部要跟着下沉同样的量才接得上
+    const stanceDrop = this.stanceHeadDrop;
     this.headMount.position.set(
       this.bend.x * wHead + this.dogHeadOffX,
       HEAD_CY * (1 - this.bend.squash * sHead) +
-        (isDog ? this.dogHeadDrop + this.dogHeadOffY : 0),
+        (isDog ? this.dogHeadDrop + this.dogHeadOffY : 0) -
+        stanceDrop,
       this.bend.z * wHead + this.dogHeadOffZ,
     );
     this.headMount.rotation.set(
@@ -2511,7 +2569,8 @@ export class KuroCatEngine3D {
     );
 
     if (!this.collarGroup.visible) return;
-    const y = this.collarY - 0.18 * clamp(this.headRot.pitch + 0.06, 0, 0.45);
+    const y =
+      this.collarY - 0.18 * clamp(this.headRot.pitch + 0.06, 0, 0.45) - stanceDrop * 0.55;
     const s = this.radiusAtY(y) / Math.max(0.05, this.collarR);
     this.collarGroup.scale.set(s, 1, s);
     const w = this.spineWeight(y);
@@ -3109,6 +3168,46 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   }
 
+  /** 竖尾：高兴 / 打招呼时在背后把尾巴立起来，`durSec` 秒后自然放下。狗走摇尾通道，不用这个。 */
+  public triggerTailRaise(durSec = 2.8): void {
+    if (this.species === 'dog') return;
+    this.tailRaiseUntil = Math.max(this.tailRaiseUntil, this.elapsed + durSec);
+    this.wakeRendering();
+  }
+
+  /**
+   * 入场落座后的招呼。
+   *
+   * 与 `triggerHappyDemo` / `triggerWagDemo` 的区别：狗保留坐姿（不把 `dogSitTarget`
+   * 归零），猫额外竖起尾巴，正好对上「猫喵叫 + 竖尾、狗汪汪叫 + 摇尾」的要求。
+   */
+  public triggerGreetDemo(durSec = 2.6): void {
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.idleAct = null;
+    if (this.species === 'dog') {
+      // 坐姿不动，只开叫与摇尾两个窗口
+      this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.9);
+      this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
+      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+        gain: 0.45,
+        onFallback: () => catAudio.playBark(),
+      });
+    } else {
+      this.petting = true;
+      this.petUntil = Math.max(this.petUntil, this.elapsed + durSec);
+      this.sSquash.kick(0.32);
+      catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
+        gain: 0.4,
+        rate: 0.96 + Math.random() * 0.1,
+      });
+      this.triggerTailRaise(durSec);
+    }
+    this.wakeRendering();
+  }
+
   /** 嗅地：低头沿地面嗅闻，鼻尖小幅抽动。 */
   public triggerSniffDemo(durSec = 2.8): void {
     if (this.species !== 'dog') return;
@@ -3180,6 +3279,41 @@ export class KuroCatEngine3D {
     this.dogSitTarget = 0;
     this.dogShakeDur = Math.max(0.3, durSec);
     this.dogShakeStart = this.elapsed;
+    this.wakeRendering();
+  }
+
+  /**
+   * 洗澡：背上落几滴水，再抖一抖甩掉。
+   *
+   * 狗复用 `triggerShake` 的甩水通道；猫没有该通道，用清醒抖动的挤压弹簧近似。
+   * 不新建浴盆/泡沫几何，水滴直接走现成的 `sweat` 特效贴图。
+   */
+  public triggerBathDemo(durSec = 1.4): void {
+    this.wake('gentle');
+    this.wakeAt = -100;
+    this.isCross = false;
+    this.annoy = 0;
+    this.idleAct = null;
+    this.curiousUntil = -100;
+    this.dogSitTarget = 0;
+    if (this.species === 'dog') {
+      this.dogShakeDur = Math.max(0.4, durSec);
+      this.dogShakeStart = this.elapsed;
+    } else {
+      this.sSquash.kick(0.9);
+      this.tailRaiseUntil = -100;
+    }
+    // 水滴从背部上方落下：速度向下、略微外扩，几滴错开高度避免同时出现
+    for (let i = 0; i < 7; i++) {
+      const side = i % 2 === 0 ? -1 : 1;
+      this.spawnFx(
+        'sweat',
+        new THREE.Vector3(side * (0.16 + Math.random() * 0.30), 1.32 + Math.random() * 0.34, -0.05 + Math.random() * 0.42),
+        new THREE.Vector3(side * (0.10 + Math.random() * 0.16), -0.42 - Math.random() * 0.22, 0.04),
+        0.12 + Math.random() * 0.05,
+        0.55 + Math.random() * 0.25,
+      );
+    }
     this.wakeRendering();
   }
 
@@ -3442,6 +3576,34 @@ export class KuroCatEngine3D {
   public setGait(amt: number, speed = 1.6): void {
     this.gait.amt = clamp(amt, 0, 1);
     this.gait.speed = clamp(speed, 0, 6);
+    // 停下脚步就转回正面，朝向由平滑通道自然过渡，不硬切
+    if (this.gait.amt <= 0.001) this.roamFacingTarget = 0;
+  }
+
+  /**
+   * 接管待机节奏。
+   *
+   * @param on false = 引擎不再自己打盹/打呵欠/随机挑小动作/自动入睡，
+   *           待机时间轴交给行为层；显式 `trigger*Demo` 不受影响。
+   */
+  public setIdlePacingEnabled(on: boolean): void {
+    this.idlePacingEnabled = Boolean(on);
+    if (on) return;
+    // 关掉时清掉正在播的自动小动作，并退出引擎自发的睡眠（睡眠改由行为层决定）
+    this.idleAct = null;
+    this.asleep = false;
+    this.dozeDoneThisIdle = false;
+    this.yawnDoneThisIdle = false;
+  }
+
+  /**
+   * 横向行走朝向。
+   *
+   * @param dir -1 = 朝左，0 = 正对屏幕，1 = 朝右。引擎把平滑后的偏航叠加到
+   *            `catRoot.rotation.y`（YXZ 下偏航最后作用），头与身子一起转向行进方向。
+   */
+  public setRoamFacing(dir: number): void {
+    this.roamFacingTarget = clamp(dir, -1, 1);
   }
 
   /** 躺卧：0 = 坐姿，1 = 完全伏卧（身体压低、前肢前伸、头前探贴地）。 */
@@ -3561,6 +3723,156 @@ export class KuroCatEngine3D {
    * 头部仍由 Lathe 上半段提供（`headMount` 固定在 `HEAD_CY`），所以犬身必须停在
    * y≤1.36 且胸前 z≤0.44，避免挡住嘴/鼻贴片。
    */
+  /**
+   * 猫的四足站姿躯干。
+   *
+   * 坐姿的整条 Lathe 侧影是「梨形」，前倾再多也变不出四脚站立；这里复刻犬身的做法：
+   * 另建一条沿 Z 轴的水平躯干 + 四条真腿 + 长尾，行走时接管外观，同时让 Lathe 的
+   * y<1.32 段收细（见 `furShader3d` 的 `uCatStance`），只留头脸继续由 Lathe 提供。
+   *
+   * 与犬身的差别全部是猫的比例：躯干更短更圆、腿更短、尾更长且上翘。
+   */
+  private buildCatQuadBody(): void {
+    const L = 0.72; // 躯干前后半长（猫比狗短）
+    const H = 0.96; // 躯干粗细基准（猫比狗矮胖）
+    const group = new THREE.Group();
+    group.name = 'catQuadBody';
+    const mat = this.furSystem.createMaterial('QUADRUPED');
+
+    const addPart = (
+      parent: THREE.Object3D,
+      geo: THREE.BufferGeometry,
+      pos: [number, number, number],
+      quad: number[] = [0, 0, 0, 0],
+      scale?: [number, number, number],
+    ): THREE.Mesh => {
+      const count = geo.attributes.position.count;
+      geo.setAttribute('rest', geo.attributes.position.clone());
+      const along = new Float32Array(count);
+      const quadPart = new Float32Array(count * 4);
+      for (let i = 0; i < count; i++) {
+        along[i] = 0;
+        quadPart[i * 4] = quad[0] ?? 0;
+        quadPart[i * 4 + 1] = quad[1] ?? 0;
+        quadPart[i * 4 + 2] = quad[2] ?? 0;
+        quadPart[i * 4 + 3] = quad[3] ?? 0;
+      }
+      geo.setAttribute('along', new THREE.BufferAttribute(along, 1));
+      geo.setAttribute('quadPart', new THREE.BufferAttribute(quadPart, 4));
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.position.set(pos[0], pos[1], pos[2]);
+      if (scale) mesh.scale.set(scale[0], scale[1], scale[2]);
+      mesh.frustumCulled = false;
+      parent.add(mesh);
+      this.catQuadHits.push(mesh);
+      return mesh;
+    };
+
+    // 1) 躯干：球体做包络变形，得到一条两端收圆、腰腹微垂的猫身
+    const torsoGeo = new THREE.SphereGeometry(1, 40, 26);
+    {
+      const pos = torsoGeo.attributes.position;
+      const frontZ = 0.52 * L;
+      const backZ = 1.00 * L;
+      for (let i = 0; i < pos.count; i++) {
+        const nx = pos.getX(i);
+        const ny = pos.getY(i);
+        const nz = pos.getZ(i);
+        // u: 0 = 臀端，1 = 胸前
+        const u = (nz + 1) * 0.5;
+        const chest = Math.exp(-(((u - 0.78) / 0.30) ** 2));
+        const hip = Math.exp(-(((u - 0.16) / 0.28) ** 2));
+        const waist = 0.88;
+        const prof = Math.max(waist, 0.78 + 0.22 * Math.max(chest, hip * 0.98));
+        const cz = nz < 0 ? nz * backZ : nz * frontZ;
+        pos.setX(i, nx * prof * 0.52 * H);
+        pos.setY(i, ny * prof * 0.44 * H + 0.94 * H);
+        pos.setZ(i, cz);
+      }
+      pos.needsUpdate = true;
+      torsoGeo.computeVertexNormals();
+    }
+    addPart(group, torsoGeo, [0, 0, 0]);
+
+    // 2) 颈：接住 Lathe 头部（y≥1.32），把颈圈补圆，避免头与身之间露缝
+    const neck = new THREE.SphereGeometry(1, 20, 14);
+    addPart(group, neck, [0, 1.28, 0.02], [0, 0, 0], [0.30, 0.24, 0.28]);
+
+    // 3) 四条腿：枢轴在肩/胯，绕 X 摆动；猫腿明显短于犬腿
+    const legR = 0.155;
+    const addLeg = (side: -1 | 1, front: boolean) => {
+      const baseY = 0.90 * H;
+      const pivot = new THREE.Group();
+      pivot.position.set(side * (front ? 0.235 : 0.255), baseY, front ? 0.20 : -0.70 * L);
+      group.add(pivot);
+      const thighLen = baseY * 0.92;
+      const limb = new THREE.CylinderGeometry(legR * 0.86, legR, thighLen, 12);
+      limb.translate(0, -thighLen / 2, 0);
+      addPart(pivot, limb, [0, 0, 0], [1, 0, 0, 0]);
+      // 大腿根部加一颗球，接住躯干曲面，避免柱体与躯干之间出现横切面
+      const thigh = new THREE.SphereGeometry(1, 14, 10);
+      addPart(pivot, thigh, [0, -0.02, 0], [1, 0, 0, 0], [legR * 1.35, 0.22, legR * 1.4]);
+      const pawGeo = new THREE.SphereGeometry(1, 14, 10);
+      addPart(pivot, pawGeo, [0, -thighLen + 0.045, 0.03], [0, 1, 0, 0], [
+        legR * 1.28,
+        0.115,
+        legR * 1.42,
+      ]);
+      this.catQuadLegs.push({ pivot, side, front, baseY });
+    };
+    for (const side of [-1, 1] as const) {
+      addLeg(side, true);
+      addLeg(side, false);
+    }
+
+    // 4) 尾巴：从臀端向后伸出并上翘（猫走路时尾巴离地、末端微卷）
+    const tailPivot = new THREE.Group();
+    tailPivot.position.set(0, 0.90 * H, -0.98 * L);
+    group.add(tailPivot);
+    const tailPts: Array<[number, number, number, number]> = [
+      [0, 0.02, -0.02, 0.090],
+      [0, 0.16, -0.20, 0.086],
+      [0, 0.34, -0.36, 0.078],
+      [0, 0.54, -0.40, 0.070],
+      [0, 0.72, -0.34, 0.062],
+      [0, 0.84, -0.22, 0.052],
+    ];
+    const curve = new THREE.CatmullRomCurve3(tailPts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
+    const radii = tailPts.map((q) => q[3]);
+    const radiusAt = (u: number): number => {
+      const f = u * (radii.length - 1);
+      const i = Math.min(radii.length - 2, Math.floor(f));
+      return mix(radii[i], radii[i + 1], f - i);
+    };
+    const segs = 16;
+    for (let i = 0; i < segs; i++) {
+      const u = i / (segs - 1);
+      const q = curve.getPoint(u);
+      const rr = radiusAt(u);
+      const geo = new THREE.SphereGeometry(1, 12, 9);
+      const mesh = addPart(tailPivot, geo, [q.x, q.y, q.z], [0, 0, 1, u], [
+        rr * 1.05,
+        rr * 0.98,
+        rr * 1.05,
+      ]);
+      const count = geo.attributes.position.count;
+      const quadPart = geo.attributes.quadPart as THREE.BufferAttribute;
+      const along = geo.attributes.along as THREE.BufferAttribute;
+      for (let vi = 0; vi < count; vi++) {
+        quadPart.setW(vi, u);
+        along.setX(vi, u);
+      }
+      quadPart.needsUpdate = true;
+      along.needsUpdate = true;
+      mesh.renderOrder = 1;
+    }
+    this.catQuadTailPivot = tailPivot;
+
+    group.visible = false;
+    this.catRoot.add(group);
+    this.catQuadGroup = group;
+  }
+
   private buildDogBody(): void {
     const t = this.dogTraits;
     const L = t.bodyLength;
@@ -3685,7 +3997,10 @@ export class KuroCatEngine3D {
       [0, -0.54, -0.24, 0.115],
       [0, -0.70, -0.12, 0.09],
     ];
-    const pts = t.tailStyle === 'curl' ? curlPts : plumePts;
+    const pts = (t.tailStyle === 'curl' ? curlPts : plumePts).map(
+      ([x, y, z, radius]) =>
+        [x, y * DOG_TAIL_LENGTH, z * DOG_TAIL_LENGTH, radius] as [number, number, number, number],
+    );
     // 沿 Catmull-Rom 曲线均匀撒球，球间距远小于半径，避免看出「串珠」接缝
     const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
     const radii = pts.map((p) => p[3]);
@@ -4768,8 +5083,17 @@ export class KuroCatEngine3D {
       boopActive ||
       chinActive ||
       this.petting ||
+      // 正在迈步时不能判入睡，否则会出现「边走边睡」
+      this.gait.amt > 0.001 ||
       (this.idleAct !== null && ['doze', 'yawn', 'stretch', 'groom', 'knead'].includes(this.idleAct.kind));
-    if (!this.asleep && !this.privacyMode && !blockingSleep && idleSec > sleepAfterSec) {
+    // 待机节奏交给行为层时，引擎不再按自己的秒数入睡
+    if (
+      this.idlePacingEnabled &&
+      !this.asleep &&
+      !this.privacyMode &&
+      !blockingSleep &&
+      idleSec > sleepAfterSec
+    ) {
       this.asleep = true;
       this.isCross = false;
       this.idleAct = null;
@@ -4778,6 +5102,12 @@ export class KuroCatEngine3D {
     const wantSleep = this.asleep && !this.privacyMode && !scruffWanted && !dizzyActive ? 1 : 0;
     this.sleepAmt += (wantSleep - this.sleepAmt) * approach(wantSleep ? 1.5 : 6.5, dt);
     if (this.sleepAmt < 0.002 && !wantSleep) this.sleepAmt = 0;
+
+    // 竖尾：高兴窗口内立起，睡着/被拎/生气时立即让位给其他尾巴通道
+    const raiseWanted =
+      t < this.tailRaiseUntil && !this.privacyMode && !scruffWanted && !this.isCross && this.sleepAmt < 0.5 ? 1 : 0;
+    this.tailRaiseAmt += (raiseWanted - this.tailRaiseAmt) * approach(raiseWanted ? 9 : 4, dt);
+    if (this.tailRaiseAmt < 0.004 && raiseWanted === 0) this.tailRaiseAmt = 0;
 
     this.privacyClose += ((this.privacyMode ? 1 : 0) - this.privacyClose) * approach(14, dt);
 
@@ -4846,50 +5176,53 @@ export class KuroCatEngine3D {
       !this.isCross &&
       !curiousNow
     ) {
-      const hour = new Date().getHours();
-      const isLateNight = hour >= 23 || hour < 5;
-      const dozeStartSec = this.embedded ? 13.5 : isLateNight ? 16.0 : 20.5;
-      const yawnStartSec = this.embedded ? 10.0 : isLateNight ? 11.5 : 14.5;
-
       if (this.hadHeartyPet && t - this.petEndedAt > 1.2 && t - this.petEndedAt < 6.0) {
+        // 摸够之后的踩奶是对互动的回应，不随待机节奏开关一起关掉
         this.hadHeartyPet = false;
         this.kneadPhase = 0;
         this.idleAct = { kind: 'knead', t0: t, dur: 3.8, side: 1 };
         this.nextIdleAct = t + 5.6;
-      } else if (!this.dozeDoneThisIdle && idleSec > dozeStartSec && idleSec < sleepAfterSec - 1.5) {
-        this.dozeDoneThisIdle = true;
-        this.dozeJoltFired = false;
-        this.idleAct = { kind: 'doze', t0: t, dur: 3.5, side: Math.random() < 0.5 ? -1 : 1 };
-        this.nextIdleAct = t + 4.8;
-      } else if (!this.yawnDoneThisIdle && idleSec > yawnStartSec && idleSec < dozeStartSec) {
-        this.yawnDoneThisIdle = true;
-        this.idleAct = { kind: 'yawn', t0: t, dur: 2.5, side: Math.random() < 0.5 ? -1 : 1 };
-        this.nextIdleAct = t + 4.2;
-      } else if (t >= this.nextIdleAct && idleSec > 2.6) {
-        const pool: IdleAct3D['kind'][] =
-          idleSec > 7.5
-            ? ['tilt', 'ear', 'slowBlink', 'look', 'tail', 'groom', 'groom', 'stretch', 'knead', 'yawn']
-            : ['tilt', 'tilt', 'ear', 'slowBlink', 'look', 'tail'];
-        const kind = pool[Math.floor(Math.random() * pool.length)];
-        const durMap: Record<IdleAct3D['kind'], number> = {
-          tilt: 1.9,
-          ear: 0.46,
-          slowBlink: 1.45,
-          look: 2.1,
-          tail: 1.1,
-          doze: 3.5,
-          yawn: 2.5,
-          stretch: 2.7,
-          groom: 3.4,
-          knead: 3.8,
-          scratch: 3.8,
-        };
-        this.dozeJoltFired = false;
-        this.groomSparkleFired = false;
-        this.kneadPhase = 0;
-        this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
-        this.nextIdleAct = t + durMap[kind] + 3.2 + Math.random() * 4.2;
-        if (kind === 'yawn') catAudio.playYawn(this.species);
+      } else if (this.idlePacingEnabled) {
+        const hour = new Date().getHours();
+        const isLateNight = hour >= 23 || hour < 5;
+        const dozeStartSec = this.embedded ? 13.5 : isLateNight ? 16.0 : 20.5;
+        const yawnStartSec = this.embedded ? 10.0 : isLateNight ? 11.5 : 14.5;
+
+        if (!this.dozeDoneThisIdle && idleSec > dozeStartSec && idleSec < sleepAfterSec - 1.5) {
+          this.dozeDoneThisIdle = true;
+          this.dozeJoltFired = false;
+          this.idleAct = { kind: 'doze', t0: t, dur: 3.5, side: Math.random() < 0.5 ? -1 : 1 };
+          this.nextIdleAct = t + 4.8;
+        } else if (!this.yawnDoneThisIdle && idleSec > yawnStartSec && idleSec < dozeStartSec) {
+          this.yawnDoneThisIdle = true;
+          this.idleAct = { kind: 'yawn', t0: t, dur: 2.5, side: Math.random() < 0.5 ? -1 : 1 };
+          this.nextIdleAct = t + 4.2;
+        } else if (t >= this.nextIdleAct && idleSec > 2.6) {
+          const pool: IdleAct3D['kind'][] =
+            idleSec > 7.5
+              ? ['tilt', 'ear', 'slowBlink', 'look', 'tail', 'groom', 'groom', 'stretch', 'knead', 'yawn']
+              : ['tilt', 'tilt', 'ear', 'slowBlink', 'look', 'tail'];
+          const kind = pool[Math.floor(Math.random() * pool.length)];
+          const durMap: Record<IdleAct3D['kind'], number> = {
+            tilt: 1.9,
+            ear: 0.46,
+            slowBlink: 1.45,
+            look: 2.1,
+            tail: 1.1,
+            doze: 3.5,
+            yawn: 2.5,
+            stretch: 2.7,
+            groom: 3.4,
+            knead: 3.8,
+            scratch: 3.8,
+          };
+          this.dozeJoltFired = false;
+          this.groomSparkleFired = false;
+          this.kneadPhase = 0;
+          this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
+          this.nextIdleAct = t + durMap[kind] + 3.2 + Math.random() * 4.2;
+          if (kind === 'yawn') catAudio.playYawn(this.species);
+        }
       }
     }
     const act = this.idleAct;
@@ -5101,6 +5434,7 @@ export class KuroCatEngine3D {
     const prone = this.proneAmt * peekCalm;
     // 犬类姿态/动作通道（猫时为全零，写入量均为 0）
     this.applyDogPose(dt, gaitPhase, GAIT_W, prone);
+    this.applyCatStance(dt, gaitPhase, GAIT_W, prone);
     let targetShift = 0;
     if (scruff > 0.08) targetShift = -this.scruffSwing * 0.19 * scruff;
     else if (peekWanted) targetShift = 0;
@@ -5182,15 +5516,28 @@ export class KuroCatEngine3D {
     // 猫：走/跑整体前倾约 43°，同时抬高根节点，让前后爪落到地面高度；仰躺翻到背部。
     // 狗：犬身本来就是水平的，根节点只留轻微起伏，姿态全部交给犬身与四条腿。
     const dogMode = this.species === 'dog';
+    // 横向行走朝向：平滑偏航 ±90°，让头与身子转向行进方向。
+    // rotation.order 为 YXZ，偏航最后作用，不会打乱躺卧的翻滚与鼻尖朝向。
+    this.roamFacing += (this.roamFacingTarget - this.roamFacing) * approach(9, dt);
+    if (this.roamFacingTarget === 0 && Math.abs(this.roamFacing) < 0.001) this.roamFacing = 0;
+    // 站姿四足时只转 3/4 侧面（约 ±38°），既看得出朝向，又不至于整体横过来；
+    // 未站起（例如老式前倾步态）仍保持原来的 ±90°
+    const yawScale = Math.PI / 2;
+    const stanceYaw = (38 * Math.PI) / 180;
+    const gaitYaw =
+      this.roamFacing * mix(yawScale, stanceYaw, this.species === 'cat' ? this.stanceAmt : 0) * peekCalm;
+    // 猫站起后由四足躯干承担姿态：根节点只留轻微起伏，不再整体前倾
+    const catStance = this.species === 'cat' ? this.stanceAmt : 0;
+    const catLean = GAIT_W * 0.75 * (1 - catStance);
     this.catRoot.rotation.x = dogMode
       ? prone * -0.06
-      : prone * -1.42 + GAIT_W * 0.75 + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
-    this.catRoot.rotation.y = dogMode ? 0 : prone * Math.PI;
+      : prone * -1.42 + catLean + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
+    this.catRoot.rotation.y = (dogMode ? 0 : prone * Math.PI) + gaitYaw;
     if (GAIT_W > 0.001 || prone > 0.001) {
       this.catRoot.rotation.z += Math.sin(gaitPhase) * 0.030 * GAIT_W * (dogMode ? 0.4 : 1);
       if (!dogMode) {
-        this.catRoot.position.y += GAIT_W * 0.28 + prone * 0.52;
-        this.catRoot.position.z += GAIT_W * 0.05 - prone * 0.42;
+        this.catRoot.position.y += GAIT_W * 0.28 * (1 - catStance) + prone * 0.52;
+        this.catRoot.position.z += GAIT_W * 0.05 * (1 - catStance) - prone * 0.42;
       }
       this.catRoot.updateMatrixWorld(true);
     }
@@ -5201,7 +5548,7 @@ export class KuroCatEngine3D {
       const legPhase = gaitPhase + (hi === 0 ? Math.PI : 0);
       const lift = Math.max(0, Math.sin(legPhase)) * GAIT_W;
       const swing = Math.cos(legPhase) * GAIT_W;
-      hp.mesh.visible = peek < 0.30 && !dogMode;
+      hp.mesh.visible = peek < 0.30 && !dogMode && catStance < 0.35;
       hp.mesh.position.set(
         hp.baseX * (1 - scruff * 0.28 + prone * 0.30) + scruff * scruffSwingClamped * 0.04 + swing * 0.085,
         hp.baseY - scruff * 0.10 + Math.abs(scruffSwingClamped) * scruff * 0.015 + lift * 0.075,
@@ -5533,6 +5880,17 @@ export class KuroCatEngine3D {
     // 发声通道按物种分流：猫走呼噜通道，狗走喘气/鼾声循环，互不串音
     const dogVoice = this.species === 'dog';
     const sleepingVoice = this.sleepAmt > 0.45;
+    /**
+     * 只有真正静止时才允许「无事可做」的呼噜 / 喘气。
+     *
+     * 走动、进食、扑猎、有待机小动作时都不出声，避免出现「一边跑一边打呼噜」
+     * 这类与动作对不上的声音；坐、躺、睡都算静止，可以出声。
+     */
+    const restVoice =
+      this.idleAct === null &&
+      this.feedAmt < 0.02 &&
+      this.huntAmt < 0.02 &&
+      this.gait.amt < 0.02;
     if (this.privacyMode || scruffWanted || dizzyActive) {
       catAudio.setPurrIntensity(0);
       catAudio.setLoopVoice(null, 0);
@@ -5544,7 +5902,7 @@ export class KuroCatEngine3D {
       } else if (t < this.dogWagUntil && t >= this.dogBarkUntil) {
         // 摇尾（高兴）时轻喘；正在吠叫时让位给叫声
         catAudio.setLoopVoice(SYNTH_DOG_PANT, 0.55);
-      } else if (idleSec > 30) {
+      } else if (idleSec > 30 && restVoice) {
         catAudio.setLoopVoice(SYNTH_DOG_PANT, Math.min(0.45, ((idleSec - 30) / 30) * 0.45));
       } else {
         catAudio.setLoopVoice(null, 0);
@@ -5561,7 +5919,7 @@ export class KuroCatEngine3D {
         catAudio.setPurrIntensity(0.85, 'normal');
       } else if (this.kneadAmt > 0.25) {
         catAudio.setPurrIntensity(this.kneadAmt * 0.72, 'knead');
-      } else if (idleSec > 30) {
+      } else if (idleSec > 30 && restVoice) {
         catAudio.setPurrIntensity(0.4, 'idle');
       } else {
         catAudio.setPurrIntensity(0);
@@ -5683,6 +6041,12 @@ export class KuroCatEngine3D {
     for (let i = 0; i < this.tailRestPts.length; i++) {
       const w = i / (this.tailRestPts.length - 1);
       const pt = this.tailCurve.points[i].lerpVectors(this.tailRestPts[i], this.tailSleepPts[i], this.sleepAmt);
+      if (this.tailRaiseAmt > 0.01) {
+        tmpTail.copy(this.tailHappyPts[i]);
+        // 立起时带一点横向抖动，避免像一根硬棍
+        tmpTail.x += Math.sin(this.tailPhase * 1.9 + i * 0.7) * 0.025 * w * this.tailRaiseAmt;
+        pt.lerp(tmpTail, this.tailRaiseAmt);
+      }
       if (this.stretchAmt > 0.01) {
         tmpTail.copy(this.tailStretchPts[i]);
         tmpTail.x += Math.sin(t * 18) * 0.05 * w * this.stretchAmt;
@@ -5711,7 +6075,7 @@ export class KuroCatEngine3D {
     }
 
     const fluffyMul = this.tailFluffy ? 1.38 : 1.0;
-    const showTail = peek < 0.50 && this.species === 'cat';
+    const showTail = peek < 0.50 && this.species === 'cat' && this.stanceAmt < 0.35;
     this.tailLimb.fill.mesh.visible = showTail;
     for (const c of this.tailLimb.caps) c.visible = showTail;
     if (showTail) {
@@ -5885,7 +6249,7 @@ export class KuroCatEngine3D {
     updatePaw(this.paws.R, false);
 
     const scruffBlend = scruff * peekCalm;
-    const catArmVisible = this.species !== 'dog' || peek > 0.02;
+    const catArmVisible = this.species !== 'dog' ? this.stanceAmt < 0.35 : peek > 0.02;
     for (const arm of this.arms) {
       arm.limb.fill.mesh.visible = catArmVisible;
       for (const c of arm.limb.caps) c.visible = catArmVisible;
@@ -5987,6 +6351,60 @@ export class KuroCatEngine3D {
     }
 
     this.updateScreenEffects(dt, t, cross, dizzy);
+  }
+
+  /**
+   * 猫的四足站姿通道。
+   *
+   * 走/跑时抬起独立的四足躯干、隐藏坐姿的梨形与肚下的两只后爪；停下后平滑收回。
+   * `stance` 为 0 时不改变任何现有姿态，与坐姿逐帧等价。
+   */
+  private applyCatStance(dt: number, gaitPhase: number, gaitAmt: number, prone: number): void {
+    // 只有真在迈步且未伏卧时才站起；伏卧（露肚）必须保持梨形侧影
+    const wantStance = this.species === 'cat' && gaitAmt > 0.02 && prone < 0.05 ? 1 : 0;
+    this.stanceAmt += (wantStance - this.stanceAmt) * approach(wantStance > this.stanceAmt ? 7 : 9, dt);
+    if (this.stanceAmt < 0.001) this.stanceAmt = 0;
+    const stance = this.stanceAmt;
+    this.stanceHeadDrop = this.species === 'cat' ? stance * 0.34 : 0;
+
+    if (!this.catQuadGroup) {
+      if (wantStance === 0) return;
+      this.buildCatQuadBody();
+    }
+    const group = this.catQuadGroup;
+    if (!group) return;
+
+    const visible = stance > 0.002;
+    group.visible = visible;
+    // 站姿时坐姿躯干的下半段收细成连接支架，头脸仍由 Lathe 提供
+    if (visible) {
+      group.position.y = mix(-0.16, 0, stance);
+      group.scale.setScalar(mix(0.94, 1, stance));
+      group.rotation.z = Math.sin(gaitPhase) * 0.035 * stance;
+      const tail = this.catQuadTailPivot;
+      if (tail) {
+        tail.rotation.y = Math.sin(gaitPhase * 0.5) * 0.22 * stance;
+        tail.rotation.x = Math.sin(gaitPhase) * 0.06 * stance;
+      }
+      for (const leg of this.catQuadLegs) {
+        // 对角步态：左前 + 右后 同相，右前 + 左后 反相
+        const phase = gaitPhase + ((leg.front && leg.side < 0) || (!leg.front && leg.side > 0) ? 0 : Math.PI);
+        const swing = Math.cos(phase) * 0.62 * stance;
+        const lift = Math.max(0, Math.sin(phase)) * 0.70 * stance;
+        leg.pivot.rotation.x = leg.front ? -swing : swing;
+        leg.pivot.position.y = leg.baseY + lift * 0.075;
+      }
+    }
+    // 命中网格随可见性增删：不可见的站姿躯干不能挡住点击
+    const wantHit = visible;
+    for (const m of this.catQuadHits) {
+      const at = this.petMeshes.indexOf(m);
+      if (wantHit) {
+        if (at < 0) this.petMeshes.push(m);
+      } else if (at >= 0) {
+        this.petMeshes.splice(at, 1);
+      }
+    }
   }
 
   /**

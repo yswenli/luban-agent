@@ -15,6 +15,31 @@ export type BehaviorRate = 'low' | 'normal' | 'high';
 /** 反应强度：控制单击/双击的随机权重与动作时长倍率。 */
 export type Temperament = 'gentle' | 'normal' | 'lively';
 
+/** 待机时间轴的四个阶段阈值（分钟，自最后一次互动起累计）。 */
+export interface IdleMinutes {
+  /** 进入发呆。 */
+  daze: number;
+  /** 进入无聊。 */
+  bored: number;
+  /** 进入走动。 */
+  wander: number;
+  /** 进入睡觉；睡觉是终点，睡到用户交互为止。 */
+  sleep: number;
+}
+
+/** 阶段时长可调范围（分钟）。 */
+export const IDLE_MIN = 1;
+export const IDLE_MAX = 120;
+export const IDLE_STEP = 1;
+
+/** 默认 3 / 5 / 10 / 20 分钟：睡觉排最后且不自动醒，因此实际最长。 */
+export const DEFAULT_IDLE_MINUTES: IdleMinutes = {
+  daze: 3,
+  bored: 5,
+  wander: 10,
+  sleep: 20,
+};
+
 /** 桌宠持久化偏好。字段变化需自带默认值兜底（存量用户没有这个键）。 */
 export interface DeskPetSettings {
   /** 是否显示桌宠；默认显示（用户已定）。 */
@@ -36,6 +61,14 @@ export interface DeskPetSettings {
   behaviorRate: BehaviorRate;
   /** 是否跟随 Agent 事件切换情绪与动作。 */
   syncAgentMood: boolean;
+  /** 待机时间轴：发呆阈值（分钟）。 */
+  idleDazeMinutes: number;
+  /** 待机时间轴：无聊阈值（分钟）。 */
+  idleBoredMinutes: number;
+  /** 待机时间轴：走动阈值（分钟）。 */
+  idleWanderMinutes: number;
+  /** 待机时间轴：睡觉阈值（分钟）；睡觉为终态，睡到用户交互为止。 */
+  idleSleepMinutes: number;
   /** 是否响应鼠标点击 / 双击。 */
   pointerInteract: boolean;
   /** 眼睛是否跟随鼠标。 */
@@ -87,6 +120,10 @@ export const DEFAULT_SETTINGS: DeskPetSettings = {
   autoBehavior: true,
   behaviorRate: 'normal',
   syncAgentMood: true,
+  idleDazeMinutes: DEFAULT_IDLE_MINUTES.daze,
+  idleBoredMinutes: DEFAULT_IDLE_MINUTES.bored,
+  idleWanderMinutes: DEFAULT_IDLE_MINUTES.wander,
+  idleSleepMinutes: DEFAULT_IDLE_MINUTES.sleep,
   pointerInteract: true,
   eyeTrack: true,
   showFriends: true,
@@ -157,6 +194,36 @@ function readTemperament(value: unknown): Temperament {
   return value === 'gentle' || value === 'lively' ? value : 'normal';
 }
 
+/** 单个阶段时长：取整并夹到可调范围，非法值退回默认。 */
+function readMinutes(value: unknown, fallback: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value)) return fallback;
+  return Math.min(IDLE_MAX, Math.max(IDLE_MIN, Math.round(value)));
+}
+
+/**
+ * 归一化四个阶段阈值：必须严格递增，否则后面的阶段永远不可达。
+ *
+ * 先按顺序向后推到至少 +1 分钟；若睡觉被顶到上限，再把前面的阶段往前收。
+ */
+export function normalizeIdleMinutes(input: Partial<IdleMinutes>): IdleMinutes {
+  const daze = readMinutes(input.daze, DEFAULT_IDLE_MINUTES.daze);
+  const bored = Math.max(readMinutes(input.bored, DEFAULT_IDLE_MINUTES.bored), daze + 1);
+  const wander = Math.max(readMinutes(input.wander, DEFAULT_IDLE_MINUTES.wander), bored + 1);
+  const sleep = Math.max(readMinutes(input.sleep, DEFAULT_IDLE_MINUTES.sleep), wander + 1);
+  if (sleep <= IDLE_MAX) return { daze, bored, wander, sleep };
+  // 睡觉被夹在上限：整体往前收，保证相邻至少差 1 分钟
+  const fixedSleep = IDLE_MAX;
+  const fixedWander = Math.min(wander, fixedSleep - 1);
+  const fixedBored = Math.min(bored, fixedWander - 1);
+  const fixedDaze = Math.min(daze, fixedBored - 1);
+  return {
+    daze: Math.max(IDLE_MIN, fixedDaze),
+    bored: Math.max(IDLE_MIN, fixedBored),
+    wander: Math.max(IDLE_MIN, fixedWander),
+    sleep: fixedSleep,
+  };
+}
+
 /**
  * 读偏好：任何字段缺失或类型不符都退回默认值。
  *
@@ -168,6 +235,12 @@ export function loadSettings(): DeskPetSettings {
     if (!raw) return { ...DEFAULT_SETTINGS };
     const parsed = JSON.parse(raw) as Partial<DeskPetSettings> | null;
     if (!parsed || typeof parsed !== 'object') return { ...DEFAULT_SETTINGS };
+    const idle = normalizeIdleMinutes({
+      daze: parsed.idleDazeMinutes,
+      bored: parsed.idleBoredMinutes,
+      wander: parsed.idleWanderMinutes,
+      sleep: parsed.idleSleepMinutes,
+    });
     return {
       visible: parsed.visible !== false,
       species: parsed.species === 'dog' ? 'dog' : 'cat',
@@ -182,6 +255,10 @@ export function loadSettings(): DeskPetSettings {
       autoBehavior: readBool(parsed.autoBehavior, DEFAULT_SETTINGS.autoBehavior),
       behaviorRate: readBehaviorRate(parsed.behaviorRate),
       syncAgentMood: readBool(parsed.syncAgentMood, DEFAULT_SETTINGS.syncAgentMood),
+      idleDazeMinutes: idle.daze,
+      idleBoredMinutes: idle.bored,
+      idleWanderMinutes: idle.wander,
+      idleSleepMinutes: idle.sleep,
       pointerInteract: readBool(parsed.pointerInteract, DEFAULT_SETTINGS.pointerInteract),
       eyeTrack: readBool(parsed.eyeTrack, DEFAULT_SETTINGS.eyeTrack),
       showFriends: readBool(parsed.showFriends, DEFAULT_SETTINGS.showFriends),

@@ -472,6 +472,8 @@ export class FurShaderSystem {
       // GPU body+head deformation uniforms (eliminates 4,745-vert CPU deformation + computeVertexNormals + PCIe upload every frame!)
       uBend: { value: new THREE.Vector4(0, 0, 0, 0) }, // (x, z, squash, bellySwell)
       uHeadRot: { value: new THREE.Vector3(-0.04, 0, 0) }, // (pitch, yaw, roll) Euler YXZ
+      // 站姿通道：0 = 坐姿梨形（原样），1 = 下半段收细成藏在四足躯干里的连接支架
+      uCatStance: { value: 0 },
     };
   }
 
@@ -483,9 +485,11 @@ export class FurShaderSystem {
     pitch: number,
     yaw: number,
     roll: number,
+    stance = 0,
   ): void {
     (this.uniforms.uBend.value as THREE.Vector4).set(bx, bz, squash, bellySwell);
     (this.uniforms.uHeadRot.value as THREE.Vector3).set(pitch, yaw, roll);
+    this.uniforms.uCatStance.value = stance;
   }
 
   public createMaterial(part: FurPart, side = 0): THREE.ShaderMaterial {
@@ -504,6 +508,7 @@ export class FurShaderSystem {
       #ifdef CAT_BODY
         uniform vec4 uBend;
         uniform vec3 uHeadRot;
+        uniform float uCatStance;
       #endif
       varying vec3 vRest;
       varying vec3 vNormal;
@@ -551,6 +556,13 @@ export class FurShaderSystem {
           float swell = 1.0 + uBend.w * smoothstep(1.30, 0.65, y0) * smoothstep(0.0, 0.25, y0);
 
           vec3 pDef = vec3(x0 * swell, y0, z0 * swell);
+          // 站姿：把 y<1.32 的躯干按 smoothstep 收成细支架，四足躯干接管外观；
+          // 头部（y≥1.32）完全不受影响，因此换物种/换姿势都不会破坏五官贴合
+          if (uCatStance > 0.001) {
+            float stanceK = smoothstep(0.86, 1.32, y0);
+            float stanceR = mix(1.0, stanceK, uCatStance);
+            pDef = vec3(pDef.x * stanceR, pDef.y, pDef.z * stanceR);
+          }
 
           if (headW > 0.001) {
             float ax = uHeadRot.x * headW;

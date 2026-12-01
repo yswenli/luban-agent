@@ -2,7 +2,11 @@ import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 
 import { t, type MessageKey } from '../../i18n';
 import {
+  IDLE_MAX,
+  IDLE_MIN,
+  IDLE_STEP,
   loadSettings,
+  normalizeIdleMinutes,
   saveSettings,
   SCALE_MAX,
   SCALE_MIN,
@@ -11,6 +15,7 @@ import {
   type CatBreed,
   type DeskPetSettings,
   type DogBreed,
+  type IdleMinutes,
   type PetSpecies,
   type Temperament,
 } from '../../pet/storage';
@@ -54,6 +59,23 @@ const TEMPERAMENTS: Array<{ id: Temperament; key: MessageKey }> = [
 ];
 
 /**
+ * 待机时间轴四段，顺序即展示顺序（活跃 → 发呆 → 无聊 → 走动 → 睡觉）。
+ *
+ * `field` 是偏好里的字段名；改动后统一走 `normalizeIdleMinutes` 兜底，
+ * 保证四段严格递增——否则后面的阶段永远到不了。
+ */
+const IDLE_STAGES: Array<{
+  id: keyof IdleMinutes;
+  field: 'idleDazeMinutes' | 'idleBoredMinutes' | 'idleWanderMinutes' | 'idleSleepMinutes';
+  key: MessageKey;
+}> = [
+  { id: 'daze', field: 'idleDazeMinutes', key: 'settings.deskPet.idleDaze' },
+  { id: 'bored', field: 'idleBoredMinutes', key: 'settings.deskPet.idleBored' },
+  { id: 'wander', field: 'idleWanderMinutes', key: 'settings.deskPet.idleWander' },
+  { id: 'sleep', field: 'idleSleepMinutes', key: 'settings.deskPet.idleSleep' },
+];
+
+/**
  * 桌宠设置页。
  *
  * 所有改动即时写 localStorage 并广播 `deskpetchange` 事件，
@@ -67,6 +89,24 @@ export function DeskPetTab() {
     setSettings(merged);
     saveSettings(merged);
     window.dispatchEvent(new CustomEvent<DeskPetSettings>('deskpetchange', { detail: merged }));
+  }
+
+  /** 改单段时长：归一化后一次性写回四段，避免出现非递增的中途状态。 */
+  function updateIdle(stage: keyof IdleMinutes, minutes: number): void {
+    const current = settings();
+    const next = normalizeIdleMinutes({
+      daze: current.idleDazeMinutes,
+      bored: current.idleBoredMinutes,
+      wander: current.idleWanderMinutes,
+      sleep: current.idleSleepMinutes,
+      [stage]: minutes,
+    });
+    update({
+      idleDazeMinutes: next.daze,
+      idleBoredMinutes: next.bored,
+      idleWanderMinutes: next.wander,
+      idleSleepMinutes: next.sleep,
+    });
   }
 
   // 桌宠自身落盘的改动（拖动坐标、贴边方向）也要同步回来，
@@ -215,6 +255,31 @@ export function DeskPetTab() {
             ))}
           </div>
         </div>
+
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.idleTimeline')}</span>
+          <span class="field-hint">{t('settings.deskPet.idleHint')}</span>
+        </div>
+
+        {IDLE_STAGES.map((stage) => (
+          <div class="field">
+            <span class="field-label">{t(stage.key)}</span>
+            <div class="slider-row">
+              <input
+                type="range"
+                min={IDLE_MIN}
+                max={IDLE_MAX}
+                step={IDLE_STEP}
+                value={settings()[stage.field]}
+                aria-label={t(stage.key)}
+                onInput={(event) => updateIdle(stage.id, Number(event.currentTarget.value))}
+              />
+              <span class="slider-value">
+                {t('settings.deskPet.minutes', { count: settings()[stage.field] })}
+              </span>
+            </div>
+          </div>
+        ))}
 
         <label class="check-row">
           <input

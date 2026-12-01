@@ -1,24 +1,26 @@
 import type { AgentSnapshot, PetAction, PetMood } from './agentBridge';
 import { moodFromSnapshot } from './agentBridge';
-import type { BehaviorRate } from './storage';
+import type { BehaviorRate, IdleMinutes } from './storage';
+import { DEFAULT_IDLE_MINUTES } from './storage';
 import type { PetSpecies } from './species';
 
-/** 无活动时间轴的档位；阈值见 `IDLE_THRESHOLDS`。 */
-export type IdleTier = 'active' | 'daze' | 'bored' | 'wander';
+/**
+ * 无活动时间轴的阶段。
+ *
+ * 顺序固定为 活跃 → 发呆 → 无聊 → 走动 → 睡觉；各阶段阈值来自设置页，
+ * 睡觉是终态：进入后不再自动轮播，睡到用户交互为止。
+ */
+export type IdleTier = 'active' | 'daze' | 'bored' | 'wander' | 'sleep';
 
-/** 3 / 5 / 10 分钟三级递进（用户已定）。 */
-const IDLE_THRESHOLDS = {
-  daze: 3 * 60_000,
-  bored: 5 * 60_000,
-  wander: 10 * 60_000,
-} as const;
+/** 可轮播动作的阶段（活跃与睡觉不轮播）。 */
+type IdleStageTier = Exclude<IdleTier, 'active' | 'sleep'>;
 
 /** 各档位可轮播的动作；只含首版已实现动作，二期动作落地后补入。 */
-const IDLE_POOL: Record<Exclude<IdleTier, 'active'>, PetAction[]> = {
+const IDLE_POOL: Record<IdleStageTier, PetAction[]> = {
   // 3 分钟档：发呆与原地放松（进食类归入无聊档，避免刚闲下来就吃）
   daze: ['sit', 'lie', 'scratch', 'stretch'],
-  // 5 分钟档：无聊 → 打呵欠 / 睡觉为主；伸懒腰与踩奶归入原地放松类
-  bored: ['yawn', 'sleep', 'lie', 'groom', 'scratch', 'drink', 'hunt', 'stretch', 'knead'],
+  // 5 分钟档：无聊 → 打呵欠为主；伸懒腰与踩奶归入原地放松类
+  bored: ['yawn', 'lie', 'groom', 'scratch', 'drink', 'hunt', 'stretch', 'knead'],
   // 10 分钟档：原地徘徊；重复 walk/run 降低 travel 权重
   wander: ['walk', 'walk', 'run', 'run', 'travel'],
 };
@@ -28,9 +30,9 @@ const IDLE_POOL: Record<Exclude<IdleTier, 'active'>, PetAction[]> = {
  *
  * 坐/躺/走/跑/打呵欠/伸懒腰/吃/喝与猫共用；狗额外有叫、摇尾、嗅地。
  */
-const IDLE_POOL_DOG: Record<Exclude<IdleTier, 'active'>, PetAction[]> = {
+const IDLE_POOL_DOG: Record<IdleStageTier, PetAction[]> = {
   daze: ['sit', 'lie', 'wag', 'sniff'],
-  bored: ['yawn', 'sleep', 'lie', 'drink', 'wag', 'sniff', 'bark', 'stretch'],
+  bored: ['yawn', 'lie', 'drink', 'wag', 'sniff', 'bark', 'stretch'],
   wander: ['walk', 'walk', 'run', 'run', 'travel'],
 };
 
@@ -71,6 +73,8 @@ export interface BehaviorOptions {
   behaviorRate: BehaviorRate;
   /** 是否跟随 Agent 事件切换情绪与动作。 */
   syncAgentMood: boolean;
+  /** 待机时间轴各阶段阈值（分钟）；设置页改动后实时生效。 */
+  idleMinutes: IdleMinutes;
   /** 当前物种；决定待机动作池（狗不踩奶/不舔毛）。 */
   species: PetSpecies;
 }
@@ -106,6 +110,7 @@ export class PetBehavior {
       autoBehavior: options.autoBehavior ?? true,
       behaviorRate: options.behaviorRate ?? 'normal',
       syncAgentMood: options.syncAgentMood ?? true,
+      idleMinutes: options.idleMinutes ?? { ...DEFAULT_IDLE_MINUTES },
       species: options.species ?? 'cat',
     };
   }
@@ -213,14 +218,8 @@ export class PetBehavior {
    * 用轮询而不是定时器，便于外壳在页面隐藏时直接停掉调用（省电/暂停语义一致）。
    */
   tick(now: number = Date.now()): void {
-    const idleMs = now - this.lastActivityAt;
-    const tier: IdleTier = idleMs >= IDLE_THRESHOLDS.wander
-      ? 'wander'
-      : idleMs >= IDLE_THRESHOLDS.bored
-        ? 'bored'
-        : idleMs >= IDLE_THRESHOLDS.daze
-          ? 'daze'
-          : 'active';
+    // 睡觉期间不再看阈值：即使把睡觉阈值调大，也不能让它中途「假醒」
+    const tier: IdleTier = this.sleeping ? 'sleep' : this.stageFor(now);
 
     const changed = tier !== this.idleTier;
     if (changed) {
@@ -238,19 +237,28 @@ export class PetBehavior {
     if (!this.options.autoBehavior) return;
 
     if (changed) {
-      if (tier === 'daze') {
+      if (tier === 'sleep') {
+        // 睡觉是时间轴终点，直接进入；情绪保持进入前的无聊，避免再触发打盹演示
+        this.playAction('sleep', 0);
+      } else if (tier === 'daze') {
         // 3 分钟：发呆；情绪交给轮播后的 applyMood
-        if (!this.sleeping) this.applyMood('idle');
+        this.applyMood('idle');
       } else if (tier === 'bored' || tier === 'wander') {
         this.applyMood('bored');
       } else {
         this.applyMood('idle');
+        // 从睡觉中被叫醒：动作名离开 sleep，但不再驱动引擎——
+        // 点击/拖动已经触发过引擎的唤醒与演示，这里再调 play 会把演示冲掉
+        if (this.curAction === 'sleep') {
+          this.curAction = 'sit';
+          this.actionUntil = 0;
+        }
       }
     }
 
-    if (tier === 'active') return;
     // 睡觉期间不轮播，等用户交互唤醒
-    if (this.sleeping) return;
+    if (tier === 'sleep' || this.sleeping) return;
+    if (tier === 'active') return;
 
     // 自动轮播：按频率档位换一个原地动作
     if (now < this.nextIdleActAt) return;
@@ -259,6 +267,20 @@ export class PetBehavior {
     const gap = RATE_GAP_MS[this.options.behaviorRate];
     this.nextIdleActAt = now + gap.min + this.reroll() * gap.span;
     this.playAction(pick, ACTION_DURATION_MS[pick] ?? 0);
+  }
+
+  /** 按累计闲置时长算阶段；阈值彼此保证严格递增（见 `normalizeIdleMinutes`）。 */
+  private stageFor(now: number): IdleTier {
+    // now 早于 lastActivityAt 说明时钟回拨，按活跃处理
+    if (now < this.lastActivityAt) return 'active';
+    const idleMs = now - this.lastActivityAt;
+    const minutes = this.options.idleMinutes;
+    const at = (value: number) => value * 60_000;
+    if (idleMs >= at(minutes.sleep)) return 'sleep';
+    if (idleMs >= at(minutes.wander)) return 'wander';
+    if (idleMs >= at(minutes.bored)) return 'bored';
+    if (idleMs >= at(minutes.daze)) return 'daze';
+    return 'active';
   }
 
   /** 唤醒（用户交互已覆盖，保留显式入口给外壳的「摸醒」场景）。 */

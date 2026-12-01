@@ -20,10 +20,23 @@
   opacity: 0;
   transition: opacity 160ms ease-out;
   will-change: transform;
+  /* 入退场缩放围绕底边中点：脚底不动，只把身体缩远/拉近 */
+  transform-origin: 50% 100%;
 }
 
 .desk-pet.loaded {
   opacity: 1;
+}
+
+/* 入退场期间不接收指针：避免动画中途被拖走或点出菜单 */
+.desk-pet.entering,
+.desk-pet.exiting {
+  pointer-events: none;
+}
+
+/* 退场由 JS 逐帧写 opacity，切断 CSS 过渡避免两层叠加 */
+.desk-pet.exiting {
+  transition: none;
 }
 
 .desk-pet.dragging {
@@ -51,6 +64,44 @@
   opacity: 0.55;
   pointer-events: none;
   user-select: none;
+}
+
+/* 右键菜单：浮在宠物之上、设置在浮动对话框之下 */
+.desk-pet-menu {
+  position: fixed;
+  z-index: 46;
+  min-width: 120px;
+  padding: 4px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 10px;
+  background: rgba(28, 30, 36, 0.96);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(8px);
+  user-select: none;
+}
+
+.desk-pet-menu-item {
+  display: block;
+  width: 100%;
+  padding: 7px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.9);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.2;
+  text-align: left;
+  cursor: pointer;
+}
+
+.desk-pet-menu-item:hover {
+  background: rgba(255, 255, 255, 0.1);
+}
+
+/* 退出是「隐藏宠物」，用告警色与喂食/洗澡区分 */
+.desk-pet-menu-item.danger {
+  color: #ff9a9a;
 }
 
 /* 尊重系统「减少动态效果」：只留静态首帧，不做过渡 */

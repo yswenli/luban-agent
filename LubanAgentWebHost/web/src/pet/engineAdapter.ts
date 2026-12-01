@@ -44,6 +44,8 @@ export class PetEngine {
     this.canvas = canvas;
     // embedded: true 按内嵌（网页）节奏运行：更快打盹，且不使用全局屏幕光标
     this.engine = new KuroCatEngine3D(canvas, { embedded: true });
+    // 待机时间轴由行为层统一控制：关掉引擎自带的打盹/入睡，避免两套作息打架
+    this.engine.setIdlePacingEnabled(false);
     this.engine.setFpsCap(30);
     this.engine.setEyeGazeMode('screen');
     this.applySpecies(species);
@@ -104,6 +106,26 @@ export class PetEngine {
   /** 旅游：叼行李箱（0 = 收起，1 = 叼着）。视口位移由外壳负责。 */
   setTravel(amt: number): void {
     this.engine.setTravel(amt);
+  }
+
+  /** 横向行走朝向：-1 朝左 / 0 正对屏幕 / 1 朝右（平滑过渡）。 */
+  setFacing(dir: number): void {
+    this.engine.setRoamFacing(dir);
+  }
+
+  /**
+   * 直接驱动四爪步态（0 = 停步）。
+   *
+   * 外壳在转身停顿时用它把腿停下，避免朝向还没转过来就倒退着走；
+   * 常速播放走/跑仍走 `play()`，那里会一并复位躺卧与旅游通道。
+   */
+  setGait(amt: number, speed = 1.6): void {
+    this.engine.setGait(amt, speed);
+  }
+
+  /** 睡眠中调用即唤醒；非睡眠状态什么都不做，避免打断正在播的演示。 */
+  wakeIfAsleep(): void {
+    if (this.engine.getSleepStatus().asleep) this.engine.triggerWakeDemo();
   }
 
   /**
@@ -361,6 +383,21 @@ export class PetEngine {
   shake(): void {
     if (this.species === 'dog') this.engine.triggerShake();
     else this.engine.triggerWakeDemo();
+  }
+
+  /** 入场落座后的招呼：猫喵叫 + 竖尾；狗坐着叫两声 + 摇尾。 */
+  entranceGreet(): void {
+    this.engine.triggerGreetDemo();
+  }
+
+  /** 右键「喂食」：放下鱼道具低头吃（狗的骨头道具未落地前暂用同一通道）。 */
+  feed(): void {
+    this.engine.triggerEatFishDemo();
+  }
+
+  /** 右键「洗澡」：背上落水滴 + 甩毛；不发声。 */
+  bath(): void {
+    this.engine.triggerBathDemo();
   }
 
   /**

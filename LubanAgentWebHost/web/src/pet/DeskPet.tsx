@@ -6,7 +6,7 @@ import { PetEngine } from './engineAdapter';
 import { subscribeAgent, watchSession, type PetMood } from './agentBridge';
 import { PetFriendship, type PetFriends } from './friendship';
 import { catAudio } from './engine/kuro/audio';
-import { loadSettings, saveSettings, SCALE_MAX, SCALE_MIN, type DeskPetSettings, type PetEdge } from './storage';
+import { loadSettings, saveSettings, SCALE_MAX, SCALE_MIN, type DeskPetSettings, type IdleMinutes, type PetEdge } from './storage';
 
 /** 双击窗口与位移阈值：两次 pointerup 间隔 ≤300ms 且位移 ≤6px 才算双击。 */
 const DOUBLE_TAP_MS = 300;
@@ -24,6 +24,58 @@ const BASE_H = 300;
 /** 走与跑的水平漫游速度（px/秒）。 */
 const WALK_SPEED = 42;
 const RUN_SPEED = 130;
+/** 旅游移动速度（px/秒）。 */
+const TRAVEL_SPEED = 55;
+/** 步态幅度对应引擎速度：走 / 旅游 1.6，跑 3.4（与 `engineAdapter.play` 一致）。 */
+const GAIT_WALK = 1.6;
+const GAIT_RUN = 3.4;
+/** 到达一段终点后原地转身的停顿（毫秒）：让平滑偏航在停步时完成，避免倒退着走。 */
+const TURN_PAUSE_MS = 320;
+/** 缩放/尺寸变化后把容器收回视口的缓动时长（毫秒）。 */
+const GLIDE_MS = 260;
+/** 入场：从远处（小）走到近处（大）的时长（毫秒）。 */
+const ENTRANCE_MS = 1600;
+/** 退场：缩远到消失的时长（毫秒）。 */
+const EXIT_MS = 1200;
+/** 右键菜单尺寸（用于视口夹取，与 pet.css 的宽高保持一致）。 */
+const MENU_W = 136;
+const MENU_H = 118;
+
+/** 系统「减少动态效果」时跳过入退场位移/缩放。 */
+function prefersReducedMotion(): boolean {
+  return typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches === true;
+}
+
+/**
+ * 位移任务。
+ *
+ * 统一用「目标点 + 恒定速度」推进：`roam` 水平往返，`travel` 先斜走到视口底边
+ * 再沿底边往返。到达目标点先停步转身，再走向下一个目标点；除拖拽与缩放回位
+ * 的短缓动外，坐标不会硬跳。
+ */
+interface MotionTask {
+  kind: 'roam' | 'travel';
+  /** 移动速度（px/秒）。 */
+  speed: number;
+  /** 引擎步态速度（`setGait` 第二个参数）。 */
+  gaitSpeed: number;
+  targetX: number;
+  targetY: number;
+  /** 转身停顿时，停到该时刻（performance.now）再起步。 */
+  pauseUntil: number;
+  /** 停顿中步态已归零，起步时需要重新迈步。 */
+  paused: boolean;
+}
+
+/** 把四个分钟阈值打包给行为层；`loadSettings` 已保证严格递增。 */
+function idleMinutesOf(settings: DeskPetSettings): IdleMinutes {
+  return {
+    daze: settings.idleDazeMinutes,
+    bored: settings.idleBoredMinutes,
+    wander: settings.idleWanderMinutes,
+    sleep: settings.idleSleepMinutes,
+  };
+}
 
 /** 按权重随机取一个键；权重为 0 的项不会被选中。 */
 function pickWeighted<T extends string>(weights: Record<T, number>): T {
@@ -113,6 +165,12 @@ export function DeskPet(props: DeskPetProps) {
   const [dragging, setDragging] = createSignal(false);
   const [loaded, setLoaded] = createSignal(false);
   const [contextLost, setContextLost] = createSignal(false);
+  /** 入退场叠加变换（缩放围绕底边中点）；`null` 表示常态。 */
+  const [transition, setTransition] = createSignal<{ scale: number; dy: number; opacity?: number } | null>(null);
+  const [entering, setEntering] = createSignal(false);
+  const [exiting, setExiting] = createSignal(false);
+  /** 右键菜单的视口坐标；`null` 表示关闭。 */
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
 
   // 拖拽过程中的临时量
   let dragStartX = 0;
@@ -130,22 +188,26 @@ export function DeskPet(props: DeskPetProps) {
   let stroking = false;
   let lastWheelAt = 0;
 
-  // 走/跑漫游：外壳移动容器，引擎只负责四爪步态（引擎每帧覆盖 catRoot.position，改不了位移）
-  let roamRaf: number | null = null;
+  // 位移：外壳移动容器，引擎只负责四爪步态（引擎每帧覆盖 catRoot.position，改不了位移）
+  let motion: MotionTask | null = null;
+  let motionRaf: number | null = null;
+  let motionLastMs = 0;
+  /** 位移是否真的移动过；只有移动过才需要落盘，避免每轮动作都写 localStorage。 */
+  let motionMoved = false;
+  /** 水平折返方向：+1 向右，-1 向左。 */
   let roamDir = 1;
-  let roamSpeed = 0;
-  let roamLastMs = 0;
-  /** 漫游是否真的移动过；只有移动过才需要落盘，避免每轮动作都写 localStorage。 */
-  let roamMoved = false;
+  /** 旅游阶段：先在斜走到底边（true），再沿底边往返（false）。 */
+  let travelDescending = true;
+  /** 缩放后把容器收回视口的短缓动（唯一允许的非拖拽坐标过渡）。 */
+  let glideRaf: number | null = null;
+  /** 入退场动画帧；null 表示没有进行中的入退场。 */
+  let entranceRaf: number | null = null;
+  let entranceActive = false;
+  let exitRaf: number | null = null;
+  /** 退场只能开始一次（菜单连点/快捷键重复触发都拦掉）。 */
+  let exitStarted = false;
   /** 访友通道；未启用访友或离线时为 null。 */
   let friendship: PetFriendship | null = null;
-  /** 旅游：沿视口底边来回的往返进度（0→1→0 循环），仅在旅游动作期间运行。 */
-  let travelRaf: number | null = null;
-  let travelFromX = 0;
-  let travelToX = 0;
-  let travelStartMs = 0;
-  let travelDurMs = 0;
-  let travelReturn = false;
 
   function size(): { w: number; h: number } {
     return {
@@ -169,107 +231,328 @@ export function DeskPet(props: DeskPetProps) {
     props.onChange({ ...props.settings, ...next });
   }
 
-  /** 启动水平漫游；已在漫游时只改速度。速度为 0 表示停止。 */
-  function setRoam(speed: number): void {
+  /** 视口内的横向边界（容器完全可见时的最大 x）。 */
+  function maxX(): number {
+    return Math.max(0, window.innerWidth - size().w);
+  }
+
+  /** 视口内的纵向边界（容器完全可见时的最大 y）。 */
+  function maxY(): number {
+    return Math.max(0, window.innerHeight - size().h);
+  }
+
+  /** 到达一侧后要去的另一侧。 */
+  function oppositeEdge(x: number, limit: number): number {
+    return x >= limit - 0.5 ? 0 : limit;
+  }
+
+  /**
+   * 启动 / 改向一个位移任务。
+   *
+   * 已在移动时只替换目标，不重启动画循环，避免把本帧的时间基准清零后
+   * 突然多走一大步。
+   */
+  function startMotion(task: MotionTask): void {
+    // 位移与缩放回位互斥：两者都写坐标，同时跑会互相拉扯
+    cancelGlide();
+    motion = task;
+    // 换任务时可能正卡在上一次的转身停顿里（步态为 0），这里统一把腿重新迈起来
+    engine?.setGait(1, task.gaitSpeed);
+    if (motionRaf !== null) return;
+    motionMoved = false;
+    motionLastMs = performance.now();
+    motionRaf = requestAnimationFrame(motionStep);
+  }
+
+  /** 位移循环：恒速逼近目标点，到点交给 `arrive` 决定下一段。 */
+  function motionStep(now: number): void {
+    motionRaf = null;
+    const task = motion;
+    if (!task) return;
+    const dt = Math.min(0.05, Math.max(0, (now - motionLastMs) / 1000));
+    motionLastMs = now;
+
+    // 转身停顿：坐标不动，步态已在 arrive 里归零
+    if (now < task.pauseUntil) {
+      motionRaf = requestAnimationFrame(motionStep);
+      return;
+    }
+    if (task.paused) {
+      task.paused = false;
+      engine?.setGait(1, task.gaitSpeed);
+    }
+
+    const limitX = maxX();
+    const limitY = maxY();
+    const current = pos();
+    const dx = task.targetX - current.x;
+    const dy = task.targetY - current.y;
+    const dist = Math.hypot(dx, dy);
+    const stepLen = task.speed * dt;
+
+    // 到点：吸附到目标（目标本身已夹在视口内），转身后继续
+    if (dist <= Math.max(0.5, stepLen)) {
+      setPos({
+        x: Math.min(limitX, Math.max(0, task.targetX)),
+        y: Math.min(limitY, Math.max(0, task.targetY)),
+      });
+      motionMoved = true;
+      arrive(task, now);
+      return;
+    }
+
+    const nx = Math.min(limitX, Math.max(0, current.x + (dx / dist) * stepLen));
+    const ny = Math.min(limitY, Math.max(0, current.y + (dy / dist) * stepLen));
+    setPos({ x: nx, y: ny });
+    motionMoved = true;
+    // 头与身子转向行进方向；纯纵向移动时保持正对屏幕
+    if (Math.abs(dx) > 0.5) engine?.setFacing(dx > 0 ? 1 : -1);
+    motionRaf = requestAnimationFrame(motionStep);
+  }
+
+  /** 到达目标点：停步转身，再把下一个目标点排上。 */
+  function arrive(task: MotionTask, now: number): void {
+    const limitX = maxX();
+    const limitY = maxY();
+    // 停步：步态归零、朝向回正，停顿期间不迈腿，避免倒退着走
+    engine?.setGait(0);
+    engine?.setFacing(0);
+    task.pauseUntil = now + TURN_PAUSE_MS;
+    task.paused = true;
+
+    if (task.kind === 'roam') {
+      roamDir = oppositeEdge(task.targetX, limitX) === 0 ? -1 : 1;
+      task.targetX = roamDir > 0 ? limitX : 0;
+      // 只做水平往返：纵向保持当前高度
+      task.targetY = Math.min(limitY, Math.max(0, pos().y));
+    } else if (travelDescending) {
+      // 已斜走到底边：沿底边走向另一侧
+      travelDescending = false;
+      task.targetX = oppositeEdge(task.targetX, limitX);
+      task.targetY = limitY;
+    } else {
+      // 沿底边往返
+      task.targetX = oppositeEdge(task.targetX, limitX);
+      task.targetY = limitY;
+    }
+    motionRaf = requestAnimationFrame(motionStep);
+  }
+
+  /** 水平漫游：走到视口一侧后折返；已在漫游时只改速度与步态。 */
+  function setRoam(speed: number, gaitSpeed: number): void {
     if (speed <= 0) {
-      stopRoam();
+      stopMotion();
       return;
     }
     // 永久挂边期间不漫游，避免把躲藏中的宠物平移出画面
     if (peekEdge !== null) return;
-    roamSpeed = speed;
-    if (roamRaf !== null) return;
-    roamMoved = false;
-    roamLastMs = performance.now();
-    const step = (now: number) => {
-      const dt = Math.min(0.05, (now - roamLastMs) / 1000);
-      roamLastMs = now;
-      const { w } = size();
-      const maxX = Math.max(0, window.innerWidth - w);
-      let nextX = pos().x + roamDir * roamSpeed * dt;
-      // 碰到视口左右边界就折返，避免走出屏幕
-      if (nextX <= 0) {
-        nextX = 0;
-        roamDir = 1;
-      } else if (nextX >= maxX) {
-        nextX = maxX;
-        roamDir = -1;
-      }
-      setPos({ x: nextX, y: pos().y });
-      roamMoved = true;
-      roamRaf = requestAnimationFrame(step);
-    };
-    roamRaf = requestAnimationFrame(step);
+    const limitX = maxX();
+    const current = pos();
+    if (motion?.kind === 'roam') {
+      // 已在漫游：只更新速度，保持当前行进方向与目标点
+      motion.speed = speed;
+      motion.gaitSpeed = gaitSpeed;
+      // 转身停顿期间不重新迈腿，否则停步的那一下会被立刻踩回去（原地倒蹬）
+      if (!motion.paused) engine?.setGait(1, gaitSpeed);
+      return;
+    }
+    // 从边界出发时朝画面内侧走，否则沿用现有方向
+    if (current.x >= limitX - 0.5) roamDir = -1;
+    else if (current.x <= 0.5) roamDir = 1;
+    startMotion({
+      kind: 'roam',
+      speed,
+      gaitSpeed,
+      targetX: roamDir > 0 ? limitX : 0,
+      targetY: current.y,
+      pauseUntil: 0,
+      paused: false,
+    });
   }
 
-  /** 停止漫游并落盘最终位置。 */
-  function stopRoam(): void {
-    if (roamRaf !== null) {
-      cancelAnimationFrame(roamRaf);
-      roamRaf = null;
+  /**
+   * 启动旅游：先斜走到视口底边，再沿底边往返。
+   *
+   * 与漫游互斥——旅游期间不走漫游，反之亦然（`startMotion` 覆盖任务）。
+   */
+  function startTravel(): void {
+    if (peekEdge !== null) return;
+    const limitX = maxX();
+    const current = pos();
+    travelDescending = true;
+    startMotion({
+      kind: 'travel',
+      speed: TRAVEL_SPEED,
+      gaitSpeed: GAIT_WALK,
+      // 斜向落到距离较远的一侧，落到底边后从那一侧开始往返
+      targetX: current.x <= limitX / 2 ? limitX : 0,
+      targetY: maxY(),
+      pauseUntil: 0,
+      paused: false,
+    });
+  }
+
+  /** 停止位移并落盘最终位置；位移类持续通道一并复位。 */
+  function stopMotion(): void {
+    if (motionRaf !== null) {
+      cancelAnimationFrame(motionRaf);
+      motionRaf = null;
     }
-    roamSpeed = 0;
-    stopTravel();
-    if (!roamMoved) return;
-    roamMoved = false;
+    const task = motion;
+    motion = null;
+    if (task) {
+      engine?.setGait(0);
+      engine?.setFacing(0);
+      if (task.kind === 'travel') engine?.setTravel(0);
+    }
+    if (!motionMoved) return;
+    motionMoved = false;
     const current = pos();
     persist({ x: current.x, y: current.y });
   }
 
-  /**
-   * 启动旅游：沿视口底边从当前 x 走到另一侧再走回来。
-   *
-   * 只做水平往返，纵向保持在底边（用户已定：沿视口底边绕一圈再回来）。
-   * 与漫游互斥——旅游期间不走漫游，反之亦然。
-   */
-  function startTravel(): void {
-    if (travelRaf !== null) return;
-    if (peekEdge !== null) return;
-    const { w, h } = size();
-    const maxX = Math.max(0, window.innerWidth - w);
-    const maxY = Math.max(0, window.innerHeight - h);
-    // 先落到视口底边
-    const bottomY = maxY;
-    if (pos().y !== bottomY) setPos({ x: pos().x, y: bottomY });
-    travelFromX = pos().x;
-    // 走到距离较远的一侧，回来时再折返
-    travelToX = travelFromX <= maxX / 2 ? maxX : 0;
-    travelReturn = false;
-    travelStartMs = performance.now();
-    // 速度约 55px/s，按距离算时长，并加上 600ms 停顿
-    const dist = Math.abs(travelToX - travelFromX);
-    travelDurMs = Math.max(1800, (dist / 55) * 1000);
-    roamMoved = true;
-    const step = (now: number) => {
-      const t = Math.min(1, (now - travelStartMs) / travelDurMs);
-      const eased = t * t * (3 - 2 * t);
-      const x = travelFromX + (travelToX - travelFromX) * eased;
-      setPos({ x, y: maxY });
-      if (t >= 1) {
-        if (!travelReturn) {
-          travelReturn = true;
-          travelFromX = travelToX;
-          travelToX = travelToX === maxX ? 0 : maxX;
-          travelStartMs = now;
-        } else {
-          travelRaf = null;
-          engine?.setTravel(0);
-          const current = pos();
-          persist({ x: current.x, y: current.y });
-          return;
-        }
-      }
-      travelRaf = requestAnimationFrame(step);
-    };
-    travelRaf = requestAnimationFrame(step);
+  /** 打断「缩放回位」缓动。它与拖拽、漫游都写同一份坐标，接管前必须先取消。 */
+  function cancelGlide(): void {
+    if (glideRaf !== null) {
+      cancelAnimationFrame(glideRaf);
+      glideRaf = null;
+    }
   }
 
-  function stopTravel(): void {
-    if (travelRaf !== null) {
-      cancelAnimationFrame(travelRaf);
-      travelRaf = null;
+  /** 缩放后把容器收回视口：短缓动，不硬跳。 */
+  function glideTo(targetX: number, targetY: number): void {
+    // 正在走/跑时先停步，再缓动回位（否则两套循环抢同一份坐标）
+    stopMotion();
+    cancelGlide();
+    const from = pos();
+    const startMs = performance.now();
+    const step = (now: number) => {
+      const t = Math.min(1, (now - startMs) / GLIDE_MS);
+      const eased = t * t * (3 - 2 * t);
+      setPos({
+        x: from.x + (targetX - from.x) * eased,
+        y: from.y + (targetY - from.y) * eased,
+      });
+      if (t >= 1) {
+        glideRaf = null;
+        return;
+      }
+      glideRaf = requestAnimationFrame(step);
+    };
+    glideRaf = requestAnimationFrame(step);
+  }
+
+  /**
+   * 入场：从远处（小）纵向走到近处（大），落座后按物种打招呼。
+   *
+   * 只用 `setGait` 原地迈步，位移与缩放由外壳施加在宿主元素上；
+   * 不能走 `play('walk')`——那会启动漫游位移器，抢走这里的坐标控制。
+   */
+  function playEntrance(): void {
+    if (!engine) return;
+    // 减少动态效果：不做位移/缩放，但保留落座与招呼（声音不该被动态偏好关掉）；
+    // 已贴边躲藏时连招呼也不播——位置本来就在屏幕外
+    if (prefersReducedMotion() || peekEdge !== null) {
+      engine.play('sit');
+      behavior?.start();
+      if (peekEdge === null) engine.entranceGreet();
+      return;
     }
-    engine?.setTravel(0);
+    // 起点放在同一列的上方；正上方空间不足时压缩高度，避免从屏幕外凭空出现
+    const dy0 = -Math.min(160, Math.max(70, pos().y + 40));
+    const scale0 = 0.62;
+    const startMs = performance.now();
+    entranceActive = true;
+    setEntering(true);
+    setTransition({ scale: scale0, dy: dy0 });
+    engine.setGait(1, GAIT_WALK);
+    const step = (now: number) => {
+      entranceRaf = null;
+      if (!entranceActive) return;
+      const t = Math.min(1, (now - startMs) / ENTRANCE_MS);
+      const eased = t * t * (3 - 2 * t);
+      setTransition({ scale: scale0 + (1 - scale0) * eased, dy: dy0 * (1 - eased) });
+      if (t < 1) {
+        entranceRaf = requestAnimationFrame(step);
+        return;
+      }
+      finishEntrance();
+    };
+    entranceRaf = requestAnimationFrame(step);
+  }
+
+  /** 入场结束：落座并打招呼（猫喵叫竖尾 / 狗汪汪摇尾），随后才启动待机轮播。 */
+  function finishEntrance(): void {
+    if (!entranceActive) return;
+    entranceActive = false;
+    if (entranceRaf !== null) {
+      cancelAnimationFrame(entranceRaf);
+      entranceRaf = null;
+    }
+    setTransition(null);
+    setEntering(false);
+    engine?.setGait(0);
+    engine?.setFacing(0);
+    // 先让行为层落座，再打招呼：`behavior.start()` 内部会再调一次 `play('sit')`，
+    // 猫的 `triggerWakeDemo` 会清掉 petting 通道，放在招呼之后会把刚开的呼噜/眯眼冲掉
+    behavior?.start();
+    engine?.entranceGreet();
+  }
+
+  /** 退场：从近到远缩小淡出，播完隐藏（设置页可重新打开）。 */
+  function playExit(): void {
+    if (exitStarted) return;
+    exitStarted = true;
+    setMenu(null);
+    stopMotion();
+    engine?.wakeIfAsleep();
+    if (prefersReducedMotion()) {
+      persist({ visible: false });
+      return;
+    }
+    engine?.setGait(1, GAIT_WALK);
+    const dy1 = -Math.min(180, Math.max(80, pos().y + 40));
+    const scale1 = 0.45;
+    const startMs = performance.now();
+    setExiting(true);
+    setTransition({ scale: 1, dy: 0, opacity: 1 });
+    const step = (now: number) => {
+      exitRaf = null;
+      const t = Math.min(1, (now - startMs) / EXIT_MS);
+      const eased = t * t * (3 - 2 * t);
+      setTransition({ scale: 1 + (scale1 - 1) * eased, dy: dy1 * eased, opacity: 1 - eased });
+      if (t < 1) {
+        exitRaf = requestAnimationFrame(step);
+        return;
+      }
+      persist({ visible: false });
+    };
+    exitRaf = requestAnimationFrame(step);
+  }
+
+  /** 右键菜单：仅在允许鼠标点击交互时打开，坐标夹进视口。 */
+  function onContextMenu(event: MouseEvent): void {
+    if (!props.settings.pointerInteract) return;
+    event.preventDefault();
+    event.stopPropagation();
+    // 入退场途中不弹菜单，避免菜单跟着缩放一起飘
+    if (entering() || exiting()) return;
+    const x = Math.max(0, Math.min(event.clientX, window.innerWidth - MENU_W));
+    const y = Math.max(0, Math.min(event.clientY, window.innerHeight - MENU_H));
+    setMenu({ x, y });
+  }
+
+  /** 执行右键菜单项；喂食/洗澡都属于「有过互动」，要把时间轴清零。 */
+  function runMenu(action: 'feed' | 'bath' | 'exit'): void {
+    setMenu(null);
+    if (action === 'exit') {
+      playExit();
+      return;
+    }
+    stopMotion();
+    behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
+    if (action === 'feed') engine?.feed();
+    else engine?.bath();
   }
 
   /**
@@ -328,30 +611,28 @@ export function DeskPet(props: DeskPetProps) {
     behavior = new PetBehavior(
       {
         play: (action) => {
+          // 退场途中不再接受行为层的动作切换，避免把退场的迈步姿态冲掉
+          if (exitStarted) return;
           // 省电模式：位移类动作改为原地待机，避免长时间 GPU 占用
           if (props.settings.powerSave && (action === 'walk' || action === 'run' || action === 'travel')) {
-            stopRoam();
-            stopTravel();
+            stopMotion();
             engine?.play('sit');
             return;
           }
           engine?.play(action);
-          // 走/跑时由外壳平移容器；旅游沿底边往返；其余动作立即停下
+          // 走/跑时由外壳恒速移动容器；旅游先下到底边再沿底边往返；其余动作立即停下
           if (action === 'walk') {
-            stopTravel();
-            setRoam(WALK_SPEED * props.settings.scale);
+            setRoam(WALK_SPEED * props.settings.scale, GAIT_WALK);
           } else if (action === 'run') {
-            stopTravel();
-            setRoam(RUN_SPEED * props.settings.scale);
+            setRoam(RUN_SPEED * props.settings.scale, GAIT_RUN);
           } else if (action === 'travel') {
-            stopRoam();
-            engine?.setTravel(1);
             startTravel();
-          } else stopRoam();
+          } else stopMotion();
         },
         mood: (mood) => {
+          if (exitStarted) return;
           engine?.mood(mood);
-          stopRoam();
+          stopMotion();
         },
       },
       Math.random,
@@ -359,6 +640,7 @@ export function DeskPet(props: DeskPetProps) {
         autoBehavior: props.settings.autoBehavior,
         behaviorRate: props.settings.behaviorRate,
         syncAgentMood: props.settings.syncAgentMood,
+        idleMinutes: idleMinutesOf(props.settings),
         species: props.settings.species,
       },
     );
@@ -386,28 +668,34 @@ export function DeskPet(props: DeskPetProps) {
     // 首帧后再 start：等布局完成，resize 读到正确容器尺寸
     requestAnimationFrame(() => {
       engine?.start();
-      behavior?.start();
       setLoaded(true);
+      // 入场在首帧后播放；落座打招呼后才启动待机轮播（见 finishEntrance）
+      playEntrance();
     });
 
     // 首次落位：把右下角默认位置写回，之后拖拽沿用 x/y
     if (!props.settings.placed) persist({ placed: true, x: pos().x, y: pos().y });
 
-    // 每秒推进一次时间轴；页面隐藏或窗口失焦时停掉（与引擎暂停一致）
+    // 每秒推进一次时间轴。省电模式：页面隐藏或窗口失焦都冻结；关闭省电时
+    // 时间轴继续走（浏览器会节流 interval，但状态不会停），只是看不见动画。
     tickTimer = window.setInterval(() => {
-      if (document.hidden || !windowFocused || dragging()) return;
+      if (exitStarted) return;
+      if (dragging()) return;
+      if (props.settings.powerSave && (document.hidden || !windowFocused)) return;
       behavior?.tick();
     }, 1000);
 
     const onVisibility = () => {
       if (document.hidden) engine?.stop();
-      else if (windowFocused) engine?.start();
+      else if (!props.settings.powerSave || windowFocused) engine?.start();
     };
     document.addEventListener('visibilitychange', onVisibility);
 
     const onWindowBlur = () => {
       windowFocused = false;
-      engine?.stop();
+      // 省电模式失焦即停渲染；关闭省电时保持动作，只是窗口不在前台
+      if (props.settings.powerSave) engine?.stop();
+      setMenu(null);
     };
     const onWindowFocus = () => {
       windowFocused = true;
@@ -415,6 +703,31 @@ export function DeskPet(props: DeskPetProps) {
     };
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', onWindowFocus);
+
+    // 视口尺寸变化：画布跟上容器，并把宠物收回可视区（缓动，不硬跳）
+    const onWindowResize = () => {
+      engine?.resize();
+      // 拖拽中由 onPointerMove 自行夹取；退场中不再写位置
+      if (dragging() || exitStarted) return;
+      const clamped = clampPos(pos().x, pos().y);
+      if (clamped.x === pos().x && clamped.y === pos().y) return;
+      // 入退场由 transition 接管位移表现，直接落位，避免两套缓动叠加
+      if (entering() || exiting()) {
+        setPos(clamped);
+        return;
+      }
+      glideTo(clamped.x, clamped.y);
+      persist({ x: clamped.x, y: clamped.y });
+    };
+    window.addEventListener('resize', onWindowResize);
+
+    // 右键菜单：点空白处、按 Esc、窗口失焦都关闭
+    const closeMenu = () => setMenu(null);
+    const onMenuKey = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') setMenu(null);
+    };
+    window.addEventListener('pointerdown', closeMenu);
+    window.addEventListener('keydown', onMenuKey);
 
     // WebGL 上下文丢失：先停渲染，恢复后重建尺寸；不可恢复时保留静态首帧与提示
     const onContextLost = (event: Event) => {
@@ -425,7 +738,7 @@ export function DeskPet(props: DeskPetProps) {
     const onContextRestored = () => {
       setContextLost(false);
       engine?.resize();
-      if (!document.hidden && windowFocused) engine?.start();
+      if (!document.hidden && (windowFocused || !props.settings.powerSave)) engine?.start();
     };
     canvasRef.addEventListener('webglcontextlost', onContextLost, false);
     canvasRef.addEventListener('webglcontextrestored', onContextRestored, false);
@@ -448,6 +761,7 @@ export function DeskPet(props: DeskPetProps) {
       const at = performance.now();
       if (at - lastWheelAt < WHEEL_STROKE_MS) return;
       lastWheelAt = at;
+      engine.wakeIfAsleep();
       engine.petStroke();
       behavior?.recordActivity('happy');
     };
@@ -457,6 +771,9 @@ export function DeskPet(props: DeskPetProps) {
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('blur', onWindowBlur);
       window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener('resize', onWindowResize);
+      window.removeEventListener('pointerdown', closeMenu);
+      window.removeEventListener('keydown', onMenuKey);
       canvasRef?.removeEventListener('webglcontextlost', onContextLost, false);
       canvasRef?.removeEventListener('webglcontextrestored', onContextRestored, false);
       window.removeEventListener('pointermove', onWindowMove);
@@ -464,8 +781,15 @@ export function DeskPet(props: DeskPetProps) {
       if (tickTimer !== null) window.clearInterval(tickTimer);
       if (singleTapTimer !== null) window.clearTimeout(singleTapTimer);
       stopPetting();
-      if (roamRaf !== null) cancelAnimationFrame(roamRaf);
-      roamRaf = null;
+      if (motionRaf !== null) cancelAnimationFrame(motionRaf);
+      motionRaf = null;
+      if (glideRaf !== null) cancelAnimationFrame(glideRaf);
+      glideRaf = null;
+      entranceActive = false;
+      if (entranceRaf !== null) cancelAnimationFrame(entranceRaf);
+      entranceRaf = null;
+      if (exitRaf !== null) cancelAnimationFrame(exitRaf);
+      exitRaf = null;
       friendship?.stop();
       friendship = null;
       engine?.dispose();
@@ -493,6 +817,12 @@ export function DeskPet(props: DeskPetProps) {
     catAudio.setEnabled(settings.sound);
     catAudio.setMasterVolume(settings.volume);
     engine?.setPowerSave(settings.powerSave);
+    // 省电开关切换后同步渲染启停：关掉省电要让被失焦停掉的引擎重新跑起来
+    if (!settings.powerSave) {
+      if (!document.hidden) engine?.start();
+    } else if (document.hidden || !windowFocused) {
+      engine?.stop();
+    }
     engine?.setFpsCap(settings.fpsCap);
     engine?.setShadow(settings.showShadow);
     engine?.setEyeTrack(settings.eyeTrack);
@@ -506,6 +836,7 @@ export function DeskPet(props: DeskPetProps) {
       autoBehavior: settings.autoBehavior,
       behaviorRate: settings.behaviorRate,
       syncAgentMood: settings.syncAgentMood,
+      idleMinutes: idleMinutesOf(settings),
       species: settings.species,
     });
     // 访友开关：关闭时立即收起同伴并停止上报
@@ -520,12 +851,12 @@ export function DeskPet(props: DeskPetProps) {
       engine?.setPeekEdge('none');
       persist({ edge: 'none' });
     }
-    // 缩放变化后容器尺寸变了，原定位可能越界；收进视口并落盘，画布也跟上新尺寸
+    // 缩放变化后容器尺寸变了，原定位可能越界；缓动收回视口（不硬跳），画布也跟上新尺寸
     if (settings.scale !== appliedScale) {
       appliedScale = settings.scale;
       const clamped = untrack(() => clampPos(pos().x, pos().y));
       if (clamped.x !== pos().x || clamped.y !== pos().y) {
-        setPos(clamped);
+        glideTo(clamped.x, clamped.y);
         persist({ x: clamped.x, y: clamped.y });
       }
       requestAnimationFrame(() => engine?.resize());
@@ -561,8 +892,15 @@ export function DeskPet(props: DeskPetProps) {
 
   function onPointerDown(event: PointerEvent): void {
     if (!hostRef) return;
+    // 右键交给上下文菜单：不进入拖拽/抚摸流程，避免右键顺带唤醒宠物或抢指针
+    if (event.button !== 0) return;
     event.preventDefault();
     hostRef.setPointerCapture(event.pointerId);
+    // 缩放回位缓动还在跑时按下：立即接管坐标，否则它会与下面的拖拽互相覆盖
+    cancelGlide();
+    // 睡觉中：任何指针按下都先把它叫醒（单击/双击/拖拽/长按抚摸都经过这里）
+    engine?.wakeIfAsleep();
+    behavior?.recordActivity();
     dragStartX = event.clientX;
     dragStartY = event.clientY;
     const current = pos();
@@ -598,7 +936,9 @@ export function DeskPet(props: DeskPetProps) {
       }
       setDragging(true);
       engine?.setDragging(true);
-      stopRoam();
+      stopMotion();
+      // 拖拽全程接管坐标：缩放回位缓动若还活着会与下面的 setPos 打架
+      cancelGlide();
     }
     if (!moved) return;
     const next = clampPos(originX + dx, originY + dy);
@@ -609,6 +949,9 @@ export function DeskPet(props: DeskPetProps) {
 
   function onPointerUp(event: PointerEvent): void {
     if (!hostRef) return;
+    // 与 onPointerDown 对称：非左键（右键菜单）不参与拖拽收尾与单击判定；
+    // pointercancel 的 button 可能为 -1，仍要放行以完成拖拽清理
+    if (event.button !== 0 && event.type !== 'pointercancel') return;
     hostRef.releasePointerCapture?.(event.pointerId);
     const wasStroking = stroking;
     stopPetting();
@@ -714,11 +1057,10 @@ export function DeskPet(props: DeskPetProps) {
         return;
       }
       if (zone === 'body') {
-        // 猫哈气跳开 / 狗就地打滚
+        // 猫哈气跳开 / 狗就地打滚；哈气已经是对得上的声音，不再叠甩尾音效
         if (!isDog) catAudio.playHiss();
         engine?.bodyDoubleTap(scale);
         behavior?.recordActivity(isDog ? 'happy' : 'angry');
-        if (!isDog) catAudio.playTailFlick(false);
         return;
       }
       behavior?.recordActivity('angry');
@@ -745,11 +1087,9 @@ export function DeskPet(props: DeskPetProps) {
           if (outcome === 'squint') {
             engine?.petHead(scale);
             behavior?.recordActivity('happy');
-            catAudio.playSoftLand();
           } else if (outcome === 'happy') {
             engine?.headTap(scale);
             behavior?.recordActivity('happy');
-            catAudio.playSoftLand();
           } else {
             engine?.play('yawn');
             behavior?.recordActivity('bored');
@@ -767,10 +1107,10 @@ export function DeskPet(props: DeskPetProps) {
           behavior?.recordActivity('happy');
           return;
         case 'tail':
-          // 尾巴：猫甩尾警告；狗回头追尾
+          // 尾巴：猫甩尾警告；狗回头追尾。引擎内部已按次数播甩尾声/长嚎，
+          // 外壳不再补音，否则一次点击会叠出两层声音
           engine?.tailTap(scale);
           behavior?.recordActivity(isDog ? 'curious' : 'angry');
-          if (!isDog) catAudio.playTailFlick(false);
           return;
         case 'body':
         default:
@@ -782,7 +1122,6 @@ export function DeskPet(props: DeskPetProps) {
             engine?.bodyTap(scale);
             behavior?.recordActivity('happy');
           }
-          if (!isDog) catAudio.playTailFlick(false);
           return;
       }
     }, DOUBLE_TAP_MS);
@@ -791,28 +1130,61 @@ export function DeskPet(props: DeskPetProps) {
   const dims = () => size();
 
   return (
-    <div
-      ref={hostRef}
-      class="desk-pet"
-      classList={{ dragging: dragging(), loaded: loaded() }}
-      style={{
-        width: `${dims().w}px`,
-        height: `${dims().h}px`,
-        transform: `translate3d(${pos().x}px, ${pos().y}px, 0)`,
-      }}
-      onPointerDown={onPointerDown}
-      onPointerMove={onPointerMove}
-      onPointerUp={onPointerUp}
-      onPointerCancel={onPointerUp}
-    >
-      <canvas ref={canvasRef} class="desk-pet-canvas" />
-      <Show when={contextLost()}>
-        {/* WebGL 上下文丢失且未恢复：保留首帧位置上的静态占位，提示降级而非空白 */}
-        <div class="desk-pet-fallback" role="img" aria-label={t('settings.tab.deskPet')}>
-          🐾
-        </div>
+    <>
+      <div
+        ref={hostRef}
+        class="desk-pet"
+        classList={{
+          dragging: dragging(),
+          loaded: loaded(),
+          entering: entering(),
+          exiting: exiting(),
+        }}
+        style={{
+          width: `${dims().w}px`,
+          height: `${dims().h}px`,
+          transform: `translate3d(${pos().x}px, ${pos().y + (transition()?.dy ?? 0)}px, 0) scale(${transition()?.scale ?? 1})`,
+          opacity: transition()?.opacity,
+        }}
+        onPointerDown={onPointerDown}
+        onPointerMove={onPointerMove}
+        onPointerUp={onPointerUp}
+        onPointerCancel={onPointerUp}
+        onContextMenu={onContextMenu}
+      >
+        <canvas ref={canvasRef} class="desk-pet-canvas" />
+        <Show when={contextLost()}>
+          {/* WebGL 上下文丢失且未恢复：保留首帧位置上的静态占位，提示降级而非空白 */}
+          <div class="desk-pet-fallback" role="img" aria-label={t('settings.tab.deskPet')}>
+            🐾
+          </div>
+        </Show>
+      </div>
+      <Show when={menu()}>
+        {(m) => (
+          <div
+            class="desk-pet-menu"
+            role="menu"
+            style={{ left: `${m().x}px`, top: `${m().y}px` }}
+            onPointerDown={(event) => event.stopPropagation()}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+          >
+            <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('feed')}>
+              {t('settings.deskPet.menu.feed')}
+            </button>
+            <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('bath')}>
+              {t('settings.deskPet.menu.bath')}
+            </button>
+            <button type="button" class="desk-pet-menu-item danger" role="menuitem" onClick={() => runMenu('exit')}>
+              {t('settings.deskPet.menu.exit')}
+            </button>
+          </div>
+        )}
       </Show>
-    </div>
+    </>
   );
 }
 
