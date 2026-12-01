@@ -145,6 +145,35 @@ public class WebPetServiceUnitTest
     }
 
     /// <summary>
+    /// 唯一约束异常翻译：并发同名最终由 `ai_pet.NameKey` 唯一索引兜底，
+    /// 上层只识别 <see cref="InvalidOperationException"/>（映射 409）。
+    /// 这里用接口缝验证翻译逻辑本身——测试工程不初始化 <c>LuBanOrm</c>，无法建真库。
+    /// </summary>
+    [TestMethod]
+    public async Task AsNameConflictAsync_TranslatesNameKeyUniqueViolation()
+    {
+        var write = Task.FromException(
+            new InvalidOperationException(
+                "wrap",
+                new Exception("SQLite Error 19: 'UNIQUE constraint failed: ai_pet.NameKey'.")));
+
+        var error = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => PetRepository.AsNameConflictAsync(write));
+
+        Assert.AreEqual("名字已被占用", error.Message, "撞名应翻译成业务口径，供控制器映射 409");
+        Assert.IsNotNull(error.InnerException, "原始数据库异常应保留在 InnerException 里便于排查");
+    }
+
+    /// <summary>非唯一约束的失败必须原样抛出，不能被误判成「名字已被占用」。</summary>
+    [TestMethod]
+    public async Task AsNameConflictAsync_RethrowsUnrelatedFailure()
+    {
+        var write = Task.FromException(new IOException("disk"));
+
+        await Assert.ThrowsExactlyAsync<IOException>(() => PetRepository.AsNameConflictAsync(write));
+    }
+
+    /// <summary>
     /// 内存假仓储：行为对齐 <see cref="PetRepository"/> 的对外约定（撞名抛 <see cref="InvalidOperationException"/>，
     /// 非法名字抛 <see cref="ArgumentException"/>），测试工程不初始化 <c>LuBanOrm</c>，无法用真实实现。
     /// </summary>

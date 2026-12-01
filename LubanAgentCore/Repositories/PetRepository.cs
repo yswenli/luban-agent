@@ -127,7 +127,7 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
     /// </remarks>
     /// <param name="writeTask">插入或更新操作的任务。</param>
     /// <returns>原任务。</returns>
-    private static async Task AsNameConflictAsync(Task writeTask)
+    internal static async Task AsNameConflictAsync(Task writeTask)
     {
         try
         {

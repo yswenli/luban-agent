@@ -314,6 +314,64 @@ public class WebPetInviteServiceUnitTest
         }
     }
 
+    /// <summary>
+    /// 发起方自己必须「在线且已取名」：未开桌宠展示 / 未取名的用户发不出邀请，
+    /// 否则对方会收到一条无法回访、也认不出是谁的邀请。
+    /// </summary>
+    [TestMethod]
+    public void Invite_RejectsSenderNotReady()
+    {
+        var offline = NewUser("offline-sender");
+        var unnamed = NewUser("unnamed-sender");
+        var target = NewUser("target");
+        try
+        {
+            // 只写了名字缓存、从未上报心跳：发起方不在线
+            PetNameCache.Set(offline, "离线发起人");
+            Online(target, "小白");
+
+            var offlineError = Assert.ThrowsExactly<ArgumentException>(
+                () => WebPetInviteService.Invite(offline, target));
+            StringAssert.Contains(offlineError.Message, "请先开启桌宠展示并给宠物取名");
+
+            // 在线但未取名：邀请提示里没有名字，同样不可发起
+            WebPetPresenceService.Report(unnamed, Report());
+            Assert.ThrowsExactly<ArgumentException>(() => WebPetInviteService.Invite(unnamed, target));
+        }
+        finally
+        {
+            Cleanup(offline, unnamed, target);
+        }
+    }
+
+    /// <summary>
+    /// 发起方离线后，接受方不应再拿到这条「能发不能收」的邀请：
+    /// 服务端已不可能接受，留在列表里只会让弹窗挂到 TTL 结束。
+    /// </summary>
+    [TestMethod]
+    public void Poll_DropsInviteAfterSenderGoesOffline()
+    {
+        var sender = NewUser("sender");
+        var target = NewUser("target");
+        try
+        {
+            Online(sender, "阿黄");
+            Online(target, "小白");
+            WebPetInviteService.Invite(sender, target);
+            Assert.HasCount(1, WebPetInviteService.Poll(target).Invites, "发起方在线时应看到邀请");
+
+            WebPetPresenceService.Leave(sender);
+
+            Assert.IsEmpty(
+                WebPetInviteService.Poll(target).Invites,
+                "发起方已离线，接受方不可能接受，不应再下发这条邀请");
+        }
+        finally
+        {
+            Cleanup(sender, target);
+        }
+    }
+
     [TestMethod]
     public void Respond_ThrowsWhenInviteMissing()
     {
