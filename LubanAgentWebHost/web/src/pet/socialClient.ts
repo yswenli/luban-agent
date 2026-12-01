@@ -14,10 +14,10 @@ export interface PetSocialInvite {
   species: string;
 }
 
-/** 我发出的邀请当前状态：等待接受 / 已被拒绝 / 已过期。 */
+/** 我发出的邀请当前状态：等待接受 / 已被拒绝（过期由服务端 TTL 清理，不单独下发）。 */
 export interface PetSocialOutgoing {
   toUserId: string;
-  state: 'waiting' | 'rejected' | 'expired';
+  state: 'waiting' | 'rejected';
 }
 
 /** 已成对的「一起玩」；对方离线时后端不再下发。 */

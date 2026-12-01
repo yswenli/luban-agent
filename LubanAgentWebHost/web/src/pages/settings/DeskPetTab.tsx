@@ -179,7 +179,11 @@ export function DeskPetTab() {
             maxLength={10}
             disabled={!nameReady() || nameBusy()}
             placeholder={t('settings.deskPet.petName')}
-            onInput={(event) => setPetName(event.currentTarget.value)}
+            onInput={(event) => {
+              setPetName(event.currentTarget.value);
+              // 输入即清掉上一次的撞名/失败提示，别把旧错误挂到下一次提交
+              setNameErr('');
+            }}
           />
           <button
             type="button"
@@ -190,10 +194,10 @@ export function DeskPetTab() {
             {t('settings.deskPet.petNameSave')}
           </button>
           <Show when={nameErr() === 'taken'}>
-            <span class="field-hint">{t('settings.deskPet.petNameTaken')}</span>
+            <span class="auth-error">{t('settings.deskPet.petNameTaken')}</span>
           </Show>
           <Show when={nameErr() === 'fail'}>
-            <span class="field-hint">{t('api.requestFailed')}</span>
+            <span class="auth-error">{t('api.requestFailed')}</span>
           </Show>
           <Show when={!nameReady()}>
             <span class="field-hint">{t('settings.deskPet.petNameHint')}</span>

@@ -34,7 +34,7 @@ public sealed record InviteDto(string FromUserId, string Name, string Species);
 
 /// <summary>我发出的邀请当前状态。</summary>
 /// <param name="ToUserId">被邀请人身份。</param>
-/// <param name="State">等待接受 <c>waiting</c>、已被拒绝 <c>rejected</c> 或已过期 <c>expired</c>。</param>
+/// <param name="State">等待接受 <c>waiting</c> 或已被拒绝 <c>rejected</c>；过期邀请直接清理，不单独产出状态。</param>
 public sealed record OutgoingDto(string ToUserId, string State);
 
 /// <summary>进行中的「一起玩」配对（以某一方视角看）。</summary>
