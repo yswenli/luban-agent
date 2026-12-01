@@ -30,7 +30,7 @@ namespace LubanAgentCore.Services.Management;
 /// 数据源是会话作用域的 <see cref="LuBan.AIAgent.Skills.SkillRegistry"/>（不是设置页的
 /// <see cref="ISkillManagementService"/>）：先按会话绑定的工作区执行一次
 /// <c>LoadFromWorkspace</c>，再取合并视图。这样三端 <c>@</c> 弹层展示的集合，
-/// 与系统提示词里的技能目录、<c>ListSkills</c> / <c>UseSkill</c> 工具保持一致：
+/// 与系统提示词里的技能目录、<c>ListSkills</c> / <c>Skill</c> 工具保持一致：
 /// 只含启用项，包含用户级、工作区级文件技能与插件贡献的技能。
 /// </remarks>
 public interface ISkillCatalogService

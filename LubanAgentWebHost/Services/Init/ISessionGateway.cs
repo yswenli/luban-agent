@@ -42,7 +42,7 @@ public sealed record SessionReceipt(
 /// <remarks>
 /// 帧载荷实测形态（R-S2-1）：
 /// <c>{"confirmationId":"…","toolName":"RunShellAsync","arguments":{"command":"…","workingDirectory":"…"},"timeoutSeconds":60}</c>；
-/// 注意 <c>tool.started</c> 帧的 <c>name</c> 是 <c>RunShell</c>，与本帧 <c>toolName</c>（<c>RunShellAsync</c>）不一致，
+/// 注意 <c>tool.started</c> 帧的 <c>name</c> 是 <c>Bash</c>，与本帧 <c>toolName</c>（<c>RunShellAsync</c>）不一致，
 /// 策略匹配以 <see cref="Command"/>（命令文本）为准，不依赖工具名。
 /// </remarks>
 /// <param name="ConfirmationId">确认标识（回传 /agent/confirm 用）。</param>

@@ -72,6 +72,12 @@ public sealed class AgentController : Controller
     [HttpPost]
     public Task<ActionResult> Cancel(string payload) => WebAgentService.CancelAsync(payload);
 
+    /// <summary>停止本轮中指定的工具调用（回合继续，模型收到「已被用户停止」的结果）。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentToolStopRequest"/> JSON。</param>
+    /// <returns>是否确有工具调用被停止。</returns>
+    [HttpPost]
+    public Task<ActionResult> StopTool(string payload) => WebAgentService.StopToolAsync(payload);
+
     /// <summary>把输入框内容改写成更清晰的需求表述（不装配工具、不读会话历史）。</summary>
     /// <param name="payload">包装后的 <see cref="AgentOptimizeRequest"/> JSON。</param>
     /// <returns>改写结果。</returns>

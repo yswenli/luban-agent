@@ -596,8 +596,9 @@ const pt = {
   'skill.importIgnored': '{count} ficheiros que não são SKILL.md não foram importados (apenas competências de ficheiro único são suportadas)',
 
   // ── Fluxo de conversa（stores/chat.ts） ────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Contexto compactado (resumo do histórico)',
-  'chat.ctxCompacted': '📦 Contexto compactado',
+  'chat.ctxCompacting': 'A compactar…',
+  'chat.ctxCompacted': 'Compactado',
+  'chat.ctxCompactFailed': 'A compactação falhou',
   'chat.toolFailed': 'Falha na execução da ferramenta',
   'chat.toolDeniedNotice': 'Chamada de ferramenta recusada: {name}',
   'chat.toolCallFallback': 'Chamada de ferramenta',
@@ -710,6 +711,9 @@ const pt = {
   'chat.startHint': 'Escreva uma pergunta ou clique em «+» no canto inferior esquerdo para adicionar imagens e ficheiros.',
   'chat.plan': 'Plano',
   'chat.subagentProgress': 'Progresso dos subagentes',
+  'chat.todos': 'Tarefas',
+  'chat.todoProgress': '{done}/{total} concluídas',
+  'chat.todoToggleHint': 'Expandir ou recolher a lista de tarefas',
   'chat.generating': 'A gerar',
   'chat.toTop': 'Ir para o topo',
   'chat.toBottom': 'Ir para o fundo',

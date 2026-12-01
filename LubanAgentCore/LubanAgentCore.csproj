@@ -9,10 +9,10 @@
 		<!-- 框架包走 nexus3 私有源，版本人工控制。
 		     这四个包必须同版本（避免「新 AIAgent + 旧 Common」混装），
 		     否则宿主与插件会各自编译出一套不一致的工具定义。 -->
-		<PackageReference Include="LuBan.AIAgent" Version="2026.11.27.1" />
-		<PackageReference Include="LuBan.Common" Version="2026.11.27.1" />
-		<PackageReference Include="LuBan.Logging" Version="2026.11.27.1" />
-		<PackageReference Include="LuBan.Orm" Version="2026.11.27.1" />
+		<PackageReference Include="LuBan.AIAgent" Version="2026.12.1.1" />
+		<PackageReference Include="LuBan.Common" Version="2026.12.1.1" />
+		<PackageReference Include="LuBan.Logging" Version="2026.12.1.1" />
+		<PackageReference Include="LuBan.Orm" Version="2026.12.1.1" />
 		<!-- 产品侧厂商连接器（云效）已并入本程序集（Connectors/AliyunDevOps/），不再独立成程序集；
 		     宿主仍显式注册（AgentHostBuilder → AddAliyunDevOpsConnector），ALC 回落语义不变。 -->
 		<!-- Microsoft.Extensions.DependencyInjection / Options / Configuration / AI
@@ -24,7 +24,7 @@
 		<!-- DPAPI 凭据保护（Security/DpapiCredentialProtector）：net10.0 为平台中立 TFM，
 		     ProtectedData 不在共享框架内，必须显式引用；非 Windows 平台运行时 IsAvailable=false。 -->
 		<PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
-		<PackageReference Include="SqlSugarCore" Version="5.1.4.221" />
+		<PackageReference Include="SqlSugarCore" Version="5.1.4.222" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -32,6 +32,22 @@
 		<AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleTo">
 			<_Parameter1>LubanAgent.Tests</_Parameter1>
 		</AssemblyAttribute>
+	</ItemGroup>
+
+	<!-- 视觉伴侣服务脚本：内嵌进程序集，运行期按会话释放，
+	     不依赖技能目录里的 bash 脚本（Windows 下同样可用）。 -->
+	<ItemGroup>
+		<EmbeddedResource Include="Tools\VisualCompanion\Assets\server.cjs" />
+		<EmbeddedResource Include="Tools\VisualCompanion\Assets\frame-template.html" />
+		<EmbeddedResource Include="Tools\VisualCompanion\Assets\helper.js" />
+	</ItemGroup>
+
+	<!-- 内置 superpowers 技能包：整树嵌入（15 个技能 / 80 个文件），运行期按工作区播种到
+	     .luban-agent/skills。LogicalName 保留相对路径，由 BuiltinSkillPack 还原目录结构；
+	     上游为 MIT（见 Skills/LICENSE-superpowers.txt）。 -->
+	<ItemGroup>
+		<EmbeddedResource Include="Skills\Builtin\**\*"
+		                  LogicalName="LubanAgentCore.Skills.Builtin/%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
 
 	<!-- 嵌入模型包：单一来源，经 ProjectReference 内容传播带入每个引用方（Cli/Codex）的输出目录。

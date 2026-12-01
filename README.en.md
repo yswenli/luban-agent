@@ -177,13 +177,13 @@ Settings is an overlay above the current view; close it with ×, `Esc`, or a bac
 - **Unified `provider:model` Format**: Switch models with one command, no code changes needed
 - **Dynamic Routing**: LuBanChatClient automatically dispatches to the corresponding provider based on prefix
 
-### 🛠️ 13 Built-in Tool Groups
+### 🛠️ 14 Built-in Tool Groups
 | Tool Group | Capabilities |
 |------------|--------------|
 | 🌐 **Browser Tools** | Navigate, click, type, screenshot, get content (powered by Playwright) |
 | 📁 **FileSystem Tools** | Read, write, edit (single/multi/replace-all), list, search, copy, move, delete; allowed directly inside the workspace, paths outside require confirmation |
 | 🌿 **Git Tools** | Status, diff, log, branch, stage, commit, merge, rebase, push — 26 fine-grained tools in total |
-| 🔧 **Script Execution Tools** | Execute Shell, Lua, Python scripts |
+| 🔧 **Script Execution Tools** | Execute Shell, Lua, Python scripts; start long-running processes with `runInBackground` (`BashOutput` to read logs, `KillShell` to stop) |
 | 🌍 **Web Tools** | Send HTTP requests to fetch web content |
 | 🔍 **Semantic Retrieval Tools** | Index local code/documents and search by semantic similarity |
 | 🗜️ **Context Compaction Tools** | Compact the current session's conversation history to free token budget (LLM-invocable) |
@@ -193,11 +193,13 @@ Settings is an overlay above the current view; close it with ×, `Esc`, or a bac
 | 📚 **Wiki Knowledge Base Tools** | Read/write/delete wiki pages, vector search, health check (opt-in) |
 | 📜 **Log Analysis Tools** | Aggregate overview, regex search, and line slicing for large log files with constant memory (enabled by default) |
 | 📨 **User Interaction Tools** | Ask 1–4 multiple-choice questions (2–4 options each, optional multi-select plus an "Other" free-text field) and wait for answers; enabled by default, usable by sub-agents/orchestration nodes too, and a skip returns "cancelled" |
+| 🖼️ **Visual Companion** | Product built-in: a browser panel for UI sketches, architecture diagrams and option comparisons; writing HTML into the returned `screen_dir` displays it instantly, and user clicks land in `state_dir/events`. The web host serves the panel on its own HTTP port; the CLI/desktop host runs a local Node process (Node.js required, and the whole group is not injected when it is missing) |
 
-> Counting note: the 13 rows above list user-facing capabilities; "MCP External Tools" means merging the tools of external MCP servers into the tool set rather than a standalone tool group. The framework actually registers 16 tool groups — 4 management-only groups are not listed separately: `SkillToolGroup` (list/load skills), `SkillManageToolGroup` (write/delete skills), `McpManageToolGroup` (write/delete MCP configs) and `ConnectorManageToolGroup` (connector management); see "Conversational Skill/MCP Management" and "Configuration" below.
+> Counting note: the 14 rows above list user-facing capabilities; "MCP External Tools" means merging the tools of external MCP servers into the tool set rather than a standalone tool group. The framework actually registers 16 tool groups, the product adds the `visual` companion group, and 4 management-only groups are not listed separately: `SkillToolGroup` (list/load skills), `SkillManageToolGroup` (write/delete skills), `McpManageToolGroup` (write/delete MCP configs) and `ConnectorManageToolGroup` (connector management); see "Conversational Skill/MCP Management" and "Configuration" below.
 
 ### 🎯 Skill System
 - Ten core built-in skills (Brainstorming, Code Review, Documentation, Refactoring, Test Generation, Code Explanation, Debug Assistant, Git Commit, Skill Discovery, AGENTS.md Generation), plug and play
+- **Built-in superpowers pack**: 15 process skills (brainstorming, TDD, systematic debugging, subagent-driven development, parallel agents, writing/executing plans, git worktrees, code review, writing skills, etc., MIT upstream) shipped inside the assembly and seeded into `<workspace>/.luban-agent/skills` on workspace init; only copies seeded by the host and left unmodified are overwritten — user edits are kept and deletions are not restored
 - **File-based Skills**: Define custom Skills via SKILL.md files, compatible with OpenCode format, auto-loaded from project-level or user-level directories
 - **Conversational Management**: Create, use, and manage Skills and MCP servers through natural language conversation without manual config editing
 
@@ -221,6 +223,7 @@ Operate through natural language—zero learning curve:
 
 **Storage Locations**:
 - Skill: `<workspace>/.luban-agent/skills/<skill-id>/SKILL.md`
+- Built-in pack seed manifest: `<workspace>/.luban-agent/skills/.seeded-superpowers.json` (per-file hashes; used to tell host-seeded copies from user edits)
 - MCP: `<workspace>/.luban-agent/mcps/<mcp-name>.json` (external MCP; in-process connector MCPs are resolved from the config.json declaration and never land here)
 - Connector enablement: `<workspace>/.luban-agent/connectors/<name>.json`
 
@@ -392,7 +395,7 @@ Then select a model and start your first Agent conversation:
 
 You: Show me what directories are on drive D
 
-[Calling tool]: ListDirectoryAsync
+[Calling tool]: LS
   Parameter path: D:\
 [Tool result]: Program Files, Users, Windows, ...
 
@@ -765,7 +768,7 @@ User configurations (Providers, custom Skills, rules, connector declarations, et
 
 - 🖥️ **Multiple Clients, One Core**: the CLI suits terminal lovers and server environments; the desktop shell shows the same web workbench in a native window for people who prefer clicking; the browser can also hit the WebHost directly; configuration and sessions are fully shared
 - ⌨️ **CLI Shortcuts**: `Esc` cancel task, `Shift+Tab` cycle permission modes, `Tab` toggle task view, `Ctrl+Q` quit, `Ctrl+O` add attachments
-- 🧠 **`@` skill picker**: in the CLI and the web UI (desktop shell included), typing `@` (or `@prefix`) in the composer lists the currently available skills — enabled ones only, including built-in, custom and workspace skills; `↑`/`↓` to move, `Tab`/`Enter` to insert `@skill`, `Esc` to close. It only inserts text; the model decides whether to call `UseSkill` based on the skill catalog in its system prompt
+- 🧠 **`@` skill picker**: in the CLI and the web UI (desktop shell included), typing `@` (or `@prefix`) in the composer lists the currently available skills — enabled ones only, including built-in, custom and workspace skills; `↑`/`↓` to move, `Tab`/`Enter` to insert `@skill`, `Esc` to close. It only inserts text; the model decides whether to call `Skill` based on the skill catalog in its system prompt
 - 🛡️ **Four Permission Modes**: Default / Plan / AcceptEdits / BypassPermissions — in-workspace operations need no confirmation, while out-of-workspace and sensitive operations require user confirmation (this-time/turn/session grant tiers)
 - 💬 Model routing uses `provider:model` format, supporting 20+ AI providers
 - 🧩 **Multi-Agent Orchestration**: AI auto-decomposes complex tasks into DAG with serial/parallel SubAgent execution, and SubAgents inherit workspace long-term memory

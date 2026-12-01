@@ -136,6 +136,67 @@ export function ChatPage(props: { sessionId: string }) {
   const [optimizing, setOptimizing] = createSignal(false);
   /** 输入区待发送缩略图的页内放大：值为本地 blob 地址与文件名。 */
   const [thumbZoom, setThumbZoom] = createSignal<{ url: string; name: string } | null>(null);
+  /** 长耗时工具状态条的浮层定位；非空即展开详情。 */
+  const [toolMenu, setToolMenu] = createSignal<{ x: number; y: number } | null>(null);
+  /** 长耗时工具计时基准：每秒推进，只在确有工具执行时启动（避免空闲耗电）。 */
+  const [toolClock, setToolClock] = createSignal(Date.now());
+  /** 待办面板是否展开；默认展开，收起后同页内保持用户选择。 */
+  const [todosOpen, setTodosOpen] = createSignal(true);
+
+  /** 单个工具执行多久算「长耗时」：超过这个时长才显示状态条。 */
+  const LONG_TOOL_MS = 60_000;
+
+  /**
+   * 单个工具已执行的时长（毫秒）。
+   *
+   * 扣掉等待人工确认的时间（`pausedMs` + 当前暂停区间），
+   * 否则一次长确认会把刚跑几秒的工具误判成长耗时。
+   */
+  function elapsedOf(tool: ToolCard): number {
+    if (tool.startedAt === undefined) return 0;
+    const now = toolClock();
+    const pausing = tool.pausedAt === undefined ? 0 : Math.max(0, now - tool.pausedAt);
+    return Math.max(0, now - tool.startedAt - (tool.pausedMs ?? 0) - pausing);
+  }
+
+  /** 正在执行中的工具（按调用先后排列）；只保留卡片本身，时长在渲染时按 `elapsedOf` 现算。 */
+  const runningTools = createMemo(() => {
+    const list: ToolCard[] = [];
+    for (const item of chat.items()) {
+      if (item.kind !== 'assistant') continue;
+      for (const block of item.blocks) {
+        if (block.kind !== 'tool') continue;
+        if (block.tool.status !== 'running' || block.tool.startedAt === undefined) continue;
+        list.push(block.tool);
+      }
+    }
+    return list;
+  });
+
+  /**
+   * 提问工具在等用户作答，不是在执行：即便超过阈值也不进状态条，
+   * 否则问题框还开着、输入框上方又挂一条「工具运行中」。
+   */
+  const QUESTION_TOOL_NAME = 'AskUserQuestion';
+
+  /** 超过 1 分钟仍未结束的工具：状态条标题按数量展示，浮层逐条列出。 */
+  const longTools = createMemo(() =>
+    runningTools().filter((tool) => tool.name !== QUESTION_TOOL_NAME && elapsedOf(tool) >= LONG_TOOL_MS),
+  );
+
+  let toolTicker = 0;
+  createEffect(() => {
+    const active = runningTools().length > 0;
+    if (active && toolTicker === 0) {
+      toolTicker = window.setInterval(() => setToolClock(Date.now()), 1000);
+    } else if (!active && toolTicker !== 0) {
+      window.clearInterval(toolTicker);
+      toolTicker = 0;
+    }
+  });
+  onCleanup(() => {
+    if (toolTicker !== 0) window.clearInterval(toolTicker);
+  });
 
   let scrollEl!: HTMLDivElement;
   let threadEl!: HTMLDivElement;
@@ -1040,6 +1101,43 @@ export function ChatPage(props: { sessionId: string }) {
                 </div>
               </Show>
 
+              <Show when={chat.todos().length > 0}>
+                <div class="todo-strip">
+                  <button
+                    class="todo-strip-head"
+                    title={t('chat.todoToggleHint')}
+                    onClick={() => setTodosOpen((value) => !value)}
+                  >
+                    <Icon name={todosOpen() ? 'chevron-down' : 'chevron-right'} size={14} />
+                    <span class="section-label">{t('chat.todos')}</span>
+                    <span class="todo-counter">
+                      {t('chat.todoProgress', {
+                        done: chat.todos().filter((entry) => entry.status === 'completed').length,
+                        total: chat.todos().length,
+                      })}
+                    </span>
+                  </button>
+                  <Show when={todosOpen()}>
+                    <For each={chat.todos()}>
+                      {(entry) => (
+                        <div
+                          class="todo-item"
+                          classList={{
+                            done: entry.status === 'completed',
+                            active: entry.status === 'in_progress',
+                          }}
+                        >
+                          <span class="todo-mark" />
+                          <span class="todo-text">
+                            {entry.status === 'in_progress' && entry.activeForm ? entry.activeForm : entry.content}
+                          </span>
+                        </div>
+                      )}
+                    </For>
+                  </Show>
+                </div>
+              </Show>
+
               <Show when={chat.streaming()}>
                 <div class="typing" role="status" aria-label={t('chat.generating')} />
               </Show>
@@ -1067,6 +1165,20 @@ export function ChatPage(props: { sessionId: string }) {
               <Icon name="info" size={15} />
               <span>{t('chat.unassignedNotice')}</span>
             </div>
+          </Show>
+          <Show when={longTools().length > 0}>
+            <button
+              class="composer-tool-status"
+              title={t('chat.longToolHint')}
+              onClick={(event) => {
+                const rect = event.currentTarget.getBoundingClientRect();
+                setToolClock(Date.now());
+                setToolMenu(menuAt(rect, { width: 460, height: 320, gap: 2, align: 'start' }));
+              }}
+            >
+              <span class="tool-status-dot" />
+              <span class="label">{t('chat.longToolCount', { count: longTools().length })}</span>
+            </button>
           </Show>
           <div
             class="composer"
@@ -1519,6 +1631,54 @@ export function ChatPage(props: { sessionId: string }) {
         )}
       </Show>
 
+      <Show when={toolMenu()}>
+        {(menu) => (
+          <PopMenu
+            style={{ left: `${menu().x}px`, top: `${menu().y}px`, width: '460px', 'max-height': '60vh' }}
+            onClose={() => setToolMenu(null)}
+          >
+            <div class="tool-status-panel">
+              <div class="tool-status-title">
+                {t('chat.longToolTitle', { count: longTools().length })}
+              </div>
+              <For each={longTools()}>
+                {(tool) => (
+                  <div class="tool-status-item">
+                    <div class="tool-status-row">
+                      <span class="name" title={tool.name}>
+                        {tool.name}
+                      </span>
+                      <span class="clock">{formatDuration(elapsedOf(tool))}</span>
+                    </div>
+                    <div class="tool-status-meta">
+                      <span>
+                        {t('chat.toolStartedAt')}{' '}
+                        {tool.startedAt === undefined
+                          ? '—'
+                          : formatMessageTime(new Date(tool.startedAt).toISOString())}
+                      </span>
+                      <span>{tool.pausedAt === undefined ? t('chat.statusRunning') : t('chat.toolWaitingConfirm')}</span>
+                      <Show when={tool.stopRequested}>
+                        <span class="stopping">{t('chat.toolStopping')}</span>
+                      </Show>
+                    </div>
+                    <pre class="tool-status-args">{tool.argumentsText || t('chat.noArguments')}</pre>
+                    <button
+                      class="tool-status-stop"
+                      disabled={tool.stopRequested}
+                      onClick={() => void chat.cancelTool(tool.callId)}
+                    >
+                      <Icon name="stop" size={13} />
+                      {tool.stopRequested ? t('chat.toolStopping') : t('chat.stopTool')}
+                    </button>
+                  </div>
+                )}
+              </For>
+            </div>
+          </PopMenu>
+        )}
+      </Show>
+
       <Show when={ctxMenu()}>
         {(menu) => (
           <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '230px' }} onClose={() => setCtxMenu(null)}>
@@ -1751,11 +1911,13 @@ export function ChatPage(props: { sessionId: string }) {
 
 /** 助手气泡的渲染组：思考 / 正文各自一块，相邻工具调用合成一组。 */
 interface AssistantGroup {
-  kind: 'thinking' | 'text' | 'tools';
+  kind: 'thinking' | 'text' | 'tools' | 'divider';
   text: string;
   tools: ToolCard[];
   /** 思考段的耗时（毫秒）；进行中或历史缺数据时为空。 */
   durationMs?: number;
+  /** 压缩分隔条状态（`kind === 'divider'` 时有值）。 */
+  divider?: 'running' | 'done' | 'failed';
 }
 
 /**
@@ -1765,9 +1927,36 @@ interface AssistantGroup {
  * 也让长会话白白渲染上百个折叠块；汇总成一行后只留次数与累计用时。
  */
 interface AssistantSection {
-  kind: 'text' | 'activity';
+  kind: 'text' | 'activity' | 'divider';
   text: string;
   groups: AssistantGroup[];
+  /** 压缩分隔条状态（`kind === 'divider'` 时有值）。 */
+  divider?: 'running' | 'done' | 'failed';
+}
+
+/**
+ * 上下文压缩分隔条：一条横贯对话流的细线，文案居中。
+ *
+ * 压缩是对话的分界而不是一条提示，所以不用 `.notice` 的边框与图标；
+ * 结果不落库，位置由压缩事件（守卫）或工具完成（主动调用）决定，历史加载时由 `summary` 消息重建。
+ */
+function CompactionDivider(props: { state: 'running' | 'done' | 'failed' }) {
+  const label = () =>
+    props.state === 'running'
+      ? t('chat.ctxCompacting')
+      : props.state === 'failed'
+        ? t('chat.ctxCompactFailed')
+        : t('chat.ctxCompacted');
+
+  return (
+    <div
+      class="ctx-divider"
+      classList={{ 'is-running': props.state === 'running', 'is-failed': props.state === 'failed' }}
+      role="separator"
+    >
+      <span class="ctx-divider-text">{label()}</span>
+    </div>
+  );
 }
 
 function ChatRow(props: {
@@ -1790,6 +1979,10 @@ function ChatRow(props: {
     const value = props.item();
     return value.kind === 'assistant' ? value : null;
   };
+  const divider = () => {
+    const value = props.item();
+    return value.kind === 'divider' ? value : null;
+  };
 
   /** 相邻连续的工具调用合成一组，其余段落各自成块：保持发生顺序。 */
   const assistantGroups = createMemo<AssistantGroup[]>(() => {
@@ -1799,6 +1992,11 @@ function ChatRow(props: {
         const last = groups[groups.length - 1];
         if (last && last.kind === 'tools') last.tools.push(block.tool);
         else groups.push({ kind: 'tools', text: '', tools: [block.tool] });
+        continue;
+      }
+      // 压缩分隔条自成一段，不与前后正文/工具并组
+      if (block.kind === 'divider') {
+        groups.push({ kind: 'divider', text: '', tools: [], divider: block.state });
         continue;
       }
       groups.push({ kind: block.kind, text: block.text, tools: [], durationMs: block.kind === 'thinking' ? block.durationMs : undefined });
@@ -1812,6 +2010,10 @@ function ChatRow(props: {
     for (const group of assistantGroups()) {
       if (group.kind === 'text') {
         sections.push({ kind: 'text', text: group.text, groups: [] });
+        continue;
+      }
+      if (group.kind === 'divider') {
+        sections.push({ kind: 'divider', text: '', groups: [], divider: group.divider });
         continue;
       }
       const last = sections[sections.length - 1];
@@ -1833,6 +2035,8 @@ function ChatRow(props: {
           </div>
         )}
       </Show>
+
+      <Show when={divider()}>{(item) => <CompactionDivider state={item().state} />}</Show>
 
       <Show when={user()}>
         {(item) => (
@@ -1888,6 +2092,10 @@ function ChatRow(props: {
                     <div class="assistant-text">
                       <Markdown text={section().text} workspaceId={props.workspaceId} />
                     </div>
+                  </Match>
+
+                  <Match when={section().kind === 'divider'}>
+                    <CompactionDivider state={section().divider ?? 'done'} />
                   </Match>
 
                   <Match when={section().kind === 'activity'}>
@@ -2124,6 +2332,8 @@ function ToolCardView(props: { tool: () => ToolCard }) {
         return t('chat.statusFailed');
       case 'denied':
         return t('chat.statusDenied');
+      case 'cancelled':
+        return t('chat.statusCancelled');
       default:
         return t('chat.history');
     }

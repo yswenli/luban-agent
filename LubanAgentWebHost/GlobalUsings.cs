@@ -36,6 +36,7 @@ global using LubanAgentCore.Security;
 global using LubanAgentCore.Services;
 global using LubanAgentCore.Services.Management;
 global using LubanAgentCore.Services.Management.Models;
+global using LubanAgentCore.Tools.VisualCompanion;
 global using LubanAgentCore.Utils;
 
 global using LubanAgentWebHost.Hosting;

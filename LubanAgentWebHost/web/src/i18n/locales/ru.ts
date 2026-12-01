@@ -641,8 +641,9 @@ const ru = {
     'Не импортировано файлов, отличных от SKILL.md: {count} (поддерживаются только однофайловые навыки)',
 
   // ── Поток диалога (stores/chat.ts) ──────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Контекст сжат (сводка истории)',
-  'chat.ctxCompacted': '📦 Контекст сжат',
+  'chat.ctxCompacting': 'Сжатие…',
+  'chat.ctxCompacted': 'Сжато',
+  'chat.ctxCompactFailed': 'Сжатие не удалось',
   'chat.toolFailed': 'Ошибка выполнения инструмента',
   'chat.toolDeniedNotice': 'Вызов инструмента отклонён: {name}',
   'chat.toolCallFallback': 'Вызов инструмента',
@@ -762,6 +763,9 @@ const ru = {
     'Введите вопрос или нажмите «+» в левом нижнем углу, чтобы добавить изображения и файлы.',
   'chat.plan': 'План',
   'chat.subagentProgress': 'Прогресс субагента',
+  'chat.todos': 'Задачи',
+  'chat.todoProgress': 'Выполнено {done}/{total}',
+  'chat.todoToggleHint': 'Развернуть или свернуть список задач',
   'chat.generating': 'Генерация',
   'chat.toTop': 'Наверх',
   'chat.toBottom': 'Вниз',

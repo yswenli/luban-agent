@@ -208,6 +208,27 @@ public sealed class AgentRunHub : IAsyncDisposable
         return true;
     }
 
+    /// <summary>停止指定会话本轮中的一个工具调用（回合继续）。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="callId">工具调用标识（取自 <c>tool.started</c> 帧）。</param>
+    /// <param name="runId">轮次标识；非空时只有登记的仍是本轮才处理，避免迟到请求误伤新轮次。</param>
+    /// <returns>确有在本轮登记的工具调用被停止时返回 <c>true</c>。</returns>
+    public bool StopTool(string userId, string sessionId, string callId, string? runId = null)
+    {
+        if (!_runs.TryGetValue(RunKey(userId, sessionId), out var handle) || handle.IsCompleted)
+        {
+            return false;
+        }
+
+        if (!string.IsNullOrWhiteSpace(runId) && !string.Equals(handle.RunId, runId, StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        return handle.CancelTool(callId);
+    }
+
     /// <summary>取消并等待轮次收尾。</summary>
     /// <param name="userId">用户标识。</param>
     /// <param name="sessionId">会话标识。</param>

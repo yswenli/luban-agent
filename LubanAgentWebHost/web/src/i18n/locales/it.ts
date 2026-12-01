@@ -596,8 +596,9 @@ const it = {
   'skill.importIgnored': '{count} file non SKILL.md non importati (sono supportate solo skill a file singolo)',
 
   // ── Flusso conversazione (stores/chat.ts) ───────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Contesto compresso (riassunto della cronologia)',
-  'chat.ctxCompacted': '📦 Contesto compresso',
+  'chat.ctxCompacting': 'Compattazione…',
+  'chat.ctxCompacted': 'Compattato',
+  'chat.ctxCompactFailed': 'Compattazione non riuscita',
   'chat.toolFailed': 'Esecuzione dello strumento non riuscita',
   'chat.toolDeniedNotice': 'Chiamata allo strumento rifiutata: {name}',
   'chat.toolCallFallback': 'Chiamata allo strumento',
@@ -710,6 +711,9 @@ const it = {
   'chat.startHint': 'Scrivi una domanda oppure usa «+» in basso a sinistra per aggiungere immagini e file.',
   'chat.plan': 'Piano',
   'chat.subagentProgress': 'Avanzamento subagent',
+  'chat.todos': 'Attività',
+  'chat.todoProgress': '{done}/{total} completate',
+  'chat.todoToggleHint': 'Espandi o comprimi l’elenco delle attività',
   'chat.generating': 'Generazione in corso',
   'chat.toTop': 'Torna in cima',
   'chat.toBottom': 'Torna in fondo',

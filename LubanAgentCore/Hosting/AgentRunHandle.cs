@@ -200,6 +200,42 @@ public sealed class AgentRunHandle
     }
 
     /// <summary>
+    /// 停止本轮中指定的工具调用：工具终止、本回合继续，模型收到「已被用户停止」的结果。
+    /// </summary>
+    /// <param name="callId">工具调用标识（取自 <c>tool.started</c> 帧）。</param>
+    /// <returns>确实停止了一个在本轮登记的工具调用时返回 <c>true</c>。</returns>
+    /// <remarks>
+    /// 先按本轮的运行中工具卡校验归属，再按「会话 + callId」命中登记表：
+    /// 登记表键带会话前缀，跨会话的停止请求在这一层被挡住；会话内并发的父/子代理若拿到相同
+    /// callId 仍可能互相顶替（残余风险，取决于模型端点是否按请求复用序号型标识）。
+    /// </remarks>
+    public bool CancelTool(string callId)
+    {
+        if (string.IsNullOrWhiteSpace(callId))
+        {
+            return false;
+        }
+
+        lock (_gate)
+        {
+            if (_stage != AgentRunStage.Running)
+            {
+                return false;
+            }
+
+            var known = _segments.Any(x =>
+                x.Tool is { Status: "running" } tool
+                && string.Equals(tool.CallId, callId, StringComparison.Ordinal));
+            if (!known)
+            {
+                return false;
+            }
+        }
+
+        return _services.GetService<ToolInvocationRegistry>()?.TryCancel(SessionId, callId) == true;
+    }
+
+    /// <summary>
     /// 发布一帧：分配 seq → 更新快照 → 入缓冲 → 广播。
     /// </summary>
     /// <param name="frame">要发布的帧；<c>null</c> 表示心跳，不进轮次。</param>
@@ -485,10 +521,12 @@ public sealed class AgentRunHandle
                 {
                     var callId = ReadString(frame.Data, "callId") ?? "";
                     var error = ReadString(frame.Data, "error");
+                    // 运行中被用户停止：快照保留「已停止」，刷新后不显示成失败
+                    var cancelled = ReadBool(frame.Data, "cancelled");
                     var durationMs = TakeToolDurationMs(callId, ReadLong(frame.Data, "at"));
                     UpdateToolSegment(callId, tool => tool with
                     {
-                        Status = "failed",
+                        Status = cancelled ? "cancelled" : "failed",
                         ResultSummary = null,
                         Error = error,
                         DurationMs = durationMs
@@ -526,6 +564,7 @@ public sealed class AgentRunHandle
                         Arguments = ReadRaw(frame.Data, "arguments"),
                         TimeoutSeconds = timeout,
                         Origin = ReadOrigin(frame.Data),
+                        CallId = ReadString(frame.Data, "callId"),
                         ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(timeout)
                     };
                     break;
@@ -714,6 +753,15 @@ public sealed class AgentRunHandle
            && value.ValueKind == JsonValueKind.String
             ? value.GetString()
             : null;
+
+    /// <summary>读取布尔字段；缺失或类型不符返回 <c>false</c>。</summary>
+    private static bool ReadBool(string data, string name)
+    {
+        using var doc = JsonDocument.Parse(data);
+        return doc.RootElement.ValueKind == JsonValueKind.Object
+            && doc.RootElement.TryGetProperty(name, out var value)
+            && value.ValueKind == JsonValueKind.True;
+    }
 
     /// <summary>读取确认来源对象（<c>{ nodeId, role, description }</c>）；缺失或类型不符返回 <c>null</c>。</summary>
     private static ToolConfirmationOrigin? ReadOrigin(string data)

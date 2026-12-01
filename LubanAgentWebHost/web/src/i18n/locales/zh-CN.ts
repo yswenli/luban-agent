@@ -601,8 +601,9 @@ const zhCN = {
   'skill.importIgnored': '{count} 个非 SKILL.md 文件未导入（仅支持单文件技能）',
 
   // ── 对话流（stores/chat.ts） ─────────────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 上下文已压缩（历史摘要）',
-  'chat.ctxCompacted': '📦 上下文已压缩',
+  'chat.ctxCompacting': '正在压缩',
+  'chat.ctxCompacted': '已压缩',
+  'chat.ctxCompactFailed': '压缩未生效',
   'chat.toolFailed': '工具执行失败',
   'chat.toolDeniedNotice': '已拒绝工具调用：{name}',
   'chat.toolCallFallback': '工具调用',
@@ -715,6 +716,9 @@ const zhCN = {
   'chat.startHint': '输入问题，或点左下角「+」加入图片与文件。',
   'chat.plan': '计划',
   'chat.subagentProgress': '子代理进度',
+  'chat.todos': '待办',
+  'chat.todoProgress': '{done}/{total} 已完成',
+  'chat.todoToggleHint': '展开或收起待办清单',
   'chat.generating': '生成中',
   'chat.toTop': '回到顶部',
   'chat.toBottom': '回到底部',

@@ -594,8 +594,9 @@ const zhTW = {
   'skill.importIgnored': '{count} 個非 SKILL.md 檔案未匯入（僅支援單一檔案技能）',
 
   // ── 對話流（stores/chat.ts） ─────────────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 上下文已壓縮（歷史摘要）',
-  'chat.ctxCompacted': '📦 上下文已壓縮',
+  'chat.ctxCompacting': '正在壓縮',
+  'chat.ctxCompacted': '已壓縮',
+  'chat.ctxCompactFailed': '壓縮未生效',
   'chat.toolFailed': '工具執行失敗',
   'chat.toolDeniedNotice': '已拒絕工具呼叫：{name}',
   'chat.toolCallFallback': '工具呼叫',
@@ -708,6 +709,9 @@ const zhTW = {
   'chat.startHint': '輸入問題，或點左下角「+」加入圖片與檔案。',
   'chat.plan': '計畫',
   'chat.subagentProgress': '子代理進度',
+  'chat.todos': '待辦',
+  'chat.todoProgress': '{done}/{total} 已完成',
+  'chat.todoToggleHint': '展開或收合待辦清單',
   'chat.generating': '產生中',
   'chat.toTop': '回到頂部',
   'chat.toBottom': '回到底部',

@@ -96,6 +96,17 @@ public sealed class AgentWebRuntime : IAsyncDisposable
     public DiContainer CreateRequestScope(string userId) => _host.Root.CreateUserScope(userId);
 
     /// <summary>
+    /// 从根容器取进程级单例。
+    /// </summary>
+    /// <remarks>
+    /// 控制器由 SAEA 用 <c>Activator.CreateInstance</c> 创建，不能构造函数注入，
+    /// 需要进程级状态时经这里取（如视觉伴侣面板的会话映射）。
+    /// </remarks>
+    /// <typeparam name="T">服务类型。</typeparam>
+    /// <returns>容器中的实例。</returns>
+    public T GetRequiredSingleton<T>() where T : notnull => _host.Root.GetRequiredService<T>();
+
+    /// <summary>
     /// 确保该用户的工作区与插件已初始化（每个用户只执行一次）。
     /// </summary>
     /// <param name="userId">用户标识。</param>
@@ -192,6 +203,15 @@ public sealed class AgentWebRuntime : IAsyncDisposable
     /// <returns>是否确有回合被取消。</returns>
     public bool CancelRun(string userId, string sessionId, string? runId = null)
         => Runs.Cancel(userId, sessionId, runId);
+
+    /// <summary>停止指定会话本轮中的一个工具调用（回合继续）。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="callId">工具调用标识（取自 <c>tool.started</c> 帧）。</param>
+    /// <param name="runId">本轮标识；非空时只有登记的仍是本轮才处理。</param>
+    /// <returns>确有工具调用被停止时返回 <c>true</c>。</returns>
+    public bool StopTool(string userId, string sessionId, string callId, string? runId = null)
+        => Runs.StopTool(userId, sessionId, callId, runId);
 
     /// <summary>输出宿主诊断信息（标准输出由启动器读取，仅作为日志）。</summary>
     /// <param name="message">文案。</param>

@@ -191,7 +191,7 @@ public sealed class TaskDetailService
     {
         ArgumentNullException.ThrowIfNull(detail);
         var builder = new StringBuilder();
-        builder.AppendLine("请先使用 UseSkill 加载 brainstorming 技能，再基于以下任务上下文给出方案。当前以 plan 模式启动；在我明确确认方案之前，不写代码、不创建项目骨架、不调用实现类技能。");
+        builder.AppendLine("请先使用 Skill 加载 brainstorming 技能，再基于以下任务上下文给出方案。当前以 plan 模式启动；在我明确确认方案之前，不写代码、不创建项目骨架、不调用实现类技能。");
         builder.AppendLine();
         builder.AppendLine("# 任务");
         builder.Append("任务 ").Append(detail.SerialNumber ?? detail.WorkitemId).Append(' ').AppendLine(detail.Title);

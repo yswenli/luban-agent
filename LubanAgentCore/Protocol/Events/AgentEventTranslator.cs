@@ -78,7 +78,8 @@ public static class AgentEventTranslator
             case AgentSseEventNames.ToolFailed:
                 evt = new ToolCallFailedEvent(
                     ReadString(root, "callId") ?? "",
-                    ReadString(root, "error") ?? "")
+                    ReadString(root, "error") ?? "",
+                    ReadBool(root, "cancelled"))
                 {
                     LlmRound = ReadInt32(root, "llmRound")
                 };
@@ -90,7 +91,8 @@ public static class AgentEventTranslator
                     ReadString(root, "toolName") ?? "",
                     ReadArguments(root, "arguments"),
                     ReadInt32(root, "timeoutSeconds"),
-                    ReadOrigin(root, "origin"))
+                    ReadOrigin(root, "origin"),
+                    ReadString(root, "callId"))
                 {
                     LlmRound = ReadInt32(root, "llmRound")
                 };
@@ -315,4 +317,10 @@ public static class AgentEventTranslator
            && value.TryGetInt64(out var result)
             ? result
             : 0L;
+
+    /// <summary>读取布尔；缺省或类型不符返回 <c>false</c>。</summary>
+    private static bool ReadBool(JsonElement root, string propertyName)
+        => root.ValueKind == JsonValueKind.Object
+           && root.TryGetProperty(propertyName, out var value)
+           && value.ValueKind == JsonValueKind.True;
 }

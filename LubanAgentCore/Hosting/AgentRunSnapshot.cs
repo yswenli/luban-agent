@@ -160,6 +160,9 @@ public sealed record AgentRunConfirmationSnapshot
     /// <summary>确认来源（编排子代理节点）；主代理发起的确认为 <c>null</c>。</summary>
     public ToolConfirmationOrigin? Origin { get; init; }
 
+    /// <summary>本确认所属的工具调用标识；无法关联时为 <c>null</c>（旧客户端可忽略）。</summary>
+    public string? CallId { get; init; }
+
     /// <summary>过期时刻；前端据剩余时间倒数。</summary>
     public DateTimeOffset ExpiresAt { get; init; }
 }

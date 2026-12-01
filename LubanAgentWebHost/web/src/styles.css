@@ -2037,6 +2037,107 @@ button.attachment-chip:focus-visible {
   color: var(--text-dim);
 }
 
+/* 运行中被用户停止：与「失败」区分，回合仍在继续 */
+.status.cancelled {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
+/* 长耗时工具浮层：详情 + 停止按钮 */
+.tool-status-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-height: 60vh;
+  overflow: auto;
+}
+
+.tool-status-title {
+  padding: 2px 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.tool-status-item {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.tool-status-row {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.tool-status-row .name {
+  flex: 1;
+  min-width: 0;
+  font-size: 13px;
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-status-row .clock {
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--accent);
+}
+
+.tool-status-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.tool-status-meta .stopping {
+  color: var(--warn);
+}
+
+.tool-status-args {
+  margin: 0;
+  padding: 6px 8px;
+  max-height: 120px;
+  overflow: auto;
+  border-radius: var(--radius-sm);
+  background: var(--surface-3);
+  font-family: var(--mono);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.tool-status-stop {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 3px 10px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--danger);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.tool-status-stop:hover:not(:disabled) {
+  border-color: var(--danger);
+}
+
+.tool-status-stop:disabled {
+  color: var(--text-faint);
+  cursor: default;
+}
+
 .tool-body {
   border-top: 1px solid var(--border);
   padding: 10px 12px;
@@ -2113,6 +2214,54 @@ button.attachment-chip:focus-visible {
   color: var(--ok);
 }
 
+/*
+ * 上下文压缩分隔条：一条横贯对话流的细线，文案居中。
+ * 压缩是对话的分界而不是一条提示，所以不用 .notice 的边框与图标。
+ */
+.ctx-divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 2px 0;
+  font-size: 12px;
+  line-height: 1;
+  color: var(--text-faint);
+  user-select: none;
+}
+
+.ctx-divider::before,
+.ctx-divider::after {
+  content: '';
+  flex: 1;
+  height: 1px;
+  background: var(--border);
+}
+
+.ctx-divider.is-failed {
+  color: var(--warn);
+}
+
+.ctx-divider.is-failed::before,
+.ctx-divider.is-failed::after {
+  background: var(--warn-border);
+}
+
+/* 压缩中：文案脉冲，摘要调用可能持续十几秒，不能让界面看起来像卡住 */
+.ctx-divider.is-running .ctx-divider-text {
+  animation: ctx-divider-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes ctx-divider-pulse {
+  0%,
+  100% {
+    opacity: 0.45;
+  }
+
+  50% {
+    opacity: 1;
+  }
+}
+
 .plan-strip {
   display: flex;
   flex-direction: column;
@@ -2133,6 +2282,81 @@ button.attachment-chip:focus-visible {
 .plan-item .idx {
   color: var(--text-faint);
   font-variant-numeric: tabular-nums;
+}
+
+/* 待办清单：标题行可折叠，条目按状态着色；进行中项常显 activeForm */
+.todo-strip {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.todo-strip-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: none;
+  color: var(--text-faint);
+  cursor: pointer;
+  text-align: left;
+}
+
+.todo-strip-head .section-label {
+  color: inherit;
+}
+
+.todo-counter {
+  margin-left: auto;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-faint);
+}
+
+.todo-item {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  font-size: 13px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.todo-item .todo-mark {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  margin-top: 5px;
+  border: 1.5px solid var(--border-strong);
+  border-radius: 50%;
+}
+
+.todo-item.active {
+  color: var(--text);
+}
+
+.todo-item.active .todo-mark {
+  border-color: var(--accent);
+  /* 进行中：空心环内加一个实心点，不依赖动画也能看出状态 */
+  box-shadow: inset 0 0 0 3px var(--accent);
+}
+
+.todo-item.done {
+  color: var(--text-faint);
+}
+
+.todo-item.done .todo-text {
+  text-decoration: line-through;
+}
+
+.todo-item.done .todo-mark {
+  border-color: var(--text-faint);
+  background: var(--text-faint);
 }
 
 /* 生成中指示：一道光在胶囊里匀速扫过，单向位移暗示「正在推进」而不是原地等待 */
@@ -2209,6 +2433,44 @@ button.attachment-chip:focus-visible {
   background: var(--surface);
   box-shadow: var(--shadow-soft);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+
+/* 长耗时工具状态条：贴在输入框上方，单个工具执行超过 1 分钟才出现 */
+.composer-tool-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  width: fit-content;
+  max-width: 100%;
+  margin-bottom: 8px;
+  padding: 4px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 12px;
+  line-height: 18px;
+  cursor: pointer;
+  transition: border-color 0.15s ease, color 0.15s ease;
+}
+
+.composer-tool-status:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+/* 与对话里「运行中」同款呼吸点：实心 6px，明暗脉动（复用 pulse 关键帧） */
+.composer-tool-status .tool-status-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.composer-tool-status .label {
+  font-weight: 500;
+  white-space: nowrap;
 }
 
 .composer.focused {

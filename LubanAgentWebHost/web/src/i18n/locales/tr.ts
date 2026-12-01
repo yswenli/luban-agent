@@ -595,8 +595,9 @@ const tr = {
   'skill.importIgnored': '{count} SKILL.md dışı dosya içe aktarılmadı (yalnızca tek dosyalı beceriler desteklenir)',
 
   // ── Sohbet akışı (stores/chat.ts) ───────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Bağlam sıkıştırıldı (geçmiş özeti)',
-  'chat.ctxCompacted': '📦 Bağlam sıkıştırıldı',
+  'chat.ctxCompacting': 'Sıkıştırılıyor…',
+  'chat.ctxCompacted': 'Sıkıştırıldı',
+  'chat.ctxCompactFailed': 'Sıkıştırma başarısız',
   'chat.toolFailed': 'Araç çalıştırma başarısız',
   'chat.toolDeniedNotice': 'Araç çağrısı reddedildi: {name}',
   'chat.toolCallFallback': 'Araç çağrısı',
@@ -709,6 +710,9 @@ const tr = {
   'chat.startHint': 'Sorunuzu yazın veya sol alttaki “+” ile resim ve dosya ekleyin.',
   'chat.plan': 'Plan',
   'chat.subagentProgress': 'Alt agent ilerlemesi',
+  'chat.todos': 'Yapılacaklar',
+  'chat.todoProgress': '{done}/{total} tamamlandı',
+  'chat.todoToggleHint': 'Yapılacaklar listesini aç veya kapat',
   'chat.generating': 'Oluşturuluyor',
   'chat.toTop': 'Başa dön',
   'chat.toBottom': 'Sona dön',

@@ -589,8 +589,9 @@ const ko = {
   'skill.importIgnored': 'SKILL.md가 아닌 파일 {count}개는 가져오지 않았습니다(단일 파일 스킬만 지원)',
 
   // ── 대화 스트림(stores/chat.ts) ──────────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 컨텍스트가 압축되었습니다(기록 요약)',
-  'chat.ctxCompacted': '📦 컨텍스트가 압축되었습니다',
+  'chat.ctxCompacting': '압축 중…',
+  'chat.ctxCompacted': '압축됨',
+  'chat.ctxCompactFailed': '압축 실패',
   'chat.toolFailed': '도구 실행 실패',
   'chat.toolDeniedNotice': '도구 호출을 거부했습니다: {name}',
   'chat.toolCallFallback': '도구 호출',
@@ -701,6 +702,9 @@ const ko = {
   'chat.startHint': '질문을 입력하거나 왼쪽 아래 「+」를 눌러 이미지와 파일을 추가하세요.',
   'chat.plan': '계획',
   'chat.subagentProgress': '하위 에이전트 진행',
+  'chat.todos': '할 일',
+  'chat.todoProgress': '{done}/{total} 완료',
+  'chat.todoToggleHint': '할 일 목록 펼치기/접기',
   'chat.generating': '생성 중',
   'chat.toTop': '맨 위로',
   'chat.toBottom': '맨 아래로',

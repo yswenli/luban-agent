@@ -30,7 +30,7 @@ namespace LubanAgentWebHost.Services.Init;
 /// SSE 壳为 <c>event: {name}\ndata: {json}\n\n</c>；<c>session</c> 首帧
 /// <c>{sessionId, created, runId}</c>；<c>text.delta</c>/<c>think.delta</c> 为 <c>{delta, llmRound}</c>；
 /// <c>tool.confirm</c> 为 <c>{confirmationId, toolName, arguments:{command,…}, timeoutSeconds}</c>
-/// （注意 <c>tool.started.name</c> 是 <c>RunShell</c>，confirm 的 <c>toolName</c> 是 <c>RunShellAsync</c>）；
+/// （注意 <c>tool.started.name</c> 是 <c>Bash</c>，confirm 的 <c>toolName</c> 是 <c>RunShellAsync</c>）；
 /// 拒绝后回 <c>tool.denied {toolName, arguments}</c> + <c>tool.failed {callId, error:"工具调用被拒绝或已取消"}</c>；
 /// 终态为 <c>done {sessionId}</c> 或 <c>error {message}</c>。
 /// 确认回传：POST /agent/confirm（<c>AgentConfirmRequest{SessionId,ConfirmationId,Result}</c>）→

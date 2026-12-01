@@ -113,6 +113,18 @@ public static class AgentHostBuilder
         services.AddLuBanAgentDefaults(configuration);
         services.AddLuBanAgentHost();
 
+        // ── 视觉伴侣：产品内置的浏览器可视化面板 ────────────────────────
+        // 默认实现是本地 node 服务（CLI/桌面）；Web 宿主用自身 HTTP 端口出页面，另行替换注册。
+        // 未安装 node 且宿主未替换实现时插件 IsEnabled 返回 false，整组不注入，
+        // 技能里的可视化步骤回落纯终端描述。
+        services.AddSingleton(sp => sp.GetRequiredService<IConfiguration>()
+            .GetSection("LuBanAgent:VisualCompanion").Get<VisualCompanionOptions>() ?? new VisualCompanionOptions());
+        services.AddSingleton<VisualCompanionRegistry>();
+        services.AddSingleton<IVisualCompanionServer>(sp => sp.GetRequiredService<VisualCompanionRegistry>());
+        services.AddScoped<ILuBanToolPlugin, VisualCompanionToolPlugin>();
+        // 会话删除/空闲卸载时终止该会话的 node 服务，避免进程与端口长期占用
+        services.AddScoped<ISessionResourceCleanup, VisualCompanionSessionCleanup>();
+
         // ── 会话自动命名：三端共用的回合入口装饰器 ─────────────────────
         // 三端最终都经 IAgentHost.RunStreamingAsync 起一轮，故只在这里挂一次；
         // 远程客户端不经过本方法，不会重复触发。

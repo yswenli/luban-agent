@@ -595,8 +595,9 @@ const ja = {
   'skill.importIgnored': '{count} 個の SKILL.md 以外のファイルはインポートされませんでした（単一ファイルのスキルのみ対応）',
 
   // ── 会話ストリーム（stores/chat.ts） ─────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 コンテキストを圧縮しました（履歴要約）',
-  'chat.ctxCompacted': '📦 コンテキストを圧縮しました',
+  'chat.ctxCompacting': '圧縮中…',
+  'chat.ctxCompacted': '圧縮済み',
+  'chat.ctxCompactFailed': '圧縮できませんでした',
   'chat.toolFailed': 'ツールの実行に失敗しました',
   'chat.toolDeniedNotice': 'ツール呼び出しを拒否しました：{name}',
   'chat.toolCallFallback': 'ツール呼び出し',
@@ -709,6 +710,9 @@ const ja = {
   'chat.startHint': '質問を入力するか、左下の「+」で画像やファイルを追加してください。',
   'chat.plan': '計画',
   'chat.subagentProgress': 'サブエージェントの進捗',
+  'chat.todos': 'ToDo',
+  'chat.todoProgress': '{done}/{total} 完了',
+  'chat.todoToggleHint': 'ToDo リストを展開/折りたたむ',
   'chat.generating': '生成中',
   'chat.toTop': '先頭へ',
   'chat.toBottom': '末尾へ',

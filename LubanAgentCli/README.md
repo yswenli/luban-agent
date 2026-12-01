@@ -262,11 +262,11 @@ OpenAI 可用模型（回车确认，未选则默认第一个）:
 
 你: 帮我查一下D盘下面有哪些目录
 
-⠋ 正在调用工具: ListDirectoryAsync
+⠋ 正在调用工具: LS
 ⠙ 正在思考...
 ⠹ 正在生成回答...
 
-[调用工具]: ListDirectoryAsync
+[调用工具]: LS
   参数 path: D:\
 [工具结果]: Program Files, Users, Windows, ...
 
@@ -386,9 +386,9 @@ TUI 重构完成后，所有命令均在 TUI 全屏界面内以 `/` 前缀交互
 ```
 你: 帮我列出 src 目录下所有 .cs 文件并统计代码行数
 
-[调用工具]: ListDirectoryAsync
+[调用工具]: LS
   参数 path: src
-[调用工具]: ReadFileAsync
+[调用工具]: Read
   参数 path: src\Program.cs
 ...
 
@@ -459,11 +459,11 @@ TUI 重构完成后，所有命令均在 TUI 全屏界面内以 `/` 前缀交互
 ✓ 规划完成: 已生成 4 个节点的任务图谱
 
 ▶ 开始执行节点: research-luban
-  [SubAgent] 调用 FetchUrlAsync 抓取 LuBan 框架文档...
+  [SubAgent] 调用 WebFetch 抓取 LuBan 框架文档...
 ✓ 节点完成: research-luban
 
 ▶ 开始执行节点: research-langchain
-  [SubAgent] 调用 FetchUrlAsync 抓取 LangChain 框架文档...
+  [SubAgent] 调用 WebFetch 抓取 LangChain 框架文档...
 ✓ 节点完成: research-langchain
 ── 第 1 层执行完成（并行） ──
 
@@ -832,7 +832,7 @@ LubanAgentCli/
 > y
 ✓ 已确认执行
 
-[调用工具]: WriteFileAsync
+[调用工具]: Write
 [工具结果]: 已写入文件 C:\temp\test.txt
 
 🤖 已成功写入文件...

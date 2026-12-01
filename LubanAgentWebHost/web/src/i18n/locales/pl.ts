@@ -596,8 +596,9 @@ const pl = {
   'skill.importIgnored': 'Nie zaimportowano {count} plików innych niż SKILL.md (obsługiwane są tylko umiejętności jednoplikowe)',
 
   // ── Strumień rozmowy (stores/chat.ts) ───────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Kontekst został skomprymowany (podsumowanie historii)',
-  'chat.ctxCompacted': '📦 Kontekst został skomprymowany',
+  'chat.ctxCompacting': 'Kompresja…',
+  'chat.ctxCompacted': 'Skompresowano',
+  'chat.ctxCompactFailed': 'Kompresja nie powiodła się',
   'chat.toolFailed': 'Wywołanie narzędzia nie powiodło się',
   'chat.toolDeniedNotice': 'Odrzucono wywołanie narzędzia: {name}',
   'chat.toolCallFallback': 'Wywołanie narzędzia',
@@ -710,6 +711,9 @@ const pl = {
   'chat.startHint': 'Wpisz pytanie lub kliknij „+” w lewym dolnym rogu, aby dodać obrazy i pliki.',
   'chat.plan': 'Plan',
   'chat.subagentProgress': 'Postęp subagenta',
+  'chat.todos': 'Zadania',
+  'chat.todoProgress': 'Ukończono {done}/{total}',
+  'chat.todoToggleHint': 'Rozwiń lub zwiń listę zadań',
   'chat.generating': 'Generowanie',
   'chat.toTop': 'Na górę',
   'chat.toBottom': 'Na dół',

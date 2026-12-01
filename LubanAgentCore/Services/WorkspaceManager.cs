@@ -17,6 +17,8 @@
 
 namespace LubanAgentCore.Services;
 
+using LubanAgentCore.Skills;
+
 /// <summary>
 /// 工作区信息
 /// </summary>
@@ -536,7 +538,13 @@ public class WorkspaceManager : IWorkspaceManager
         Directory.CreateDirectory(tempDir);
 
         // 同步内置 Skills：目录为空时全量播种；已存在时只刷新未被用户改动过的旧副本
-        SyncBuiltinSkillFiles(skillsDir, _builtinSkills.All);
+        // 先播 superpowers 技能包（整树多文件），再播旧的单文件硬编码技能；
+        // 技能包已包含同名 Id（如 brainstorming）时跳过硬编码版本，避免两层清单互相覆盖。
+        BuiltinSkillPack.Sync(skillsDir);
+        var packedSkillIds = BuiltinSkillPack.SkillIds;
+        SyncBuiltinSkillFiles(
+            skillsDir,
+            _builtinSkills.All.Where(skill => !packedSkillIds.Contains(skill.Id)));
 
         // 如果 rules 目录为空，写入内置 rules
         if (!Directory.EnumerateFileSystemEntries(rulesDir).Any())

@@ -104,7 +104,7 @@ public class TaskDetailUnitTest
             StringAssert.Contains(detail.SeedPrompt, "任务 DEMO-2 替换流水线");
             StringAssert.Contains(detail.SeedPrompt, "可演示");
             StringAssert.Contains(detail.SeedPrompt, "旧意见");
-            StringAssert.Contains(detail.SeedPrompt, "先使用 UseSkill 加载 brainstorming 技能");
+            StringAssert.Contains(detail.SeedPrompt, "先使用 Skill 加载 brainstorming 技能");
             StringAssert.Contains(detail.SeedPrompt, "DEMO-Mixed/DEMO-Service");
             Assert.IsTrue(detail.SeedPrompt.IndexOf("旧意见", StringComparison.Ordinal)
                 < detail.SeedPrompt.IndexOf("最新 意见", StringComparison.Ordinal), "首轮评论按时间正序");

@@ -155,6 +155,12 @@ public static class Program
 
                 // 取文件链接工具：模型拿到工作区文件后据此给出可点击的宿主绝对地址
                 services.AddScoped<ILuBanToolPlugin, WebFileLinkToolPlugin>();
+
+                // 视觉伴侣：Web 宿主直接用自身端口出面板，不拉起 node 进程；
+                // 覆盖框架默认的 node 实现（同一接口，工具与清理钩子无感切换）
+                services.AddSingleton<WebVisualCompanionServer>();
+                services.ReplaceSingleton<IVisualCompanionServer>(
+                    d => d.GetRequiredService<WebVisualCompanionServer>());
             });
             runtime = AgentWebRuntime.Create(host, settings);
 

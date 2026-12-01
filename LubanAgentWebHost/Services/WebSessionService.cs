@@ -210,6 +210,14 @@ public static class WebSessionService
         await scope.GetRequiredService<ISessionManager>()
             .DeleteSessionAsync(input.SessionId.Trim())
             .ConfigureAwait(false);
+
+        // 会话删掉后其运行时不会再被访问：显式卸载，终止该会话的后台进程与视觉伴侣服务，
+        // 否则它们要等到空闲阈值（默认 30 分钟）或宿主退出才回收。
+        if (scope.GetService<SessionRuntimeManager>() is { } runtimes)
+        {
+            await runtimes.UnloadAsync(input.SessionId.Trim()).ConfigureAwait(false);
+        }
+
         return WebApi.OkJson(new { deleted = true });
     });
 

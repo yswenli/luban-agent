@@ -639,8 +639,9 @@ const az = {
     '{count} SKILL.md olmayan fayl idxal edilmədi (yalnız tək fayllı bacarıqlar dəstəklənir)',
 
   // ── Söhbət axını (stores/chat.ts) ────────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Kontekst sıxıldı (tarixçə xülasəsi)',
-  'chat.ctxCompacted': '📦 Kontekst sıxıldı',
+  'chat.ctxCompacting': 'Sıxılır…',
+  'chat.ctxCompacted': 'Sıxıldı',
+  'chat.ctxCompactFailed': 'Sıxılma alınmadı',
   'chat.toolFailed': 'Alətin icrası uğursuz oldu',
   'chat.toolDeniedNotice': 'Alət çağırışı rədd edildi: {name}',
   'chat.toolCallFallback': 'Alət çağırışı',
@@ -759,6 +760,9 @@ const az = {
   'chat.startHint': 'Sual yazın və ya sol aşağıdakı «+» ilə şəkil və fayl əlavə edin.',
   'chat.plan': 'Plan',
   'chat.subagentProgress': 'Subagent tərəqqisi',
+  'chat.todos': 'Tapşırıqlar',
+  'chat.todoProgress': '{done}/{total} tamamlanıb',
+  'chat.todoToggleHint': 'Tapşırıq siyahısını aç və ya bağla',
   'chat.generating': 'Yaradılır',
   'chat.toTop': 'Yuxarı qayıt',
   'chat.toBottom': 'Aşağı qayıt',

@@ -64,6 +64,19 @@ public sealed record AgentCancelRequest
     public string? RunId { get; init; }
 }
 
+/// <summary>停止本轮中指定的工具调用（回合继续，模型收到「已被用户停止」的结果）。</summary>
+public sealed record AgentToolStopRequest
+{
+    /// <summary>所属会话。</summary>
+    public string SessionId { get; init; } = "";
+
+    /// <summary>本轮标识（取自 <c>session</c> 帧）；非空时只有登记的仍是本轮才处理。</summary>
+    public string? RunId { get; init; }
+
+    /// <summary>工具调用标识（取自 <c>tool.started</c> 帧）。</summary>
+    public string CallId { get; init; } = "";
+}
+
 /// <summary>丢弃服务端缓存的会话运行时（配置变更后重建）。</summary>
 public sealed record AgentResetRequest
 {

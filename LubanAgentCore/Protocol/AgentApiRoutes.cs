@@ -33,6 +33,9 @@ public static class AgentApiRoutes
         /// <summary>取消指定会话正在进行的回合。</summary>
         public const string Cancel = "/agent/cancel";
 
+        /// <summary>停止本轮中指定的工具调用（回合继续）。</summary>
+        public const string StopTool = "/agent/stoptool";
+
         /// <summary>丢弃服务端该会话已缓存的 Agent（配置变更后重建）。</summary>
         public const string Reset = "/agent/reset";
 

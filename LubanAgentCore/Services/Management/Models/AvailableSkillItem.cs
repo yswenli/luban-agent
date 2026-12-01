@@ -29,7 +29,7 @@ namespace LubanAgentCore.Services.Management.Models;
 /// <remarks>
 /// 与设置页的 <see cref="SkillListItem"/> 不同：本模型只包含「已启用」项
 /// （已禁用的内置 / 自定义技能不会出现），且包含用户级与工作区级文件技能，
-/// 与系统提示词里的技能目录、<c>ListSkills</c> / <c>UseSkill</c> 工具完全同源。
+/// 与系统提示词里的技能目录、<c>ListSkills</c> / <c>Skill</c> 工具完全同源。
 /// </remarks>
 /// <param name="Id">技能标识（输入 @ 后插入的文本）。</param>
 /// <param name="Name">展示名。</param>

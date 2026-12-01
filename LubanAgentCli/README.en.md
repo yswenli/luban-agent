@@ -262,11 +262,11 @@ OpenAI available models (Enter to confirm; the first is used if none is selected
 
 You: Show me what directories are on drive D
 
-⠋ Calling tool: ListDirectoryAsync
+⠋ Calling tool: LS
 ⠙ Thinking...
 ⠹ Generating response...
 
-[Calling tool]: ListDirectoryAsync
+[Calling tool]: LS
   Parameter path: D:\
 [Tool result]: Program Files, Users, Windows, ...
 
@@ -386,9 +386,9 @@ Limits: up to **5** attachments per message; images require a vision-capable mod
 ```
 You: List all .cs files in the src directory and count lines of code
 
-[Calling tool]: ListDirectoryAsync
+[Calling tool]: LS
   Parameter path: src
-[Calling tool]: ReadFileAsync
+[Calling tool]: Read
   Parameter path: src\Program.cs
 ...
 
@@ -459,11 +459,11 @@ This is a composite task that needs to be decomposed into parallel subtasks...
 ✓ Planning complete: Generated 4-node task graph
 
 ▶ Starting node: research-luban
-  [SubAgent] Calling FetchUrlAsync to fetch LuBan framework docs...
+  [SubAgent] Calling WebFetch to fetch LuBan framework docs...
 ✓ Node completed: research-luban
 
 ▶ Starting node: research-langchain
-  [SubAgent] Calling FetchUrlAsync to fetch LangChain framework docs...
+  [SubAgent] Calling WebFetch to fetch LangChain framework docs...
 ✓ Node completed: research-langchain
 ── Layer 1 completed (parallel) ──
 
@@ -832,7 +832,7 @@ You: Write a file to C:\temp\test.txt
 > y
 ✓ Confirmed
 
-[Calling tool]: WriteFileAsync
+[Calling tool]: Write
 [Tool result]: File written to C:\temp\test.txt
 
 🤖 File written successfully...

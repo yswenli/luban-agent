@@ -596,8 +596,9 @@ const id = {
   'skill.importIgnored': '{count} file non-SKILL.md tidak diimpor (hanya mendukung skill satu file)',
 
   // ── Alur percakapan (stores/chat.ts) ───────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Konteks dipadatkan (ringkasan riwayat)',
-  'chat.ctxCompacted': '📦 Konteks dipadatkan',
+  'chat.ctxCompacting': 'Memadatkan…',
+  'chat.ctxCompacted': 'Dipadatkan',
+  'chat.ctxCompactFailed': 'Pemadatan gagal',
   'chat.toolFailed': 'Eksekusi alat gagal',
   'chat.toolDeniedNotice': 'Panggilan alat ditolak: {name}',
   'chat.toolCallFallback': 'Panggilan alat',
@@ -710,6 +711,9 @@ const id = {
   'chat.startHint': 'Ketik pertanyaan, atau klik "+" di kiri bawah untuk menambah gambar dan file.',
   'chat.plan': 'Rencana',
   'chat.subagentProgress': 'Progres subagen',
+  'chat.todos': 'Tugas',
+  'chat.todoProgress': '{done}/{total} selesai',
+  'chat.todoToggleHint': 'Bentangkan atau lipat daftar tugas',
   'chat.generating': 'Membuat',
   'chat.toTop': 'Ke atas',
   'chat.toBottom': 'Ke bawah',

@@ -636,8 +636,9 @@ const en = {
     '{count} files that are not SKILL.md were not imported (only single-file skills are supported)',
 
   // ── Chat stream (stores/chat.ts) ────────────────────────────────────────
-  'chat.ctxCompactedHistory': '📦 Context compacted (history summary)',
-  'chat.ctxCompacted': '📦 Context compacted',
+  'chat.ctxCompacting': 'Compacting…',
+  'chat.ctxCompacted': 'Compacted',
+  'chat.ctxCompactFailed': 'Compaction failed',
   'chat.toolFailed': 'Tool execution failed',
   'chat.toolDeniedNotice': 'Tool call denied: {name}',
   'chat.toolCallFallback': 'Tool call',
@@ -758,6 +759,9 @@ const en = {
     'Type a question, or click "+" in the bottom-left corner to add images and files.',
   'chat.plan': 'Plan',
   'chat.subagentProgress': 'Subagent progress',
+  'chat.todos': 'Todos',
+  'chat.todoProgress': '{done}/{total} done',
+  'chat.todoToggleHint': 'Expand or collapse the todo list',
   'chat.generating': 'Generating',
   'chat.toTop': 'Back to top',
   'chat.toBottom': 'Back to bottom',

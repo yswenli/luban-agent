@@ -577,8 +577,9 @@ const th = {
   'skill.importIgnored': 'ไม่นำเข้า {count} ไฟล์ที่ไม่ใช่ SKILL.md (รองรับเฉพาะสกิลแบบไฟล์เดียว)',
 
   // ── สตรีมบทสนทนา (stores/chat.ts) ──────────────────────────────
-  'chat.ctxCompactedHistory': '📦 บริบทถูกบีบอัดแล้ว (สรุปประวัติ)',
-  'chat.ctxCompacted': '📦 บริบทถูกบีบอัดแล้ว',
+  'chat.ctxCompacting': 'กำลังบีบอัด…',
+  'chat.ctxCompacted': 'บีบอัดแล้ว',
+  'chat.ctxCompactFailed': 'บีบอัดไม่สำเร็จ',
   'chat.toolFailed': 'การทำงานของเครื่องมือล้มเหลว',
   'chat.toolDeniedNotice': 'ปฏิเสธการเรียกเครื่องมือ: {name}',
   'chat.toolCallFallback': 'การเรียกเครื่องมือ',
@@ -690,6 +691,9 @@ const th = {
   'chat.startHint': 'พิมพ์คำถาม หรือกด "+" ที่มุมซ้ายล่างเพื่อเพิ่มรูปภาพและไฟล์',
   'chat.plan': 'แผน',
   'chat.subagentProgress': 'ความคืบหน้าของซับเอเจนต์',
+  'chat.todos': 'งานที่ต้องทำ',
+  'chat.todoProgress': 'เสร็จแล้ว {done}/{total}',
+  'chat.todoToggleHint': 'ขยายหรือย่อรายการงาน',
   'chat.generating': 'กำลังสร้าง',
   'chat.toTop': 'กลับขึ้นด้านบน',
   'chat.toBottom': 'กลับลงด้านล่าง',

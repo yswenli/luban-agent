@@ -18,7 +18,7 @@ import type {
 import { bootstrap, refreshSessions, showToast } from './app';
 import { t } from '../i18n';
 
-export type ToolStatus = 'running' | 'done' | 'failed' | 'denied' | 'history';
+export type ToolStatus = 'running' | 'done' | 'failed' | 'denied' | 'cancelled' | 'history';
 
 export interface ToolCard {
   callId: string;
@@ -31,6 +31,15 @@ export interface ToolCard {
   durationMs?: number;
   /** 服务端给出的调用开始时刻（epoch 毫秒）；仅本页实时收到 `tool.started` 时有值。 */
   startedAt?: number;
+  /**
+   * 累计「非执行」时长（毫秒）：等待人工确认期间不计入执行耗时，
+   * 否则一次长确认会把刚跑几秒的工具误判成长耗时。
+   */
+  pausedMs?: number;
+  /** 进入等待确认的时刻（epoch 毫秒）；非空表示当前处于暂停计时状态。 */
+  pausedAt?: number;
+  /** 本页已发出停止请求、尚未收到结束帧；仅用于状态条文案。 */
+  stopRequested?: boolean;
 }
 
 /** 助手气泡里的有序段落：思考、正文、工具调用按发生顺序排列。 */
@@ -45,7 +54,14 @@ export type AssistantBlock =
       endedAt?: number;
     }
   | { kind: 'text'; text: string }
-  | { kind: 'tool'; tool: ToolCard };
+  | { kind: 'tool'; tool: ToolCard }
+  | {
+      /** 上下文压缩分隔条：running = 摘要生成中，done = 已压缩，failed = 压缩未生效。 */
+      kind: 'divider';
+      state: 'running' | 'done' | 'failed';
+      /** 主动压缩的工具调用标识（守卫触发的压缩没有工具调用，为空）。 */
+      callId?: string;
+    };
 
 /** 用户气泡的投递状态：缺省表示已发出，排队/发送中/失败时才带上标记。 */
 export type UserItemState = 'queued' | 'sending' | 'failed';
@@ -71,7 +87,13 @@ export type ChatItem =
       /** 本轮回复耗时（毫秒，后端采集）。 */
       durationMs?: number;
     }
-  | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warn' | 'error' | 'ok' };
+  | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warn' | 'error' | 'ok' }
+  | {
+      /** 上下文压缩分隔条（历史回放：`summary` 消息就是一次压缩的分界）。 */
+      kind: 'divider';
+      id: string;
+      state: 'running' | 'done' | 'failed';
+    };
 
 export interface ToolConfirmOrigin {
   /** 编排节点标识；主代理为空。 */
@@ -89,6 +111,8 @@ export interface ToolConfirmRequest {
   timeoutSeconds: number;
   /** 确认来源（编排子代理节点）；主代理发起时为空。 */
   origin?: ToolConfirmOrigin | null;
+  /** 本确认所属的工具调用标识；用于暂停该次调用的计时。服务端旧版本可能为空。 */
+  callId?: string | null;
 }
 
 /** 单个候选项（对齐框架 UserQuestionOption）。 */
@@ -129,6 +153,13 @@ export interface UserQuestionAnswer {
 export interface PlanEntry {
   toolName: string;
   arguments: unknown;
+}
+
+/** 会话待办项：由 TodoWrite 工具参数派生（整体覆盖语义，取最近一次调用）。 */
+export interface TodoEntry {
+  content: string;
+  status: 'pending' | 'in_progress' | 'completed';
+  activeForm?: string;
 }
 
 /** 排队中的待发消息：入队时快照文本、附件与当时的会话参数，之后切换模型不影响已排队内容。 */
@@ -244,6 +275,81 @@ function addThinkingDuration(blocks: AssistantBlock[], durationMs: number | null
   last.durationMs = (last.durationMs ?? 0) + durationMs;
 }
 
+/** 上下文压缩工具的对外工具名（AIFunction 暴露名，与框架 CompactContextToolGroup 一致）。 */
+const COMPACT_TOOL_NAME = 'CompactContextAsync';
+
+/**
+ * 按守卫给出的压缩阶段更新气泡里的分隔条。
+ *
+ * started 追加一条「正在压缩」；done 就地把最近的「正在压缩」改成「已压缩」；failed 改成失败态。
+ * 一轮里可能压缩多次（守卫预检 + 主动工具），所以不能假设只有一条分隔条；
+ * 主动压缩的那条带 callId，由工具帧自己收尾，这里只认领没有 callId 的守卫分隔条。
+ */
+function setCompactionDivider(blocks: AssistantBlock[], phase: string): void {
+  // 压缩发生在两种段之间：先落定可能还开着的思考段，避免历时丢失
+  closeThinking(blocks);
+
+  let running = -1;
+  for (let i = blocks.length - 1; i >= 0; i -= 1) {
+    const block = blocks[i];
+    if (block.kind === 'divider' && block.state === 'running' && !block.callId) {
+      running = i;
+      break;
+    }
+  }
+
+  if (phase === 'started') {
+    blocks.push({ kind: 'divider', state: 'running' });
+    return;
+  }
+  if (phase !== 'done' && phase !== 'failed') return;
+
+  if (running >= 0) blocks[running] = { kind: 'divider', state: phase };
+  else blocks.push({ kind: 'divider', state: phase });
+}
+
+/** 按工具调用标识更新主动压缩的分隔条；不是压缩调用时返回 false。 */
+function settleCompactionDivider(blocks: AssistantBlock[], callId: string, state: 'done' | 'failed'): boolean {
+  if (!callId) return false;
+  const index = blocks.findIndex((block) => block.kind === 'divider' && block.callId === callId);
+  if (index < 0) return false;
+  blocks[index] = { kind: 'divider', state, callId };
+  return true;
+}
+
+/**
+ * 重连时按快照通知重建分隔条。
+ *
+ * 分隔条只活在页面上、库里没有对应消息，重连时气泡按服务端段落重建，必须由通知帧补回来；
+ * 预检压缩发生在回复之前，插在段首，超长兜底发生在中途，放在段尾。
+ */
+function syncCompactionDividers(blocks: AssistantBlock[], notices: { event?: string; data?: string }[]): void {
+  for (const notice of notices) {
+    if (notice.event !== 'context.compacted' || typeof notice.data !== 'string') continue;
+    let phase = '';
+    let trigger = '';
+    try {
+      const payload = JSON.parse(notice.data) as Record<string, unknown>;
+      phase = String(payload.phase ?? '');
+      trigger = String(payload.trigger ?? '');
+    } catch {
+      /* 坏载荷忽略 */
+    }
+    if (!phase) continue;
+
+    const state = phase === 'done' ? 'done' : phase === 'failed' ? 'failed' : 'running';
+    // started 只在「还没等到终态」时留下一条占位：后面的 done/failed 会顶上它，
+    // 因此这里先按开始位置插入，终态帧出现时再就地改写同位置那条
+    if (state === 'running') {
+      blocks.splice(trigger === 'preflight' ? 0 : blocks.length, 0, { kind: 'divider', state });
+      continue;
+    }
+    const pending = blocks.findIndex((block) => block.kind === 'divider' && block.state === 'running' && !block.callId);
+    if (pending >= 0) blocks[pending] = { kind: 'divider', state };
+    else blocks.splice(trigger === 'preflight' ? 0 : blocks.length, 0, { kind: 'divider', state });
+  }
+}
+
 /** 历史消息里的有序段落（`Segments` JSON）；缺失或损坏时返回 null，由调用方退回旧口径。 */
 function parseSegments(raw: string | null | undefined): AssistantBlock[] | null {
   if (!raw) return null;
@@ -253,6 +359,8 @@ function parseSegments(raw: string | null | undefined): AssistantBlock[] | null 
     const blocks: AssistantBlock[] = [];
     for (const segment of list) {
       if (segment.kind === 'tool') {
+        // 主动压缩由 `summary` 消息派生的分隔条代表（见 toHistoryItems），不再显示工具卡
+        if (segment.name === COMPACT_TOOL_NAME) continue;
         blocks.push({
           kind: 'tool',
           tool: {
@@ -286,12 +394,76 @@ function historyBlocks(message: SessionMessage): AssistantBlock[] {
   const blocks: AssistantBlock[] = [];
   const thinking = message.thinking ?? '';
   if (thinking.trim()) blocks.push({ kind: 'thinking', text: thinking });
-  for (const tool of parseToolCalls(message.toolCalls)) blocks.push({ kind: 'tool', tool });
+  for (const tool of parseToolCalls(message.toolCalls)) {
+    if (tool.name === COMPACT_TOOL_NAME) continue;
+    blocks.push({ kind: 'tool', tool });
+  }
   if (message.content) blocks.push({ kind: 'text', text: message.content });
   return blocks;
 }
 
 /** 快照里的工具卡（`AgentRunToolSnapshot`）。 */
+/** TodoWrite 的对外工具名（AIFunction 暴露名，与框架 TodoToolGroup.ToolName 一致）。 */
+const TODO_TOOL_NAME = 'TodoWrite';
+
+/** 归一化待办状态：未知值按 pending 处理，与框架 TodoToolGroup 口径一致。 */
+function normalizeTodoStatus(raw: string): TodoEntry['status'] {
+  switch (raw.trim().toLowerCase()) {
+    case 'completed':
+    case 'done':
+    case 'complete':
+      return 'completed';
+    case 'in_progress':
+    case 'in-progress':
+    case 'inprogress':
+    case 'doing':
+      return 'in_progress';
+    default:
+      return 'pending';
+  }
+}
+
+/**
+ * 从 TodoWrite 的工具参数派生待办清单。
+ * 参数不是合法 JSON 或结构不符时返回 null——此时保留上一次结果，避免一次脏参数就把面板清空。
+ * 返回空数组表示模型明确清空清单。
+ */
+function parseTodos(argumentsText: string): TodoEntry[] | null {
+  if (!argumentsText) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(argumentsText);
+  } catch {
+    return null;
+  }
+  const container = parsed as { todos?: unknown } | null;
+  const raw = Array.isArray(parsed) ? parsed : container?.todos;
+  if (!Array.isArray(raw)) return null;
+  const list: TodoEntry[] = [];
+  for (const entry of raw as Record<string, unknown>[]) {
+    const content = String(entry?.content ?? '').trim();
+    if (!content) continue;
+    const activeForm = String(entry?.activeForm ?? '').trim();
+    list.push({
+      content,
+      status: normalizeTodoStatus(String(entry?.status ?? '')),
+      activeForm: activeForm || undefined,
+    });
+  }
+  return list;
+}
+
+/** 取一组段落里最后一次成功的 TodoWrite 结果；没有则返回 null。 */
+function todosFromBlocks(blocks: AssistantBlock[]): TodoEntry[] | null {
+  let result: TodoEntry[] | null = null;
+  for (const block of blocks) {
+    if (block.kind !== 'tool' || block.tool.name !== TODO_TOOL_NAME) continue;
+    const parsed = parseTodos(block.tool.argumentsText);
+    if (parsed) result = parsed;
+  }
+  return result;
+}
+
 function snapshotTool(raw: Record<string, unknown>): ToolCard {
   return {
     callId: String(raw.callId ?? nextId()),
@@ -314,7 +486,16 @@ function snapshotBlocks(raw: unknown): AssistantBlock[] | null {
     const kind = String(entry.kind ?? '');
     if (kind === 'tool') {
       const tool = entry.tool as Record<string, unknown> | null | undefined;
-      if (tool) blocks.push({ kind: 'tool', tool: snapshotTool(tool) });
+      if (tool) {
+        // 主动压缩在快照里仍是一张工具卡：换成同位置的分隔条，重连后与实时画面一致
+        const card = snapshotTool(tool);
+        if (card.name === COMPACT_TOOL_NAME) {
+          const state = card.status === 'running' ? 'running' : card.status === 'failed' || card.status === 'cancelled' ? 'failed' : 'done';
+          blocks.push({ kind: 'divider', state, callId: state === 'running' ? card.callId : undefined });
+        } else {
+          blocks.push({ kind: 'tool', tool: card });
+        }
+      }
       continue;
     }
     const text = String(entry.text ?? '');
@@ -361,12 +542,12 @@ function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
     }
 
     if (message.role === 'summary') {
-      // 压缩摘要不入对话正文：只留一个压缩标记，摘要内容本身由服务端喂模型
+      // 压缩摘要不入对话正文：只留一条分隔条，摘要内容本身由服务端喂模型；
+      // 文案按界面语言渲染，不用服务端拼好的中文提示
       return {
-        kind: 'notice',
+        kind: 'divider',
         id: `msg-${message.id}`,
-        text: t('chat.ctxCompactedHistory'),
-        tone: 'info',
+        state: 'done',
       };
     }
 
@@ -418,6 +599,8 @@ export function createChat(sessionId: string) {
   const [queue, setQueue] = createSignal<QueuedMessage[]>([]);
   const [plans, setPlans] = createSignal<PlanEntry[]>([]);
   const [progress, setProgress] = createSignal<string[]>([]);
+  /** TodoWrite 派生的待办清单（最近一次成功调用）；空数组不渲染面板。 */
+  const [todos, setTodos] = createSignal<TodoEntry[]>([]);
 
   let controller: AbortController | null = null;
   /** 队列正在逐条发送：防止 finishStream 与本轮收尾重复起跑。 */
@@ -459,6 +642,14 @@ export function createChat(sessionId: string) {
         return unsent.length > 0 ? [...history, ...unsent] : history;
       });
       setHistoryLoaded(true);
+      // 待办清单随历史还原：取最后一条带 TodoWrite 调用的助手消息（历史段不含工具结果，只能靠参数）
+      let restoredTodos: TodoEntry[] | null = null;
+      for (const item of history) {
+        if (item.kind !== 'assistant') continue;
+        const parsed = todosFromBlocks(item.blocks);
+        if (parsed) restoredTodos = parsed;
+      }
+      if (restoredTodos) setTodos(restoredTodos);
     } catch (error) {
       setHistoryError((error as Error).message);
     } finally {
@@ -489,6 +680,37 @@ export function createChat(sessionId: string) {
           entry.kind === 'tool' && entry.tool.callId === callId,
       );
       if (block) mutate(block.tool);
+    });
+  }
+
+  /** 按调用标识改工具卡片（不关心它在哪个助手气泡里）；找不到时什么也不做。 */
+  function markTool(callId: string, mutate: (tool: ToolCard) => void): void {
+    if (!callId) return;
+    setItems((list) =>
+      list.map((item) => {
+        if (item.kind !== 'assistant') return item;
+        if (!item.blocks.some((block) => block.kind === 'tool' && block.tool.callId === callId)) return item;
+        return {
+          ...item,
+          blocks: item.blocks.map((block) => {
+            if (block.kind !== 'tool' || block.tool.callId !== callId) return block;
+            const tool = { ...block.tool };
+            mutate(tool);
+            return { kind: 'tool' as const, tool };
+          }),
+        };
+      }),
+    );
+  }
+
+  /** 结束等待确认的暂停计时：把本轮暂停时长记入 `pausedMs`。 */
+  function resumeTool(callId: string | null | undefined): void {
+    if (!callId) return;
+    const now = Date.now();
+    markTool(callId, (tool) => {
+      if (tool.pausedAt === undefined) return;
+      tool.pausedMs = (tool.pausedMs ?? 0) + Math.max(0, now - tool.pausedAt);
+      tool.pausedAt = undefined;
     });
   }
 
@@ -556,7 +778,9 @@ export function createChat(sessionId: string) {
         return false;
       }
 
-      case 'tool.started':
+      case 'tool.started': {
+        const argumentsText = pretty(payload.arguments);
+        const name = String(payload.name ?? 'tool');
         updateAssistant(assistantId, (item) => {
           const startAt = frameAt(payload.at);
           closeThinking(item.blocks, startAt);
@@ -564,36 +788,68 @@ export function createChat(sessionId: string) {
           // 同一调用重试：先摘掉旧卡片，保证时间线上只有最新一次
           const index = item.blocks.findIndex((block) => block.kind === 'tool' && block.tool.callId === callId);
           if (index >= 0) item.blocks.splice(index, 1);
+          // 主动压缩不显示工具卡：压缩是对话分界，直接落一条分隔条，完成帧再改成「已压缩」
+          if (name === COMPACT_TOOL_NAME) {
+            item.blocks.push({ kind: 'divider', state: 'running', callId });
+            return;
+          }
           item.blocks.push({
             kind: 'tool',
             tool: {
               callId,
-              name: String(payload.name ?? 'tool'),
-              argumentsText: pretty(payload.arguments),
+              name,
+              argumentsText,
               status: 'running',
               startedAt: startAt,
             },
           });
         });
+        // 待办面板直接从 TodoWrite 的参数派生：不改协议、不改快照结构
+        if (name === TODO_TOOL_NAME) {
+          const next = parseTodos(argumentsText);
+          if (next) setTodos(next);
+        }
         return false;
+      }
 
       case 'tool.completed': {
         const at = frameAt(payload.at);
-        updateTool(assistantId, String(payload.callId ?? ''), (tool) => {
-          tool.status = 'done';
-          tool.resultSummary = String(payload.resultSummary ?? '');
-          if (tool.startedAt) tool.durationMs = Math.max(0, at - tool.startedAt);
+        const callId = String(payload.callId ?? '');
+        let compacted = false;
+        updateAssistant(assistantId, (item) => {
+          compacted = settleCompactionDivider(item.blocks, callId, 'done');
         });
+        if (!compacted) {
+          updateTool(assistantId, callId, (tool) => {
+            tool.status = 'done';
+            tool.stopRequested = false;
+            tool.pausedAt = undefined;
+            tool.resultSummary = String(payload.resultSummary ?? '');
+            if (tool.startedAt) tool.durationMs = Math.max(0, at - tool.startedAt);
+          });
+        }
         return false;
       }
 
       case 'tool.failed': {
         const at = frameAt(payload.at);
-        updateTool(assistantId, String(payload.callId ?? ''), (tool) => {
-          tool.status = 'failed';
-          tool.error = String(payload.error ?? t('chat.toolFailed'));
-          if (tool.startedAt) tool.durationMs = Math.max(0, at - tool.startedAt);
+        // 运行中被用户停止（cancelled）与失败分开显示：回合仍在继续，不是错误
+        const cancelled = payload.cancelled === true;
+        const callId = String(payload.callId ?? '');
+        let compacted = false;
+        updateAssistant(assistantId, (item) => {
+          // 压缩未生效也照实标出来：正文继续，但不能让人以为上下文已经腾出空间
+          compacted = settleCompactionDivider(item.blocks, callId, 'failed');
         });
+        if (!compacted) {
+          updateTool(assistantId, callId, (tool) => {
+            tool.status = cancelled ? 'cancelled' : 'failed';
+            tool.stopRequested = false;
+            tool.pausedAt = undefined;
+            tool.error = String(payload.error ?? (cancelled ? t('chat.toolStopped') : t('chat.toolFailed')));
+            if (tool.startedAt) tool.durationMs = Math.max(0, at - tool.startedAt);
+          });
+        }
         return false;
       }
 
@@ -601,16 +857,26 @@ export function createChat(sessionId: string) {
         pushFrameNotice(t('chat.toolDeniedNotice', { name: String(payload.toolName ?? '') }), 'warn', noticeKey);
         return false;
 
-      case 'tool.confirm':
+      case 'tool.confirm': {
+        const callId = payload.callId === null || payload.callId === undefined ? null : String(payload.callId);
         setConfirmation({
           confirmationId: String(payload.confirmationId ?? ''),
           toolName: String(payload.toolName ?? t('chat.toolCallFallback')),
           arguments: payload.arguments,
           timeoutSeconds: Number(payload.timeoutSeconds ?? 60),
           origin: (payload.origin as ToolConfirmOrigin | null | undefined) ?? null,
+          callId,
         });
+        // 等待人工确认不是执行时间：停表，确认返回成功后再续计
+        if (callId) {
+          const pausedAt = Date.now();
+          markTool(callId, (tool) => {
+            tool.pausedAt = pausedAt;
+          });
+        }
         notify('question');
         return false;
+      }
 
       case 'tool.question': {
         const raw = Array.isArray(payload.questions) ? (payload.questions as Record<string, unknown>[]) : [];
@@ -678,9 +944,12 @@ export function createChat(sessionId: string) {
       }
 
       case 'context.compacted': {
-        // 服务端已给出面向用户的完整文案（压缩中 / 已压缩 + 归档条数与 token 估算）
-        const message = String(payload.message ?? t('chat.ctxCompacted'));
-        pushFrameNotice(message, 'info', noticeKey);
+        // 压缩不落库，也不该走提示条：在对话流里就地插一条分隔条，
+        // 后续正文接在它后面，位置就是压缩发生处
+        const phase = String(payload.phase ?? '');
+        updateAssistant(assistantId, (item) => setCompactionDivider(item.blocks, phase));
+        // 与快照 notices 的序号对齐：重连时按条数跳过已实时渲染的前缀
+        if (noticeKey === undefined) renderedNotices += 1;
         return false;
       }
 
@@ -718,10 +987,19 @@ export function createChat(sessionId: string) {
     const legacyText = String(payload.text ?? '');
     if (legacyText) legacy.push({ kind: 'text', text: legacyText });
 
+    // 快照携带本轮全部提示（服务端按发生顺序累积），文案由同一套 applyFrame 生成；
+    // 按「轮次 + 序号」给稳定 id，同页多次重连不会把同一条提示叠多份。
+    // 同页重连时断线前的提示已实时渲染过，跳过这段前缀只补新增部分；
+    // 页面刷新后计数为 0，全部回放。
+    const notices = (payload.notices as { event?: string; data?: string }[] | undefined) ?? [];
+    // 压缩分隔条不落库：段落重建后按通知帧补回来，否则重连后标记会消失
+    const blocks = snapshotBlocks(payload.segments) ?? legacy;
+    syncCompactionDividers(blocks, notices);
+
     const bubble: ChatItem = {
       kind: 'assistant',
       id: assistantId,
-      blocks: snapshotBlocks(payload.segments) ?? legacy,
+      blocks,
       streaming: true,
       history: false,
       time: String(payload.startedAt ?? new Date().toISOString()),
@@ -748,17 +1026,18 @@ export function createChat(sessionId: string) {
     });
     setPlans(Array.isArray(payload.plans) ? (payload.plans as PlanEntry[]) : []);
     setProgress(Array.isArray(payload.progress) ? (payload.progress as string[]) : []);
+    // 待办同样从工具参数反解：快照带本轮工具事件，页面刷新后无需再请求
+    const snapshotTodos = todosFromBlocks(bubble.blocks);
+    if (snapshotTodos) setTodos(snapshotTodos);
 
-    // 快照携带本轮全部提示（服务端按发生顺序累积），文案由同一套 applyFrame 生成；
-    // 按「轮次 + 序号」给稳定 id，同页多次重连不会把同一条提示叠多份。
-    // 同页重连时断线前的提示已实时渲染过，跳过这段前缀只补新增部分；
-    // 页面刷新后计数为 0，全部回放。
-    const notices = (payload.notices as { event?: string; data?: string }[] | undefined) ?? [];
+    // 同页重连时断线前的提示已实时渲染过，跳过这段前缀只补新增部分
     const alreadyRendered = renderedNotices;
     const noticeKeyPrefix = `${String(payload.runId ?? '')}#`;
     for (const [noticeIndex, notice] of notices.entries()) {
       if (noticeIndex < alreadyRendered) continue;
       if (typeof notice.event !== 'string' || typeof notice.data !== 'string') continue;
+      // 压缩帧已由 syncCompactionDividers 折成分隔条，不再渲染成提示
+      if (notice.event === 'context.compacted') continue;
       try {
         applyFrame(assistantId, notice.event, JSON.parse(notice.data), `${noticeKeyPrefix}${noticeIndex}`);
       } catch {
@@ -780,7 +1059,18 @@ export function createChat(sessionId: string) {
         arguments: pendingConfirm.arguments,
         timeoutSeconds: remaining,
         origin: (pendingConfirm.origin as ToolConfirmOrigin | null | undefined) ?? null,
+        callId:
+          pendingConfirm.callId === null || pendingConfirm.callId === undefined
+            ? null
+            : String(pendingConfirm.callId),
       });
+      // 刷新后仍在等确认：该次调用同样停表（已过去的等待时长无法回溯，只能从此处续算）
+      if (pendingConfirm.callId) {
+        const pausedAt = Date.now();
+        markTool(String(pendingConfirm.callId), (tool) => {
+          tool.pausedAt = pausedAt;
+        });
+      }
     }
 
     const pendingQuestion = payload.pendingQuestion as Record<string, unknown> | null | undefined;
@@ -1192,6 +1482,7 @@ export function createChat(sessionId: string) {
     });
     setPlans([]);
     setProgress([]);
+    setTodos([]);
     setStreaming(true);
     setRunId(null);
     controller = new AbortController();
@@ -1302,10 +1593,42 @@ export function createChat(sessionId: string) {
         confirmationId: request.confirmationId,
         result,
       });
+      // 确认已回到服务端：该工具从「等待」转回执行，计时续上
+      resumeTool(request.callId);
       if (result === 'deny') {
         showToast(t('chat.toolDenied'), 'info');
       }
     } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
+  }
+
+  /**
+   * 停止单个工具调用：工具终止、本轮继续。
+   *
+   * 只发一次请求；按钮随即置灰，结束帧（`tool.failed { cancelled:true }`）到达后卡片转「已停止」。
+   */
+  async function cancelTool(callId: string): Promise<void> {
+    if (!callId) return;
+    markTool(callId, (tool) => {
+      tool.stopRequested = true;
+    });
+    const revert = () =>
+      markTool(callId, (tool) => {
+        tool.stopRequested = false;
+      });
+    try {
+      const result = await post<{ stopped: boolean }>('/agent/stoptool', {
+        sessionId,
+        runId: runId(),
+        callId,
+      });
+      if (!result?.stopped) {
+        revert();
+        showToast(t('chat.toolStopMissed'), 'info');
+      }
+    } catch (error) {
+      revert();
       showToast((error as Error).message, 'error');
     }
   }
@@ -1609,10 +1932,12 @@ export function createChat(sessionId: string) {
     queue,
     plans,
     progress,
+    todos,
     loadHistory,
     resume,
     send,
     stop,
+    cancelTool,
     resolveConfirm,
     confirmTimeout,
     resolveQuestion,

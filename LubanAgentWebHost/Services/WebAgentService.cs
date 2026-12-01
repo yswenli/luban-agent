@@ -550,6 +550,30 @@ public static class WebAgentService
         return WebApi.OkJson(new { cancelled });
     });
 
+    /// <summary>停止本轮中指定的工具调用（回合继续）。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentToolStopRequest"/> JSON。</param>
+    /// <returns>是否确有工具调用被停止。</returns>
+    public static Task<ActionResult> StopToolAsync(string payload) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!WebApi.TryReadPayload<AgentToolStopRequest>(payload, out var input) || input is null
+            || string.IsNullOrWhiteSpace(input.SessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        if (string.IsNullOrWhiteSpace(input.CallId))
+        {
+            return WebApi.FailJson(400, "callId 不能为空");
+        }
+
+        var stopped = WebApi.Runtime.StopTool(
+            WebApi.UserId,
+            input.SessionId.Trim(),
+            input.CallId.Trim(),
+            string.IsNullOrWhiteSpace(input.RunId) ? null : input.RunId.Trim());
+        return WebApi.OkJson(new { stopped });
+    });
+
     /// <summary>丢弃该会话服务端缓存的 Agent（配置变更后按最新配置重建）。</summary>
     /// <param name="payload">包装后的 <see cref="AgentResetRequest"/> JSON；<c>payload</c> 可为空。</param>
     /// <returns>固定成功。</returns>
