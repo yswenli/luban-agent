@@ -411,7 +411,7 @@ public static class WebAuthService
         ensureUser: false);
 
     /// <summary>
-    /// 删除指定用户（仅管理员）：软删除账号并立即失效其登录状态。
+    /// 删除指定用户（仅管理员）：软删除账号并立即失效其登录状态，同时硬删其桌宠档案、释放名字。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="DeleteUserRequest"/> JSON。</param>
     /// <returns>成功壳。</returns>
@@ -441,9 +441,19 @@ public static class WebAuthService
             {
                 await WebApi.Runtime.Auth.DeleteUserAsync(userId).ConfigureAwait(false);
 
-                // 账号真的删掉了才动宠物：软删账号已被排除，但宠物行仍占着 NameKey 唯一索引，
+                // 账号真的删掉了才动宠物：软删账号已从登录/用户列表中消失，但宠物行仍占 NameKey 唯一索引，
                 // 不硬删会让这个名字永久不可用，故连同缓存一起清理。
-                await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
+                try
+                {
+                    await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    // 账号已删除，宠物清理失败不能反过来把成功操作报成失败；只记日志，名字留待人工/后续补偿。
+                    AgentWebRuntime.Log($"删除桌宠档案失败：userId={userId}，{ex}");
+                    Logger.Error("删除桌宠档案失败", ex);
+                }
+
                 PetNameCache.Remove(userId);
 
                 return WebApi.OkJson(new { deleted = true });
@@ -456,7 +466,7 @@ public static class WebAuthService
         ensureUser: false);
 
     /// <summary>
-    /// 注销本人账号：校验当前密码后软删除，并清掉登录 Cookie。
+    /// 注销本人账号：校验当前密码后软删除，并硬删其桌宠档案、释放名字，最后清掉登录 Cookie。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="DeleteAccountRequest"/> JSON。</param>
     /// <returns>成功壳。</returns>
@@ -476,8 +486,17 @@ public static class WebAuthService
                     .DeleteOwnAccountAsync(userId, request!.Password)
                     .ConfigureAwait(false);
 
-                // 与管理员删人一致：认证删除成功后再硬删宠物行并清缓存，释放名字。
-                await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
+                // 与管理员删人一致：认证删除成功后再硬删宠物行（尽力而为，失败不影响账号删除结果）并清缓存，释放名字。
+                try
+                {
+                    await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    AgentWebRuntime.Log($"删除桌宠档案失败：userId={userId}，{ex}");
+                    Logger.Error("删除桌宠档案失败", ex);
+                }
+
                 PetNameCache.Remove(userId);
 
                 WebApi.Response.Headers["Set-Cookie"] = WebHostAccess.BuildClearAuthCookie(IsSecureRequest());
