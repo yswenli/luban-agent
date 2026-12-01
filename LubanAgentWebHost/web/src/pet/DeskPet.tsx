@@ -201,6 +201,13 @@ export function DeskPet(props: DeskPetProps) {
   const [inviting, setInviting] = createSignal<string | null>(null);
   /** 别人发来、待处理的邀请；只展示第一条，处理完自然轮到下一条。 */
   const [invites, setInvites] = createSignal<PetSocialInvite[]>([]);
+  /**
+   * 本端已关闭（不想处理）的邀请发起人。
+   *
+   * 只做本地隐藏：服务端邀请仍可能有效，改 `invites()` 数据会被下一次轮询原样重建。
+   * 邀请真的消失后由 `syncSocial` 顺手清掉，避免同一个人再次邀请时被旧记录挡住。
+   */
+  const [dismissedInviteIds, setDismissedInviteIds] = createSignal<string[]>([]);
   /** 我发出的邀请状态：列表里显示「等待中 / 已被拒绝」。 */
   const [outgoing, setOutgoing] = createSignal<PetSocialOutgoing[]>([]);
   /** 进行中的「一起玩」配对；对方离线时后端不再下发。 */
@@ -734,10 +741,20 @@ export function DeskPet(props: DeskPetProps) {
     return props.settings.species === 'dog' ? 'ball' : 'hunt';
   }
 
-  /** 立即玩一次；退场途中不打断退场动画。 */
-  function playTogether(): void {
-    if (!engine || exitStarted) return;
+  /** 立即玩一次；退场途中不打断退场动画，返回是否真的播了动作。 */
+  function playTogether(): boolean {
+    if (!engine || exitStarted) return false;
     engine.play(playAction());
+    return true;
+  }
+
+  /** 当前要展示的邀请：跳过本端已关闭的那几条，处理完自然轮到下一条。 */
+  const activeInvite = () =>
+    invites().find((invite) => !dismissedInviteIds().includes(invite.fromUserId));
+
+  /** 关闭邀请弹窗：只记下发起人，不改 `invites()`（轮询会重建）。 */
+  function dismissInvite(fromUserId: string): void {
+    setDismissedInviteIds((prev) => (prev.includes(fromUserId) ? prev : [...prev, fromUserId]));
   }
 
   /** 当前要展示的配对：跳过本端已经关闭的那一条。 */
@@ -761,10 +778,15 @@ export function DeskPet(props: DeskPetProps) {
     setInvites(incoming);
     setOutgoing(next.outgoing);
     setPlays(active);
+    // 已关闭的邀请若已从服务端消失，清掉本地记录，避免同一个人再次邀请时被挡住
+    setDismissedInviteIds((prev) => {
+      const kept = prev.filter((id) => incoming.some((invite) => invite.fromUserId === id));
+      return kept.length === prev.length ? prev : kept;
+    });
     const pairId = active[0]?.pairId ?? '';
     if (!pairId || pairId === lastPairId) return;
-    lastPairId = pairId;
-    playTogether();
+    // 只在真的播了动作后才记：退场中被 `playTogether` 拒掉的这一次，下一轮还能补上
+    if (playTogether()) lastPairId = pairId;
   }
 
   /** 拉一次社交状态；离线 / 未登录 / 网络抖动都静默，下一轮再试。 */
@@ -794,17 +816,19 @@ export function DeskPet(props: DeskPetProps) {
     socialTimer = null;
   }
 
-  /** 接受 / 拒绝第一条邀请；邀请已失效（发起人离线、被撤销）时静默，等轮询自然清掉。 */
-  async function respondFirstInvite(accept: boolean): Promise<void> {
-    const invite = invites()[0];
+  /** 接受 / 拒绝当前展示的邀请；邀请已失效（发起人离线、被撤销）时不本地移除，等轮询判定。 */
+  async function respondInviteForCurrent(accept: boolean): Promise<void> {
+    const invite = activeInvite();
     if (!invite || socialBusy()) return;
     setSocialBusy(true);
     try {
       await respondInvite(invite.fromUserId, accept);
       // 按身份移除而不是 slice(1)：等待期间轮询可能插入新邀请重排列表
       setInvites((prev) => prev.filter((item) => item.fromUserId !== invite.fromUserId));
+      // 接受后立即拉一次：配对与「一起玩」条不必等下一轮 2s
+      void pollSocialOnce();
     } catch {
-      /* 409 等失败：留给下一轮轮询刷新 */
+      /* 409 / 网络失败：服务端邀请可能仍有效，不本地丢弃，留给轮询与关闭按钮兜底 */
     } finally {
       setSocialBusy(false);
     }
@@ -1514,39 +1538,51 @@ export function DeskPet(props: DeskPetProps) {
           </Show>
         </div>
       </Show>
-      <Show when={invites().length > 0}>
-        <div
-          class="desk-pet-invite"
-          role="dialog"
-          aria-label={t('settings.deskPet.inviteIncoming', { name: invites()[0].name })}
-          onPointerDown={(event) => event.stopPropagation()}
-          onContextMenu={(event) => {
-            event.preventDefault();
-            event.stopPropagation();
-          }}
-        >
-          <div class="desk-pet-invite-text">
-            {t('settings.deskPet.inviteIncoming', { name: invites()[0].name })}
+      <Show when={activeInvite()}>
+        {(invite) => (
+          <div
+            class="desk-pet-invite"
+            role="dialog"
+            aria-label={t('settings.deskPet.inviteIncoming', { name: invite().name })}
+            onPointerDown={(event) => event.stopPropagation()}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              event.stopPropagation();
+            }}
+          >
+            <div class="desk-pet-invite-head">
+              <div class="desk-pet-invite-text">
+                {t('settings.deskPet.inviteIncoming', { name: invite().name })}
+              </div>
+              {/* 兜底出口：请求失败或挂起时也能把弹窗收起来，不挡住桌面 */}
+              <button
+                type="button"
+                class="desk-pet-social-close"
+                onClick={() => dismissInvite(invite().fromUserId)}
+              >
+                {t('common.close')}
+              </button>
+            </div>
+            <div class="desk-pet-invite-actions">
+              <button
+                type="button"
+                class="desk-pet-social-invite"
+                disabled={socialBusy()}
+                onClick={() => void respondInviteForCurrent(true)}
+              >
+                {t('settings.deskPet.inviteAccept')}
+              </button>
+              <button
+                type="button"
+                class="desk-pet-social-close"
+                disabled={socialBusy()}
+                onClick={() => void respondInviteForCurrent(false)}
+              >
+                {t('settings.deskPet.inviteDecline')}
+              </button>
+            </div>
           </div>
-          <div class="desk-pet-invite-actions">
-            <button
-              type="button"
-              class="desk-pet-social-invite"
-              disabled={socialBusy()}
-              onClick={() => void respondFirstInvite(true)}
-            >
-              {t('settings.deskPet.inviteAccept')}
-            </button>
-            <button
-              type="button"
-              class="desk-pet-social-close"
-              disabled={socialBusy()}
-              onClick={() => void respondFirstInvite(false)}
-            >
-              {t('settings.deskPet.inviteDecline')}
-            </button>
-          </div>
-        </div>
+        )}
       </Show>
       <Show when={activePlay()}>
         {(play) => (

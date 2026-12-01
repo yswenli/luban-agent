@@ -275,7 +275,16 @@
   user-select: none;
 }
 
+/* 标题行：邀请文案 + 关闭按钮（请求失败/挂起时的兜底出口） */
+.desk-pet-invite-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
 .desk-pet-invite-text {
+  flex: 1;
+  min-width: 0;
   font-size: 13px;
   line-height: 1.5;
 }
