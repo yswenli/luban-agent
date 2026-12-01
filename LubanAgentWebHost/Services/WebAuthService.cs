@@ -440,6 +440,12 @@ public static class WebAuthService
             try
             {
                 await WebApi.Runtime.Auth.DeleteUserAsync(userId).ConfigureAwait(false);
+
+                // 账号真的删掉了才动宠物：软删账号已被排除，但宠物行仍占着 NameKey 唯一索引，
+                // 不硬删会让这个名字永久不可用，故连同缓存一起清理。
+                await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
+                PetNameCache.Remove(userId);
+
                 return WebApi.OkJson(new { deleted = true });
             }
             catch (AuthException ex)
@@ -462,11 +468,18 @@ public static class WebAuthService
                 return WebApi.FailJson(400, "请求体不合法");
             }
 
+            var userId = WebApi.UserId;
+
             try
             {
                 await WebApi.Runtime.Auth
-                    .DeleteOwnAccountAsync(WebApi.UserId, request!.Password)
+                    .DeleteOwnAccountAsync(userId, request!.Password)
                     .ConfigureAwait(false);
+
+                // 与管理员删人一致：认证删除成功后再硬删宠物行并清缓存，释放名字。
+                await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
+                PetNameCache.Remove(userId);
+
                 WebApi.Response.Headers["Set-Cookie"] = WebHostAccess.BuildClearAuthCookie(IsSecureRequest());
                 return WebApi.OkJson(new { deleted = true });
             }
