@@ -2472,7 +2472,11 @@ export class KuroCatEngine3D {
   /** Mathematically exact Z depth on the front face of our Lathe/squircle body at headMount-local (x, y). */
   private surfaceZ(x: number, y: number): number {
     const ly = HEAD_CY + y;
-    const R = Math.max(0.05, this.radiusAtY(ly));
+    // 狗头以 HEAD_CY 为轴缩了 DOG_HEAD_SCALE：Lathe 半径随之缩小，但面部贴片的
+    // 局部 x/y 仍是未缩的，且贴片本身也在 headMount 下被缩同样的倍率。
+    // 因此这里必须用「未缩」的半径求局部 z；否则算出的 z 偏小，眼睛/鼻子会陷进头里。
+    let R = Math.max(0.05, this.radiusAtY(ly));
+    if (this.species === 'dog' && ly >= 1.32) R /= DOG_HEAD_SCALE;
     const ux = clamp(x / R, -0.985, 0.985);
     const jawSq = this.currentContour.jawSquareness;
     if (jawSq > 0.02) {
@@ -2545,6 +2549,7 @@ export class KuroCatEngine3D {
       this.headRot.yaw,
       this.headRot.roll,
       this.species === 'cat' ? this.stanceAmt : 0,
+      this.stanceHeadDrop,
     );
   }
 

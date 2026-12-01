@@ -474,6 +474,9 @@ export class FurShaderSystem {
       uHeadRot: { value: new THREE.Vector3(-0.04, 0, 0) }, // (pitch, yaw, roll) Euler YXZ
       // 站姿通道：0 = 坐姿梨形（原样），1 = 下半段收细成藏在四足躯干里的连接支架
       uCatStance: { value: 0 },
+      // 站姿时头部（连同头型）整体下沉的距离，必须与 `headMount` 的下沉量一致，
+      // 否则五官贴在原地、头壳留在高处，头会「裂开」
+      uStanceDrop: { value: 0 },
     };
   }
 
@@ -486,10 +489,12 @@ export class FurShaderSystem {
     yaw: number,
     roll: number,
     stance = 0,
+    stanceDrop = 0,
   ): void {
     (this.uniforms.uBend.value as THREE.Vector4).set(bx, bz, squash, bellySwell);
     (this.uniforms.uHeadRot.value as THREE.Vector3).set(pitch, yaw, roll);
     this.uniforms.uCatStance.value = stance;
+    this.uniforms.uStanceDrop.value = stanceDrop;
   }
 
   public createMaterial(part: FurPart, side = 0): THREE.ShaderMaterial {
@@ -509,6 +514,7 @@ export class FurShaderSystem {
         uniform vec4 uBend;
         uniform vec3 uHeadRot;
         uniform float uCatStance;
+        uniform float uStanceDrop;
       #endif
       varying vec3 vRest;
       varying vec3 vNormal;
@@ -563,6 +569,10 @@ export class FurShaderSystem {
             float stanceR = mix(1.0, stanceK, uCatStance);
             pDef = vec3(pDef.x * stanceR, pDef.y, pDef.z * stanceR);
           }
+          // 站姿时头型随 headMount 一起下沉；权重用与头部旋转相同的 headW，
+          // 头骨区域整体平移（不变形），颈段平滑过渡
+          pDef.y -= uStanceDrop * headW;
+          float headPivotY = HEAD_CY - uStanceDrop;
 
           if (headW > 0.001) {
             float ax = uHeadRot.x * headW;
@@ -577,9 +587,9 @@ export class FurShaderSystem {
               -cy * sz + sy * sx * cz,  cx * cz,    sy * sz + cy * sx * cz,
               sy * cx,                 -sx,         cy * cx
             );
-            vec3 rel = vec3(pDef.x, pDef.y - HEAD_CY, pDef.z);
+            vec3 rel = vec3(pDef.x, pDef.y - headPivotY, pDef.z);
             rel = rot * rel;
-            pDef = vec3(rel.x, rel.y + HEAD_CY, rel.z);
+            pDef = vec3(rel.x, rel.y + headPivotY, rel.z);
             localNrm = rot * localNrm;
           }
 
