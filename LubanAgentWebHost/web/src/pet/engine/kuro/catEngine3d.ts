@@ -55,6 +55,8 @@ const DOG_TAIL_LENGTH = 1.15;
 const DOG_MUZZLE_GLOBAL = 1.1;
 /** 桌宠道具（鱼/碟/罐头/水碗/骨头/老鼠/皮球）统一放大倍率：原尺寸太小看不清。 */
 const PROP_SCALE = 1.8;
+/** 犬坐姿侧坐偏转（弧度）：身体侧过去、头再反向转回面向用户，尾巴露在侧边。 */
+const DOG_SIT_SIDE_YAW = 1.0;
 
 interface PawTrack3D {
   side: -1 | 1;
@@ -6331,7 +6333,8 @@ export class KuroCatEngine3D {
     this.catRoot.rotation.x = dogMode
       ? prone * -0.06
       : prone * -1.42 + catLean + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
-    this.catRoot.rotation.y = (dogMode ? 0 : prone * Math.PI) + gaitYaw + exitYaw;
+    this.catRoot.rotation.y =
+      (dogMode ? 0 : prone * Math.PI) + gaitYaw + exitYaw + (dogMode ? this.dogSitAmt * DOG_SIT_SIDE_YAW : 0);
     if (GAIT_W > 0.001 || prone > 0.001) {
       this.catRoot.rotation.z += Math.sin(gaitPhase) * 0.030 * GAIT_W * (dogMode ? 0.4 : 1);
       if (!dogMode) {
@@ -6556,6 +6559,10 @@ export class KuroCatEngine3D {
     }
     // 犬类动作（叫/嗅/伏卧）对头部俯仰的附加量，放在所有分支之后生效
     if (this.species === 'dog') targetPitch += this.dogHeadPitch;
+    // 犬侧坐：身体已侧转 DOG_SIT_SIDE_YAW，头反向转回、面向用户（转侧身坐但脸朝镜头）
+    if (this.species === 'dog' && this.dogSitAmt > 0.01) {
+      targetYaw -= this.dogSitAmt * DOG_SIT_SIDE_YAW;
+    }
     this.headRot.pitch = this.sPitch.step(targetPitch, dt);
     this.headRot.yaw = this.sYaw.step(targetYaw, dt);
     this.headRot.roll = this.sRoll.step(targetRoll, dt) + wakeShake + this.boopShake + dizzyRecoveryShake;
