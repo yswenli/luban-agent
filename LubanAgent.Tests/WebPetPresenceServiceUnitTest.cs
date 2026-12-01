@@ -13,9 +13,13 @@ using LubanAgentWebHost.Services;
 namespace LubanAgent.Tests;
 
 /// <summary>
-/// 在线注册表是进程级静态状态，测试之间必须互不干扰，因此每个用例使用独立的 userId，
-/// 并在结束时显式 <see cref="WebPetPresenceService.Leave"/> 清理自己写入的条目。
+/// 在线注册表与宠物名缓存都是进程级静态状态，测试之间必须互不干扰，因此每个用例使用独立的 userId，
+/// 并在结束时显式 <see cref="WebPetPresenceService.Leave"/> 下线、<see cref="PetNameCache.Remove"/> 清名字。
 /// </summary>
+/// <remarks>
+/// 未取名的宠物不进好友列表（也无法被邀请），所以凡期望出现在 <c>friends</c> 里的用户，
+/// 必须先 <see cref="PetNameCache.Set"/> 一个名字。
+/// </remarks>
 [TestClass]
 public class WebPetPresenceServiceUnitTest
 {
@@ -30,6 +34,16 @@ public class WebPetPresenceServiceUnitTest
         string action = "sit")
         => new(species, scale, x, y, mood, action);
 
+    /// <summary>下线并清掉名字缓存，避免静态状态跨用例泄漏。</summary>
+    private static void Cleanup(params string[] userIds)
+    {
+        foreach (var id in userIds)
+        {
+            WebPetPresenceService.Leave(id);
+            PetNameCache.Remove(id);
+        }
+    }
+
     [TestMethod]
     public void Report_ThenQuery_ReturnsFriendForOtherUser()
     {
@@ -37,17 +51,20 @@ public class WebPetPresenceServiceUnitTest
         var other = NewUser("other");
         try
         {
-            WebPetPresenceService.Report(other, Report());
+            PetNameCache.Set(other, "咪咪");
+            var reported = WebPetPresenceService.Report(other, Report());
+            Assert.AreEqual("咪咪", reported.Name, "上报结果应带上缓存里的宠物名");
+
             var result = WebPetPresenceService.Query(me);
 
             Assert.IsTrue(result.Friends.Any(f => f.UserId == other), "应能在好友列表里看到另一个用户");
+            Assert.AreEqual("咪咪", result.Friends.Single(f => f.UserId == other).Name, "好友列表应带名字");
             Assert.IsFalse(result.Friends.Any(f => f.UserId == me), "结果不能包含自己");
             Assert.IsTrue(result.OnlineCount >= 1);
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
-            WebPetPresenceService.Leave(other);
+            Cleanup(me, other);
         }
     }
 
@@ -57,6 +74,7 @@ public class WebPetPresenceServiceUnitTest
         var me = NewUser("self");
         try
         {
+            PetNameCache.Set(me, "自己");
             WebPetPresenceService.Report(me, Report());
             var result = WebPetPresenceService.Query(me);
 
@@ -64,7 +82,33 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
+            Cleanup(me);
+        }
+    }
+
+    [TestMethod]
+    public void Query_ExcludesUnnamedPetFromFriends()
+    {
+        var me = NewUser("viewer");
+        var unnamed = NewUser("noname");
+        var named = NewUser("named");
+        try
+        {
+            WebPetPresenceService.Report(unnamed, Report());
+            PetNameCache.Set(named, "汪汪");
+            WebPetPresenceService.Report(named, Report());
+
+            var result = WebPetPresenceService.Query(me);
+
+            Assert.IsFalse(
+                result.Friends.Any(f => f.UserId == unnamed),
+                "未取名的宠物不进好友列表，否则会邀请到没有名字的宠物");
+            Assert.IsTrue(result.Friends.Any(f => f.UserId == named), "已取名的在线宠物应出现在好友列表里");
+            Assert.IsTrue(result.OnlineCount >= 2, "在线总数仍统计未取名的在线宠物");
+        }
+        finally
+        {
+            Cleanup(me, unnamed, named);
         }
     }
 
@@ -82,7 +126,7 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
+            Cleanup(me);
         }
     }
 
@@ -100,7 +144,7 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
+            Cleanup(me);
         }
     }
 
@@ -119,7 +163,7 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
+            Cleanup(me);
         }
     }
 
@@ -137,7 +181,7 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
+            Cleanup(me);
         }
     }
 
@@ -152,7 +196,7 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
+            Cleanup(me);
         }
     }
 
@@ -168,7 +212,7 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
+            Cleanup(me);
         }
     }
 
@@ -179,6 +223,7 @@ public class WebPetPresenceServiceUnitTest
         var other = NewUser("watcher");
         try
         {
+            PetNameCache.Set(me, "小黄");
             WebPetPresenceService.Report(me, Report());
             Assert.IsTrue(WebPetPresenceService.Query(other).Friends.Any(f => f.UserId == me));
 
@@ -189,8 +234,7 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
-            WebPetPresenceService.Leave(me);
-            WebPetPresenceService.Leave(other);
+            Cleanup(me, other);
         }
     }
 
@@ -201,6 +245,7 @@ public class WebPetPresenceServiceUnitTest
         var other = NewUser("watch2");
         try
         {
+            PetNameCache.Set(me, "多多");
             WebPetPresenceService.Report(me, Report(x: 1));
             WebPetPresenceService.Report(me, Report(x: 2));
             WebPetPresenceService.Report(me, Report(x: 3));
@@ -211,8 +256,36 @@ public class WebPetPresenceServiceUnitTest
         }
         finally
         {
+            Cleanup(me, other);
+        }
+    }
+
+    [TestMethod]
+    public void IsOnline_And_GetOnline_FollowReportAndLeave()
+    {
+        var me = NewUser("online");
+        try
+        {
+            Assert.IsFalse(WebPetPresenceService.IsOnline(me), "未上报前应视为离线");
+            Assert.IsNull(WebPetPresenceService.GetOnline(me));
+
+            PetNameCache.Set(me, "泡泡");
+            WebPetPresenceService.Report(me, Report());
+
+            Assert.IsTrue(WebPetPresenceService.IsOnline(me), "上报后应在线");
+            var online = WebPetPresenceService.GetOnline(me);
+            Assert.IsNotNull(online);
+            Assert.AreEqual("泡泡", online!.Name, "邀请流程取对方名字依赖这里");
+            Assert.AreEqual("cat", online.Species);
+
             WebPetPresenceService.Leave(me);
-            WebPetPresenceService.Leave(other);
+
+            Assert.IsFalse(WebPetPresenceService.IsOnline(me), "下线后应视为离线");
+            Assert.IsNull(WebPetPresenceService.GetOnline(me));
+        }
+        finally
+        {
+            Cleanup(me);
         }
     }
 

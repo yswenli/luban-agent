@@ -39,6 +39,7 @@ public static class WebPetPresenceService
     /// </summary>
     /// <remarks>
     /// 前端每 8 秒调一次；页面隐藏时前端会主动停掉轮询，所以 45 秒窗口足够覆盖一次丢包。
+    /// 名字只读 <see cref="PetNameCache"/>，不查库：心跳频率高，且缓存由申请/改名流程回填。
     /// </remarks>
     /// <param name="userId">当前登录身份。</param>
     /// <param name="request">上报内容。</param>
@@ -51,6 +52,7 @@ public static class WebPetPresenceService
         var now = DateTime.UtcNow;
         var current = new PetPresenceDto(
             userId,
+            PetNameCache.Get(userId),
             ReadSpecies(request.Species),
             ClampScale(request.Scale),
             ClampCoordinate(request.X),
@@ -67,6 +69,10 @@ public static class WebPetPresenceService
     /// <summary>
     /// 查询同宿主内的其它在线宠物。
     /// </summary>
+    /// <remarks>
+    /// 只有已取名的宠物会出现在 <paramref name="userId"/> 的 <c>friends</c> 里；
+    /// 未取名的宠物无法被邀请，因此不进列表。在线总数仍统计所有在线条目（含未取名与自己）。
+    /// </remarks>
     /// <param name="userId">当前登录身份；结果里不会包含该身份自己的宠物。</param>
     /// <returns>好友列表与在线总数。</returns>
     public static PetPresenceListDto Query(string userId)
@@ -84,6 +90,11 @@ public static class WebPetPresenceService
             }
 
             onlineCount++;
+            if (string.IsNullOrEmpty(pair.Value.Name))
+            {
+                continue;
+            }
+
             if (!string.Equals(pair.Key, userId, StringComparison.Ordinal))
             {
                 friends.Add(pair.Value);
@@ -93,6 +104,28 @@ public static class WebPetPresenceService
         // 稳定排序，便于前端做增量对比
         friends.Sort(static (a, b) => string.CompareOrdinal(a.UserId, b.UserId));
         return new PetPresenceListDto(friends, onlineCount);
+    }
+
+    /// <summary>
+    /// 判断用户的宠物当前是否在线（45 秒心跳窗口内）。
+    /// </summary>
+    /// <param name="userId">目标用户标识。</param>
+    /// <returns>在线为 <c>true</c>；未上报、已下线或心跳过期均为 <c>false</c>。</returns>
+    public static bool IsOnline(string userId) => GetOnline(userId) is not null;
+
+    /// <summary>
+    /// 取用户当前在线的宠物状态。
+    /// </summary>
+    /// <param name="userId">目标用户标识。</param>
+    /// <returns>45 秒心跳窗口内的宠物状态；未上报、已下线或心跳过期时返回 <c>null</c>。</returns>
+    public static PetPresenceDto? GetOnline(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId) || !Online.TryGetValue(userId, out var current))
+        {
+            return null;
+        }
+
+        return DateTime.UtcNow - current.UpdatedAt <= OnlineWindow ? current : null;
     }
 
     /// <summary>主动下线（页面关闭或关闭桌宠时调用）。</summary>

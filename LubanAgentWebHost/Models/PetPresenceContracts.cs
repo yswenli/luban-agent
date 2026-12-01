@@ -11,6 +11,7 @@ namespace LubanAgentWebHost.Models;
 
 /// <summary>在线宠物状态。</summary>
 /// <param name="UserId">宠物主人身份（宿主登录态）。</param>
+/// <param name="Name">宠物名；空串表示尚未取名（未取名的宠物不进好友列表，也不可被邀请）。</param>
 /// <param name="Species">物种：<c>cat</c> 或 <c>dog</c>。</param>
 /// <param name="Scale">外观缩放，0.1~5。</param>
 /// <param name="X">在主人视口中的水平位置（px）。</param>
@@ -20,6 +21,7 @@ namespace LubanAgentWebHost.Models;
 /// <param name="UpdatedAt">最后心跳时刻（UTC）。</param>
 public sealed record PetPresenceDto(
     string UserId,
+    string Name,
     string Species,
     double Scale,
     double X,
