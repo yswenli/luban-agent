@@ -906,6 +906,10 @@ export function DeskPet(props: DeskPetProps) {
     // 社交状态（收到的邀请 / 我发出的邀请 / 进行中的配对）与访友开关无关，挂载即轮询
     startSocialPolling();
 
+    // 宠物名字由服务端进程内缓存带给在场快照：宿主重启后，没打开过设置页的已取名宠物
+    // 在别人列表里会显示成未取名（不能邀请）。挂载时静默查一次自己的档案把缓存填上。
+    void get<{ name: string } | null>('/Pet/Mine').catch(() => {});
+
     // 首帧后再 start：等布局完成，resize 读到正确容器尺寸
     requestAnimationFrame(() => {
       engine?.start();
