@@ -18,7 +18,7 @@ namespace LubanAgentWebHost.Services;
 /// 让「对方没响应」「页面已关闭」这类没人收场的场景自然过期，不必再发拆除消息。
 ///
 /// 约束：每人同时只允许 1 对配对，发起新邀请会先结束自己进行中的配对；
-/// 目标必须是「在线且已取名」的宠物——名字是邀请提示与好友列表的唯一标识，未取名不可被邀请。
+/// 发起方与目标都必须「在线且已取名」的宠物——名字是邀请提示与好友列表的唯一标识，未取名不可邀请也不可发起。
 /// </remarks>
 public static class WebPetInviteService
 {
@@ -66,7 +66,7 @@ public static class WebPetInviteService
     /// </remarks>
     /// <param name="from">发起人身份。</param>
     /// <param name="to">被邀请人身份。</param>
-    /// <exception cref="ArgumentException">目标为空、是自己、已离线或尚未取名。</exception>
+    /// <exception cref="ArgumentException">发起方离线或未取名、目标为空、是自己、已离线或尚未取名。</exception>
     public static void Invite(string from, string to)
     {
         if (string.IsNullOrWhiteSpace(from))
@@ -77,6 +77,14 @@ public static class WebPetInviteService
         if (string.IsNullOrWhiteSpace(to))
         {
             throw new ArgumentException("请选择要邀请的宠物");
+        }
+
+        // 发起方自己必须在线且已取名：未开启桌宠展示 / 未取名就发不出邀请，
+        // 否则对方会收到一条无法回访、也认不出是谁的邀请
+        var sender = WebPetPresenceService.GetOnline(from);
+        if (sender is null || string.IsNullOrWhiteSpace(sender.Name))
+        {
+            throw new ArgumentException("请先开启桌宠展示并给宠物取名");
         }
 
         if (string.Equals(from, to, StringComparison.Ordinal))
@@ -165,7 +173,8 @@ public static class WebPetInviteService
     /// <remarks>
     /// 顺带清理过期条目，使整套状态不需要独立的后台定时器。
     /// 配对里对方已离线时不再下发（离线即拆对），但条目本身留到 TTL 到期再删，
-    /// 避免双方心跳抖动一下就把配对拆掉。
+    /// 避免双方心跳抖动一下就把配对拆掉；同理，发起方已离线或名字为空的邀请也不再下发
+    /// （对方已不可能接受，留着只会让弹窗卡片挂到 TTL 结束）。
     /// </remarks>
     /// <param name="userId">当前登录身份。</param>
     /// <returns>收到的邀请、我发出的邀请与进行中的配对。</returns>
@@ -193,8 +202,14 @@ public static class WebPetInviteService
             var (from, to) = entry.Key;
             if (string.Equals(to, userId, StringComparison.Ordinal))
             {
+                // 发起方已离线或名字被清空：接受方已不可能接受这条邀请，不必再下发
                 var sender = WebPetPresenceService.GetOnline(from);
-                invites.Add(new InviteDto(from, ReadName(from, sender), sender?.Species ?? "cat"));
+                if (sender is null || string.IsNullOrWhiteSpace(sender.Name))
+                {
+                    continue;
+                }
+
+                invites.Add(new InviteDto(from, sender.Name, sender.Species));
             }
             else if (string.Equals(from, userId, StringComparison.Ordinal))
             {

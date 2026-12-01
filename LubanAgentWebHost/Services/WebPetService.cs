@@ -27,6 +27,9 @@ public static class WebPetService
     /// <summary>档案仓储；测试通过 <see cref="SetRepositoryForTests"/> 换成内存实现。</summary>
     private static IPetRepository? _repo;
 
+    /// <summary>正在回源查名字的用户；同一用户并发只查一次库。</summary>
+    private static readonly ConcurrentDictionary<string, byte> Warming = new(StringComparer.Ordinal);
+
     /// <summary>
     /// 取仓储：延迟到首次使用才构造真实实现。
     /// </summary>
@@ -62,6 +65,50 @@ public static class WebPetService
         // 命中即回填：在线列表靠这份缓存展示名字，避免心跳路径反复查库
         PetNameCache.Set(userId, pet.Name);
         return new PetMineDto(pet.Name);
+    }
+
+    /// <summary>
+    /// 缓存未命中时回源一次，把名字补进 <see cref="PetNameCache"/>。
+    /// </summary>
+    /// <remarks>
+    /// 心跳路径不等待这次查询：缓存里已有名字直接返回，未命中先按未取名上报，
+    /// 查完由下一轮心跳带上（最多晚一个轮询周期）。宿主重启后缓存为空的场景靠它自愈，
+    /// 不必等用户打开设置页。
+    ///
+    /// 查询失败一律吞掉——测试工程没有初始化 ORM，真实仓储构造即抛异常，
+    /// 异常若漏到未观察任务会把宿主带崩；失败时保持未取名，下次心跳再试。
+    /// </remarks>
+    /// <param name="userId">要补名字的用户标识。</param>
+    internal static async Task WarmNameAsync(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId) || !string.IsNullOrEmpty(PetNameCache.Get(userId)))
+        {
+            return;
+        }
+
+        // 同一用户的心跳可能并发进来，只让第一个真正查库
+        if (!Warming.TryAdd(userId, 0))
+        {
+            return;
+        }
+
+        try
+        {
+            // Repo 的惰性构造也在 try 内：没有 ORM 时构造就会抛，必须一并吞掉
+            var pet = await Repo.GetByUserIdAsync(userId).ConfigureAwait(false);
+            if (pet is not null)
+            {
+                PetNameCache.Set(userId, pet.Name);
+            }
+        }
+        catch
+        {
+            /* 查询失败保持未取名，下次心跳再试 */
+        }
+        finally
+        {
+            Warming.TryRemove(userId, out _);
+        }
     }
 
     /// <summary>

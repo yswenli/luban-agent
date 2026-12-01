@@ -39,7 +39,9 @@ public static class WebPetPresenceService
     /// </summary>
     /// <remarks>
     /// 前端每 8 秒调一次；页面隐藏时前端会主动停掉轮询，所以 45 秒窗口足够覆盖一次丢包。
-    /// 名字只读 <see cref="PetNameCache"/>，不查库：心跳频率高，且缓存由申请/改名流程回填。
+    /// 名字只读 <see cref="PetNameCache"/>，不等待查库：心跳频率高，且缓存由申请/改名流程回填。
+    /// 缓存未命中（宿主重启后还没人查过档案）时发起一次回源，本轮先按未取名上报，
+    /// 查完由下一轮心跳带上——未取名会被排除在好友列表外，晚一拍不影响正确性。
     /// </remarks>
     /// <param name="userId">当前登录身份。</param>
     /// <param name="request">上报内容。</param>
@@ -49,10 +51,17 @@ public static class WebPetPresenceService
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         ArgumentNullException.ThrowIfNull(request);
 
+        var name = PetNameCache.Get(userId);
+        if (string.IsNullOrEmpty(name))
+        {
+            // 不 await：心跳路径不查库；回源内部吞掉异常并自行去重
+            _ = WebPetService.WarmNameAsync(userId);
+        }
+
         var now = DateTime.UtcNow;
         var current = new PetPresenceDto(
             userId,
-            PetNameCache.Get(userId),
+            name,
             ReadSpecies(request.Species),
             ClampScale(request.Scale),
             ClampCoordinate(request.X),
