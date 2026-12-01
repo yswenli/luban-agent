@@ -2592,6 +2592,7 @@ export class KuroCatEngine3D {
       this.species === 'cat' ? this.stanceAmt : 0,
       this.stanceHeadDrop,
       this.species === 'cat' ? this.stanceAmt * CAT_HEAD_FWD : 0,
+      this.species === 'cat' ? this.stanceAmt * CAT_HEAD_FWD : DOG_HEAD_FWD,
     );
   }
 

@@ -481,6 +481,9 @@ export class FurShaderSystem {
       uStanceDrop: { value: 0 },
       // 站姿时头部整体前移的距离（猫四足行走把头探到肩前），必须与 `headMount` 前移量一致
       uCatHeadFwd: { value: 0 },
+      // 头旋转枢轴的 z（= 头心前移量）：头壳已前移，必须绕前移后的头心转，
+      // 才能与绕自身原点转的 headMount（五官）贴合；否则转头时脸会裂开。
+      uHeadPivotZ: { value: 0 },
     };
   }
 
@@ -495,12 +498,14 @@ export class FurShaderSystem {
     stance = 0,
     stanceDrop = 0,
     catHeadFwd = 0,
+    headPivotZ = 0,
   ): void {
     (this.uniforms.uBend.value as THREE.Vector4).set(bx, bz, squash, bellySwell);
     (this.uniforms.uHeadRot.value as THREE.Vector3).set(pitch, yaw, roll);
     this.uniforms.uCatStance.value = stance;
     this.uniforms.uStanceDrop.value = stanceDrop;
     this.uniforms.uCatHeadFwd.value = catHeadFwd;
+    this.uniforms.uHeadPivotZ.value = headPivotZ;
   }
 
   public createMaterial(part: FurPart, side = 0): THREE.ShaderMaterial {
@@ -522,6 +527,7 @@ export class FurShaderSystem {
         uniform float uCatStance;
         uniform float uStanceDrop;
         uniform float uCatHeadFwd;
+        uniform float uHeadPivotZ;
       #endif
       varying vec3 vRest;
       varying vec3 vNormal;
@@ -597,9 +603,11 @@ export class FurShaderSystem {
               -cy * sz + sy * sx * cz,  cx * cz,    sy * sz + cy * sx * cz,
               sy * cx,                 -sx,         cy * cx
             );
-            vec3 rel = vec3(pDef.x, pDef.y - headPivotY, pDef.z);
+            // 绕「前移后的头心」旋转：先减去头心 z 前移量，转完再加回，
+            // 与绕自身原点转的 headMount（五官）保持贴合（头壳已前移，绕 z=0 转会裂脸）
+            vec3 rel = vec3(pDef.x, pDef.y - headPivotY, pDef.z - uHeadPivotZ * headW);
             rel = rot * rel;
-            pDef = vec3(rel.x, rel.y + headPivotY, rel.z);
+            pDef = vec3(rel.x, rel.y + headPivotY, rel.z + uHeadPivotZ * headW);
             localNrm = rot * localNrm;
           }
 

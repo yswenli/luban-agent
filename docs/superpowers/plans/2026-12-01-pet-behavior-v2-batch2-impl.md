@@ -184,5 +184,6 @@
 4. **猫躯干拉长拉直**：`buildCatQuadBody` `L` 0.72→0.92、`waist` 0.88→0.95、鼓包系数收小；前腿枢轴 z 0.20→0.18（落在头后肩下）。
 5. **狗尾取景**：相机 `reqHalfW += tailRoom`（`0.34*dogTailLift/1.35`，仅狗），`camKey` 纳入 `tailRoom`，抬尾时平滑拉远容纳整条尾。
 6. **狗尾步态摆**：`applyDogPose` `amp += gait*0.30`、`dogWagPhase += dt*gait*3.0`。
+7. **深度审查修复·头旋转枢轴**：头壳前移后若仍绕 z=0 转、而 `headMount`（五官）绕自身转，转头会裂脸。新增 `uHeadPivotZ`（猫=站姿前移量、狗=`DOG_HEAD_FWD`），着色器旋转 `rel.z` 先减 `uHeadPivotZ*headW`、转完加回，绕前移后的头心转，与 `headMount` 贴合。
 
 验证：`npx tsc --noEmit` exit 0；`npm run build` exit 0；headless Edge + CDP（临时验证台 + 剪影 ASCII，用后已删）：猫/狗走姿头世界坐标移到前腿之前、抬升，颈球收窄；狗尾尖 NDC 由 ≈−1.10（被裁）回到 ≈−0.91（入画），尾摆幅随步态增大；猫躯干拉长、背线平直。坐/卧回归：猫坐姿头居中四足隐藏、狗坐/卧头由颈球接住不架空。**因当前环境无法读图，最终观感以实机验收为准（未运行实机桌面观察）。**
