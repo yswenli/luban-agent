@@ -7331,10 +7331,10 @@ export class KuroCatEngine3D {
     const bodyYaw = chaseSweep + Math.sin(now * 42) * 0.12 * shakeEnv;
     const tumble = clamp(belly + rollEnv, 0, 1);
 
-    // 尾巴：基础慢摆，摇尾/叫/被摸时加快加大；走/跑时随步态摆动（否则抬着僵着不动）
-    this.dogWagPhase += dt * (2.0 + wag * 7.5 + bark * 4.0 + gait * 3.0);
+    // 尾巴：基础慢摆，摇尾/叫/被摸时加快加大；走/跑随步态摆；坐着也摇起来（明显摆幅+更快频率）
+    this.dogWagPhase += dt * (2.0 + wag * 7.5 + bark * 4.0 + gait * 3.0 + sit * 2.5);
     if (this.dogTailPivot) {
-      const amp = 0.16 + wag * 0.55 + bark * 0.30 + gait * 0.30;
+      const amp = 0.16 + wag * 0.55 + bark * 0.30 + gait * 0.30 + sit * 0.35;
       // 坐姿时尾巴沿身侧垂下、盘到前爪旁（参考图：尾贴左侧下行到爪），随 dogSitAmt 平滑混入；
       // 行走/站立 sit→0，恢复原有左右摆。
       const sitCurlYaw = sit * 1.6;
