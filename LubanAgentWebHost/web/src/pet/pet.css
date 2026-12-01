@@ -111,6 +111,129 @@
   background: rgba(255, 255, 255, 0.12);
 }
 
+/* ── 在线宠物浮层 ──────────────────────────────────────────────────────
+ * 层级在右键菜单（46）与设置浮层（100）之上：设置页里的入口打开时
+ * 列表必须盖在设置页上，否则点了看不到。
+ */
+
+/* 遮罩只负责「点外部关闭」，不压暗页面内容 */
+.desk-pet-social-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 118;
+  background: rgba(0, 0, 0, 0.2);
+}
+
+.desk-pet-social {
+  position: fixed;
+  z-index: 119;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  display: flex;
+  flex-direction: column;
+  width: min(320px, calc(100vw - 32px));
+  max-height: min(420px, calc(100vh - 64px));
+  padding: 12px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  border-radius: 12px;
+  background: rgba(28, 30, 36, 0.96);
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  color: rgba(255, 255, 255, 0.9);
+  user-select: none;
+}
+
+.desk-pet-social-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 10px;
+}
+
+.desk-pet-social-title {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.desk-pet-social-close {
+  flex: none;
+  padding: 4px 8px;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: rgba(255, 255, 255, 0.65);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.desk-pet-social-close:hover {
+  background: rgba(255, 255, 255, 0.1);
+  color: rgba(255, 255, 255, 0.9);
+}
+
+.desk-pet-social-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.desk-pet-social-row {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-radius: 8px;
+  background: rgba(255, 255, 255, 0.04);
+  font-size: 13px;
+}
+
+.desk-pet-social-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.desk-pet-social-species {
+  flex: none;
+  font-size: 11px;
+  color: rgba(255, 255, 255, 0.55);
+}
+
+.desk-pet-social-invite {
+  flex: none;
+  padding: 4px 10px;
+  border: 0;
+  border-radius: 6px;
+  background: rgba(120, 170, 255, 0.22);
+  color: #cfe0ff;
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.desk-pet-social-invite:hover:not(:disabled) {
+  background: rgba(120, 170, 255, 0.34);
+}
+
+.desk-pet-social-invite:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.desk-pet-social-empty {
+  padding: 18px 8px;
+  color: rgba(255, 255, 255, 0.5);
+  font-size: 12.5px;
+  text-align: center;
+}
+
 /* 尊重系统「减少动态效果」：只留静态首帧，不做过渡 */
 @media (prefers-reduced-motion: reduce) {
   .desk-pet {

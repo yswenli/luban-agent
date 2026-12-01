@@ -3,6 +3,8 @@ import { get, post } from '../lib/api';
 /** 在线宠物（其它用户）。 */
 export interface PetFriend {
   userId: string;
+  /** 好友昵称；为空表示对方未设置昵称，列表里按空昵称过滤。 */
+  name: string;
   species: string;
   scale: number;
   x: number;

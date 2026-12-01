@@ -381,6 +381,17 @@ export function DeskPetTab() {
           <span>{t('settings.deskPet.showFriends')}</span>
         </label>
 
+        {/* pointerInteract 关闭时右键菜单打不开，只能从这里唤起在线宠物列表 */}
+        <div class="field">
+          <button
+            type="button"
+            class="btn ghost sm"
+            onClick={() => window.dispatchEvent(new Event('deskpet:open-online'))}
+          >
+            {t('settings.deskPet.onlineList')}
+          </button>
+        </div>
+
         <label class="check-row">
           <input
             type="checkbox"

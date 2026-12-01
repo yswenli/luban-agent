@@ -1,11 +1,12 @@
-import { createEffect, createSignal, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
 
 import { t } from '../i18n';
 import { openSettings } from '../lib/router';
 import { PetBehavior } from './behavior';
 import { PetEngine } from './engineAdapter';
 import { subscribeAgent, watchSession, type PetMood } from './agentBridge';
-import { PetFriendship, type PetFriends } from './friendship';
+import { PetFriendship, type PetFriend, type PetFriends } from './friendship';
+import { inviteOnlinePet } from './socialClient';
 import { catAudio } from './engine/kuro/audio';
 import { loadSettings, saveSettings, SCALE_MAX, SCALE_MIN, type DeskPetSettings, type IdleMinutes, type PetEdge } from './storage';
 
@@ -38,9 +39,14 @@ const GLIDE_MS = 260;
 const ENTRANCE_MS = 1600;
 /** 退场：缩远到消失的时长（毫秒）。 */
 const EXIT_MS = 1200;
-/** 右键菜单尺寸（用于视口夹取，与 pet.css 的宽高保持一致）。 */
-const MENU_W = 136;
-const MENU_H = 118;
+/**
+ * 右键菜单尺寸（用于视口夹取，与 pet.css 的排版一致）。
+ *
+ * 高 = 6 项 × (13px × 1.2 + 14px 内边距) + 分隔线 9px + 容器内边距与边框 10px；
+ * 宽 = `.desk-pet-menu` 的 min-width 加上内边距，再给长语种文案留余量。
+ */
+const MENU_W = 168;
+const MENU_H = 200;
 
 /** 系统「减少动态效果」时跳过入退场位移/缩放。 */
 function prefersReducedMotion(): boolean {
@@ -176,6 +182,12 @@ export function DeskPet(props: DeskPetProps) {
   const [exiting, setExiting] = createSignal(false);
   /** 右键菜单的视口坐标；`null` 表示关闭。 */
   const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  /** 「在线宠物」浮层是否打开。 */
+  const [socialOpen, setSocialOpen] = createSignal(false);
+  /** 最近一次访友快照里的好友；只给浮层列表用，同伴渲染仍走 `applyFriends`。 */
+  const [onlineFriends, setOnlineFriends] = createSignal<PetFriend[]>([]);
+  /** 正在发送邀请的好友；非 null 时禁用邀请按钮，避免连点。 */
+  const [inviting, setInviting] = createSignal<string | null>(null);
 
   // 拖拽过程中的临时量
   let dragStartX = 0;
@@ -603,6 +615,7 @@ export function DeskPet(props: DeskPetProps) {
    * 多好友同屏会让浮层过于拥挤，因此不做并发渲染。
    */
   function applyFriends(friends: PetFriends): void {
+    setOnlineFriends(friends.friends);
     if (!engine) return;
     // 贴边躲藏期间不显示同伴：贴边即静默，不让访客在屏幕边缘冒出来
     if (peekEdge !== null) {
@@ -650,7 +663,30 @@ export function DeskPet(props: DeskPetProps) {
     engine?.setFriend(false);
   }
 
+  /** 浮层列表：只展示有昵称的好友（没昵称的条目认不出是谁）。 */
+  function listedFriends(): PetFriend[] {
+    return onlineFriends().filter((friend) => friend.name.trim().length > 0);
+  }
+
+  /** 发出邀请；失败静默（离线/未登录不打断桌宠），发送期间禁用按钮防连点。 */
+  async function inviteFriend(userId: string): Promise<void> {
+    if (inviting() !== null) return;
+    setInviting(userId);
+    try {
+      await inviteOnlinePet(userId);
+    } catch {
+      /* 离线 / 对方已下线：静默跳过 */
+    } finally {
+      setInviting(null);
+    }
+  }
+
   onMount(() => {
+    // 设置页入口：关掉鼠标点击交互后右键菜单打不开，用户只能从这里唤起列表
+    const onOpenOnline = () => setSocialOpen(true);
+    window.addEventListener('deskpet:open-online', onOpenOnline);
+    onCleanup(() => window.removeEventListener('deskpet:open-online', onOpenOnline));
+
     if (!canvasRef) return;
     engine = new PetEngine(canvasRef, props.settings.species);
     behavior = new PetBehavior(
@@ -773,7 +809,9 @@ export function DeskPet(props: DeskPetProps) {
     // 右键菜单：点空白处、按 Esc、窗口失焦都关闭
     const closeMenu = () => setMenu(null);
     const onMenuKey = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setMenu(null);
+      if (event.key !== 'Escape') return;
+      setMenu(null);
+      setSocialOpen(false);
     };
     window.addEventListener('pointerdown', closeMenu);
     window.addEventListener('keydown', onMenuKey);
@@ -1264,6 +1302,17 @@ export function DeskPet(props: DeskPetProps) {
             <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('settings')}>
               {t('settings.deskPet.menu.settings')}
             </button>
+            <button
+              type="button"
+              class="desk-pet-menu-item"
+              role="menuitem"
+              onClick={() => {
+                setMenu(null);
+                setSocialOpen(true);
+              }}
+            >
+              {t('settings.deskPet.onlineList')}
+            </button>
             <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('mute')}>
               {props.settings.sound ? t('settings.deskPet.menu.mute') : t('settings.deskPet.menu.unmute')}
             </button>
@@ -1272,6 +1321,53 @@ export function DeskPet(props: DeskPetProps) {
             </button>
           </div>
         )}
+      </Show>
+      <Show when={socialOpen()}>
+        <div class="desk-pet-social-backdrop" onPointerDown={() => setSocialOpen(false)} />
+        <div
+          class="desk-pet-social"
+          role="dialog"
+          aria-label={t('settings.deskPet.onlineList')}
+          onPointerDown={(event) => event.stopPropagation()}
+          onContextMenu={(event) => {
+            event.preventDefault();
+            event.stopPropagation();
+          }}
+        >
+          <div class="desk-pet-social-head">
+            <span class="desk-pet-social-title">{t('settings.deskPet.onlineList')}</span>
+            <button type="button" class="desk-pet-social-close" onClick={() => setSocialOpen(false)}>
+              {t('common.close')}
+            </button>
+          </div>
+          <Show
+            when={listedFriends().length > 0}
+            fallback={<div class="desk-pet-social-empty">{t('settings.deskPet.onlineEmpty')}</div>}
+          >
+            <div class="desk-pet-social-list">
+              <For each={listedFriends()}>
+                {(friend) => (
+                  <div class="desk-pet-social-row">
+                    <span class="desk-pet-social-name" title={friend.name}>
+                      {friend.name}
+                    </span>
+                    <span class="desk-pet-social-species">
+                      {friend.species === 'dog' ? t('settings.deskPet.dog') : t('settings.deskPet.cat')}
+                    </span>
+                    <button
+                      type="button"
+                      class="desk-pet-social-invite"
+                      disabled={inviting() !== null}
+                      onClick={() => void inviteFriend(friend.userId)}
+                    >
+                      {t('settings.deskPet.invite')}
+                    </button>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        </div>
       </Show>
     </>
   );
