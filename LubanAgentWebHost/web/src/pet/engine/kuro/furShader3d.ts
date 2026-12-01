@@ -479,6 +479,8 @@ export class FurShaderSystem {
       // 站姿时头部（连同头型）整体下沉的距离，必须与 `headMount` 的下沉量一致，
       // 否则五官贴在原地、头壳留在高处，头会「裂开」
       uStanceDrop: { value: 0 },
+      // 站姿时头部整体前移的距离（猫四足行走把头探到肩前），必须与 `headMount` 前移量一致
+      uCatHeadFwd: { value: 0 },
     };
   }
 
@@ -492,11 +494,13 @@ export class FurShaderSystem {
     roll: number,
     stance = 0,
     stanceDrop = 0,
+    catHeadFwd = 0,
   ): void {
     (this.uniforms.uBend.value as THREE.Vector4).set(bx, bz, squash, bellySwell);
     (this.uniforms.uHeadRot.value as THREE.Vector3).set(pitch, yaw, roll);
     this.uniforms.uCatStance.value = stance;
     this.uniforms.uStanceDrop.value = stanceDrop;
+    this.uniforms.uCatHeadFwd.value = catHeadFwd;
   }
 
   public createMaterial(part: FurPart, side = 0): THREE.ShaderMaterial {
@@ -517,6 +521,7 @@ export class FurShaderSystem {
         uniform vec3 uHeadRot;
         uniform float uCatStance;
         uniform float uStanceDrop;
+        uniform float uCatHeadFwd;
       #endif
       varying vec3 vRest;
       varying vec3 vNormal;
@@ -574,6 +579,9 @@ export class FurShaderSystem {
           // 站姿时头型随 headMount 一起下沉；权重用与头部旋转相同的 headW，
           // 头骨区域整体平移（不变形），颈段平滑过渡
           pDef.y -= uStanceDrop * headW;
+          // 站姿时头型随 headMount 一起前移（探到肩前），权重同 headW；与下沉同理，
+          // 头壳与五官必须同量，否则脸会裂开。坐姿 uCatHeadFwd=0，头仍居中。
+          pDef.z += uCatHeadFwd * headW;
           float headPivotY = HEAD_CY - uStanceDrop;
 
           if (headW > 0.001) {

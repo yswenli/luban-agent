@@ -173,3 +173,16 @@
 狗无独立睡眠躯干通道，睡眠走共用 `asleep` 头姿态/闭眼/`sleepRoll`/鼾声分支，故同套生效。
 
 验证：`npx tsc --noEmit` exit 0；`npm run build` exit 0；headless Edge + CDP 复现（临时验证台 `web/__realpet.tsx`，用后已删）：入睡后直接走，猫/狗均由「闭眼耷拉头 + 鼾声」变为**睁眼抬头清醒走姿**，`asleep` 迈步瞬间清零、残留期 `sleepingVoice` 因步态门为 false；正常清醒走姿稳定帧 `headFwd≈bodyFwd`、`sleepAmt=0` 无回归。实机桌面观察 **未运行**，待实机验收。
+
+## 14. 走/跑露颈 + 直身 + 完整摆尾（用户反馈：猫看不到脖子/身不直，狗头装身上/尾被裁且不摆；方案 A）
+
+口径与根因见设计 §3.11。改动集中在 `catEngine3d.ts` + `furShader3d.ts`：
+
+1. **猫头前移 + 抬高**：新增 `CAT_HEAD_FWD=0.40` 与着色器 `uCatHeadFwd`（随 `stanceAmt`，坐姿 0），`setBodyDeform` 增参、`deformCatBody` 传入、`placeHeadAndCollar` 的 `headMount.z`/项圈 z 同量；`stanceHeadDrop` 猫 `stance*-0.13`。头探到前腿之前、抬到背线之上。
+2. **狗头前移 + 抬高**：`DOG_HEAD_FWD` 0.22→0.42；`stanceHeadDrop` 狗常量 `-0.12`。
+3. **颈球收窄前移**：猫 `[0,1.38,0.32]/[0.15,0.24,0.26]`、狗 `[0,1.40,0.36]/[0.16,0.24,0.36]`，形成颈部收窄。
+4. **猫躯干拉长拉直**：`buildCatQuadBody` `L` 0.72→0.92、`waist` 0.88→0.95、鼓包系数收小；前腿枢轴 z 0.20→0.18（落在头后肩下）。
+5. **狗尾取景**：相机 `reqHalfW += tailRoom`（`0.34*dogTailLift/1.35`，仅狗），`camKey` 纳入 `tailRoom`，抬尾时平滑拉远容纳整条尾。
+6. **狗尾步态摆**：`applyDogPose` `amp += gait*0.30`、`dogWagPhase += dt*gait*3.0`。
+
+验证：`npx tsc --noEmit` exit 0；`npm run build` exit 0；headless Edge + CDP（临时验证台 + 剪影 ASCII，用后已删）：猫/狗走姿头世界坐标移到前腿之前、抬升，颈球收窄；狗尾尖 NDC 由 ≈−1.10（被裁）回到 ≈−0.91（入画），尾摆幅随步态增大；猫躯干拉长、背线平直。坐/卧回归：猫坐姿头居中四足隐藏、狗坐/卧头由颈球接住不架空。**因当前环境无法读图，最终观感以实机验收为准（未运行实机桌面观察）。**
