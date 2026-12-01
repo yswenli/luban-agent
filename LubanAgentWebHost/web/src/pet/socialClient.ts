@@ -1,4 +1,4 @@
-import { post } from '../lib/api';
+import { get, post } from '../lib/api';
 
 /**
  * 桌宠社交客户端。
@@ -7,7 +7,52 @@ import { post } from '../lib/api';
  * 邀请失败不在这里弹提示（浮层里的按钮自行吞掉异常）。
  */
 
+/** 别人发给我、等待处理的邀请。 */
+export interface PetSocialInvite {
+  fromUserId: string;
+  name: string;
+  species: string;
+}
+
+/** 我发出的邀请当前状态：等待接受 / 已被拒绝 / 已过期。 */
+export interface PetSocialOutgoing {
+  toUserId: string;
+  state: 'waiting' | 'rejected' | 'expired';
+}
+
+/** 已成对的「一起玩」；对方离线时后端不再下发。 */
+export interface PetSocialPlay {
+  pairId: string;
+  userId: string;
+  name: string;
+  species: string;
+  role: 'inviter' | 'invitee';
+  startedAt: string;
+}
+
+/** 一次社交轮询的结果。 */
+export interface PetSocialPoll {
+  invites: PetSocialInvite[];
+  outgoing: PetSocialOutgoing[];
+  plays: PetSocialPlay[];
+}
+
 /** 邀请一位在线宠物互访。 */
 export async function inviteOnlinePet(toUserId: string): Promise<void> {
   await post<unknown>('/PetSocial/Invite', { toUserId });
+}
+
+/** 接受或拒绝收到的邀请；邀请已失效（发起人离线等）由后端返回 409。 */
+export async function respondInvite(fromUserId: string, accept: boolean): Promise<void> {
+  await post('/PetSocial/Respond', { fromUserId, accept });
+}
+
+/**
+ * 拉一次社交状态。
+ *
+ * 关掉 401 的整页遮挡：桌宠常驻在任意页面，会话失效时不该弹「令牌已过期」，
+ * 静默失败由调用方吞掉即可。
+ */
+export async function pollSocial(): Promise<PetSocialPoll> {
+  return get<PetSocialPoll>('/PetSocial/Poll', undefined, { blockOnAuth: false });
 }
