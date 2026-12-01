@@ -40,6 +40,16 @@ public static class WebPetInviteService
     /// <summary>拒绝回执：(发起人, 被邀请人) → 过期时刻。</summary>
     private static readonly ConcurrentDictionary<(string From, string To), DateTime> Rejected = new();
 
+    /// <summary>
+    /// 配对写入的互斥锁：保证「结束旧配对 + 写新配对」是一个整体。
+    /// </summary>
+    /// <remarks>
+    /// 只在算配对的地方加锁，读路径（<see cref="Poll"/> / <see cref="SweepExpired"/>）不加：
+    /// <see cref="ConcurrentDictionary{TKey,TValue}"/> 的枚举本身安全。
+    /// 锁内不做 I/O、不调可能抛异常的校验——校验全部前置，锁内只剩字典操作。
+    /// </remarks>
+    private static readonly object PairGate = new();
+
     /// <summary>一对「一起玩」的参与者。</summary>
     /// <param name="A">发起邀请的一方。</param>
     /// <param name="B">接受邀请的一方。</param>
@@ -59,35 +69,42 @@ public static class WebPetInviteService
     /// <exception cref="ArgumentException">目标为空、是自己、已离线或尚未取名。</exception>
     public static void Invite(string from, string to)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(from);
+        if (string.IsNullOrWhiteSpace(from))
+        {
+            throw new ArgumentException("登录身份已失效，请重新登录");
+        }
 
         if (string.IsNullOrWhiteSpace(to))
         {
-            throw new ArgumentException("请选择要邀请的宠物", nameof(to));
+            throw new ArgumentException("请选择要邀请的宠物");
         }
 
         if (string.Equals(from, to, StringComparison.Ordinal))
         {
-            throw new ArgumentException("不能邀请自己", nameof(to));
+            throw new ArgumentException("不能邀请自己");
         }
 
         var target = WebPetPresenceService.GetOnline(to);
         if (target is null)
         {
-            throw new ArgumentException("对方已离线", nameof(to));
+            throw new ArgumentException("对方已离线");
         }
 
         // 未取名的在线宠物同样不可邀请：邀请提示里没有名字，对方也无从判断是谁
         if (string.IsNullOrWhiteSpace(target.Name))
         {
-            throw new ArgumentException("对方还没有给宠物取名", nameof(to));
+            throw new ArgumentException("对方还没有给宠物取名");
         }
 
         var now = DateTime.UtcNow;
         SweepExpired(now);
 
         // 每人同时仅 1 对：再次发起邀请即结束自己进行中的配对
-        EndPairsOf(from);
+        lock (PairGate)
+        {
+            EndPairsOf(from);
+        }
+
         Rejected.TryRemove((from, to), out _);
         Invites[(from, to)] = now + InviteTtl;
     }
@@ -97,6 +114,7 @@ public static class WebPetInviteService
     /// </summary>
     /// <remarks>
     /// 接受时建立配对并结束双方原有的其它配对；拒绝只留一条短 TTL 的回执给发起方看。
+    /// 发起人已离线时按「邀请已失效」处理，不建立配对——否则接受方会拿到一条对方根本不在场的单边配对。
     /// 配对建立后顺带清掉双方之间残留的反向邀请，避免双方各自再接受一次、同一个玩闹动作触发两遍。
     /// </remarks>
     /// <param name="userId">被邀请人（当前登录身份）。</param>
@@ -105,7 +123,10 @@ public static class WebPetInviteService
     /// <exception cref="InvalidOperationException">邀请不存在或已过期。</exception>
     public static void Respond(string userId, string from, bool accept)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            throw new ArgumentException("登录身份已失效，请重新登录");
+        }
 
         var now = DateTime.UtcNow;
         if (string.IsNullOrWhiteSpace(from)
@@ -121,11 +142,21 @@ public static class WebPetInviteService
             return;
         }
 
-        EndPairsOf(from);
-        EndPairsOf(userId);
-        Invites.TryRemove((userId, from), out _);
+        // 发起人已离线：不接受，避免生下一条只有接受方存在的单边配对
+        if (WebPetPresenceService.GetOnline(from) is null)
+        {
+            throw new InvalidOperationException("邀请已失效");
+        }
 
-        Pairs[Guid.NewGuid().ToString("N")] = new PlayPair(from, userId, now + PairTtl, now);
+        lock (PairGate)
+        {
+            EndPairsOf(from);
+            EndPairsOf(userId);
+            Pairs[Guid.NewGuid().ToString("N")] = new PlayPair(from, userId, now + PairTtl, now);
+        }
+
+        // 配对建立后清掉双方残留的反向邀请，避免同一段关系被接受两次、玩闹动作触发两遍
+        Invites.TryRemove((userId, from), out _);
     }
 
     /// <summary>
@@ -140,7 +171,10 @@ public static class WebPetInviteService
     /// <returns>收到的邀请、我发出的邀请与进行中的配对。</returns>
     public static PollDto Poll(string userId)
     {
-        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            throw new ArgumentException("登录身份已失效，请重新登录");
+        }
 
         var now = DateTime.UtcNow;
         SweepExpired(now);

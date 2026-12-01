@@ -146,6 +146,30 @@ public class WebPetInviteServiceUnitTest
     }
 
     [TestMethod]
+    public void Accept_ThrowsWhenSenderWentOffline()
+    {
+        var sender = NewUser("sender");
+        var target = NewUser("target");
+        try
+        {
+            Online(sender, "阿黄");
+            Online(target, "小白");
+            WebPetInviteService.Invite(sender, target);
+
+            WebPetPresenceService.Leave(sender);
+
+            // 发起人已离线：不能建立只有接受方存在的单边配对
+            Assert.ThrowsExactly<InvalidOperationException>(
+                () => WebPetInviteService.Respond(target, sender, true));
+            Assert.IsEmpty(WebPetInviteService.Poll(target).Plays, "发起人离线时不应产生配对");
+        }
+        finally
+        {
+            Cleanup(sender, target);
+        }
+    }
+
+    [TestMethod]
     public void Plays_DropWhenPartnerGoesOffline()
     {
         var sender = NewUser("sender");
