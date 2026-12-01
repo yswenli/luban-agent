@@ -386,6 +386,7 @@ export function DeskPetTab() {
           <button
             type="button"
             class="btn ghost sm"
+            disabled={!settings().visible}
             onClick={() => window.dispatchEvent(new Event('deskpet:open-online'))}
           >
             {t('settings.deskPet.onlineList')}

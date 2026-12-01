@@ -1,6 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
 
 import { t } from '../i18n';
+import { get } from '../lib/api';
 import { openSettings } from '../lib/router';
 import { PetBehavior } from './behavior';
 import { PetEngine } from './engineAdapter';
@@ -661,6 +662,8 @@ export function DeskPet(props: DeskPetProps) {
     friendship?.stop();
     friendship = null;
     engine?.setFriend(false);
+    // 停止轮询后快照不再更新：留着会冻结在旧名字上，邀请只会打到早已离线的用户
+    setOnlineFriends([]);
   }
 
   /** 浮层列表：只展示有昵称的好友（没昵称的条目认不出是谁）。 */
@@ -681,9 +684,25 @@ export function DeskPet(props: DeskPetProps) {
     }
   }
 
+  /** 按需拉一次在线好友快照：关掉「显示好友」后没有轮询，打开浮层前补这一次。 */
+  async function refreshOnlineFriends(): Promise<void> {
+    try {
+      const next = await get<PetFriends>('/PetPresence/Friends');
+      setOnlineFriends(next.friends);
+    } catch {
+      /* 离线 / 未登录：保持当前列表 */
+    }
+  }
+
+  /** 打开在线宠物列表；轮询在跑时直接用最新快照，否则先拉一次。 */
+  function openOnlineList(): void {
+    if (!props.settings.showFriends) void refreshOnlineFriends();
+    setSocialOpen(true);
+  }
+
   onMount(() => {
     // 设置页入口：关掉鼠标点击交互后右键菜单打不开，用户只能从这里唤起列表
-    const onOpenOnline = () => setSocialOpen(true);
+    const onOpenOnline = () => openOnlineList();
     window.addEventListener('deskpet:open-online', onOpenOnline);
     onCleanup(() => window.removeEventListener('deskpet:open-online', onOpenOnline));
 
@@ -1308,7 +1327,7 @@ export function DeskPet(props: DeskPetProps) {
               role="menuitem"
               onClick={() => {
                 setMenu(null);
-                setSocialOpen(true);
+                openOnlineList();
               }}
             >
               {t('settings.deskPet.onlineList')}
