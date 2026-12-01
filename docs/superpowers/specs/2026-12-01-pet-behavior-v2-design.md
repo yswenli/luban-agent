@@ -1,6 +1,7 @@
 # 设计 · 桌宠体验二次重设计（入场 / 右键 / 后台 / 时间轴 / 音效 / 头尾 / 品种）
 
 > 状态：已裁决（用户 2026-12-01 选定**方案 B 分两次交付**）。第一批 = 第 1/2/3/5/6 项；第二批 = 第 4 项的抓球/啃骨头/睡姿 + 第 7 项品种几何参数。
+> 追加（**已获用户裁决 3 项，其余待定**）：§3.8.1「贴边态瞳孔跟随 + 偶发耳抖 + 省电档贴边全静止」已落文档，**尚未实现**。已裁决：① 省电档贴边仅在「省电档 + 窗口聚焦 + 贴边」时全静止；② 耳抖间隔跟随设置里的「反应强度」`temperament`（非「轮播频率」`behaviorRate`）；③ 瞳孔不主动回正。
 > 范围：`luban-agent/LubanAgentWebHost/web`（Web 端桌宠）。不动桌面插件、不升包版本、不发包、不 push。
 > 依据：用户本轮 7 项口头要求；**无 PRD 等上游设计依据**。沿用上一轮已确认口径：睡觉是终态（睡到用户交互）、走/跑必须侧身、不许瞬移。
 
@@ -154,53 +155,62 @@
 
 | 待确认项 | 结论 | 依据 |
 |---|---|---|
-| 引擎自带 idle 轮播（tilt/ear/look/groom/stretch/knead/yawn/doze）贴边时是否仍在跑 | **不跑，且全局从未开启**：适配层构造时即 `setIdlePacingEnabled(false)`，桌宠只有行为层一套作息 | `engineAdapter.ts:48`；`catEngine3d.ts:5296`（`idlePacingEnabled` 门）、`3761`（setter） |
-| 贴边期间是否可能新建 `idleAct` | **不可能**：轮播块的条件含 `!peekWanted`，贴边时 `peekWanted` 恒为真；且 `setPeekEdge()` 进入时主动清 `idleAct` | `catEngine3d.ts:5372-5382`、`5193`（`peekWanted`）、`4289` |
-| 眨眼贴边时是否还在跑 | **在跑**：`nextBlink` 按 2.8~3.8s 随机，条件里没有贴边门 | `catEngine3d.ts:6085-6089` |
-| 呼吸 | 在跑（`bend.squash` 通道无贴边门） | `catEngine3d.ts:5693` |
-| 瞳孔偏移的写入点 | `uPupilCenter` 每帧按 `px/irisRx`、`py/irisRy` 写入，`px/py` 由 `gazeX/gazeY` × `maxTx/maxTy` 夹取 | `catEngine3d.ts:6252`、`6240-6246` |
-| 桌宠走哪条视线来源 | **`cursorNdc` 局部路径**：`eyeGazeMode('screen')` 只在 `hasGlobalScreenCursor && !embedded` 时生效，而桌宠是 `{ embedded: true }`，故 `gx = tanh(cursorNdc.x * 1.45)` | `engineAdapter.ts:41,49`；`catEngine3d.ts:5811-5825` |
-| 贴边时 `cursorNdc` 是否更新 | **不更新**：早退块只回写 `lastCursorRelX/Y`，`cursorNdc` 与 `cursorActiveAt` 都停在贴边瞬间 | `catEngine3d.ts:4854-4860` vs `4871-4872` |
-| 贴边的头部朝向 | 整个 `catRoot` 绕 Z 转 `peekEdgeSign * 1.28`（≈73°），眼睛贴片随之旋转 | `catEngine3d.ts:5734,5746` |
-| 省电档实际做了什么 | `setRenderScale(0.75)` + `setDprCap(1)`；帧率封顶恒为 30（`setFpsCap(30)`），**没有限帧到 5fps 这回事**；另在省电档下页面隐藏或窗口失焦直接 `engine.stop()` | `engineAdapter.ts:101-103`、`48`；`DeskPet.tsx:716,729` |
+| 引擎自带 idle 轮播（tilt/ear/look/groom/stretch/knead/yawn/doze）贴边时是否仍在跑 | **不跑，且全局从未开启**：适配层构造时即 `setIdlePacingEnabled(false)`，桌宠只有行为层一套作息 | `engineAdapter.ts:48`；`catEngine3d.ts:5765`（`idlePacingEnabled` 门）、`4208`（setter） |
+| 贴边期间是否可能新建 `idleAct` | **不会**（本方案落地前）：轮播块的条件含 `!peekWanted`，贴边时 `peekWanted` 恒为真；且 `setPeekEdge()` 进入时主动清 `idleAct`。落地后唯一例外是 §新增的贴边耳抖注入 | `catEngine3d.ts:5865-5902`、`5675`（`peekWanted`）、`4742`（`setPeekEdge`） |
+| 眨眼贴边时是否还在跑 | **在跑**：`nextBlink` 按 2.8~3.8s 随机，条件里没有贴边门（仅省电档贴边时被压掉） | `catEngine3d.ts:6647-6652` |
+| 呼吸 | 在跑（`bend.squash` 通道无贴边门；仅省电档贴边时被压掉） | `catEngine3d.ts:6215` |
+| 瞳孔偏移的写入点 | `uPupilCenter` 每帧按 `px/irisRx`、`py/irisRy` 写入，`px/py` 由 `gazeX/gazeY` × `maxTx/maxTy` 夹取 | `catEngine3d.ts:6818`、`6806-6811` |
+| 桌宠走哪条视线来源 | **`cursorNdc` 局部路径**：`eyeGazeMode('screen')` 只在 `hasGlobalScreenCursor && !embedded` 时生效，而桌宠是 `{ embedded: true }`，故 `gx = tanh(cursorNdc.x * 1.45)` | `engineAdapter.ts:45-46`；`catEngine3d.ts:6339-6340` |
+| 贴边时 `cursorNdc` 是否更新 | **落地前不更新**：早退块只回写 `lastCursorRelX/Y`，`cursorNdc` 与 `cursorActiveAt` 都停在贴边瞬间。已按本方案放行（省电档除外） | `catEngine3d.ts:5319`（方法体）、`5322-5334`（放行块） |
+| 贴边的头部朝向 | 整个 `catRoot` 绕 Z 转 `peekEdgeSign * 1.28`（≈73°），眼睛贴片随之旋转 | `catEngine3d.ts:6226`（`peekEdgeSign`）、`6262`（`goalRotZ`） |
+| 省电档实际做了什么 | **三件事**：`setRenderScale(on?0.75:1)` + `setDprCap(on?1:1.5)` + `setLowFx(on)`（关闭时 DPR 上限是 1.5，不是 1）；帧率封顶恒为 30（`setFpsCap(30)`），**没有限帧到 5fps 这回事**；另在省电档下页面隐藏或窗口失焦直接 `engine.stop()` | `engineAdapter.ts:101-105`、`48`；`DeskPet.tsx:713,721,848` |
 
 **由此推翻上一轮两处错误判断**：①「idle 轮播可能与贴边静默冲突」——不成立，轮播早已关闭；②「省电档限帧到 5fps 会让瞳孔跟随发顿」——不成立，省电档只降分辨率与像素比，且失焦时整体停渲染。
 
 #### 设计
 
 1. **瞳孔跟随光标**
-   - 入口：`onWindowCursor()` 的贴边早退块改为「仍更新 `cursorNdc` 与 `cursorActiveAt`，但不设 `peekHoveredNow`、不触发悬停/抚摸判定」，即把 `4871` 那段坐标回写提到早退之前复用（`catEngine3d.ts:4854`）。
-   - 取值：`targetGazeX/Y` 当前只在 `eyesFollowCursor && lookCursor && curiousNow` 分支里赋值（`5866-5872`），该分支同时写头部 `yaw/pitch/roll`。贴边需要**单开一条只写 `targetGazeX/Y` 的分支**，放在头部姿态链之后、`sGazeX.step()`（`6038`）之前，避免带动头部转动。
-   - 方向加权（关键，此前未考虑）：眼睛贴片已被 `catRoot.rotation.z = peekEdgeSign * 1.28`（`5734`）旋转约 73°，故不能直接拿屏幕坐标系当眼睛局部坐标系。需按 `peekVisualEdge` 先把视线向量旋回头部局部再夹取：**平行于屏幕边缘的那一维取满幅，垂直于边缘（朝屏幕外）的那一维压到 0.3 并偏回屏内**——贴边时它只能往屏幕里看。
-   - 幅度与手感：沿用现成 `maxTx/maxTy` 夹取（`6240-6241`）即天然不穿模，无需另设半径；平滑沿用 `sGazeX/sGazeY` 弹簧（`852-853`，刚度 9.2）；鼠标静止 3s 后约 1.2s 缓慢回正，避免长时间「瞪视」。
-   - 无障碍：`prefers-reduced-motion: reduce` 时保留跟随（属功能反馈），去掉回正缓动。
+   - 入口：`onWindowCursor()` 的贴边早退块改为「仍更新 `cursorNdc` 与 `cursorActiveAt`，但不设 `peekHoveredNow`、不触发悬停/抚摸判定」，即把正常分支的坐标回写挪进早退块复用（`catEngine3d.ts:5319` 方法体，放行块 `5322-5334`）。
+   - 取值：`targetGazeX/Y` 原先只在 `eyesFollowCursor && lookCursor && curiousNow` 分支里赋值（`6413-6418`），该分支同时写头部 `yaw/pitch/roll`。贴边单开一条只写 `targetGazeX/Y` 的分支（`6394`），置于头部姿态链内、`sGazeX.step()`（`6601`）之前，不带动头部转动。
+   - 方向加权（关键，此前未考虑）：眼睛贴片已被 `catRoot.rotation.z = peekEdgeSign * 1.28`（`6262`）旋转约 73°，故不能直接拿屏幕坐标系当眼睛局部坐标系。按 `peekVisualEdge` 先把视线向量反旋回头部局部（`peekTheta = ±1.28`）再夹取：**平行于屏幕边缘的那一维取满幅，垂直于边缘（朝屏幕外）的那一维压到 0.3 并偏回屏内**——贴边时它只能往屏幕里看。夹取半径取 0.5（局部单位），对应 `maxTx` 内的安全范围，不会顶穿眼眶。
+   - 幅度与手感：局部夹取后再由现成 `maxTx/maxTy`（`6806-6811`）做最终像素级夹取，双重保证不穿模；平滑沿用 `sGazeX/sGazeY` 弹簧（`866`，刚度 9.2，约 130ms 到位）。
+   - **不主动回正**：贴边期间瞳孔一直停在最后被指到的方向，不做「静止若干秒后归位」。因此贴边视线分支**不能复用** `lookCursor = t - cursorActiveAt < 2.5` 这个过期判据（`6355`）——光标停住 2.5s 后 `lookCursor` 会变 false，若沿用它眼睛会自己弹回正中，与「不主动回正」矛盾。贴边分支直接取 `cursorNdc` 当前值计算，与 `cursorActiveAt` 无关。
+   - 无障碍：`prefers-reduced-motion: reduce` 时保留跟随（属功能反馈）；本方案已无回正缓动，无需额外降级分支。
 
 2. **偶发耳抖（唯一新增微动作）**
-   - 复用现成 flick 通道：`earFlick = sin(actU * π * 2) * 0.22`，单耳由 `act.side === e.s` 判定（`6054`, `6057`）。
-   - 因贴边态 `idleAct` 恒为 `null`，需新增一个贴边专用计时器（记 `edgeFlickAt`），到点时临时注入 `{ kind: 'ear', side }`。安全性已核：`ear` 不在头部姿态链的 kind 分支里（`5773-5810`），只影响 `earFlick`；发声通道在贴边时已被整体清零（`6145`），不受 `restVoice` 判据变化影响。
-   - 只抖靠外侧那只耳；单次 ≤0.46s；间隔 40~90s 随机。贴边 10 分钟约 8 次——密度低到用户基本察觉不到它「在动」，但偶尔一眼能看出它还在。
-   - 刚贴边的第一次延后到 1.5× 最小间隔，避免一躲进去就抖。
+   - 复用现成 flick 通道：`earFlick = sin(actU * π * 2) * 0.22`，单耳由 `act.side === e.s` 判定（`6617`, `6620`）。
+   - 因贴边态 `idleAct` 恒为 `null`，新增贴边专用计时器 `edgeFlickAt`（字段 `1086`），到点时临时注入 `{ kind: 'ear', side }`（注入点 `5855-5864`）。安全性已核：`act.kind` 的头部姿态链（`6422` 起）里没有 `ear`，注入后只影响 `earFlick`（`6617`）；贴边期间大动作仍被 `!peekWanted` 挡住，注入不打开其它动作。
+   - 只抖靠屏幕外那只耳；单次 0.46s。贴左边时局部 `+x` 经 `-1.28rad` 反旋后指向屏幕右下，故外侧耳取 `side=-1`；贴右边取 `side=+1`。
+   - **间隔跟随设置里的「反应强度」`temperament`**（`storage.ts:16`，界面文案 `settings.deskPet.temperament`，`zh-CN.ts:102`；选项 `gentle`=温和 / `normal`=标准 / `lively`=活泼）。注意**不是**「轮播频率」`behaviorRate`（`zh-CN.ts:82`），后者管的是待机动作轮播，与贴边无关。
+
+     | `temperament` | 耳抖间隔 | 贴边 10 分钟约 |
+     |---|---|---|
+     | `gentle`（温和） | 60~120s 随机 | 6~10 次 |
+     | `normal`（标准，默认） | 40~90s 随机 | 7~13 次 |
+     | `lively`（活泼） | 20~50s 随机 | 14~26 次 |
+
+   - 刚贴边时把 `edgeFlickAt` 重置为一整段间隔之后（`4755`），避免一躲进去就抖。
    - `document.hidden` 期间不计时。
 
 3. **省电档：贴边完全静止**
-   - 判定来源 `settings.powerSave`（`storage.ts:57`），由外壳透传给引擎。
-   - 省电档 + 贴边时**不派发瞳孔跟随、不注入耳抖**，瞳孔回正并停住；呼吸与眨眼这两个已有通道也一并压掉，贴边图完全静止。
-   - 补充说明：省电档失焦时 `engine.stop()` 已经让画面停住（`DeskPet.tsx:729`），本条的增量只对「省电档 + 窗口聚焦 + 贴边」这一组合生效。
+   - 判定来源 `settings.powerSave`（`storage.ts:57`），经 `engineAdapter.setPowerSave`（`engineAdapter.ts:101`）透传给引擎 `setPowerSave`（`catEngine3d.ts:4339`）。
+   - 生效范围**仅「省电档 + 窗口聚焦 + 贴边」这一组合**（用户已裁决）：此时 `cursorNdc` 不再更新（`5328`）、不注入耳抖（`5855`）、瞳孔弹簧冻结在当前位置不回正（`6601` 前 `gazeFrozen`）、呼吸幅度归零（`6215`）、眨眼计时器停摆（`6647`），贴边图完全静止。
+   - 其余组合行为不变：省电档失焦时 `engine.stop()` 本就让画面停住（`DeskPet.tsx:721,848`）；非省电档贴边仍保留瞳孔跟随与耳抖；省电档不贴边时照旧是 `setRenderScale(0.75)` + `setDprCap(1)` + `setLowFx(true)` 的降级（`engineAdapter.ts:101-105`）。
 
 #### 不做
 
 头部转向 / 追视 / 探头追近 / 惊觉反应 / 扒边换爪 / 缩回再探出 / 边缘打盹 / 猫尾巴摆动 / 任何新增设置项 / 任何音频。
 
-猫尾巴不做的原因：`showTail = peek < 0.50 && species === 'cat' && stanceAmt < 0.35`（`catEngine3d.ts:6330`），贴边时 `peek ≈ 1`，猫尾本就不可见；狗尾走独立的 `dogTailPivot`（`6338`, `6738-6746`）可见，但单为狗加一条时序会与耳抖争抢节奏槽，故一并舍弃。
+猫尾巴不做的原因：`showTail` 要求 `peek < 0.50 && species === 'cat' && stanceAmt < 0.35`（`catEngine3d.ts:6896`），贴边时 `peek ≈ 1`，猫尾本就不可见；狗尾走独立的 `dogTailPivot` 仍可见，但单为狗加一条时序会与耳抖争抢节奏槽，故一并舍弃。
 
 #### 改动面
 
 | 文件 | 改动 |
 |---|---|
-| `catEngine3d.ts` | ① `4854` 早退块放行 `cursorNdc`/`cursorActiveAt`；② 新增贴边视线分支（只写 `targetGazeX/Y`）+ 按 `peekVisualEdge` 换算方向权重；③ 新增 `edgeFlickAt` 计时器与 `idleAct` 注入；④ 省电档开关用于静默上述两者 |
-| `engineAdapter.ts` | 新增省电档透传入口（`setPowerSave` 已存在，`101`），不新增光标通路（`onWindowCursor` 现成，`490`） |
+| `catEngine3d.ts` | ① `5319` 早退块放行 `cursorNdc`（`5322-5334`，仍不设 `peekHoveredNow`、不触发抚摸）；② 新增贴边视线分支（`6394`，只写 `targetGazeX/Y`，不经 `lookCursor`）+ 按 `peekVisualEdge` 反旋并夹取；③ 新增 `edgeFlickAt` 计时器（`1086`）与 `idleAct` 注入（`5855-5864`），间隔按 `temperament` 取档（`4345`）；④ `powerSave` 开关（`4339`）用于静默上述两者，并冻结瞳孔（`6601`）、压掉呼吸（`6215`）与眨眼（`6647`） |
+| `engineAdapter.ts` | 新增 `setTemperament(temperament)` 透传（`188`，参照 `setEyeTrack` `183`），按三档下发 `setEdgeFlickGap`；`setPowerSave`（`101`）补一行 `engine.setPowerSave(on)` 透传；光标通路 `onWindowCursor` 现成（`500`），不新增 |
 | `behavior.ts` | **不改**，`setSuspended()` 语义不动（`188`） |
-| `DeskPet.tsx` | 无需新增监听：`pointermove` → `onWindowCursor` 已在贴边时照常调用（`784`），省电档值已有透传点（`851`） |
+| `DeskPet.tsx` | 无需新增监听：`pointermove` → `onWindowCursor` 已在贴边时照常调用（`776`）；新增 `engine.setTemperament(settings.temperament)` 两处，与 `setEyeTrack`（`675`、`852`）同批下发（落点 `676`、`853`） |
 | `pet.css` | 不改 |
 
 ### 3.9 行走姿态：侧身朝向、犬头前移、竖尾

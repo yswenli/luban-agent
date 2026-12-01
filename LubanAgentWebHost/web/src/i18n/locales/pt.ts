@@ -104,6 +104,9 @@ const pt = {
   'settings.deskPet.hint': 'A mascote reage ao estado da conversa; arraste para mover ou até à margem para se esconder.',
   'settings.deskPet.menu.feed': 'Alimentar',
   'settings.deskPet.menu.bath': 'Dar banho',
+  'settings.deskPet.menu.settings': 'Configurações',
+  'settings.deskPet.menu.mute': 'Silenciar',
+  'settings.deskPet.menu.unmute': 'Ativar som',
   'settings.deskPet.menu.exit': 'Sair',
 
   // ── Estatísticas da base de conhecimento（lib/wiki.ts） ─────────────────

@@ -110,6 +110,9 @@ const en = {
   'settings.deskPet.hint': 'The pet reacts to conversation state; drag to move it, or drag to a screen edge to let it hide.',
   'settings.deskPet.menu.feed': 'Feed',
   'settings.deskPet.menu.bath': 'Bathe',
+  'settings.deskPet.menu.settings': 'Settings',
+  'settings.deskPet.menu.mute': 'Mute',
+  'settings.deskPet.menu.unmute': 'Unmute',
   'settings.deskPet.menu.exit': 'Exit',
 
   // ── Knowledge base stats (lib/wiki.ts) ──────────────────────────────────

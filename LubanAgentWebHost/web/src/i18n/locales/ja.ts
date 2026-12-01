@@ -104,6 +104,9 @@ const ja = {
   'settings.deskPet.hint': 'ペットは会話の状態に反応します。ドラッグで移動、画面端までドラッグすると隠れます。',
   'settings.deskPet.menu.feed': '餌をあげる',
   'settings.deskPet.menu.bath': 'お風呂',
+  'settings.deskPet.menu.settings': '設定',
+  'settings.deskPet.menu.mute': 'ミュート',
+  'settings.deskPet.menu.unmute': 'ミュート解除',
   'settings.deskPet.menu.exit': '終了',
 
   // ── ナレッジベース統計（lib/wiki.ts） ───────────────────────────────────

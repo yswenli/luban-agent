@@ -110,6 +110,9 @@ const az = {
   'settings.deskPet.hint': 'Pet söhbət vəziyyətinə reaksiya verir; yerini dəyişmək üçün sürüşdürün, kənara sürüşdürsəniz gizlənir.',
   'settings.deskPet.menu.feed': 'Bəslə',
   'settings.deskPet.menu.bath': 'Çimizdir',
+  'settings.deskPet.menu.settings': 'Tənzimləmələr',
+  'settings.deskPet.menu.mute': 'Səsi söndür',
+  'settings.deskPet.menu.unmute': 'Səsi aç',
   'settings.deskPet.menu.exit': 'Çıxış',
 
   // ── Bilik bazası statistikası (lib/wiki.ts) ──────────────────────────────

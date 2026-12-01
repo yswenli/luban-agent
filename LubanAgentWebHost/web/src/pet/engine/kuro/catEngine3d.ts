@@ -53,6 +53,8 @@ const CAT_HEAD_FWD = 0.40;
 const DOG_TAIL_LENGTH = 1.15;
 /** 全局吻长倍率：品种 `muzzle` 是相对基准，最终伸出量再统一放大一档，让犬吻更明显。 */
 const DOG_MUZZLE_GLOBAL = 1.1;
+/** 桌宠道具（鱼/碟/罐头/水碗/骨头/老鼠/皮球）统一放大倍率：原尺寸太小看不清。 */
+const PROP_SCALE = 1.8;
 
 interface PawTrack3D {
   side: -1 | 1;
@@ -1082,6 +1084,12 @@ export class KuroCatEngine3D {
   private curiousUntil = -100;
   private idleAct: IdleAct3D | null = null;
   private nextIdleAct = 4.5;
+  /** 贴边态偶发耳抖的下一触发时刻；间隔区间由外壳按「反应强度」经 setEdgeFlickGap 下发。 */
+  private edgeFlickAt = -100;
+  private edgeFlickGapMin = 40;
+  private edgeFlickGapMax = 90;
+  /** 省电档标记；与贴边同时成立时贴边态完全静止（不跟瞳孔、不抖耳、不呼吸眨眼）。 */
+  private powerSave = false;
 
   // Rich idle vignettes + interactive states (3D parity with 2D!)
   private dozeLidClose = 0;
@@ -3357,6 +3365,21 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   }
 
+  /** 退场招呼：只按物种播一声（猫喵 / 狗旺），不改姿态；退场走去时叫一声。 */
+  public exitGreet(): void {
+    if (this.species === 'dog') {
+      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+        gain: 0.42,
+        onFallback: () => catAudio.playBark(),
+      });
+    } else {
+      catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
+        gain: 0.38,
+        rate: 0.98 + Math.random() * 0.06,
+      });
+    }
+  }
+
   /** 嗅地：低头沿地面嗅闻，鼻尖小幅抽动。 */
   public triggerSniffDemo(durSec = 2.8): void {
     if (this.species !== 'dog') return;
@@ -3893,11 +3916,13 @@ export class KuroCatEngine3D {
     tail.position.set(-0.100, 0.012, 0.0);
     tail.rotation.y = 0.34;
     mouse.add(body, earL, earR, tail);
+    mouse.scale.setScalar(PROP_SCALE);
     group.add(mouse);
     this.huntMouseMesh = mouse;
 
     // 皮球：双色球体 + 两条白色接缝
     const ball = this.buildBallProp();
+    ball.scale.setScalar(PROP_SCALE);
     group.add(ball);
     this.huntBallMesh = ball;
   }
@@ -4109,7 +4134,8 @@ export class KuroCatEngine3D {
       const fish = new THREE.Mesh();
       fish.add(body as unknown as THREE.Mesh);
       fish.add(fin);
-      fish.position.set(0.02, 0.075, 0.42);
+      fish.position.set(0.02, 0.075 * PROP_SCALE, 0.42);
+      fish.scale.setScalar(PROP_SCALE);
       fish.rotation.y = 0.22;
       this.feedFishMesh = fish;
       this.feedGroup.add(fish);
@@ -4118,12 +4144,14 @@ export class KuroCatEngine3D {
       // 碟子与鱼同套：托在鱼下方，随 feedItem 一起显隐
       const plate = createPlate(new THREE.MeshBasicMaterial({ color: '#f4efe4' }));
       plate.position.set(0.02, 0, 0.42);
+      plate.scale.setScalar(PROP_SCALE);
       this.feedPlateMesh = plate;
       this.feedGroup.add(plate);
     }
     if (item === 'can' && !this.feedCanMesh) {
       const { group, lid } = createCan(new THREE.MeshBasicMaterial({ color: '#b9bcc2' }));
       group.position.set(0.02, 0, 0.44);
+      group.scale.setScalar(PROP_SCALE);
       this.feedCanMesh = group;
       this.feedCanLid = lid;
       this.feedGroup.add(group);
@@ -4145,6 +4173,7 @@ export class KuroCatEngine3D {
       waterMesh.position.y = 0.068;
       bowl.add(wall, bottom, waterMesh);
       bowl.position.set(0.02, 0.006, 0.44);
+      bowl.scale.setScalar(PROP_SCALE);
       this.feedBowlMesh = bowl;
       this.feedGroup.add(bowl);
     }
@@ -4166,7 +4195,8 @@ export class KuroCatEngine3D {
         }
       }
       // 放身前而不是脚边：坐姿前爪的 z 已到 0.5 左右，贴着放会被爪子挡住大半
-      bone.position.set(0.02, 0.075, 0.78);
+      bone.position.set(0.02, 0.075 * PROP_SCALE, 0.78);
+      bone.scale.setScalar(PROP_SCALE);
       bone.rotation.y = 0.22;
       bone.rotation.z = 0.10;
       this.feedBoneMesh = bone;
@@ -4326,6 +4356,22 @@ export class KuroCatEngine3D {
       this.cursorNdc.set(0, 0);
       this.cursorActiveAt = -100;
     }
+    this.wakeRendering();
+  }
+
+  /** 省电档标记；与贴边同时成立时贴边态完全静止（不跟瞳孔、不抖耳、不呼吸眨眼）。 */
+  public setPowerSave(on: boolean): void {
+    this.powerSave = Boolean(on);
+    this.wakeRendering();
+  }
+
+  /** 贴边态偶发耳抖的间隔区间（秒），由外壳按「反应强度」下发。 */
+  public setEdgeFlickGap(minSec: number, maxSec: number): void {
+    const lo = Math.max(0.5, Number(minSec) || 40);
+    const hi = Math.max(lo, Number(maxSec) || 90);
+    this.edgeFlickGapMin = lo;
+    this.edgeFlickGapMax = hi;
+    this.edgeFlickAt = this.elapsed + lo + Math.random() * (hi - lo);
     this.wakeRendering();
   }
 
@@ -4729,6 +4775,11 @@ export class KuroCatEngine3D {
         this.annoy = 0;
         this.idleAct = null;
         this.asleep = false;
+        // 刚躲进去先安静一段时间，第一次耳抖延后一整个间隔
+        this.edgeFlickAt =
+          this.elapsed +
+          this.edgeFlickGapMin +
+          Math.random() * (this.edgeFlickGapMax - this.edgeFlickGapMin);
         this.sPeek.kick(1.4);
       } else {
         this.sSquash.kick(0.95);
@@ -5097,6 +5148,16 @@ export class KuroCatEngine3D {
     const bodyHits = this.raycaster.intersectObjects(this.petMeshes, false);
     if (bodyHits.length === 0) return null;
 
+    // 狗尾：狗尾网格也在 petMeshes 里，若最近命中点属于 dogTailPivot，归 'tail'，
+    // 否则会被误判成 body/head（坐姿尾巴盘在身侧时尤其明显）。
+    if (this.species === 'dog' && this.dogTailPivot) {
+      let node: THREE.Object3D | null = bodyHits[0].object;
+      while (node) {
+        if (node === this.dogTailPivot) return 'tail';
+        node = node.parent;
+      }
+    }
+
     this.headMount.updateMatrixWorld(true);
     const localPt = bodyHits[0].point.clone();
     this.headMount.worldToLocal(localPt);
@@ -5290,13 +5351,19 @@ export class KuroCatEngine3D {
   }
 
   public onWindowCursor(relX: number, relY: number, overCat: boolean): void {
-    // 贴边躲藏：不跟随光标、不做悬停反应（抬头张望 / 蹭头抚摸），保持探头静止。
-    // 记录坐标只为解除贴边后不产生一次巨大的光标位移。
+    // 贴边躲藏：不做悬停反应（抬头张望 / 蹭头抚摸），也不做头部转向。
+    // 但光标坐标照常归一化，供贴边态特有的瞳孔跟随使用；省电档下完全静止，不跟踪。
     if (this.peekEdge !== 'none') {
+      const edgeDelta = Math.hypot(relX - this.lastCursorRelX, relY - this.lastCursorRelY);
       this.lastCursorRelX = relX;
       this.lastCursorRelY = relY;
       this.cursorOverCat = false;
       this.peekHoveredNow = false;
+      if (!this.powerSave && edgeDelta > 0.0015) {
+        this.cursorNdc.set(clamp(relX * 2 - 1, -1.6, 1.6), clamp(1 - relY * 2, -1.4, 1.4));
+        this.cursorActiveAt = this.elapsed;
+        this.wakeRendering();
+      }
       return;
     }
     const delta = Math.hypot(relX - this.lastCursorRelX, relY - this.lastCursorRelY);
@@ -5815,6 +5882,18 @@ export class KuroCatEngine3D {
 
     // Calm idle fidgets & feline life vignettes (doze, yawn, stretch, groom, knead!)
     if (this.idleAct && t > this.idleAct.t0 + this.idleAct.dur) this.idleAct = null;
+    // 贴边态专有微动作：只偶尔抖一下靠屏幕外的那只耳朵，其余大动作继续保持静默。
+    // 贴左边时局部 +x 经 -1.28rad 反旋后指向屏幕右下，故外侧耳取 side=-1。
+    if (this.peekEdge !== 'none' && !this.powerSave && !this.idleAct && t >= this.edgeFlickAt) {
+      this.idleAct = {
+        kind: 'ear',
+        t0: t,
+        dur: 0.46,
+        side: this.peekVisualEdge === 'left' ? -1 : 1,
+      };
+      this.edgeFlickAt =
+        t + this.edgeFlickGapMin + Math.random() * (this.edgeFlickGapMax - this.edgeFlickGapMin);
+    }
     if (
       !this.idleAct &&
       !this.asleep &&
@@ -6165,7 +6244,7 @@ export class KuroCatEngine3D {
         scruff * 0.07) *
         peekCalm +
       (petActive ? 0.025 * peek : 0) +
-      Math.sin(t * 2.0) * 0.014;
+      Math.sin(t * 2.0) * 0.014 * (this.powerSave && this.peekEdge !== 'none' ? 0 : 1);
 
     // Suppress lateral spine-lean (e.g. mousing -0.24) during sideways ±1.28 rad Edge-Peek so it NEVER
     // rotates into an asymmetric ±29px vertical head shift that strands one paw and buries the other!
@@ -6344,6 +6423,25 @@ export class KuroCatEngine3D {
       targetYaw = this.petX * 0.16;
       targetPitch = -0.10;
       targetRoll = Math.sin(this.rub) * 0.14;
+    } else if (this.peekEdge !== 'none' && this.eyesFollowCursor && !this.powerSave) {
+      // 贴边态专属：头维持探头姿态不动，只让瞳孔跟随屏幕光标。
+      // 这里刻意不参考 lookCursor：光标停下后瞳孔就停在最后方向，不主动回正。
+      // 整只猫已绕 Z 轴转过 ±1.28rad，须把屏幕方向反旋回头部局部，否则「向右看」会变成「向上看」。
+      const peekTheta = this.peekVisualEdge === 'left' ? -1.28 : 1.28;
+      const cosT = Math.cos(peekTheta);
+      const sinT = Math.sin(peekTheta);
+      // 朝屏幕外的分量压到 0.3：贴着边缘时它只能往屏幕里看，不会把瞳孔顶到眼眶外
+      const screenX =
+        this.peekVisualEdge === 'left' ? (gx < 0 ? gx * 0.3 : gx) : gx > 0 ? gx * 0.3 : gx;
+      let localEyeX = screenX * cosT + gy * sinT;
+      let localEyeY = -screenX * sinT + gy * cosT;
+      const eyeMag = Math.hypot(localEyeX, localEyeY);
+      if (eyeMag > 0.5) {
+        localEyeX = (localEyeX / eyeMag) * 0.5;
+        localEyeY = (localEyeY / eyeMag) * 0.5;
+      }
+      targetGazeX = localEyeX;
+      targetGazeY = localEyeY;
     } else if (this.eyesFollowCursor && lookCursor && curiousNow) {
       targetYaw = gx * (0.20 + curious * 0.14);
       targetPitch = -0.04 - gy * 0.14;
@@ -6530,8 +6628,10 @@ export class KuroCatEngine3D {
       this.headsetGroup.visible = false;
     }
 
-    const gazeX = this.sGazeX.step(targetGazeX, dt);
-    const gazeY = this.sGazeY.step(targetGazeY, dt);
+    // 省电档贴边：瞳孔冻结在停下的位置，不因弹簧回正而移动
+    const gazeFrozen = this.powerSave && this.peekEdge !== 'none';
+    const gazeX = gazeFrozen ? this.sGazeX.x : this.sGazeX.step(targetGazeX, dt);
+    const gazeY = gazeFrozen ? this.sGazeY.x : this.sGazeY.step(targetGazeY, dt);
 
     // 6) Compact ears: perk when curious, fold flat sideways into airplane ears when cross, press down when grooming!
     const earTarget =
@@ -6577,7 +6677,10 @@ export class KuroCatEngine3D {
     // 7) Iconic KuroCat Eyes: open / curious / scruff wide / boop cross-eye / dizzy spirals / grumpy / happy arcs / petting lazy slits / sleep arcs
     if ((curiousNow || scruffWanted || boopActive || dizzyActive) && t > this.nextBlink - 0.25) this.nextBlink = t + 0.65;
     let blinkClose = 0;
-    if (t >= this.nextBlink) {
+    if (this.powerSave && this.peekEdge !== 'none') {
+      // 省电档贴边：连眨眼一起压掉，整只宠物完全静止
+      this.nextBlink = t + 3.0;
+    } else if (t >= this.nextBlink) {
       const bt = t - this.nextBlink;
       if (bt < 0.14) blinkClose = Math.sin((bt / 0.14) * Math.PI);
       else this.nextBlink = t + 2.8 + Math.random() * 3.8;
@@ -7232,13 +7335,18 @@ export class KuroCatEngine3D {
     this.dogWagPhase += dt * (2.0 + wag * 7.5 + bark * 4.0 + gait * 3.0);
     if (this.dogTailPivot) {
       const amp = 0.16 + wag * 0.55 + bark * 0.30 + gait * 0.30;
-      this.dogTailPivot.rotation.y = Math.sin(this.dogWagPhase) * amp;
-      this.dogTailPivot.rotation.z = Math.sin(this.dogWagPhase * 0.5) * 0.10 * amp;
+      // 坐姿时把尾巴盘到身侧（偏航把尾根甩向一侧、侧倾让它贴住身体），随 dogSitAmt 平滑混入；
+      // 行走/站立 sit→0，恢复原有左右摆。
+      const sitCurlYaw = sit * 0.95;
+      const sitCurlRoll = sit * 0.55;
+      this.dogTailPivot.rotation.y = Math.sin(this.dogWagPhase) * amp + sitCurlYaw;
+      this.dogTailPivot.rotation.z = Math.sin(this.dogWagPhase * 0.5) * 0.10 * amp + sitCurlRoll;
       // 羽状尾（金毛/德牧/哈士奇）静止时垂到近地面：行走/奔跑时绕 X 抬起，
       // 让尾从背后斜向上伸出并与步态同起落；卷尾品种本来就上卷，不需要抬。
       const liftTarget = this.dogTraits.tailStyle === 'plume' ? 1.35 * gait : 0;
       this.dogTailLift += (liftTarget - this.dogTailLift) * approach(liftTarget > this.dogTailLift ? 8 : 5, dt);
-      this.dogTailPivot.rotation.x = this.dogTailLift;
+      // 坐姿把下垂的羽状尾略抬离地，避免盘到身侧时戳进地面
+      this.dogTailPivot.rotation.x = this.dogTailLift + sit * 0.5;
     }
 
     // 犬身：坐 = 绕前肩把后躯压下（前腿仍是站姿），伏卧 = 整身贴地，叫 = 小跳
@@ -7250,7 +7358,7 @@ export class KuroCatEngine3D {
       gait * Math.abs(Math.sin(gaitPhase * 2)) * 0.02;
     // 坐姿绕前肩旋转：肩部是旋转中心，所以前腿原地不动、后躯下沉，
     // 比「整体下沉」更像真的坐下来（整体下沉会让前爪穿进地面）
-    const sitTheta = -0.42 * sit;
+    const sitTheta = -0.66 * sit;
     const shoulderY = 0.95 * this.dogTraits.bodyHeight;
     const shoulderZ = 0.27;
     const cs = Math.cos(sitTheta);
@@ -7289,7 +7397,7 @@ export class KuroCatEngine3D {
       let rx = leg.front ? -swing : swing;
       rx += leg.front
         ? -0.05 * sit - 0.40 * lie
-        : 0.55 * sit - 1.20 * lie;
+        : 0.72 * sit - 1.20 * lie;
       // 侧躺/打滚时四腿往身下收；追尾时小碎步倒腾
       rx +=
         0.45 * tumble +
@@ -7298,13 +7406,13 @@ export class KuroCatEngine3D {
       // 伏卧时四腿折到身下、前腿沿地面向前伸直：腿整体缩短并沉到躯干底缘，
       // 否则会像「超人飞行」一样横在半空
       let scaleY = 1 - 0.58 * lie;
-      // 坐姿：前腿撑地保持全长，后腿折叠收短，爪子落在屁股下面
-      scaleY *= 1 - 0.42 * sit * (leg.front ? 0 : 1);
+      // 坐姿：前腿撑地保持全长，后腿折叠收短，爪子落在屁股下面（坐得越深折得越多）
+      scaleY *= 1 - 0.52 * sit * (leg.front ? 0 : 1);
       // 侧躺/打滚：腿全部收短，避免四条腿竖着穿出地面
       scaleY *= 1 - 0.35 * tumble;
       leg.pivot.scale.y = scaleY;
       leg.pivot.position.y =
-        leg.baseY - lieTuck + lift * 0.10 * (1 - lie) + (leg.front ? 0 : 0.06 * sit);
+        leg.baseY - lieTuck + lift * 0.10 * (1 - lie) + (leg.front ? 0 : 0.10 * sit);
       // 伏卧时腿略向外展，避免四条腿叠在一起
       leg.pivot.position.x = leg.side * (leg.front ? 0.225 : 0.245) * (1 + lie * 0.08);
     }

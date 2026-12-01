@@ -104,6 +104,9 @@ const th = {
   'settings.deskPet.hint': 'สัตว์เลี้ยงตอบสนองต่อสถานะการสนทนา ลากเพื่อย้ายหรือลากไปที่ขอบหน้าจอเพื่อให้ซ่อน',
   'settings.deskPet.menu.feed': 'ให้อาหาร',
   'settings.deskPet.menu.bath': 'อาบน้ำ',
+  'settings.deskPet.menu.settings': 'การตั้งค่า',
+  'settings.deskPet.menu.mute': 'ปิดเสียง',
+  'settings.deskPet.menu.unmute': 'เปิดเสียง',
   'settings.deskPet.menu.exit': 'ออก',
 
   // ── สถิติคลังความรู้ (lib/wiki.ts) ──────────────────────────────

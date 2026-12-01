@@ -102,6 +102,8 @@ export class PetEngine {
     this.engine.setRenderScale(on ? 0.75 : 1);
     this.engine.setDprCap(on ? 1 : 1.5);
     this.engine.setLowFx(on);
+    // 省电档 + 贴边同时成立时，贴边态完全静止（不跟瞳孔、不抖耳、不呼吸眨眼）
+    this.engine.setPowerSave(on);
   }
 
   /** 旅游：叼行李箱（0 = 收起，1 = 叼着）。视口位移由外壳负责。 */
@@ -180,6 +182,13 @@ export class PetEngine {
   /** 眼神跟随鼠标开关。 */
   setEyeTrack(on: boolean): void {
     this.engine.setEyesFollowCursor(on);
+  }
+
+  /** 反应强度：决定贴边态偶发耳抖的间隔（温和偏慢、活泼偏快）。 */
+  setTemperament(temperament: 'gentle' | 'normal' | 'lively'): void {
+    if (temperament === 'gentle') this.engine.setEdgeFlickGap(60, 120);
+    else if (temperament === 'lively') this.engine.setEdgeFlickGap(20, 50);
+    else this.engine.setEdgeFlickGap(40, 90);
   }
 
   /** 播放动作；未知动作退回静止待机。 */
@@ -413,6 +422,11 @@ export class PetEngine {
   /** 入场落座后的招呼：猫喵叫 + 竖尾；狗坐着叫两声 + 摇尾。 */
   entranceGreet(): void {
     this.engine.triggerGreetDemo();
+  }
+
+  /** 退场招呼：只按物种叫一声（猫喵 / 狗旺），不走位、不改姿态。 */
+  exitGreet(): void {
+    this.engine.exitGreet();
   }
 
   /** 右键「喂食」：放下鱼/罐头，低头吃；两套在引擎内部轮换。 */

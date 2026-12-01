@@ -104,6 +104,9 @@ const tr = {
   'settings.deskPet.hint': 'Evcil, sohbet durumuna tepki verir; taşımak için sürükleyin, gizlenmesi için ekran kenarına sürükleyin.',
   'settings.deskPet.menu.feed': 'Besle',
   'settings.deskPet.menu.bath': 'Yıka',
+  'settings.deskPet.menu.settings': 'Ayarlar',
+  'settings.deskPet.menu.mute': 'Sesi kapat',
+  'settings.deskPet.menu.unmute': 'Sesi aç',
   'settings.deskPet.menu.exit': 'Çık',
 
   // ── Bilgi tabanı istatistikleri (lib/wiki.ts) ───────────────────────────

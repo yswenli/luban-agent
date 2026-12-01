@@ -110,6 +110,9 @@ const ru = {
   'settings.deskPet.hint': 'Питомец реагирует на состояние диалога; перетащите, чтобы переместить, или к краю экрана, чтобы он спрятался.',
   'settings.deskPet.menu.feed': 'Покормить',
   'settings.deskPet.menu.bath': 'Искупать',
+  'settings.deskPet.menu.settings': 'Настройки',
+  'settings.deskPet.menu.mute': 'Без звука',
+  'settings.deskPet.menu.unmute': 'Включить звук',
   'settings.deskPet.menu.exit': 'Выход',
 
   // ── Статистика базы знаний (lib/wiki.ts) ────────────────────────────────

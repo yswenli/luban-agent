@@ -104,6 +104,9 @@ const it = {
   'settings.deskPet.hint': 'La mascotte reagisce allo stato della conversazione; trascinala per spostarla o verso il bordo per nasconderla.',
   'settings.deskPet.menu.feed': 'Nutri',
   'settings.deskPet.menu.bath': 'Fai il bagno',
+  'settings.deskPet.menu.settings': 'Impostazioni',
+  'settings.deskPet.menu.mute': 'Disattiva audio',
+  'settings.deskPet.menu.unmute': 'Attiva audio',
   'settings.deskPet.menu.exit': 'Esci',
 
   // ── Statistiche base di conoscenza (lib/wiki.ts) ────────────────────────

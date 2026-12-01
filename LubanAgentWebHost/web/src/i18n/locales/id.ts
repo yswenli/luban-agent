@@ -104,6 +104,9 @@ const id = {
   'settings.deskPet.hint': 'Hewan peliharaan bereaksi terhadap status percakapan; seret untuk memindahkan, atau seret ke tepi layar agar bersembunyi.',
   'settings.deskPet.menu.feed': 'Beri makan',
   'settings.deskPet.menu.bath': 'Mandikan',
+  'settings.deskPet.menu.settings': 'Pengaturan',
+  'settings.deskPet.menu.mute': 'Bisukan',
+  'settings.deskPet.menu.unmute': 'Suarakan',
   'settings.deskPet.menu.exit': 'Keluar',
 
   // ── Statistik basis pengetahuan (lib/wiki.ts) ──────────────────────────

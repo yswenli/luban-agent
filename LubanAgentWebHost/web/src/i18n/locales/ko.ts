@@ -104,6 +104,9 @@ const ko = {
   'settings.deskPet.hint': '펫은 대화 상태에 반응합니다. 드래그로 이동하고, 화면 가장자리로 드래그하면 숨습니다.',
   'settings.deskPet.menu.feed': '먹이 주기',
   'settings.deskPet.menu.bath': '목욕시키기',
+  'settings.deskPet.menu.settings': '설정',
+  'settings.deskPet.menu.mute': '음소거',
+  'settings.deskPet.menu.unmute': '음소거 해제',
   'settings.deskPet.menu.exit': '종료',
 
   // ── 지식 베이스 통계(lib/wiki.ts) ───────────────────────────────────────

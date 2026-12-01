@@ -104,6 +104,9 @@ const pl = {
   'settings.deskPet.hint': 'Zwierzak reaguje na stan rozmowy; przeciągnij, aby go przesunąć, lub do krawędzi, aby się schował.',
   'settings.deskPet.menu.feed': 'Nakarm',
   'settings.deskPet.menu.bath': 'Wykąp',
+  'settings.deskPet.menu.settings': 'Ustawienia',
+  'settings.deskPet.menu.mute': 'Wycisz',
+  'settings.deskPet.menu.unmute': 'Włącz dźwięk',
   'settings.deskPet.menu.exit': 'Wyjście',
 
   // ── Statystyki bazy wiedzy (lib/wiki.ts) ────────────────────────────────

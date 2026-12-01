@@ -104,6 +104,9 @@ const zhTW = {
   'settings.deskPet.hint': '桌面上的小寵物會跟隨對話狀態切換情緒；拖曳可換位置，拖到螢幕邊緣可讓牠躲起來。',
   'settings.deskPet.menu.feed': '餵食',
   'settings.deskPet.menu.bath': '洗澡',
+  'settings.deskPet.menu.settings': '設定',
+  'settings.deskPet.menu.mute': '靜音',
+  'settings.deskPet.menu.unmute': '取消靜音',
   'settings.deskPet.menu.exit': '退出',
 
   // ── 知識庫統計（lib/wiki.ts） ───────────────────────────────────────────

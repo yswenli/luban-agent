@@ -110,6 +110,9 @@ const zhCN = {
   'settings.deskPet.hint': '桌面上的小宠物会跟随对话状态切换情绪；拖动可换位置，拖到屏幕边缘可让它躲起来。',
   'settings.deskPet.menu.feed': '喂食',
   'settings.deskPet.menu.bath': '洗澡',
+  'settings.deskPet.menu.settings': '设置',
+  'settings.deskPet.menu.mute': '静音',
+  'settings.deskPet.menu.unmute': '取消静音',
   'settings.deskPet.menu.exit': '退出',
 
   // ── 知识库统计（lib/wiki.ts） ───────────────────────────────────────────

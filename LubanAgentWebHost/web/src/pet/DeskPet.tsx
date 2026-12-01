@@ -1,6 +1,7 @@
 import { createEffect, createSignal, onCleanup, onMount, Show, untrack } from 'solid-js';
 
 import { t } from '../i18n';
+import { openSettings } from '../lib/router';
 import { PetBehavior } from './behavior';
 import { PetEngine } from './engineAdapter';
 import { subscribeAgent, watchSession, type PetMood } from './agentBridge';
@@ -127,6 +128,8 @@ export interface DeskPetProps {
   onChange: (next: DeskPetSettings) => void;
   /** 当前会话；无会话时不订阅 Agent 事件（桌宠仍显示）。 */
   sessionId: string | null;
+  /** 退场动画播放完毕后回调（外壳据此卸载引擎 / 切物种后再入场）。 */
+  onExited?: () => void;
 }
 
 /**
@@ -149,6 +152,8 @@ export function DeskPet(props: DeskPetProps) {
   let appliedSkinKey = '';
   /** 已下发的缩放；缩放变化后需要把容器重新收进视口。 */
   let appliedScale = props.settings.scale;
+  /** 已呈现的显示状态；用于「显示→隐藏」先退场再卸载。 */
+  let lastVisible = props.settings.visible;
 
   /** 首次落位：未落位过就按右下角默认偏移摆放，之后沿用持久化坐标。 */
   function initialPos(settings: DeskPetSettings): { x: number; y: number } {
@@ -504,15 +509,23 @@ export function DeskPet(props: DeskPetProps) {
     engine?.entranceGreet();
   }
 
-  /** 退场：从近到远缩小淡出，播完隐藏（设置页可重新打开）。 */
-  function playExit(): void {
+  /** 退场：从近到远缩小淡出，播完执行 `onDone`（隐藏=落盘+卸载；切物种=换皮+入场）。
+   *  `resetOnDone`：切物种/再入场需复位 `exitStarted`；隐藏场景保持锁定到卸载，避免与设置 effect 重入。 */
+  function playExit(onDone: () => void, resetOnDone = true): void {
     if (exitStarted) return;
     exitStarted = true;
     setMenu(null);
     stopMotion();
     engine?.wakeIfAsleep();
+    // 退场也叫一声（猫喵/狗旺），退场动画前先叫
+    engine?.exitGreet();
+    const finish = () => {
+      setExiting(false);
+      if (resetOnDone) exitStarted = false;
+      onDone();
+    };
     if (prefersReducedMotion()) {
-      persist({ visible: false });
+      finish();
       return;
     }
     // 先站起再调头：躺卧/狗坐姿退场时也要收起持续姿态，然后背对镜头走开
@@ -534,7 +547,7 @@ export function DeskPet(props: DeskPetProps) {
         exitRaf = requestAnimationFrame(step);
         return;
       }
-      persist({ visible: false });
+      finish();
     };
     exitRaf = requestAnimationFrame(step);
   }
@@ -552,10 +565,22 @@ export function DeskPet(props: DeskPetProps) {
   }
 
   /** 执行右键菜单项；喂食/洗澡都属于「有过互动」，要把时间轴清零。 */
-  function runMenu(action: 'feed' | 'bath' | 'exit'): void {
+  function runMenu(action: 'feed' | 'bath' | 'settings' | 'mute' | 'exit'): void {
     setMenu(null);
     if (action === 'exit') {
-      playExit();
+      playExit(() => {
+        persist({ visible: false });
+        props.onExited?.();
+      }, false);
+      return;
+    }
+    if (action === 'settings') {
+      openSettings('desk-pet');
+      return;
+    }
+    if (action === 'mute') {
+      // 快捷静音：直接切总音效开关，设置页会经 deskpetchange 同步
+      persist({ sound: !props.settings.sound });
       return;
     }
     stopMotion();
@@ -673,6 +698,7 @@ export function DeskPet(props: DeskPetProps) {
     engine.setFpsCap(props.settings.fpsCap);
     engine.setShadow(props.settings.showShadow);
     engine.setEyeTrack(props.settings.eyeTrack);
+    engine.setTemperament(props.settings.temperament);
     engine.applySpecies(props.settings.species, props.settings.catBreed, props.settings.dogBreed);
     appliedSkinKey = `${props.settings.species}|${props.settings.catBreed}|${props.settings.dogBreed}`;
 
@@ -849,11 +875,37 @@ export function DeskPet(props: DeskPetProps) {
     engine?.setFpsCap(settings.fpsCap);
     engine?.setShadow(settings.showShadow);
     engine?.setEyeTrack(settings.eyeTrack);
-    // 皮肤重建会重算轮廓与毛色材质，只在物种/品种真正变化时做
+    engine?.setTemperament(settings.temperament);
+    // 显示→隐藏：先退场，退场完成再落盘+卸载（隐藏→显示由外壳重新挂载触发入场）
+    if (settings.visible !== lastVisible) {
+      lastVisible = settings.visible;
+      if (!settings.visible) {
+        untrack(() =>
+          playExit(() => {
+            persist({ visible: false });
+            props.onExited?.();
+          }, false),
+        );
+      }
+    }
+    // 皮肤重建会重算轮廓与毛色材质，只在物种/品种真正变化时做；切换走「退场→换皮→入场」。
+    // 退场途中再切物种则直接换皮（避免叠动画）。
     const skinKey = `${settings.species}|${settings.catBreed}|${settings.dogBreed}`;
     if (skinKey !== appliedSkinKey) {
       appliedSkinKey = skinKey;
-      engine?.applySpecies(settings.species, settings.catBreed, settings.dogBreed);
+      const swap = () => engine?.applySpecies(settings.species, settings.catBreed, settings.dogBreed);
+      if (settings.visible && !exitStarted) {
+        untrack(() =>
+          playExit(() => {
+            swap();
+            // 退场调过头（setExitTurn(1)），再入场前复位，否则会背对镜头走回来
+            engine?.setExitTurn(0);
+            playEntrance();
+          }, true),
+        );
+      } else {
+        swap();
+      }
     }
     behavior?.updateOptions({
       autoBehavior: settings.autoBehavior,
@@ -1207,6 +1259,13 @@ export function DeskPet(props: DeskPetProps) {
             </button>
             <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('bath')}>
               {t('settings.deskPet.menu.bath')}
+            </button>
+            <div class="desk-pet-menu-sep" role="separator" />
+            <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('settings')}>
+              {t('settings.deskPet.menu.settings')}
+            </button>
+            <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('mute')}>
+              {props.settings.sound ? t('settings.deskPet.menu.mute') : t('settings.deskPet.menu.unmute')}
             </button>
             <button type="button" class="desk-pet-menu-item danger" role="menuitem" onClick={() => runMenu('exit')}>
               {t('settings.deskPet.menu.exit')}

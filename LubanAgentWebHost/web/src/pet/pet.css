@@ -104,6 +104,13 @@
   color: #ff9a9a;
 }
 
+/* 菜单分组分隔线 */
+.desk-pet-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: rgba(255, 255, 255, 0.12);
+}
+
 /* 尊重系统「减少动态效果」：只留静态首帧，不做过渡 */
 @media (prefers-reduced-motion: reduce) {
   .desk-pet {

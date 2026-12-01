@@ -8,6 +8,10 @@ const voiceUrl = (name: string): string => `/PetAsset/Asset?name=${encodeURIComp
 const purrMp3Url = voiceUrl('cat-happy-purr');
 const tailPokeYowlMp3Url = voiceUrl('cat-angry-yowl');
 
+/** 音频页面持久缓存：Cache Storage 存 mp3，默认 6 小时 TTL（升级换 v2 处理失效）。 */
+const PET_AUDIO_CACHE_NAME = 'pet-audio-v1';
+const PET_AUDIO_CACHE_TTL_MS = 6 * 60 * 60 * 1000;
+
 /** `playVoice` 的可选参数。 */
 interface VoicePlayOptions {
   /** 播放音量（0–1，未计主音量）。 */
@@ -56,6 +60,8 @@ class CatAudio {
   private voiceBuffers = new Map<string, AudioBuffer>();
   private voiceLoads = new Map<string, Promise<AudioBuffer | null>>();
   private voiceRetryAt = new Map<string, number>();
+  /** 音频联网去重：同一 url 在途只发一次（跨缓存/联网两条路径共用）。 */
+  private readonly audioFetchInFlight = new Map<string, Promise<ArrayBuffer>>();
   private loopVoiceName: string | null = null;
   private loopVoiceSource: AudioBufferSourceNode | null = null;
   private loopVoiceGain: GainNode | null = null;
@@ -784,6 +790,76 @@ class CatAudio {
     return resp.arrayBuffer();
   }
 
+  /**
+   * 带页面持久缓存地取音频（Cache Storage，默认 6h）。
+   * 命中且未过期 → 直接返回；命中但过期 → 先返回旧数据并后台静默刷新；未命中 → 联网并写缓存。
+   * 非安全上下文（无 `caches`）或缓存异常一律回退直连；`!ok` 抛错交由上层 5s 重试（不缓存错误响应）。
+   */
+  private fetchAudioWithCache(url: string): Promise<ArrayBuffer> {
+    const inflight = this.audioFetchInFlight.get(url);
+    if (inflight) return inflight;
+    const task = (async (): Promise<ArrayBuffer> => {
+      if (typeof caches !== 'undefined') {
+        try {
+          const cache = await caches.open(PET_AUDIO_CACHE_NAME);
+          const hit = await cache.match(url);
+          if (hit) {
+            const at = Number(hit.headers.get('x-cached-at') ?? 0);
+            if (at > 0 && Date.now() - at < PET_AUDIO_CACHE_TTL_MS) {
+              return await hit.arrayBuffer();
+            }
+            // 过期：先播旧数据，后台静默刷新（不阻塞本次播放）
+            const stale = await hit.arrayBuffer();
+            void this.refreshAudioCache(url);
+            return stale;
+          }
+        } catch {
+          // 缓存读异常：忽略，走网络
+        }
+      }
+      const resp = await fetch(url);
+      if (!resp.ok) throw new Error(`Audio fetch failed (${resp.status})`);
+      const buf = await resp.clone().arrayBuffer();
+      // 只缓存成功响应；写入不阻塞播放
+      void this.putAudioCache(url, buf, resp.headers.get('content-type'));
+      return buf;
+    })().finally(() => {
+      if (this.audioFetchInFlight.get(url) === task) this.audioFetchInFlight.delete(url);
+    });
+    this.audioFetchInFlight.set(url, task);
+    return task;
+  }
+
+  private async refreshAudioCache(url: string): Promise<void> {
+    if (typeof caches === 'undefined') return;
+    try {
+      const resp = await fetch(url);
+      if (!resp.ok) return;
+      const buf = await resp.clone().arrayBuffer();
+      await this.putAudioCache(url, buf, resp.headers.get('content-type'));
+    } catch {
+      // 后台刷新失败忽略
+    }
+  }
+
+  private async putAudioCache(url: string, buf: ArrayBuffer, contentType: string | null): Promise<void> {
+    if (typeof caches === 'undefined') return;
+    try {
+      const cache = await caches.open(PET_AUDIO_CACHE_NAME);
+      await cache.put(
+        url,
+        new Response(buf, {
+          headers: {
+            'content-type': contentType ?? 'audio/mpeg',
+            'x-cached-at': String(Date.now()),
+          },
+        }),
+      );
+    } catch {
+      // 配额满/不可用：忽略，不缓存也不影响播放
+    }
+  }
+
   private static trimLeadingSilence(ctx: AudioContext, decoded: AudioBuffer, maxSkipSec = 0.06): AudioBuffer {
     const sr = decoded.sampleRate;
     const raw = decoded.getChannelData(0);
@@ -1464,7 +1540,7 @@ class CatAudio {
             ? CatAudio.buildPantBuffer(ctx)
             : await CatAudio.decodeAudioBuffer(
                 ctx,
-                await CatAudio.fetchAudioArrayBuffer(voiceUrl(name)),
+                await this.fetchAudioWithCache(voiceUrl(name)),
               );
         if (this.ctx !== ctx) return null;
         const buffer = loop ? CatAudio.buildSeamlessLoopBuffer(ctx, decoded) : decoded;
