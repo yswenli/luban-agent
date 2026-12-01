@@ -162,3 +162,14 @@
 验证：`npx tsc --noEmit` 0 错误；`npm run build` exit 0；headless Edge + CDP 截图（临时验证台 `web/__walkreview.ts`，用后已删）对照改动前后的侧视：猫由 38° 横移改为整体侧身、犬头由躯干中段移到前腿之上且颈部连续、金毛羽状尾由拖地改为斜向上。实机走/跑观察 **未运行**，待实机验收。
 
 吻部椭球与脸只有切点相接（侧视像悬空）为**既有缺陷**，本轮按要求只报告未修，修法记在设计 §7。
+
+## 13. 睡眠/步态互斥（用户反馈：头躯不协调 + 边走边打鼾；方案 A，猫狗同修）
+
+口径与根因见设计 §3.10。两处均在 `catEngine3d.ts`：
+
+1. **迈步即清醒**：`setGait` 内 `gait.amt > 0.02 && this.asleep` → `this.wake('gentle')`。堵死所有步态入口（漫游/旅游/入场/逃跑），`asleep` 立即清零，睡头姿态与闭眼即刻退出，`sleepAmt` 自然衰减（睡姿变形平滑消退，不硬切）。
+2. **鼾声步态门**：`sleepingVoice = this.sleepAmt > 0.45 && this.gait.amt < 0.02`（与 `restVoice` 同阈值）。猫/狗分支共用，兜住唤醒后残留窗口，迈步期间不鼾。
+
+狗无独立睡眠躯干通道，睡眠走共用 `asleep` 头姿态/闭眼/`sleepRoll`/鼾声分支，故同套生效。
+
+验证：`npx tsc --noEmit` exit 0；`npm run build` exit 0；headless Edge + CDP 复现（临时验证台 `web/__realpet.tsx`，用后已删）：入睡后直接走，猫/狗均由「闭眼耷拉头 + 鼾声」变为**睁眼抬头清醒走姿**，`asleep` 迈步瞬间清零、残留期 `sleepingVoice` 因步态门为 false；正常清醒走姿稳定帧 `headFwd≈bodyFwd`、`sleepAmt=0` 无回归。实机桌面观察 **未运行**，待实机验收。

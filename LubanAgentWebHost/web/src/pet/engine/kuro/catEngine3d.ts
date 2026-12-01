@@ -3736,6 +3736,9 @@ export class KuroCatEngine3D {
   public setGait(amt: number, speed = 1.6): void {
     this.gait.amt = clamp(amt, 0, 1);
     this.gait.speed = clamp(speed, 0, 6);
+    // 迈步即清醒：睡眠与步态互斥。任何步态入口（漫游/旅游/入场/逃跑）只要还在
+    // 睡眠态就先唤醒，杜绝「闭眼耷拉头 + 四腿走 + 打鼾」的睡姿滑行。猫狗共用。
+    if (this.gait.amt > 0.02 && this.asleep) this.wake('gentle');
     // 停下脚步就转回正面，朝向由平滑通道自然过渡，不硬切
     if (this.gait.amt <= 0.001) this.roamFacingTarget = 0;
   }
@@ -6110,7 +6113,9 @@ export class KuroCatEngine3D {
 
     // 发声通道按物种分流：猫走呼噜通道，狗走喘气/鼾声循环，互不串音
     const dogVoice = this.species === 'dog';
-    const sleepingVoice = this.sleepAmt > 0.45;
+    // 鼾声只在真正静止时响：迈步（含唤醒后 sleepAmt 尚未衰减完的残留窗口）一律不出鼾声，
+    // 避免「一边走一边打鼾」。与下方 restVoice 的步态门同阈值。
+    const sleepingVoice = this.sleepAmt > 0.45 && this.gait.amt < 0.02;
     /**
      * 只有真正静止时才允许「无事可做」的呼噜 / 喘气。
      *
