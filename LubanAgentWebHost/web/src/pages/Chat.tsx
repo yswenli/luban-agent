@@ -96,6 +96,14 @@ function effortLabel(value: string): string {
 const DANGEROUS_COMMAND_ACTIONS = new Set(['action:clearMessages']);
 
 /**
+ * 提问工具的对外工具名（与框架 InteractionToolGroup 暴露名一致）。
+ *
+ * 它只是一次界面交互（弹窗作答），不是有产出的工具调用：活动行里不显示卡片，
+ * 也不计入「工具运行中」，否则问题框开着、时间线里还多一张参数是 JSON 的卡。
+ */
+const QUESTION_TOOL_NAME = 'AskUserQuestion';
+
+/**
  * 档位刻度：预算档位按 K/M 展示（300K、600K、1M），与设计口径一致；
  * 实际用量仍用「万」（`formatTokenCompact`），两者语义不同不要混用。
  */
@@ -166,6 +174,8 @@ export function ChatPage(props: { sessionId: string }) {
       if (item.kind !== 'assistant') continue;
       for (const block of item.blocks) {
         if (block.kind !== 'tool') continue;
+        // 提问工具在等用户作答，不是执行中：不计时长、不进状态条
+        if (block.tool.name === QUESTION_TOOL_NAME) continue;
         if (block.tool.status !== 'running' || block.tool.startedAt === undefined) continue;
         list.push(block.tool);
       }
@@ -173,15 +183,9 @@ export function ChatPage(props: { sessionId: string }) {
     return list;
   });
 
-  /**
-   * 提问工具在等用户作答，不是在执行：即便超过阈值也不进状态条，
-   * 否则问题框还开着、输入框上方又挂一条「工具运行中」。
-   */
-  const QUESTION_TOOL_NAME = 'AskUserQuestion';
-
   /** 超过 1 分钟仍未结束的工具：状态条标题按数量展示，浮层逐条列出。 */
   const longTools = createMemo(() =>
-    runningTools().filter((tool) => tool.name !== QUESTION_TOOL_NAME && elapsedOf(tool) >= LONG_TOOL_MS),
+    runningTools().filter((tool) => elapsedOf(tool) >= LONG_TOOL_MS),
   );
 
   let toolTicker = 0;
@@ -1989,6 +1993,8 @@ function ChatRow(props: {
     const groups: AssistantGroup[] = [];
     for (const block of assistant()?.blocks ?? []) {
       if (block.kind === 'tool') {
+        // 提问工具只在弹窗里交互：它的参数是一整段 JSON，留在时间线里既重复又占位
+        if (block.tool.name === QUESTION_TOOL_NAME) continue;
         const last = groups[groups.length - 1];
         if (last && last.kind === 'tools') last.tools.push(block.tool);
         else groups.push({ kind: 'tools', text: '', tools: [block.tool] });
@@ -2084,43 +2090,45 @@ function ChatRow(props: {
 
       <Show when={assistant()}>
         {(item) => (
-          <div class="msg msg-assistant">
-            <Index each={assistantSections()}>
-              {(section, index) => (
-                <Switch>
-                  <Match when={section().kind === 'text'}>
-                    <div class="assistant-text">
-                      <Markdown text={section().text} workspaceId={props.workspaceId} />
-                    </div>
-                  </Match>
+          <Show when={assistantSections().length > 0}>
+            <div class="msg msg-assistant">
+              <Index each={assistantSections()}>
+                {(section, index) => (
+                  <Switch>
+                    <Match when={section().kind === 'text'}>
+                      <div class="assistant-text">
+                        <Markdown text={section().text} workspaceId={props.workspaceId} />
+                      </div>
+                    </Match>
 
-                  <Match when={section().kind === 'divider'}>
-                    <CompactionDivider state={section().divider ?? 'done'} />
-                  </Match>
+                    <Match when={section().kind === 'divider'}>
+                      <CompactionDivider state={section().divider ?? 'done'} />
+                    </Match>
 
-                  <Match when={section().kind === 'activity'}>
-                    <ActivitySummaryView
-                      groups={() => section().groups}
-                      live={item().streaming && index === assistantSections().length - 1}
-                    />
-                  </Match>
-                </Switch>
-              )}
-            </Index>
+                    <Match when={section().kind === 'activity'}>
+                      <ActivitySummaryView
+                        groups={() => section().groups}
+                        live={item().streaming && index === assistantSections().length - 1}
+                      />
+                    </Match>
+                  </Switch>
+                )}
+              </Index>
 
-            <div class="msg-meta">
-              <Show when={item().history}>
-                <span class="status history">{t('chat.history')}</span>
-              </Show>
-              <span>{formatMessageTime(item().time)}</span>
-              <Show when={formatDuration(item().durationMs)}>
-                <span class="metric" title={t('chat.replyDuration')}>{formatDuration(item().durationMs)}</span>
-              </Show>
-              <Show when={item().tokens}>
-                <span class="metric" title={t('chat.tokenUsage')}>{formatNumber(item().tokens!)} tok</span>
-              </Show>
+              <div class="msg-meta">
+                <Show when={item().history}>
+                  <span class="status history">{t('chat.history')}</span>
+                </Show>
+                <span>{formatMessageTime(item().time)}</span>
+                <Show when={formatDuration(item().durationMs)}>
+                  <span class="metric" title={t('chat.replyDuration')}>{formatDuration(item().durationMs)}</span>
+                </Show>
+                <Show when={item().tokens}>
+                  <span class="metric" title={t('chat.tokenUsage')}>{formatNumber(item().tokens!)} tok</span>
+                </Show>
+              </div>
             </div>
-          </div>
+          </Show>
         )}
       </Show>
     </>
@@ -2481,6 +2489,7 @@ function QuestionDialog(props: {
   onTimeout: () => void;
 }) {
   const questions = props.request.questions;
+  if (questions.length === 0) return null;
   const total = questions.length;
   // 题号导航用的静态下标：一次提问的题目固定，不随作答变化
   const spots = questions.map((_, index) => index);

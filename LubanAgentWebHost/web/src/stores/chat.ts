@@ -279,6 +279,38 @@ function addThinkingDuration(blocks: AssistantBlock[], durationMs: number | null
 const COMPACT_TOOL_NAME = 'CompactContextAsync';
 
 /**
+ * 归一化问题列表。
+ *
+ * 实时 `tool.question` 帧给的是数组，`run.snapshot` 给的是 `questionsJson` 原文，
+ * 两种来源共用这一处解析；结构不符时返回空数组，调用方据此不开弹窗——
+ * 空列表会让分步向导取不到当前题。
+ */
+function parseQuestions(value: unknown): UserQuestion[] {
+  let list: unknown = value;
+  if (typeof list === 'string') {
+    if (!list.trim()) return [];
+    try {
+      list = JSON.parse(list);
+    } catch {
+      return [];
+    }
+  }
+  if (!Array.isArray(list)) list = (list as { questions?: unknown } | null | undefined)?.questions;
+  if (!Array.isArray(list)) return [];
+  return (list as Record<string, unknown>[]).map((item) => ({
+    question: String(item.question ?? ''),
+    header: (item.header as string | null | undefined) ?? null,
+    multiSelect: item.multiSelect === true,
+    options: Array.isArray(item.options)
+      ? (item.options as Record<string, unknown>[]).map((option) => ({
+          label: String(option.label ?? ''),
+          description: (option.description as string | null | undefined) ?? null,
+        }))
+      : [],
+  }));
+}
+
+/**
  * 按守卫给出的压缩阶段更新气泡里的分隔条。
  *
  * started 追加一条「正在压缩」；done 就地把最近的「正在压缩」改成「已压缩」；failed 改成失败态。
@@ -879,22 +911,14 @@ export function createChat(sessionId: string) {
       }
 
       case 'tool.question': {
-        const raw = Array.isArray(payload.questions) ? (payload.questions as Record<string, unknown>[]) : [];
+        const questions = parseQuestions(payload.questions ?? payload.questionsJson);
+        // 问题列表解析不出来就不开弹窗：空列表的分步向导没有当前题，渲染必炸且答不了
+        if (questions.length === 0) return false;
         const timeoutSeconds = Number(payload.timeoutSeconds ?? 60);
         setQuestionSubmitting(false);
         setPendingQuestion({
           questionId: String(payload.questionId ?? ''),
-          questions: raw.map((item) => ({
-            question: String(item.question ?? ''),
-            header: (item.header as string | null | undefined) ?? null,
-            multiSelect: item.multiSelect === true,
-            options: Array.isArray(item.options)
-              ? (item.options as Record<string, unknown>[]).map((option) => ({
-                  label: String(option.label ?? ''),
-                  description: (option.description as string | null | undefined) ?? null,
-                }))
-              : [],
-          })),
+          questions,
           timeoutSeconds,
           // 帧里没有 expiresAt（提问时刻即现在），按超时换算出同一口径的截止时间
           expiresAt: Date.now() + timeoutSeconds * 1000,
@@ -1071,6 +1095,10 @@ export function createChat(sessionId: string) {
           tool.pausedAt = pausedAt;
         });
       }
+    } else if (pendingConfirm === null) {
+      // 快照是服务端真值：重连期间本地保留的确认若已不在快照里（已超时或被作废），
+      // 必须收掉，否则会留一个提交必 404 的弹窗
+      setConfirmation(null);
     }
 
     const pendingQuestion = payload.pendingQuestion as Record<string, unknown> | null | undefined;
@@ -1081,23 +1109,7 @@ export function createChat(sessionId: string) {
         ? parsedExpiresAt
         : Date.now() + timeoutSeconds * 1000;
       const remaining = Math.max(1, Math.round((expiresAt - Date.now()) / 1000));
-      let questions: UserQuestion[] = [];
-      try {
-        const parsed = JSON.parse(String(pendingQuestion.questionsJson ?? '[]')) as Record<string, unknown>[];
-        questions = (Array.isArray(parsed) ? parsed : []).map((item) => ({
-          question: String(item.question ?? ''),
-          header: (item.header as string | null | undefined) ?? null,
-          multiSelect: item.multiSelect === true,
-          options: Array.isArray(item.options)
-            ? (item.options as Record<string, unknown>[]).map((option) => ({
-                label: String(option.label ?? ''),
-                description: (option.description as string | null | undefined) ?? null,
-              }))
-            : [],
-        }));
-      } catch {
-        /* 坏载荷先不弹窗，实时帧会补上 */
-      }
+      const questions = parseQuestions(pendingQuestion.questionsJson);
       if (questions.length > 0) {
         setQuestionSubmitting(false);
         setPendingQuestion({
@@ -1108,13 +1120,27 @@ export function createChat(sessionId: string) {
           origin: (pendingQuestion.origin as ToolConfirmOrigin | null | undefined) ?? null,
         });
       }
+    } else if (pendingQuestion === null) {
+      // 同理：服务端已无此提问，本地保留的那条不能继续挂着
+      clearQuestion();
     }
 
     if (typeof payload.runId === 'string') setRunId(payload.runId);
   }
 
-  /** 结束本轮本地流状态（停止 / 断线 / 正常收尾共用）。 */
-  function finishStream(assistantId: string | null, done: boolean, stream?: AbortController): void {
+  /**
+   * 结束本轮本地流状态（停止 / 断线 / 正常收尾共用）。
+   *
+   * @param keepInteraction 断线重连的过渡收尾：保留待作答提问与待确认操作。
+   *   这一收尾只是给 `resume()` 让路，轮次在服务端仍活着，清掉后增量续流拿不回来
+   *   （快照只在序号缺口时才下发），弹窗会一直不出现，直到整页刷新。
+   */
+  function finishStream(
+    assistantId: string | null,
+    done: boolean,
+    stream?: AbortController,
+    keepInteraction = false,
+  ): void {
     // 这条流已被新流接替（切前台重连 / 续流重建）：它迟到的收尾不能再动气泡与全局状态，
     // 否则会把新流刚恢复的 streaming 标记、controller 一起清掉
     if (stream !== undefined && controller !== stream) return;
@@ -1128,8 +1154,10 @@ export function createChat(sessionId: string) {
     }
     setStreaming(false);
     setRunId(null);
-    setConfirmation(null);
-    clearQuestion();
+    if (!keepInteraction) {
+      setConfirmation(null);
+      clearQuestion();
+    }
     controller = null;
     if (done) {
       // 序号按轮次从 1 开始重编：本轮已收尾，留着旧序号会让下一次 attach 按错误起点切片
@@ -1191,6 +1219,9 @@ export function createChat(sessionId: string) {
     if (!active) {
       // 轮次已结束（跑完或被停止）：正文已入库，补历史即视为本轮收尾完成
       if (!historyLoaded() || items().length === 0) await loadHistory(true);
+      // 轮次已不在服务端：重连过渡期保留的提问/确认已无从提交，一并收掉，避免留下答不上的弹窗
+      setConfirmation(null);
+      clearQuestion();
       return true;
     }
 
@@ -1309,8 +1340,9 @@ export function createChat(sessionId: string) {
     // 续流期间禁止队列抢跑：服务端旧轮次还在跑，起新消息只会 409
     recovering = true;
     try {
-      // 先释放本地流状态：resume() 会被「streaming 且 controller 非空」直接短路
-      finishStream(assistantId, false);
+      // 先释放本地流状态：resume() 会被「streaming 且 controller 非空」直接短路。
+      // 保留交互态：轮次还在服务端跑，提问/确认弹窗不能因为这次「让路」被清掉
+      finishStream(assistantId, false, undefined, true);
 
       for (let attempt = 0; attempt < 3; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 1000 * 2 ** attempt));
