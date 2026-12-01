@@ -1,7 +1,7 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
 
 import { t } from '../i18n';
-import { get } from '../lib/api';
+import { ApiError, get } from '../lib/api';
 import { openSettings } from '../lib/router';
 import { PetBehavior } from './behavior';
 import { PetEngine } from './engineAdapter';
@@ -29,8 +29,8 @@ const LONG_PRESS_MS = 450;
 const STROKE_REPEAT_MS = 300;
 /** 滚轮抚摸节流。 */
 const WHEEL_STROKE_MS = 200;
-/** 社交状态轮询间隔；与「显示好友」的在场轮询相互独立。 */
-const SOCIAL_POLL_MS = 2000;
+/** 社交状态轮询间隔；与「显示好友」的在场轮询同频，页面隐藏时跳过。 */
+const SOCIAL_POLL_MS = 8000;
 /** 画布基准尺寸；`scale` 在此基础上缩放。 */
 const BASE_W = 260;
 const BASE_H = 300;
@@ -260,7 +260,7 @@ export function DeskPet(props: DeskPetProps) {
   let friendship: PetFriendship | null = null;
   /** 社交状态轮询定时器；组件卸载时清掉。 */
   let socialTimer: ReturnType<typeof setInterval> | null = null;
-  /** 已自动玩过的配对；同一 pair 只触发一次，避免每 2s 重播动作。 */
+  /** 已自动玩过的配对；同一 pair 只触发一次，避免每轮轮询重播动作。 */
   let lastPairId = '';
 
   function size(): { w: number; h: number } {
@@ -645,33 +645,35 @@ export function DeskPet(props: DeskPetProps) {
   }
 
   /**
-   * 把访友快照映射到引擎。
+   * 把「该在场的同伴」映射到引擎。
    *
-   * 只表现「有同伴在场」这一个状态：取好友列表里第一位作为同伴，
-   * 按自己当前位置决定站在左边还是右边（贴哪边就往另一边站）。
-   * 多好友同屏会让浮层过于拥挤，因此不做并发渲染。
+   * 单同伴渲染，优先级依次是：贴边躲藏（一律不显示）→「一起玩」配对（配对对象优先，
+   * 不受「显示好友」限制）→ 自动访友 `friends[0]`（需开启「显示好友」）。
+   * 多好友/配对同时存在时只请一位到场，避免同屏两人打架。
+   * 站位按自己当前位置决定：贴哪边就往另一边站。
    */
-  function applyFriends(friends: PetFriends): void {
-    setOnlineFriends(friends.friends);
+  function syncCompanion(play: PetSocialPlay | undefined = activePlay()): void {
     if (!engine) return;
     // 贴边躲藏期间不显示同伴：贴边即静默，不让访客在屏幕边缘冒出来
     if (peekEdge !== null) {
       engine.setFriend(false);
       return;
     }
-    if (!props.settings.showFriends) {
-      engine.setFriend(false);
-      return;
-    }
-    const friend = friends.friends[0];
-    if (!friend) {
+    const companion = play ?? (props.settings.showFriends ? onlineFriends()[0] : undefined);
+    if (!companion) {
       engine.setFriend(false);
       return;
     }
     const { w } = size();
     const selfCenter = pos().x + w / 2;
     const side = selfCenter > window.innerWidth / 2 ? -1 : 1;
-    engine.setFriend(true, side, friend.species === 'dog');
+    engine.setFriend(true, side, companion.species === 'dog');
+  }
+
+  /** 访友快照到达：只刷新列表，同伴渲染统一交给 `syncCompanion`（配对优先）。 */
+  function applyFriends(friends: PetFriends): void {
+    setOnlineFriends(friends.friends);
+    syncCompanion();
   }
 
   /**
@@ -697,9 +699,10 @@ export function DeskPet(props: DeskPetProps) {
   function stopFriendship(): void {
     friendship?.stop();
     friendship = null;
-    engine?.setFriend(false);
     // 停止轮询后快照不再更新：留着会冻结在旧名字上，邀请只会打到早已离线的用户
     setOnlineFriends([]);
+    // 同伴渲染要重算：进行中的「一起玩」配对不受「显示好友」开关影响，仍应在场
+    syncCompanion();
   }
 
   /** 浮层列表：只展示有昵称的好友（没昵称的条目认不出是谁）。 */
@@ -741,9 +744,21 @@ export function DeskPet(props: DeskPetProps) {
     return props.settings.species === 'dog' ? 'ball' : 'hunt';
   }
 
-  /** 立即玩一次；退场途中不打断退场动画，返回是否真的播了动作。 */
-  function playTogether(): boolean {
+  /**
+   * 立即玩一次（我的宠物播一次玩闹动作）。
+   *
+   * @param force 用户点「一起玩」为 `true`：睡眠中也先唤醒再播；
+   *   收到新配对的自动播为 `false`：睡眠中直接跳过、不消费这次配对——
+   *   睡眠是时间轴终点，不能被访客叫醒，否则行为层仍停在 `sleeping`，
+   *   引擎却被唤醒，`tick()` 提前返回会让宠物站着卡死。
+   * @returns 是否真的播了动作。
+   */
+  function playTogether(force = false): boolean {
     if (!engine || exitStarted) return false;
+    // 睡眠判定同时看引擎与行为层：两者任一认为在睡，自动播都不该插进去
+    if (!force && (engine.getSleepStatus().asleep || behavior?.tier === 'sleep')) return false;
+    // 用户主动播放：先让状态机退出睡眠（清 sleeping 并刷新活动计时），再播动作
+    if (force) behavior?.recordActivity();
     engine.play(playAction());
     return true;
   }
@@ -769,7 +784,7 @@ export function DeskPet(props: DeskPetProps) {
    * 轮询结果落信号。
    *
    * 新配对（pairId 之前没出现过）自动玩一次，让收到邀请的一方不用再点一下；
-   * 同一对只在首次出现时播，否则每 2 秒会重播一遍动作。
+   * 同一对只在首次出现时播，否则每轮轮询会重播一遍动作。
    */
   function syncSocial(next: PetSocialPoll): void {
     // 没昵称的条目认不出是谁，直接丢掉
@@ -785,12 +800,14 @@ export function DeskPet(props: DeskPetProps) {
     });
     const pairId = active[0]?.pairId ?? '';
     if (!pairId || pairId === lastPairId) return;
-    // 只在真的播了动作后才记：退场中被 `playTogether` 拒掉的这一次，下一轮还能补上
+    // 只在真的播了动作后才记：睡眠中被自动播跳过、或退场中被拒掉的这一次，下一轮还能补上
     if (playTogether()) lastPairId = pairId;
   }
 
   /** 拉一次社交状态；离线 / 未登录 / 网络抖动都静默，下一轮再试。 */
   async function pollSocialOnce(): Promise<void> {
+    // 页面隐藏时不轮询：前台轮询已够用，后台标签不必持续唤醒宿主
+    if (document.hidden) return;
     try {
       syncSocial(await pollSocial());
     } catch {
@@ -816,7 +833,7 @@ export function DeskPet(props: DeskPetProps) {
     socialTimer = null;
   }
 
-  /** 接受 / 拒绝当前展示的邀请；邀请已失效（发起人离线、被撤销）时不本地移除，等轮询判定。 */
+  /** 接受 / 拒绝当前展示的邀请。服务端判定失效（409）时本地立即移除，其它失败等轮询。 */
   async function respondInviteForCurrent(accept: boolean): Promise<void> {
     const invite = activeInvite();
     if (!invite || socialBusy()) return;
@@ -825,10 +842,14 @@ export function DeskPet(props: DeskPetProps) {
       await respondInvite(invite.fromUserId, accept);
       // 按身份移除而不是 slice(1)：等待期间轮询可能插入新邀请重排列表
       setInvites((prev) => prev.filter((item) => item.fromUserId !== invite.fromUserId));
-      // 接受后立即拉一次：配对与「一起玩」条不必等下一轮 2s
+      // 接受后立即拉一次：配对与「一起玩」条不必等下一轮轮询
       void pollSocialOnce();
-    } catch {
-      /* 409 / 网络失败：服务端邀请可能仍有效，不本地丢弃，留给轮询与关闭按钮兜底 */
+    } catch (error) {
+      // 409：服务端已判定邀请失效（发起人离线、已被撤销），留着只会挂到下一轮才消失
+      if (error instanceof ApiError && error.code === 409) {
+        setInvites((prev) => prev.filter((item) => item.fromUserId !== invite.fromUserId));
+      }
+      /* 网络失败保持现状：服务端邀请可能仍有效，留给轮询与关闭按钮兜底 */
     } finally {
       setSocialBusy(false);
     }
@@ -905,6 +926,13 @@ export function DeskPet(props: DeskPetProps) {
 
     // 社交状态（收到的邀请 / 我发出的邀请 / 进行中的配对）与访友开关无关，挂载即轮询
     startSocialPolling();
+
+    // 配对建立/消失/被本端关闭时让同伴立即到场/退场。
+    // 只跟踪 `activePlay()`：位置 `pos()` 每帧都在变，跟着它会把同伴站位重算成每帧一次。
+    createEffect(() => {
+      const play = activePlay();
+      untrack(() => syncCompanion(play));
+    });
 
     // 宠物名字由服务端进程内缓存带给在场快照：宿主重启后，没打开过设置页的已取名宠物
     // 在别人列表里会显示成未取名（不能邀请）。挂载时静默查一次自己的档案把缓存填上。
@@ -1282,6 +1310,8 @@ export function DeskPet(props: DeskPetProps) {
       engine?.setPeekEdge('none');
       behavior?.setSuspended(false);
       persist({ x: current.x, y: current.y, edge: 'none' });
+      // 拖离边缘后恢复同伴：「一起玩」的配对对象不受「显示好友」开关影响
+      syncCompanion();
     }
   }
 
@@ -1594,7 +1624,7 @@ export function DeskPet(props: DeskPetProps) {
             <span class="desk-pet-playbar-text" title={play().name}>
               {t('settings.deskPet.playingWith', { name: play().name })}
             </span>
-            <button type="button" class="desk-pet-social-invite" onClick={playTogether}>
+            <button type="button" class="desk-pet-social-invite" onClick={() => playTogether(true)}>
               {t('settings.deskPet.playTogether')}
             </button>
             <button

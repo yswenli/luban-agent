@@ -137,6 +137,16 @@ export class PetEngine {
   }
 
   /**
+   * 引擎睡眠状态。
+   *
+   * 外壳据此判断「能不能自动播动作」：睡眠是时间轴终点，自动播（访客配对）不该把它叫醒，
+   * 否则行为层仍停在 sleeping、`tick()` 提前返回，宠物会站着卡死。
+   */
+  getSleepStatus(): { asleep: boolean; sleepAmt: number; idleSec: number; sleepAfterSec: number } {
+    return this.engine.getSleepStatus();
+  }
+
+  /**
    * 访友：让同伴出现在旁边。
    *
    * @param present 是否有同伴在场。
