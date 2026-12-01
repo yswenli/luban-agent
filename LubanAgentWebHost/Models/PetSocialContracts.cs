@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Models
 *文件名： PetSocialContracts
-*描述：桌宠社交（申请名字/改名）的请求与响应模型
+*描述：桌宠社交（申请名字/改名、邀请一起玩）的请求与响应模型
 *
 *****************************************************************************/
 
@@ -16,3 +16,47 @@ public sealed record PetClaimRequest(string? Name);
 /// <summary>自己的桌宠档案。</summary>
 /// <param name="Name">宠物名（保留用户输入的原始大小写）。</param>
 public sealed record PetMineDto(string Name);
+
+/// <summary>发起「一起玩」邀请的请求。</summary>
+/// <param name="ToUserId">被邀请人的身份；服务端校验其在线且已取名。</param>
+public sealed record InviteRequest(string? ToUserId);
+
+/// <summary>接受或拒绝收到的邀请。</summary>
+/// <param name="FromUserId">邀请发起人身份。</param>
+/// <param name="Accept"><c>true</c> 接受；<c>false</c> 拒绝。</param>
+public sealed record RespondRequest(string? FromUserId, bool Accept);
+
+/// <summary>收到的待接受邀请。</summary>
+/// <param name="FromUserId">邀请发起人身份。</param>
+/// <param name="Name">发起人宠物名。</param>
+/// <param name="Species">发起人宠物物种：<c>cat</c> 或 <c>dog</c>。</param>
+public sealed record InviteDto(string FromUserId, string Name, string Species);
+
+/// <summary>我发出的邀请当前状态。</summary>
+/// <param name="ToUserId">被邀请人身份。</param>
+/// <param name="State">等待接受 <c>waiting</c>、已被拒绝 <c>rejected</c> 或已过期 <c>expired</c>。</param>
+public sealed record OutgoingDto(string ToUserId, string State);
+
+/// <summary>进行中的「一起玩」配对（以某一方视角看）。</summary>
+/// <param name="PairId">配对标识；前端同一 <c>PairId</c> 只触发一次玩闹动作。</param>
+/// <param name="UserId">配对中另一方身份。</param>
+/// <param name="Name">另一方宠物名。</param>
+/// <param name="Species">另一方宠物物种。</param>
+/// <param name="Role">自己在配对中的角色：<c>inviter</c>（发起邀请）或 <c>invitee</c>（接受邀请）。</param>
+/// <param name="StartedAt">配对建立时刻（UTC）。</param>
+public sealed record PlayDto(
+    string PairId,
+    string UserId,
+    string Name,
+    string Species,
+    string Role,
+    DateTime StartedAt);
+
+/// <summary>轮询结果：收到的邀请、我发出的邀请与进行中的配对。</summary>
+/// <param name="Invites">收到的待接受邀请。</param>
+/// <param name="Outgoing">我发出的邀请状态（等待中 / 已被拒绝）。</param>
+/// <param name="Plays">进行中的配对，对方离线的不在其中。</param>
+public sealed record PollDto(
+    IReadOnlyList<InviteDto> Invites,
+    IReadOnlyList<OutgoingDto> Outgoing,
+    IReadOnlyList<PlayDto> Plays);
