@@ -61,3 +61,10 @@
 - 视口尺寸变化（审查列出的范围外问题，经确认补齐）：`onMount` 新增 `resize` 监听——先 `engine.resize()`，再 `clampPos` 收回视口；拖拽中与退场中跳过（坐标各有接管者），入退场期间直接落位（`setPos`）避免与 `transition` 缓动叠加，其余情况走 `glideTo` 并落盘 `x/y`。`onCleanup` 对应移除。
 - 验证（本轮，全绿）：`npx tsc --noEmit` exit 0（调试残留 `__quadpreview.ts` 已由用户清理，原先 2 条既存错误随之消失）、`npm run build` exit 0、`npm run i18n:check` 14 包 × 1040 条 exit 0、`dotnet test LubanAgent.Tests` 919/919 exit 0。
 - 仍需实机确认（未运行）：缩小窗口后宠物是否平滑收回；缩放缓动期间立即拖拽是否不再回弹。
+
+## 审查修复（2026-12-01 第三轮：本批引入的两处视觉回归）
+
+- **狗眼/鼻/嘴内陷**（`catEngine3d.ts` `surfaceZ()`）：狗头按 `DOG_HEAD_SCALE` 以 `HEAD_CY` 为轴缩 0.9 后，`radiusAtY()` 返回的已是缩小后的半径，而面部贴片的局部 `x/y` 仍是未缩坐标、贴片本身又在 `headMount` 下被缩同样倍率，导致算出的 `z` 偏小约 0.05（世界单位），整组五官陷进头壳。修法：`species === 'dog' && ly >= 1.32` 时把 `R` 除以 `DOG_HEAD_SCALE` 还原成未缩半径；`x` 与 `z` 同倍率缩放，按贴片局部坐标求的深度与头壳严格同轴。
+- **猫走路头型不跟随**（`furShader3d.ts` `CAT_BODY` / `catEngine3d.ts` `deformCatBody`）：站姿只把 `headMount` 下移 `stanceHeadDrop = stance * 0.34`，但 Lathe 头段留在 1.32–1.98，脸滑到脖子上。修法：`setBodyDeform` 增加 `stanceDrop` 入参 → 新增 `uStanceDrop` uniform，顶点按头部权重 `headW` 整体平移头壳（头骨区不变形、颈段平滑过渡），旋转枢轴改为 `HEAD_CY - uStanceDrop`，保证 `rel` 与下沉前的相对坐标一致；`uStanceDrop = 0` 时逐帧与旧行为等价。
+- 验证（2026-12-01，实机截图）：Edge headless + Vite 验证台截取 猫坐/猫走（正、侧）/狗坐/狗走 正常倍率与 2x；确认狗眼、鼻、嘴、腮红浮出毛面，猫走姿头脸随头壳整体下沉、无错位。`npx tsc --noEmit` exit 0、`npm run build` exit 0、`npm run i18n:check` 14 包 × 1040 条 exit 0、`dotnet test LubanAgent.Tests` 919/919 exit 0（`-p:OutDir` 指向 `LubanAgent.Tests/bin/review-out` 绕开运行中宿主的 `bin` 锁）。
+- 实机观感项（未运行，需用户过目）：入场与退场衔接、右键菜单、狗颈肩台阶、竖尾。

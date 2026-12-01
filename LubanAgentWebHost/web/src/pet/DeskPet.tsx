@@ -510,7 +510,11 @@ export function DeskPet(props: DeskPetProps) {
       persist({ visible: false });
       return;
     }
-    engine?.setGait(1, GAIT_WALK);
+    // 先站起再调头：躺卧/狗坐姿退场时也要收起持续姿态，然后背对镜头走开
+    // （正脸走向远处会被读成「倒着走」）
+    engine?.setFacing(0);
+    engine?.play('walk');
+    engine?.setExitTurn(1);
     const dy1 = -Math.min(180, Math.max(80, pos().y + 40));
     const scale1 = 0.45;
     const startMs = performance.now();

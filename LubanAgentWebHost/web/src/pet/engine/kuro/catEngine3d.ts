@@ -886,6 +886,9 @@ export class KuroCatEngine3D {
   /** 横向行走朝向（-1 左 / 0 正对屏幕 / 1 右）的平滑值与目标值。 */
   private roamFacing = 0;
   private roamFacingTarget = 0;
+  /** 退场调头：0 = 原朝向，1 = 背对镜头（整转 180°），由外壳在退场时置 1。 */
+  private exitTurn = 0;
+  private exitTurnTarget = 0;
   /** 猫的四足站姿躯干组；首次站起时惰性构建，坐回后隐藏。 */
   private catQuadGroup: THREE.Group | null = null;
   /** 站姿躯干的四条腿；随 `catQuadGroup` 一起重建。 */
@@ -3611,6 +3614,16 @@ export class KuroCatEngine3D {
     this.roamFacingTarget = clamp(dir, -1, 1);
   }
 
+  /**
+   * 退场调头：让宠物背对镜头走开，而不是正脸后退。
+   *
+   * @param amt 0 = 保持原朝向，1 = 整转 180°。外壳在退场开始时置 1，
+   *            引擎按同一缓动通道平滑过渡，避免硬切。
+   */
+  public setExitTurn(amt: number): void {
+    this.exitTurnTarget = clamp(amt, 0, 1);
+  }
+
   /** 躺卧：0 = 坐姿，1 = 完全伏卧（身体压低、前肢前伸、头前探贴地）。 */
   public setProne(amt: number): void {
     this.proneAmt = clamp(amt, 0, 1);
@@ -5531,13 +5544,18 @@ export class KuroCatEngine3D {
     const stanceYaw = (38 * Math.PI) / 180;
     const gaitYaw =
       this.roamFacing * mix(yawScale, stanceYaw, this.species === 'cat' ? this.stanceAmt : 0) * peekCalm;
+    // 退场：整转 180° 背对镜头走开。走姿收起的过渡期（stanceAmt 未到 1）也只是短短几步，
+    // 用比步态朝向更快的进给让「调头」先完成，避免看起来在倒退。
+    this.exitTurn += (this.exitTurnTarget - this.exitTurn) * approach(12, dt);
+    if (this.exitTurnTarget === 0 && this.exitTurn < 0.001) this.exitTurn = 0;
+    const exitYaw = this.exitTurn * Math.PI;
     // 猫站起后由四足躯干承担姿态：根节点只留轻微起伏，不再整体前倾
     const catStance = this.species === 'cat' ? this.stanceAmt : 0;
     const catLean = GAIT_W * 0.75 * (1 - catStance);
     this.catRoot.rotation.x = dogMode
       ? prone * -0.06
       : prone * -1.42 + catLean + Math.sin(gaitPhase * 2) * 0.020 * GAIT_W;
-    this.catRoot.rotation.y = (dogMode ? 0 : prone * Math.PI) + gaitYaw;
+    this.catRoot.rotation.y = (dogMode ? 0 : prone * Math.PI) + gaitYaw + exitYaw;
     if (GAIT_W > 0.001 || prone > 0.001) {
       this.catRoot.rotation.z += Math.sin(gaitPhase) * 0.030 * GAIT_W * (dogMode ? 0.4 : 1);
       if (!dogMode) {

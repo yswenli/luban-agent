@@ -113,6 +113,11 @@ export class PetEngine {
     this.engine.setRoamFacing(dir);
   }
 
+  /** 退场调头：1 = 背对镜头走开（避免正脸后退），0 = 恢复原朝向。 */
+  setExitTurn(amt: number): void {
+    this.engine.setExitTurn(amt);
+  }
+
   /**
    * 直接驱动四爪步态（0 = 停步）。
    *
