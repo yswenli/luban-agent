@@ -62,17 +62,27 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
 
     /// <inheritdoc />
     public Task<DbPet?> GetByNameKeyAsync(string nameKey)
-        => GetFirstAsync(p => !p.IsDelete && p.NameKey == nameKey);
+    {
+        var key = PetNames.Normalize(nameKey);
+        return GetFirstAsync(p => !p.IsDelete && p.NameKey == key);
+    }
 
     /// <inheritdoc />
     public Task<bool> IsNameKeyTakenAsync(string nameKey, string exceptUserId)
-        => AnyAsync(p => !p.IsDelete && p.NameKey == nameKey && p.UserId != exceptUserId);
+    {
+        var key = PetNames.Normalize(nameKey);
+        return AnyAsync(p => !p.IsDelete && p.NameKey == key && p.UserId != exceptUserId);
+    }
 
     /// <inheritdoc />
     public async Task<DbPet> UpsertAsync(string userId, string name)
     {
-        var trimmed = (name ?? "").Trim();
-        var nameKey = PetNames.Normalize(name);
+        if (!PetNames.TryValidate(name, out var valid))
+        {
+            throw new ArgumentException("名字不合法", nameof(name));
+        }
+
+        var nameKey = PetNames.Normalize(valid);
 
         // 应用层先查重给出明确提示；并发同名由 NameKey 唯一索引兜底。
         if (await IsNameKeyTakenAsync(nameKey, userId).ConfigureAwait(false))
@@ -86,18 +96,18 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
             var created = new DbPet
             {
                 UserId = userId,
-                Name = trimmed,
+                Name = valid,
                 NameKey = nameKey,
                 CreateTime = DateTime.Now,
             };
-            await InsertAsync(created).ConfigureAwait(false);
+            await AsNameConflictAsync(InsertAsync(created)).ConfigureAwait(false);
             return created;
         }
 
-        existing.Name = trimmed;
+        existing.Name = valid;
         existing.NameKey = nameKey;
         existing.UpdateTime = DateTime.Now;
-        await UpdateAsync(existing).ConfigureAwait(false);
+        await AsNameConflictAsync(UpdateAsync(existing)).ConfigureAwait(false);
         return existing;
     }
 
@@ -106,4 +116,43 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
         => Context.Deleteable<DbPet>()
             .Where(p => p.UserId == userId)
             .ExecuteCommandAsync();
+
+    /// <summary>
+    /// 把写入时撞 <c>ux_ai_pet_namekey</c> 唯一索引的数据库异常翻译成业务约定异常。
+    /// </summary>
+    /// <remarks>
+    /// 应用层查重与真正写入之间仍有并发窗口（两个用户同时申请同一名字），
+    /// 此时由数据库唯一索引兜底；上层只识别 <see cref="InvalidOperationException"/>（映射 409），
+    /// 故此处统一翻译，避免并发场景退化成 500。
+    /// </remarks>
+    /// <param name="writeTask">插入或更新操作的任务。</param>
+    /// <returns>原任务。</returns>
+    private static async Task AsNameConflictAsync(Task writeTask)
+    {
+        try
+        {
+            await writeTask.ConfigureAwait(false);
+        }
+        catch (Exception ex) when (IsNameKeyConflict(ex))
+        {
+            throw new InvalidOperationException("名字已被占用", ex);
+        }
+    }
+
+    /// <summary>
+    /// 判断异常是否为 <c>NameKey</c> 唯一约束冲突（SqlSugar 会按层包装底层 SqliteException）。
+    /// </summary>
+    private static bool IsNameKeyConflict(Exception ex)
+    {
+        for (Exception? current = ex; current is not null; current = current.InnerException)
+        {
+            var message = current.Message;
+            if (message.Contains("ux_ai_pet_namekey", StringComparison.OrdinalIgnoreCase)
+                || message.Contains("UNIQUE", StringComparison.OrdinalIgnoreCase))
+            {
+                return true;
+            }
+        }
+        return false;
+    }
 }
