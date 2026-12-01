@@ -467,6 +467,21 @@ export class PetEngine {
     this.engine.setPeekEdge(edge);
   }
 
+  /**
+   * 贴边躲藏时的中性复位：收起道具、醒睡、清持续姿态，但不摆坐姿。
+   *
+   * 走 `play('sit')` 会把狗落到坐姿（`setDogSit(1)`），贴边只露头时看不见，
+   * 但解除挂起后狗会从坐姿开始，与「松手即恢复」的预期不符，因此单走这条通道。
+   */
+  resetIdlePose(): void {
+    this.engine.setGait(0);
+    this.engine.setProne(0);
+    this.engine.setTravel(0);
+    this.engine.setDogSit(0);
+    // 内部会清道具通道、睡姿与待机小动作，并复位情绪残留
+    this.engine.triggerWakeDemo();
+  }
+
   getPeekEdge(): PeekEdge {
     return this.engine.getPeekEdge();
   }

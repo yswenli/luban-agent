@@ -450,12 +450,17 @@ export function DeskPet(props: DeskPetProps) {
    */
   function playEntrance(): void {
     if (!engine) return;
-    // 减少动态效果：不做位移/缩放，但保留落座与招呼（声音不该被动态偏好关掉）；
-    // 已贴边躲藏时连招呼也不播——位置本来就在屏幕外
-    if (prefersReducedMotion() || peekEdge !== null) {
+    // 已贴边躲藏：不复位坐姿、不打招呼、不推时间轴——位置本来就在屏幕外，
+    // 挂起状态由挂载时的 resetIdlePose + setSuspended(true) 保住
+    if (peekEdge !== null) {
+      behavior?.start();
+      return;
+    }
+    // 减少动态效果：不做位移/缩放，但保留落座与招呼（声音不该被动态偏好关掉）
+    if (prefersReducedMotion()) {
       engine.play('sit');
       behavior?.start();
-      if (peekEdge === null) engine.entranceGreet();
+      engine.entranceGreet();
       return;
     }
     // 起点放在同一列的上方；正上方空间不足时压缩高度，避免从屏幕外凭空出现
@@ -568,6 +573,11 @@ export function DeskPet(props: DeskPetProps) {
    */
   function applyFriends(friends: PetFriends): void {
     if (!engine) return;
+    // 贴边躲藏期间不显示同伴：贴边即静默，不让访客在屏幕边缘冒出来
+    if (peekEdge !== null) {
+      engine.setFriend(false);
+      return;
+    }
     if (!props.settings.showFriends) {
       engine.setFriend(false);
       return;
@@ -664,6 +674,9 @@ export function DeskPet(props: DeskPetProps) {
     if (props.settings.edge !== 'none' && props.settings.edgeDock) {
       peekEdge = props.settings.edge;
       engine.setPeekEdge(peekEdge);
+      // 刷新后仍是贴边态：与刚拖过去一样静默，不摆坐姿、不推时间轴
+      engine.resetIdlePose();
+      behavior?.setSuspended(true);
     }
 
     // 访友：每 8 秒上报位置并拉取同伴；离线或未登录时静默跳过
@@ -849,10 +862,11 @@ export function DeskPet(props: DeskPetProps) {
     } else {
       stopFriendship();
     }
-    // 关掉边缘停靠时，正躲藏中的宠物立即回到常态
+    // 关掉边缘停靠时，正躲藏中的宠物立即回到常态并恢复行为
     if (!settings.edgeDock && peekEdge !== null) {
       peekEdge = null;
       engine?.setPeekEdge('none');
+      behavior?.setSuspended(false);
       persist({ edge: 'none' });
     }
     // 缩放变化后容器尺寸变了，原定位可能越界；缓动收回视口（不硬跳），画布也跟上新尺寸
@@ -932,10 +946,11 @@ export function DeskPet(props: DeskPetProps) {
     if (!moved && Math.hypot(dx, dy) > TAP_SLOP_PX) stopPetting();
     if (!moved && !props.settings.lockPosition && Math.hypot(dx, dy) > TAP_SLOP_PX) {
       moved = true;
-      // 从永久挂边拖出：先退出躲藏，否则身体大半还在屏幕外
+      // 从永久挂边拖出：先退出躲藏再恢复行为，否则身体大半还在屏幕外
       if (peekEdge !== null) {
         peekEdge = null;
         engine?.setPeekEdge('none');
+        behavior?.setSuspended(false);
         persist({ edge: 'none' });
       }
       setDragging(true);
@@ -1000,10 +1015,15 @@ export function DeskPet(props: DeskPetProps) {
       setPos(next);
       peekEdge = edge;
       engine?.setPeekEdge(edge);
+      // 贴边即静默：先复位成探头（收道具/醒睡/清步态与狗坐姿），再挂起时间轴与 Agent 事件
+      engine?.resetIdlePose();
+      behavior?.setSuspended(true);
+      engine?.setFriend(false);
       persist({ x: next.x, y: next.y, edge });
     } else {
       peekEdge = null;
       engine?.setPeekEdge('none');
+      behavior?.setSuspended(false);
       persist({ x: current.x, y: current.y, edge: 'none' });
     }
   }

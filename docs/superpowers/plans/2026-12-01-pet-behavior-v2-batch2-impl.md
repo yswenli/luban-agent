@@ -139,3 +139,14 @@
 验证：`npx tsc --noEmit` 0 错误、`npm run i18n:check` 14 包 × 1043 条、`npm run build` exit 0、`dotnet test LubanAgent.Tests` 919/919。浏览器内实测（临时验证台，用后已删）：球/骨棒演示中调 `play('sit')` 后 `huntAmt` / `feedAmt` 立即归零、道具组 `visible=false`；狗睡眠中 `play('sit')` 后 `asleep=false`、`sleepAmt=0`、`dogSitTarget=1`。
 
 仍留待处理（本轮未动）：`getSleepStatus().sleepAfterSec` 与 `update()` 的入睡阈值 18/20 不一致（仅 `.asleep` 被消费，无行为影响）；11 个非三语 locale 的 `idleHint` 待并行工作流收尾后补顺序文案。
+
+## 11. 贴边静默（用户追加需求，方案 A：行为层挂起）
+
+口径见设计 §3.8：贴边即全面静默、保留呼吸眨眼、交互仍响应、贴边瞬间复位、松手即恢复。落点：
+
+1. **`behavior.ts` `setSuspended(on)`**：切换时重置 `lastActivityAt / idleTier='active' / nextIdleActAt / actionUntil / sleeping / curAction='sit'` 并 `applyMood('idle')`；解除挂起再 `playAction('sit', 0)` 落座（活跃档不轮播，不落座会一直站着）。`tick()` 与 `onAgent()` 首行早退；`start()` 挂起时只落状态不 `playAction`；`updateOptions()` 的换物种/关轮播两处回坐加 `suspended` 守卫，避免把狗摆回坐姿。
+2. **`engineAdapter.ts` `resetIdlePose()`**：`setGait(0)` + `setProne(0)` + `setTravel(0)` + `setDogSit(0)` + `triggerWakeDemo()`（内部 `endPropDemos()` 收道具、醒睡、复位情绪通道）。不复用 `play('sit')`，否则狗会被落到坐姿。
+3. **`catEngine3d.ts`**：`onWindowCursor()` 在 `peekEdge !== 'none'` 时只记录坐标并早退（停注视、悬停探头与蹭头抚摸）；发声分流首个分支加 `peekEdge !== 'none'`，贴边期间呼噜/喘气/鼾声全停。
+4. **`DeskPet.tsx`**：`finishDrag()` 吸附分支 `setPeekEdge` → `resetIdlePose` → `setSuspended(true)` → `setFriend(false)`；非吸附分支、拖出边缘（`onPointerMove`）、关掉边缘停靠（设置 effect）均 `setSuspended(false)`；挂载恢复持久化贴边时同样复位 + 挂起；`applyFriends()` 贴边时直接收起同伴；`playEntrance()` 的贴边分支不再 `play('sit')`。
+
+验证：`npx tsc --noEmit` 0 错误、`npm run i18n:check` 14 包 × 1043 条、`npm run build` exit 0、`dotnet test LubanAgent.Tests` 919/919。实机贴边观察（迈步/道具/呼噜/刷新保持）**未运行**，待实机验收。

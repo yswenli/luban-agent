@@ -4811,6 +4811,15 @@ export class KuroCatEngine3D {
   }
 
   public onWindowCursor(relX: number, relY: number, overCat: boolean): void {
+    // 贴边躲藏：不跟随光标、不做悬停反应（抬头张望 / 蹭头抚摸），保持探头静止。
+    // 记录坐标只为解除贴边后不产生一次巨大的光标位移。
+    if (this.peekEdge !== 'none') {
+      this.lastCursorRelX = relX;
+      this.lastCursorRelY = relY;
+      this.cursorOverCat = false;
+      this.peekHoveredNow = false;
+      return;
+    }
     const delta = Math.hypot(relX - this.lastCursorRelX, relY - this.lastCursorRelY);
     this.lastCursorRelX = relX;
     this.lastCursorRelY = relY;
@@ -6092,7 +6101,8 @@ export class KuroCatEngine3D {
       this.feedAmt < 0.02 &&
       this.huntAmt < 0.02 &&
       this.gait.amt < 0.02;
-    if (this.privacyMode || scruffWanted || dizzyActive) {
+    if (this.privacyMode || scruffWanted || dizzyActive || this.peekEdge !== 'none') {
+      // 贴边躲藏同样静音：空闲呼噜/喘气与睡眠鼾声都停，只闻其声不见其形会显得诡异
       catAudio.setPurrIntensity(0);
       catAudio.setLoopVoice(null, 0);
     } else if (dogVoice) {

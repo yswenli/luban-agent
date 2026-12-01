@@ -108,6 +108,8 @@ export class PetBehavior {
   private curAction: PetAction = 'sit';
   private nextIdleActAt = 0;
   private readonly reroll: () => number;
+  /** 贴边躲藏期间挂起：不推时间轴、不轮播、不响应 Agent 事件。 */
+  private suspended = false;
 
   constructor(
     hooks: BehaviorHooks,
@@ -129,6 +131,12 @@ export class PetBehavior {
   start(): void {
     this.lastActivityAt = Date.now();
     this.applyMood('idle');
+    // 贴边挂起（含刷新后仍是贴边态）：只落状态，不碰引擎姿态
+    if (this.suspended) {
+      this.curAction = 'sit';
+      this.actionUntil = 0;
+      return;
+    }
     this.playAction('sit', 0);
   }
 
@@ -156,17 +164,40 @@ export class PetBehavior {
     // （设置整体回写），提前返回会静默丢掉后面的开关/频率处理。
     if (speciesChanged) {
       // 换物种后旧动作可能在新物种里没有对应表现，直接回默认姿态并重排；
-      // 这里已包含「关闭自动轮播回坐」与「重排等待时刻」两个效果
+      // 这里已包含「关闭自动轮播回坐」与「重排等待时刻」两个效果。
+      // 贴边挂起时不碰姿态：外壳已把宠物复位成探头，摆坐姿会让狗又坐回去
       this.nextIdleActAt = 0;
-      this.playAction('sit', 0);
+      if (!this.suspended) this.playAction('sit', 0);
     } else if (turnedOff) {
       // 关闭自动轮播：立刻回坐姿。否则正在走/跑时 tick 会提前返回，动作永远停不下来
       this.nextIdleActAt = 0;
-      if (this.curAction !== 'sit') this.playAction('sit', 0);
+      if (!this.suspended && this.curAction !== 'sit') this.playAction('sit', 0);
     } else if (turnedOn || rateChanged) {
       // 重新打开或换频率：清掉旧等待时刻，让新档位立即生效
       this.nextIdleActAt = 0;
     }
+  }
+
+  /**
+   * 贴边挂起 / 解除挂起。
+   *
+   * 挂起期间时间轴、轮播与 Agent 事件都不再推进，贴边只露头时不播动作、不发声、
+   * 不到点入睡；解除后从「活跃」重新计时，不会一出来就掉进睡觉档。
+   * 姿态复位（收道具/站起/醒睡）由外壳在贴边瞬间调引擎完成，这里只管状态。
+   */
+  setSuspended(on: boolean): void {
+    const next = Boolean(on);
+    if (next === this.suspended) return;
+    this.suspended = next;
+    this.lastActivityAt = Date.now();
+    this.idleTier = 'active';
+    this.nextIdleActAt = 0;
+    this.actionUntil = 0;
+    this.sleeping = false;
+    this.curAction = 'sit';
+    this.applyMood('idle');
+    // 解除挂起要主动落座：活跃档本来不轮播，只恢复计时会让它一直站着
+    if (!next) this.playAction('sit', 0);
   }
 
   /** 用户交互：最高优先级，立即唤醒并清零活动计时。 */
@@ -203,6 +234,8 @@ export class PetBehavior {
 
   /** Agent 事件到达。 */
   onAgent(snapshot: AgentSnapshot): void {
+    // 贴边挂起：Agent 事件一律忽略，解除后由时间轴重新接管情绪与动作
+    if (this.suspended) return;
     if (!this.options.syncAgentMood) return;
     const eventMood = moodFromSnapshot(snapshot);
     if (!eventMood) return;
@@ -230,6 +263,8 @@ export class PetBehavior {
    * 用轮询而不是定时器，便于外壳在页面隐藏时直接停掉调用（省电/暂停语义一致）。
    */
   tick(now: number = Date.now()): void {
+    // 贴边挂起：时间轴与轮播全部停摆（姿态由外壳复位成探头）
+    if (this.suspended) return;
     // 睡觉期间不再看阈值：即使把睡觉阈值调大，也不能让它中途「假醒」
     const tier: IdleTier = this.sleeping ? 'sleep' : this.stageFor(now);
 
