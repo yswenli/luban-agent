@@ -43,18 +43,26 @@ const RATE_GAP_MS: Record<BehaviorRate, { min: number; span: number }> = {
   high: { min: 3_000, span: 5_000 },
 };
 
-/** 各动作的默认时长；0 表示持续动作，直到下一次切换。 */
+/**
+ * 各动作的默认时长；0 表示持续动作，直到下一次切换。
+ *
+ * 必须与 `catEngine3d.ts` 里同名演示的默认时长一致（triggerGroom 3.4s、
+ * triggerScratch 3.8s、triggerYawn 2.5s、triggerStretch 2.7s、triggerKnead 4.0s、
+ * triggerEatFish 5.2s、triggerDrink 4.4s、triggerHunt 6.0s、triggerBall 5.4s、
+ * triggerChew 4.6s、triggerBark 1.4s、triggerWag 2.6s、triggerSniff 2.8s）。
+ * 短于演示时长会在没播完时被「回坐」截断，长于演示时长则是空等。
+ */
 const ACTION_DURATION_MS: Partial<Record<PetAction, number>> = {
-  groom: 3_800,
-  scratch: 2_200,
-  yawn: 2_600,
-  stretch: 2_600,
-  knead: 3_000,
-  eat: 2_600,
-  drink: 2_200,
-  hunt: 3_000,
-  ball: 3_200,
-  chew: 3_000,
+  groom: 3_400,
+  scratch: 3_800,
+  yawn: 2_500,
+  stretch: 2_700,
+  knead: 4_000,
+  eat: 5_200,
+  drink: 4_400,
+  hunt: 6_000,
+  ball: 5_400,
+  chew: 4_600,
   bark: 1_400,
   wag: 2_600,
   sniff: 2_800,
@@ -199,10 +207,12 @@ export class PetBehavior {
     const eventMood = moodFromSnapshot(snapshot);
     if (!eventMood) return;
 
-    // 有 Agent 活动即视为非闲置，重置时间轴
+    // 有 Agent 活动即视为非闲置，重置时间轴。
+    // 睡觉中只更新时间戳而不动档位：改成 active 会让下一个 tick 误判为「刚离开睡觉」，
+    // 重放 triggerSleepDemo 并重掷睡姿，与下方「睡觉期间只切情绪」冲突。
     if (snapshot.streaming || snapshot.awaitingConfirm || snapshot.awaitingQuestion) {
       this.lastActivityAt = Date.now();
-      this.idleTier = 'active';
+      if (!this.sleeping) this.idleTier = 'active';
     }
 
     // 睡觉期间只切情绪，不切动作

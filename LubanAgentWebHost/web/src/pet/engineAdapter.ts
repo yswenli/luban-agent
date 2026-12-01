@@ -189,6 +189,16 @@ export class PetEngine {
       this.engine.setProne(0);
       this.engine.setTravel(0);
     }
+    // 道具演示（老鼠/球/骨棒/鱼/水碗）同样是持续通道：换成道具类以外的动作先收起
+    if (
+      action !== 'hunt' &&
+      action !== 'ball' &&
+      action !== 'chew' &&
+      action !== 'eat' &&
+      action !== 'drink'
+    ) {
+      this.engine.endPropDemos();
+    }
     // 狗坐姿是持续通道：除坐以外的动作一律先站起来
     if (action !== 'sit') this.engine.setDogSit(0);
     const dog = this.species === 'dog';
@@ -268,9 +278,10 @@ export class PetEngine {
         this.engine.setGait(1, 1.6);
         return;
       case 'sit':
-        // 狗：后腿坐下、前腿撑地；猫：回坐姿并结束其它演示
+        // 猫狗都先走唤醒路径：清掉睡眠与道具通道，再落到各自的坐姿通道。
+        // 狗以前只 setDogSit(1)，睡眠中关轮播会停在「睡姿 + 坐姿目标」叠加态。
+        this.engine.triggerWakeDemo();
         if (dog) this.engine.setDogSit(1);
-        else this.engine.triggerWakeDemo();
         return;
       case 'lie':
         // 真躺卧：引擎 prone 通道；狗为伏卧抬头（sphinx）

@@ -3115,7 +3115,28 @@ export class KuroCatEngine3D {
     this.tailYowlWidth = 1;
     // 醒来复位睡姿，下一次入睡重新随机
     this.sleepPose = 'curl';
+    // 回到默认坐姿也算「结束当前演示」：道具与爪子/头部通道一并收起
+    this.endPropDemos();
     this.wakeRendering();
+  }
+
+  /**
+   * 立刻收起道具演示（老鼠 / 皮球 / 骨棒 / 鱼 / 水碗），跳过剩余时长与淡出。
+   *
+   * 道具通道（`huntAmt` / `feedAmt`）是持续量，单靠姿态复位不会停：不显式清零时
+   * 已经回到坐姿仍会继续拍球/啃骨。用于「切到别的动作」与唤醒这类整体复位场景。
+   */
+  public endPropDemos(): void {
+    this.huntUntil = -100;
+    this.huntAmt = 0;
+    this.huntPounce = 0;
+    if (this.huntGroup) this.huntGroup.visible = false;
+    this.feedUntil = -100;
+    this.feedItem = 'none';
+    this.feedAmt = 0;
+    this.feedLickAmt = 0;
+    this.feedItemAmt = 0;
+    if (this.feedGroup) this.feedGroup.visible = false;
   }
 
   private startIdleVignette(kind: IdleAct3D['kind'], durSec: number, side: -1 | 1 = Math.random() < 0.5 ? -1 : 1): void {

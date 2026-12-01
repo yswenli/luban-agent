@@ -126,3 +126,16 @@
 4. **啃骨头复用 `feed` 通道**：无独立 `jawAmt` 通道，只有 `feedLickPhase` 降频（约 5.2 rad/s）与头部幅度 ×0.45，未新增下颌驱动。
 5. **黑猫瞳色**：`furShader3d.ts` 的 `black` 手调预设与 `catSkins.ts` 的黑猫皮肤两处同步改为近黑虹膜 `#1a1a1a`/`#2b2b2b` + 瞳孔 `#000`；预设是 3D 实际生效路径，只改 `catSkins.ts` 不生效。闭眼弧 `lid`/`squintLine` 一并改为中性灰 `#2a2a2e`/`#8f8f96`，否则漆黑眼球配荧光绿闭眼线过跳。
 6. **范围外既有缺陷（未修，仅记录）**：喂食道具鱼（`z 0.42`）与水碗（`z 0.44`）基本埋进腹部，`act=eat` 坐姿下几乎不可见；老鼠道具颜色与猫爪同色，前移后仍是一小块。
+
+## 10. 审查修复（第二批深度审查后追加）
+
+针对 `d93cb6c` 的审查结论修 3 处缺陷，并顺带统一同源的时长错配：
+
+1. **睡觉中 Agent 事件重放入睡**（`behavior.ts` `onAgent`）：睡眠中只更新 `lastActivityAt`，不再把 `idleTier` 改回 `active`。否则下一个 `tick()` 会判定「刚离开睡觉」，重放 `triggerSleepDemo()` 并重掷睡姿，与「睡觉期间只切情绪」冲突。
+2. **行为层动作时长对齐引擎演示**（`behavior.ts` `ACTION_DURATION_MS`）：`ball 5400`、`chew 4600`、`hunt 6000`、`eat 5200`、`drink 4400`、`groom 3400`、`scratch 3800`、`yawn 2500`、`stretch 2700`、`knead 4000`。任务 1 第 5 条给的 `ball 3200` / `chew 3000` 作废——短于演示时长会在没播完时被「回坐」截断。
+3. **引擎新增 `endPropDemos()`**（`catEngine3d.ts`）：道具通道（`huntAmt` / `feedAmt`）是持续量，单靠姿态复位不会停。由 `triggerWakeDemo()` 与 `engineAdapter.play()`（换成道具类以外的动作时）调用，立即收起老鼠/皮球/骨棒/鱼/水碗。这同时消除了 `hunt` / `eat` / `drink` 的同类残留。
+4. **狗回坐也走唤醒路径**（`engineAdapter.ts` `case 'sit'`）：原来只 `setDogSit(1)`，睡眠中关自动轮播会停在「睡姿 + 坐姿目标」叠加态；改为先 `triggerWakeDemo()` 再 `setDogSit(1)`。
+
+验证：`npx tsc --noEmit` 0 错误、`npm run i18n:check` 14 包 × 1043 条、`npm run build` exit 0、`dotnet test LubanAgent.Tests` 919/919。浏览器内实测（临时验证台，用后已删）：球/骨棒演示中调 `play('sit')` 后 `huntAmt` / `feedAmt` 立即归零、道具组 `visible=false`；狗睡眠中 `play('sit')` 后 `asleep=false`、`sleepAmt=0`、`dogSitTarget=1`。
+
+仍留待处理（本轮未动）：`getSleepStatus().sleepAfterSec` 与 `update()` 的入睡阈值 18/20 不一致（仅 `.asleep` 被消费，无行为影响）；11 个非三语 locale 的 `idleHint` 待并行工作流收尾后补顺序文案。
