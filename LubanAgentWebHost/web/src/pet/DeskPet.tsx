@@ -559,6 +559,12 @@ export function DeskPet(props: DeskPetProps) {
       return;
     }
     stopMotion();
+    // 演出前退出贴边躲藏：peekEdge 是外壳状态，必须由外壳清理，
+    // 否则交互门禁仍按躲藏分支走、盆会被画布裁切。
+    if (peekEdge !== null) {
+      peekEdge = null;
+      engine?.setPeekEdge('none');
+    }
     behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
     if (action === 'feed') engine?.feed();
     else engine?.bath();

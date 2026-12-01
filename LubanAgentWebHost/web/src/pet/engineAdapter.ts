@@ -101,6 +101,7 @@ export class PetEngine {
   setPowerSave(on: boolean): void {
     this.engine.setRenderScale(on ? 0.75 : 1);
     this.engine.setDprCap(on ? 1 : 1.5);
+    this.engine.setLowFx(on);
   }
 
   /** 旅游：叼行李箱（0 = 收起，1 = 叼着）。视口位移由外壳负责。 */
@@ -414,9 +415,9 @@ export class PetEngine {
     this.engine.triggerGreetDemo();
   }
 
-  /** 右键「喂食」：放下鱼道具低头吃（狗的骨头道具未落地前暂用同一通道）。 */
+  /** 右键「喂食」：放下鱼/罐头，低头吃；两套在引擎内部轮换。 */
   feed(): void {
-    this.engine.triggerEatFishDemo();
+    this.engine.triggerFeedDemo();
   }
 
   /** 右键「洗澡」：背上落水滴 + 甩毛；不发声。 */

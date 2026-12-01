@@ -824,10 +824,11 @@ class CatAudio {
   /**
    * Cute soft nose-boop squeak + tiny kitten sneeze puff!
    */
-  public playBoopSneeze(): void {
+  public playBoopSneeze(volumeScale = 1): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
+    const volume = Math.max(0, Math.min(1, volumeScale));
     try {
       const t0 = ctx.currentTime + 0.008;
 
@@ -839,7 +840,7 @@ class CatAudio {
       osc.frequency.exponentialRampToValueAtTime(780, t0 + 0.045);
       osc.frequency.exponentialRampToValueAtTime(420, t0 + 0.11);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.075, t0 + 0.014);
+      g.gain.linearRampToValueAtTime(0.075 * volume, t0 + 0.014);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.12);
       const out = this.getMasterOutput(ctx);
       osc.connect(g);
@@ -872,7 +873,7 @@ class CatAudio {
       bp.Q.value = 1.4;
       const ng = ctx.createGain();
       ng.gain.setValueAtTime(0.0001, sneezeT);
-      ng.gain.linearRampToValueAtTime(0.085, sneezeT + 0.015);
+      ng.gain.linearRampToValueAtTime(0.085 * volume, sneezeT + 0.015);
       ng.gain.exponentialRampToValueAtTime(0.0001, sneezeT + 0.12);
       src.connect(bp);
       bp.connect(ng);
@@ -1001,10 +1002,11 @@ class CatAudio {
    * Grumpy "老吴~" cat yowl when tail is poked (escalated = true), falling back to a quick
    * synthesized flick chirp if audio decoding is unavailable or non-escalated.
    */
-  public playTailFlick(escalated = false, onYowlStart?: () => void): void {
+  public playTailFlick(escalated = false, onYowlStart?: () => void, volumeScale = 1): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
+    const volume = Math.max(0, Math.min(1, volumeScale));
     try {
       if (escalated) {
         if (this.tailYowlBuffer) {
@@ -1036,7 +1038,7 @@ class CatAudio {
       osc.frequency.setValueAtTime(escalated ? 340 : 460, t0);
       osc.frequency.exponentialRampToValueAtTime(escalated ? 210 : 690, t0 + 0.085);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(escalated ? 0.09 : 0.06, t0 + 0.012);
+      g.gain.linearRampToValueAtTime((escalated ? 0.09 : 0.06) * volume, t0 + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.105);
       osc.connect(g);
       g.connect(this.getMasterOutput(ctx));
@@ -1128,10 +1130,11 @@ class CatAudio {
   /**
    * Soft mochi "boing" thump on scruff landing!
    */
-  public playSoftLand(): void {
+  public playSoftLand(volumeScale = 1): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
+    const volume = Math.max(0, Math.min(1, volumeScale));
     try {
       const t0 = ctx.currentTime + 0.005;
       const osc = ctx.createOscillator();
@@ -1140,7 +1143,7 @@ class CatAudio {
       osc.frequency.setValueAtTime(165, t0);
       osc.frequency.exponentialRampToValueAtTime(88, t0 + 0.095);
       g.gain.setValueAtTime(0.0001, t0);
-      g.gain.linearRampToValueAtTime(0.08, t0 + 0.012);
+      g.gain.linearRampToValueAtTime(0.08 * volume, t0 + 0.012);
       g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.11);
       osc.connect(g);
       g.connect(this.getMasterOutput(ctx));

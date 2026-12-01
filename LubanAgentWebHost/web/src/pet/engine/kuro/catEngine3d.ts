@@ -19,6 +19,7 @@ import {
 } from './furShader3d';
 import { Spring1D, Spring3D, approach, clamp, mix, smoothstep } from './math3d';
 import { TaperTube3D, mergeStaticGeometries } from './tube3d';
+import { createCan, createFoam, createPlate, createSponge, createTowel, createTub } from './stageProps';
 
 export type CollarColorId = 'none' | 'red' | 'blue' | 'pink' | 'green';
 
@@ -71,7 +72,7 @@ interface PawTrack3D {
 
 interface Fx3D {
   sprite: THREE.Sprite;
-  kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat';
+  kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble';
   vel: THREE.Vector3;
   t0: number;
   dur: number;
@@ -174,7 +175,7 @@ function disposeSpriteTexCache(): void {
 }
 
 function getFxTexture(
-  kind: 'z' | 'anger' | 'bang' | 'dust' | 'heart' | 'sparkle' | 'sneeze' | 'sweat' | 'clash' | 'dizzyStar',
+  kind: 'z' | 'anger' | 'bang' | 'dust' | 'heart' | 'sparkle' | 'sneeze' | 'sweat' | 'clash' | 'dizzyStar' | 'bubble',
 ): THREE.CanvasTexture {
   const key = `fx:${kind}`;
   const hit = spriteTexCache.get(key);
@@ -318,6 +319,19 @@ function getFxTexture(
     g.lineWidth = 10;
     g.lineJoin = 'round';
     g.stroke();
+  } else if (kind === 'bubble') {
+    // 半透明泡泡：外环 + 内填充 + 左上高光
+    g.beginPath();
+    g.arc(64, 64, 42, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.18)';
+    g.fill();
+    g.strokeStyle = 'rgba(255, 255, 255, 0.92)';
+    g.lineWidth = 7;
+    g.stroke();
+    g.beginPath();
+    g.arc(46, 44, 10, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    g.fill();
   } else {
     g.beginPath();
     g.arc(64, 64, 44, 0, Math.PI * 2);
@@ -1103,12 +1117,65 @@ export class KuroCatEngine3D {
   private feedLickPhase = 0;
   private feedPhase = 0;
   private feedUntil = -100;
-  private feedItem: 'none' | 'fish' | 'water' | 'bone' = 'none';
+  private feedItem: 'none' | 'fish' | 'water' | 'bone' | 'can' = 'none';
   private feedItemAmt = 0;
   private feedGroup: THREE.Group | null = null;
   private feedFishMesh: THREE.Mesh | null = null;
   private feedBowlMesh: THREE.Group | null = null;
   private feedBoneMesh: THREE.Group | null = null;
+  private feedPlateMesh: THREE.Group | null = null;
+  private feedCanMesh: THREE.Group | null = null;
+  private feedCanLid: THREE.Mesh | null = null;
+  private readonly feedCanLidBaseY = 0.144;
+  /** 香味 sparkle 的节流状态。 */
+  private feedSparkleAt = 0;
+  private feedSparkleCount = 0;
+  /** 开盖音效只触发一次。 */
+  private feedLidSound = false;
+  /** 洗澡通道：水盆/泡泡浴共用一套道具与包络。 */
+  private bathGroup: THREE.Group | null = null;
+  private bathTub: THREE.Group | null = null;
+  private bathWater: THREE.Mesh | null = null;
+  private bathRimFoam: THREE.Group | null = null;
+  private bathFoam: THREE.Group | null = null;
+  private bathSponge: THREE.Mesh | null = null;
+  private bathTowel: THREE.Mesh | null = null;
+  private bathKind: 'basin' | 'bubble' = 'basin';
+  /** 洗澡风格轮换：初值 'bubble' 使第一次调用落在水盆。 */
+  private lastBathStyle: 'basin' | 'bubble' = 'bubble';
+  private bathAmt = 0;
+  private bathPhase = 0;
+  private bathUntil = -100;
+  private bathDropAt = 0;
+  private bathDropCount = 0;
+  private bathWaterSound = false;
+  private bathTowelSound = false;
+  private bathEndSound = false;
+  private bathShakeFired = false;
+  private bathSparkleFired = false;
+  private bathPurrActive = false;
+  /** 泡泡浴：眯眼强度、狗扑盆脉冲、泡泡节流。 */
+  private bathSquint = 0;
+  private bathPounce = 0;
+  private bathPounceFired = false;
+  private bathBubbleAt = 0;
+  private bathBubbleCount = 0;
+  /** 喂食风格轮换：初值 'can' 使第一次调用落在鱼干。 */
+  private lastFeedStyle: 'fish' | 'can' = 'can';
+  /** 咀嚼通道：吃鱼/罐头时头部小幅上下、耳朵轻颤。 */
+  private feedChewAmt = 0;
+  /** 收尾特效只触发一次。 */
+  private feedFinishedFx = false;
+  /** 猫呼噜是否由本次喂食拉起，收尾时负责释放。 */
+  private feedPurrActive = false;
+  /** 只有右键菜单触发的喂食才播放收尾氛围，待机吃/喝/啃保持原样。 */
+  private feedStageActive = false;
+  /** 低功耗：外壳 setPowerSave 同步，演出时降级粒子与附加道具。 */
+  private lowFx = false;
+  /** 演出镜头通道：推拉（<0 拉近、>0 拉远）、仰角（度）、瞬时抖动。 */
+  private camPush = 0;
+  private camLift = 0;
+  private camShake = 0;
   /**
    * 抓老鼠通道。
    *
@@ -3365,12 +3432,18 @@ export class KuroCatEngine3D {
   }
 
   /**
-   * 洗澡：背上落几滴水，再抖一抖甩掉。
+   * 洗澡：水盆擦洗 / 泡泡浴。
    *
-   * 狗复用 `triggerShake` 的甩水通道；猫没有该通道，用清醒抖动的挤压弹簧近似。
-   * 不新建浴盆/泡沫几何，水滴直接走现成的 `sweat` 特效贴图。
+   * 道具在 `ensureBathProps` 里惰性构建；这里只负责选风格、摆姿势与计时。
+   * 不传 `style` 时按上一次轮换，首次为水盆。
    */
-  public triggerBathDemo(durSec = 1.4): void {
+  public triggerBathDemo(style?: 'basin' | 'bubble', durSec?: number): void {
+    if (this.privacyMode) return;
+
+    const kind = style ?? this.nextBathStyle();
+    const duration = durSec ?? (kind === 'bubble' ? 6.5 : 6.0);
+
+    this.resetStageProps();
     this.wake('gentle');
     this.wakeAt = -100;
     this.isCross = false;
@@ -3378,25 +3451,255 @@ export class KuroCatEngine3D {
     this.idleAct = null;
     this.curiousUntil = -100;
     this.dogSitTarget = 0;
-    if (this.species === 'dog') {
-      this.dogShakeDur = Math.max(0.4, durSec);
-      this.dogShakeStart = this.elapsed;
-    } else {
-      this.sSquash.kick(0.9);
-      this.tailRaiseUntil = -100;
+
+    this.bathKind = kind;
+    this.ensureBathProps(kind);
+    if (this.species === 'dog') this.setDogSit(0.35);
+    else this.setProne(0.55);
+    if (this.species !== 'dog') {
+      catAudio.setPurrIntensity(0.6, 'normal');
+      this.bathPurrActive = true;
     }
-    // 水滴从背部上方落下：速度向下、略微外扩，几滴错开高度避免同时出现
-    for (let i = 0; i < 7; i++) {
-      const side = i % 2 === 0 ? -1 : 1;
-      this.spawnFx(
-        'sweat',
-        new THREE.Vector3(side * (0.16 + Math.random() * 0.30), 1.32 + Math.random() * 0.34, -0.05 + Math.random() * 0.42),
-        new THREE.Vector3(side * (0.10 + Math.random() * 0.16), -0.42 - Math.random() * 0.22, 0.04),
-        0.12 + Math.random() * 0.05,
-        0.55 + Math.random() * 0.25,
-      );
+
+    this.bathPhase = this.elapsed;
+    this.bathUntil = this.elapsed + duration;
+    this.bathAmt = 0;
+    this.bathDropAt = 0;
+    this.bathDropCount = 0;
+    this.bathWaterSound = false;
+    this.bathTowelSound = false;
+    this.bathEndSound = false;
+    this.bathShakeFired = false;
+    this.bathSparkleFired = false;
+    this.bathSquint = 0;
+    this.bathPounce = 0;
+    this.bathPounceFired = false;
+    this.bathBubbleAt = 0;
+    this.bathBubbleCount = 0;
+    if (this.bathGroup) {
+      this.bathGroup.visible = true;
+      this.bathGroup.position.y = -0.15;
+      this.bathGroup.scale.setScalar(0.2);
     }
+    this.nextIdleAct = this.elapsed + duration + 4;
     this.wakeRendering();
+  }
+
+  /** 取下一种洗澡风格：水盆 ↔ 泡泡浴。 */
+  private nextBathStyle(): 'basin' | 'bubble' {
+    this.lastBathStyle = this.lastBathStyle === 'basin' ? 'bubble' : 'basin';
+    return this.lastBathStyle;
+  }
+
+  /** 惰性构建洗澡道具；两种风格共用浴盆，泡沫按风格二选一。 */
+  private ensureBathProps(kind: 'basin' | 'bubble'): void {
+    if (!this.bathGroup) {
+      this.bathGroup = new THREE.Group();
+      this.bathGroup.visible = false;
+      this.catRoot.add(this.bathGroup);
+    }
+    if (!this.bathTub) {
+      const { group, water } = createTub(
+        new THREE.MeshBasicMaterial({ color: '#e8eef4', side: THREE.DoubleSide }),
+      );
+      group.position.set(0, 0, 0.08);
+      this.bathTub = group;
+      this.bathWater = water;
+      this.bathGroup.add(group);
+    }
+    if (!this.bathSponge) {
+      this.bathSponge = createSponge(new THREE.MeshBasicMaterial({ color: '#f2d38a' }));
+      this.bathSponge.visible = false;
+      this.bathGroup.add(this.bathSponge);
+    }
+    if (!this.bathTowel) {
+      this.bathTowel = createTowel(new THREE.MeshBasicMaterial({ color: '#dbe7f2' }));
+      this.bathTowel.visible = false;
+      this.bathGroup.add(this.bathTowel);
+    }
+    if (!this.bathRimFoam) {
+      this.bathRimFoam = createFoam(new THREE.MeshBasicMaterial({ color: '#ffffff' }), {
+        lowFx: this.lowFx,
+        ringRadius: 0.86,
+        ballRadius: 0.15,
+        count: 4,
+      });
+      this.bathGroup.add(this.bathRimFoam);
+    }
+    if (!this.bathFoam) {
+      this.bathFoam = createFoam(
+        new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }),
+        { lowFx: this.lowFx, ringRadius: 0.90, ballRadius: 0.18, count: 8 },
+      );
+      this.bathGroup.add(this.bathFoam);
+    }
+    this.bathRimFoam.visible = kind === 'basin';
+    this.bathFoam.visible = kind === 'bubble';
+    if (this.bathWater) this.bathWater.visible = kind === 'basin';
+  }
+
+  /** 洗澡舞台复位：复位姿势、隐藏道具、停掉呼噜。 */
+  private resetBathStage(): void {
+    if (this.bathGroup) this.bathGroup.visible = false;
+    this.bathUntil = -100;
+    this.bathAmt = 0;
+    this.bathPhase = 0;
+    this.bathDropAt = 0;
+    this.bathDropCount = 0;
+    this.bathShakeFired = false;
+    this.bathSparkleFired = false;
+    this.bathSquint = 0;
+    this.bathPounce = 0;
+    this.bathPounceFired = false;
+    this.bathBubbleAt = 0;
+    this.bathBubbleCount = 0;
+    this.bathWaterSound = false;
+    this.bathTowelSound = false;
+    this.bathEndSound = false;
+    if (this.bathSponge) this.bathSponge.visible = false;
+    if (this.bathTowel) this.bathTowel.visible = false;
+    if (this.bathPurrActive) {
+      catAudio.setPurrIntensity(0);
+      this.bathPurrActive = false;
+    }
+    this.setProne(0);
+    this.setDogSit(0);
+  }
+
+  /** 洗澡演出：盆升起 → 落水/海绵 → 甩水 → 毛巾 → 蓬松。 */
+  private updateBathStage(dt: number, t: number): void {
+    if (this.bathUntil < 0) return;
+
+    const total = this.bathUntil - this.bathPhase;
+    const since = t - this.bathPhase;
+    const u = total > 0.001 ? clamp(since / total, 0, 1) : 1;
+
+    if (u >= 1) {
+      if (!this.bathEndSound) {
+        this.bathEndSound = true;
+        catAudio.playYawn(this.species === 'dog' ? 'dog' : 'cat');
+      }
+      if (this.bathPurrActive) {
+        catAudio.setPurrIntensity(0);
+        this.bathPurrActive = false;
+      }
+      if (this.bathGroup) this.bathGroup.visible = false;
+      if (this.bathSponge) this.bathSponge.visible = false;
+      if (this.bathTowel) this.bathTowel.visible = false;
+      this.bathUntil = -100;
+      this.bathAmt = 0;
+      this.bathSquint = 0;
+      this.bathPounce = 0;
+      this.camPush = 0;
+      this.camLift = 0;
+      this.camShake = 0;
+      this.setProne(0);
+      this.setDogSit(0);
+      return;
+    }
+
+    const riseTarget = u >= 0.10 ? 1 : smoothstep(0, 0.10, u);
+    this.bathAmt += (riseTarget - this.bathAmt) * approach(8, dt);
+    if (this.bathGroup) {
+      this.bathGroup.scale.setScalar(0.2 + 0.8 * this.bathAmt);
+      this.bathGroup.position.y = -0.15 * (1 - this.bathAmt);
+    }
+
+    if (this.bathKind === 'bubble') {
+      const squintTarget = u >= 0.20 && u < 0.90 ? 0.6 : 0;
+      this.bathSquint += (squintTarget - this.bathSquint) * approach(6, dt);
+      if (u >= 0.20 && u < 0.90 && t >= this.bathBubbleAt
+        && this.bathBubbleCount < (this.lowFx ? 4 : 8)) {
+        this.bathBubbleAt = t + 0.6;
+        this.bathBubbleCount++;
+        this.catRoot.updateMatrixWorld(false);
+        const angle = Math.random() * Math.PI * 2;
+        const radius = 0.80 + Math.random() * 0.12;
+        const pos = new THREE.Vector3(
+          Math.cos(angle) * radius,
+          0.32 + Math.random() * 0.35,
+          Math.sin(angle) * radius,
+        ).applyMatrix4(this.catRoot.matrixWorld);
+        this.spawnFx('bubble', pos, new THREE.Vector3(0, 0.35, 0), 0.14 + Math.random() * 0.08, 1.6);
+      }
+      if (this.species === 'dog' && u >= 0.18 && !this.bathPounceFired) {
+        this.bathPounceFired = true;
+        this.bathPounce = 1;
+        if (!this.lowFx) this.camShake = 0.006;
+      }
+      this.bathPounce = Math.max(0, this.bathPounce - dt * 3.5);
+      const liftTarget = u >= 0.10 && u < 0.90 ? 6 : 0;
+      this.camLift += (liftTarget - this.camLift) * approach(6, dt);
+    } else {
+      this.bathSquint = 0;
+      this.bathPounce = 0;
+    }
+
+    if (this.bathKind === 'basin' && u >= 0.22 && u < 0.55) {
+      if (!this.bathWaterSound) {
+        this.bathWaterSound = true;
+        catAudio.playSoftLand(0.5);
+      }
+      if (!this.lowFx && this.bathSponge) {
+        const sub = (u - 0.22) / 0.33;
+        const pass = (sub * 2) % 1;
+        this.bathSponge.visible = true;
+        this.bathSponge.position.set(0, 1.02, 0.30 - 0.60 * pass);
+        this.bathSponge.rotation.z = Math.sin(pass * Math.PI) * 0.35;
+      }
+      if (this.bathDropCount < (this.lowFx ? 2 : 999) && t >= this.bathDropAt) {
+        this.bathDropAt = t + 0.16;
+        this.bathDropCount++;
+        this.catRoot.updateMatrixWorld(false);
+        const side = Math.random() < 0.5 ? -1 : 1;
+        const pos = new THREE.Vector3(
+          side * (0.12 + Math.random() * 0.24),
+          1.25 + Math.random() * 0.20,
+          -0.05 + Math.random() * 0.30,
+        ).applyMatrix4(this.catRoot.matrixWorld);
+        this.spawnFx('sweat', pos, new THREE.Vector3(side * 0.05, -0.45, 0.03), 0.12, 0.55);
+      }
+    } else if (this.bathSponge) {
+      this.bathSponge.visible = false;
+    }
+
+    if (u >= 0.55 && u < 0.70 && !this.bathShakeFired) {
+      this.bathShakeFired = true;
+      if (this.species === 'dog') this.triggerShake(0.7);
+      else {
+        this.sSquash.kick(0.9);
+        this.sYaw.kick(1.1);
+      }
+      if (!this.lowFx) this.camShake = 0.01;
+    }
+    if (this.camShake > 0) this.camShake = Math.max(0, this.camShake - dt * 0.06);
+
+    if (this.bathKind === 'basin' && u >= 0.70 && u < 0.88 && !this.lowFx) {
+      if (!this.bathTowelSound) {
+        this.bathTowelSound = true;
+        catAudio.playTailFlick(false, undefined, 0.4);
+      }
+      if (this.bathTowel) {
+        const sub = (u - 0.70) / 0.18;
+        const pass = (sub * 2) % 1;
+        this.bathTowel.visible = true;
+        this.bathTowel.position.set(0, 1.05, 0.32 - 0.64 * pass);
+      }
+    } else if (this.bathTowel) {
+      this.bathTowel.visible = false;
+    }
+
+    if (u >= 0.88 && !this.bathSparkleFired && !this.lowFx) {
+      this.bathSparkleFired = true;
+      this.catRoot.updateMatrixWorld(false);
+      for (let i = 0; i < 3; i++) {
+        const pos = new THREE.Vector3(-0.3 + i * 0.3, 0.9, 0.2).applyMatrix4(this.catRoot.matrixWorld);
+        this.spawnFx('sparkle', pos, new THREE.Vector3(0, 0.2, 0), 0.16, 0.7);
+      }
+    }
+
+    const camTarget = u < 0.10 ? 0.06 : (u >= 0.22 && u < 0.55 ? -0.06 : 0);
+    this.camPush += (camTarget - this.camPush) * approach(6, dt);
   }
 
   /** 抓痒：后腿抬起挠身侧，停一下再挠第二下。 */
@@ -3633,7 +3936,51 @@ export class KuroCatEngine3D {
     return ball;
   }
 
-  private startFeed(item: 'fish' | 'water' | 'bone', durSec: number): void {
+  /** 菜单入口：喂食，鱼干/罐头交替。 */
+  public triggerFeedDemo(style?: 'fish' | 'can'): void {
+    if (this.privacyMode) return;
+    const target = style ?? this.nextFeedStyle();
+    this.resetStageProps();
+    this.feedStageActive = true;
+    this.startFeed(target, target === 'can' ? 5.0 : 4.5);
+  }
+
+  /** 取下一种喂食风格：鱼干 ↔ 罐头。 */
+  private nextFeedStyle(): 'fish' | 'can' {
+    this.lastFeedStyle = this.lastFeedStyle === 'fish' ? 'can' : 'fish';
+    return this.lastFeedStyle;
+  }
+
+  /** 低功耗开关：粒子与附加道具降级，不影响主动作。 */
+  public setLowFx(on: boolean): void {
+    this.lowFx = on;
+    this.wakeRendering();
+  }
+
+  /** 清掉上一场演出，避免连续点击叠加。 */
+  private resetStageProps(): void {
+    this.feedItem = 'none';
+    this.feedUntil = -100;
+    this.feedAmt = 0;
+    this.feedLickAmt = 0;
+    this.feedItemAmt = 0;
+    this.feedStageActive = false;
+    if (this.feedGroup) this.feedGroup.visible = false;
+    this.huntUntil = -100;
+    this.huntAmt = 0;
+    this.huntPounce = 0;
+    if (this.huntGroup) this.huntGroup.visible = false;
+    this.camPush = 0;
+    this.camLift = 0;
+    this.camShake = 0;
+    if (this.feedPurrActive) {
+      catAudio.setPurrIntensity(0);
+      this.feedPurrActive = false;
+    }
+    this.resetBathStage();
+  }
+
+  private startFeed(item: 'fish' | 'water' | 'bone' | 'can', durSec: number): void {
     if (this.privacyMode) return;
     this.wake('gentle');
     this.wakeAt = -100;
@@ -3647,14 +3994,94 @@ export class KuroCatEngine3D {
     if (this.feedFishMesh) this.feedFishMesh.visible = item === 'fish';
     if (this.feedBowlMesh) this.feedBowlMesh.visible = item === 'water';
     if (this.feedBoneMesh) this.feedBoneMesh.visible = item === 'bone';
+    if (this.feedPlateMesh) this.feedPlateMesh.visible = item === 'fish';
+    if (this.feedFishMesh) this.feedFishMesh.position.y = 0.075;
+    if (this.feedCanMesh) this.feedCanMesh.visible = item === 'can';
+    if (this.feedCanLid) {
+      this.feedCanLid.visible = true;
+      this.feedCanLid.position.y = this.feedCanLidBaseY;
+      this.feedCanLid.rotation.y = 0;
+      (this.feedCanLid.material as THREE.MeshBasicMaterial).opacity = 1;
+    }
+    this.feedSparkleAt = 0;
+    this.feedSparkleCount = 0;
+    this.feedLidSound = false;
+    this.feedChewAmt = 0;
+    this.feedFinishedFx = false;
+    if (this.feedStageActive && this.species !== 'dog') {
+      catAudio.setPurrIntensity(0.5, 'normal');
+      this.feedPurrActive = true;
+    }
     this.feedUntil = this.elapsed + durSec;
     this.feedPhase = this.elapsed;
     this.nextIdleAct = this.elapsed + durSec + 3.6 + Math.random() * 3.0;
     this.wakeRendering();
   }
 
+  /** 喂食收尾：释放呼噜、舔爪/摇尾、嘴边 sparkle。 */
+  private onFeedFinished(): void {
+    if (this.feedPurrActive) {
+      catAudio.setPurrIntensity(0);
+      this.feedPurrActive = false;
+    }
+    // 只有右键菜单的喂食才播放收尾氛围；待机吃/喝/啃保持原样
+    if (!this.feedStageActive) return;
+    if (this.species === 'dog') {
+      catAudio.playSoftLand(0.45);
+      this.triggerWagDemo(1.2);
+    } else {
+      this.triggerGroomDemo();
+    }
+    if (this.lowFx) return;
+
+    // 狗吃罐头抬头带出的碎屑
+    if (this.feedItem === 'can' && this.species === 'dog') {
+      this.catRoot.updateMatrixWorld(false);
+      for (let i = 0; i < 2; i++) {
+        const pos = new THREE.Vector3(0.16 - i * 0.12, 0.18, 0.34).applyMatrix4(this.catRoot.matrixWorld);
+        this.spawnFx('dust', pos, new THREE.Vector3(i === 0 ? 0.06 : -0.06, 0.12, 0), 0.18, 0.8);
+      }
+    }
+
+    this.headMount.updateMatrixWorld(false);
+    for (let i = 0; i < 2; i++) {
+      const pos = new THREE.Vector3(0.06 + i * 0.02, 0.02, 0.24).applyMatrix4(this.headMount.matrixWorld);
+      this.spawnFx('sparkle', pos, new THREE.Vector3(0.04, 0.18, 0.02), 0.16, 0.7);
+    }
+  }
+
+  /** 罐头开盖：盖子按绝对基准抬起、旋转、淡出；开盖音效只放一次。 */
+  private updateCanLid(u: number): void {
+    const lid = this.feedCanLid;
+    if (!lid) return;
+
+    const open = smoothstep(0.12, 0.20, u);
+    if (open > 0.01 && !this.feedLidSound) {
+      this.feedLidSound = true;
+      catAudio.playBoopSneeze(0.5);
+    }
+    lid.visible = open < 1;
+    lid.position.y = this.feedCanLidBaseY + 0.25 * open;
+    lid.rotation.y = Math.PI * open;
+    (lid.material as THREE.MeshBasicMaterial).opacity = 1 - open;
+  }
+
+  /** 罐头香味：每 0.7s 从罐口升一颗 sparkle，最多 3 颗。 */
+  private spawnCanSparkle(t: number, u: number): void {
+    if (this.lowFx || this.feedSparkleCount >= 3) return;
+    if (u <= 0.22 || u >= 0.82) return;
+    if (this.feedSparkleAt === 0) this.feedSparkleAt = t;
+    if (t < this.feedSparkleAt) return;
+
+    this.feedSparkleAt = t + 0.7;
+    this.feedSparkleCount++;
+    this.catRoot.updateMatrixWorld(false);
+    const pos = new THREE.Vector3(0.02, 0.20, 0.44).applyMatrix4(this.catRoot.matrixWorld);
+    this.spawnFx('sparkle', pos, new THREE.Vector3(0, 0.25, 0), 0.14, 1.2);
+  }
+
   /** 惰性构建进食道具；鱼是扁平梭形体 + 尾鳍，水碗是环壁 + 碗底 + 水面，骨头是两端膨大的骨棒。 */
-  private ensureFeedProp(item: 'fish' | 'water' | 'bone'): void {
+  private ensureFeedProp(item: 'fish' | 'water' | 'bone' | 'can'): void {
     if (!this.feedGroup) {
       this.feedGroup = new THREE.Group();
       this.feedGroup.visible = false;
@@ -3686,6 +4113,20 @@ export class KuroCatEngine3D {
       fish.rotation.y = 0.22;
       this.feedFishMesh = fish;
       this.feedGroup.add(fish);
+    }
+    if (item === 'fish' && !this.feedPlateMesh) {
+      // 碟子与鱼同套：托在鱼下方，随 feedItem 一起显隐
+      const plate = createPlate(new THREE.MeshBasicMaterial({ color: '#f4efe4' }));
+      plate.position.set(0.02, 0, 0.42);
+      this.feedPlateMesh = plate;
+      this.feedGroup.add(plate);
+    }
+    if (item === 'can' && !this.feedCanMesh) {
+      const { group, lid } = createCan(new THREE.MeshBasicMaterial({ color: '#b9bcc2' }));
+      group.position.set(0.02, 0, 0.44);
+      this.feedCanMesh = group;
+      this.feedCanLid = lid;
+      this.feedGroup.add(group);
     }
     if (item === 'water' && !this.feedBowlMesh) {
       const bowl = new THREE.Group();
@@ -5103,7 +5544,7 @@ export class KuroCatEngine3D {
   }
 
   private spawnFx(
-    kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat',
+    kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble',
     pos: THREE.Vector3,
     vel: THREE.Vector3,
     size: number,
@@ -5163,22 +5604,28 @@ export class KuroCatEngine3D {
     const az = (this.sOrbitAz.step(this.orbitAzimuthTarget, dt) * Math.PI) / 180;
     const el = (this.sOrbitEl.step(this.orbitElevTarget, dt) * Math.PI) / 180;
     const effAz = az * (1 - clamp(this.peekAmt, 0, 1));
+    // 演出镜头：camLift 抬升仰角、camPush 缩放取景距离（<0 拉近）；抖动在拟合后叠加。
+    const effEl = el + (this.camLift * Math.PI) / 180;
     // 狗羽状尾行走抬起后向后伸出原取景范围，尾尖会被裁掉：按抬升量平滑拉远相机容纳整条尾。
     // 卷尾品种 / 猫 / 停步时 dogTailLift=0，取景不变。
     const tailRoom = this.species === 'dog' ? 0.34 * clamp(this.dogTailLift / 1.35, 0, 1) : 0;
-    const camKey = `${effAz.toFixed(4)}|${el.toFixed(4)}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${tailRoom.toFixed(3)}`;
+    const camKey = `${effAz.toFixed(4)}|${effEl.toFixed(4)}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${tailRoom.toFixed(3)}|${this.camPush.toFixed(3)}|${this.camShake.toFixed(4)}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
       const baseDist = 8.1;
       const reqHalfW = 1.56 + tailRoom;
       const tanHalfFov = Math.tan((this.camera.fov * Math.PI) / 360);
       const aspectFitDist = reqHalfW / (tanHalfFov * Math.max(0.55, this.camera.aspect));
-      const dist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale);
+      const dist = Math.max(baseDist, aspectFitDist) / Math.max(0.25, this.renderScale) * (1 + this.camPush);
       this.camera.position.set(
-        this.camAnchor.x + Math.sin(effAz) * Math.cos(el) * dist,
-        this.camAnchor.y + Math.sin(el) * dist,
-        this.camAnchor.z + Math.cos(effAz) * Math.cos(el) * dist,
+        this.camAnchor.x + Math.sin(effAz) * Math.cos(effEl) * dist,
+        this.camAnchor.y + Math.sin(effEl) * dist,
+        this.camAnchor.z + Math.cos(effAz) * Math.cos(effEl) * dist,
       );
+      if (this.camShake > 0) {
+        this.camera.position.x += Math.sin(this.elapsed * 61) * this.camShake;
+        this.camera.position.y += Math.cos(this.elapsed * 47) * this.camShake;
+      }
       this.camera.lookAt(this.camAnchor);
       if (this.camera.view?.enabled) this.camera.clearViewOffset();
     }
@@ -5522,6 +5969,8 @@ export class KuroCatEngine3D {
       }
     }
 
+    // 泡泡浴眯眼：并入打盹眼皮通道，不直接调 triggerDozeDemo（会与待机打盹互相覆盖）
+    targetDozeLid = Math.max(targetDozeLid, this.bathSquint * 0.6);
     this.dozeLidClose += (targetDozeLid - this.dozeLidClose) * approach(12, dt);
     this.dozeNod += (targetDozeNod - this.dozeNod) * approach(9, dt);
     this.yawnAmt += (targetYawn - this.yawnAmt) * approach(12, dt);
@@ -5538,6 +5987,9 @@ export class KuroCatEngine3D {
     // 进食/饮水：feedAmt 整体包络，feedLickAmt 舔食强度，末段抬头回味
     let targetFeed = 0;
     let targetFeedLick = 0;
+    let targetFeedChew = 0;
+    let targetCamPush = 0;
+    let targetCamLift = 0;
     if (this.feedItem !== 'none' && t < this.feedUntil + 1.6) {
       const fd = this.feedUntil - this.feedPhase;
       const since = t - this.feedPhase;
@@ -5547,24 +5999,53 @@ export class KuroCatEngine3D {
       if (u > 0.14 && u < 0.84) {
         targetFeedLick = 1;
       }
+      if (u >= 0.35 && u <= 0.75) {
+        targetFeedChew = 1;
+      }
+      if (this.feedItem === 'fish') {
+        targetCamPush = -0.08 * smoothstep(0, 0.12, u) * (1 - smoothstep(0.86, 1, u));
+        if (this.feedFishMesh) {
+          // 叼起：鱼随头抬 0.15 再落回碟面（不做挂头骨骼）
+          const lift = smoothstep(0.12, 0.18, u) * (1 - smoothstep(0.26, 0.36, u));
+          this.feedFishMesh.position.y = 0.075 + lift * 0.15;
+        }
+      }
+      if (this.feedItem === 'can') {
+        targetCamLift = 5 * smoothstep(0.12, 0.20, u) * (1 - smoothstep(0.86, 1, u));
+        this.updateCanLid(u);
+        this.spawnCanSparkle(t, u);
+      }
+      this.camPush += (targetCamPush - this.camPush) * approach(8, dt);
+      this.camLift += (targetCamLift - this.camLift) * approach(8, dt);
       if (since > fd) {
         // 超出时长：淡出收起道具
         targetFeed = Math.max(0, 1 - (since - fd) / 1.6);
         targetFeedLick = 0;
+        targetFeedChew = 0;
+        if (!this.feedFinishedFx) {
+          this.feedFinishedFx = true;
+          this.onFeedFinished();
+        }
         if (since > fd + 1.6) {
           this.feedItem = 'none';
+          this.camPush = 0;
+          this.camLift = 0;
           if (this.feedGroup) this.feedGroup.visible = false;
         }
       }
     }
     this.feedAmt += (targetFeed - this.feedAmt) * approach(7, dt);
     this.feedLickAmt += (targetFeedLick - this.feedLickAmt) * approach(9, dt);
+    this.feedChewAmt += (targetFeedChew - this.feedChewAmt) * approach(9, dt);
     this.feedItemAmt += ((this.feedItem !== 'none' ? 1 : 0) - this.feedItemAmt) * approach(8, dt);
     if (this.feedGroup) {
       this.feedGroup.visible = this.feedItemAmt > 0.004;
       this.feedGroup.scale.setScalar(Math.max(0.001, this.feedItemAmt));
     }
     if (this.feedAmt > 0.001) this.feedLickPhase = (this.feedLickPhase + dt * (this.feedItem === 'bone' ? 5.2 : 9.0) * this.feedAmt) % (Math.PI * 2);
+
+    // 洗澡演出（与喂食互斥：开始任一时都已 resetStageProps）
+    this.updateBathStage(dt, t);
 
     // 抓老鼠：老鼠沿身前窜动，猫追着摆头并在接近峰值时扑击
     let targetHunt = 0;
@@ -5922,10 +6403,24 @@ export class KuroCatEngine3D {
       targetGazeX = mix(targetGazeX, clamp(mxDir * 1.25, -1, 1), this.huntAmt);
       targetGazeY = mix(targetGazeY, -0.32, this.huntAmt);
     }
+    // 泡泡浴狗扑盆：前倾脉冲（形状类似 hunt 扑击，独立变量）
+    if (this.bathPounce > 0.001) {
+      targetPitch += this.bathPounce * 0.28;
+      targetGazeY -= this.bathPounce * 0.40;
+    }
     // 进食/饮水姿态：低头俯身，舔食时小幅点头。与 idleAct 无关，独立于动作包络。
     if (this.feedAmt > 0.001) {
       const lickBob = Math.sin(this.feedLickPhase) * 0.055 * this.feedLickAmt * (this.feedItem === 'bone' ? 0.45 : 1);
       targetPitch += this.feedAmt * 0.30 + lickBob;
+      // 狗吃罐头把脸埋得更深：包络已到 1，靠额外俯仰量表达
+      if (this.feedItem === 'can' && this.species === 'dog') {
+        targetPitch += this.feedAmt * 0.10;
+      }
+      // 咀嚼：头部小幅上下 + 耳朵轻颤（不新增姿态通道，直接叠加到既有目标值）
+      const chewWave = Math.sin(this.feedLickPhase * 0.5);
+      targetPitch += chewWave * 0.03 * this.feedChewAmt;
+      targetEarPressL += chewWave * 0.04 * this.feedChewAmt;
+      targetEarPressR += chewWave * 0.04 * this.feedChewAmt;
       targetGazeY -= this.feedAmt * 0.55;
       targetGazeX *= 1 - this.feedAmt * 0.7;
     }
@@ -6924,6 +7419,13 @@ export class KuroCatEngine3D {
         const sc = fx.size * (0.7 + 0.35 * (1 - u));
         fx.sprite.scale.set(sc, sc, 1);
         fx.sprite.material.opacity = 1 - smoothstep(0.55, 1, u);
+      } else if (fx.kind === 'bubble') {
+        // 恒速上浮 + 左右轻摆；末 20% 放大破裂（通用 addScaledVector 已负责位移，这里不再加 y）
+        fx.sprite.position.x = fx.baseX + Math.sin(u * 3.2) * 0.05;
+        const pop = u > 0.8 ? 1 + (u - 0.8) * 3 : 1;
+        const sc = fx.size * pop;
+        fx.sprite.scale.set(sc, sc, 1);
+        fx.sprite.material.opacity = u > 0.85 ? 1 - smoothstep(0.85, 1, u) : 0.85;
       } else {
         fx.vel.multiplyScalar(1 - approach(3.2, dt));
         const sc = fx.size * (0.8 + 0.9 * u);
