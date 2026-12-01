@@ -409,8 +409,10 @@ export const CAT_BREEDS: Record<CatBreedId, CatSkinConfig> = {
     name: '小黑猫',
     emoji: '🐈‍⬛',
     furColor: '#141314',
-    eyeColorTop: '#d4f044',
-    eyeColorBottom: '#a8c92c',
+    // 黑猫：虹膜压到近黑，靠瞳色细微差异 + 高光读眼睛，而不是绿眼
+    eyeColorTop: '#1a1a1a',
+    eyeColorBottom: '#2b2b2b',
+    pupilColor: '#000000',
     accentColor: '#d2f244',
     accentSideColor: '#8cb014',
   },
@@ -436,8 +438,10 @@ export const CAT_BREEDS: Record<CatBreedId, CatSkinConfig> = {
     stripeColor: '#3b3228',
     bellyBibColor: '#eee2c9',
     maskColor: '#8a7452',
-    eyeColorTop: '#a8c94a',
-    eyeColorBottom: '#d6e88a',
+    // 狸花略瘦；瞳色加深黄
+    bodyChubbiness: 0.97,
+    eyeColorTop: '#d9a520',
+    eyeColorBottom: '#f2c94c',
     noseColor: '#c98d86',
     tailStripes: true,
     tailFluffy: true,
@@ -449,6 +453,9 @@ export const CAT_BREEDS: Record<CatBreedId, CatSkinConfig> = {
     furColor: '#e7c78d',
     furSecondaryColor: '#f7e7c6',
     pattern: 'tabby',
+    // 金渐层圆胖、头略宽
+    bodyChubbiness: 1.08,
+    headWidth: 1.03,
     stripeColor: '#c9a35f',
     bellyBibColor: '#f8efdc',
     earTipColor: '#8a6a3a',
@@ -499,6 +506,8 @@ export interface DogTraits {
   bodyLength: number;
   /** 躯干粗细倍率，1 = 基准。 */
   bodyHeight: number;
+  /** 尾巴长度倍率，1 = 基准；博美短尾。 */
+  tailLength: number;
   /** 颈/胸蓬松度 0~1（博美浓密、田园犬稀疏）。 */
   mane: number;
   /** 吻部伸出长度倍率，1 = 基准。 */
@@ -525,6 +534,7 @@ const ERECT_DOG: DogTraits = {
   legLength: 0.92,
   bodyLength: 0.92,
   bodyHeight: 1.06,
+  tailLength: 1.15,
   mane: 1,
   muzzle: 0.9,
   tongue: true,
@@ -571,7 +581,7 @@ export const DOG_BREEDS: Record<DogBreedId, DogBreedConfig> = {
     whiskerLength: 0.14,
     eyebrowStyle: 'none',
     tailFluffy: true,
-    dog: { ...ERECT_DOG, legLength: 0.82, bodyLength: 0.94, bodyHeight: 1.0 },
+    dog: { ...ERECT_DOG, legLength: 0.82, bodyLength: 0.90, bodyHeight: 0.92, tailLength: 0.94, muzzle: 0.95 },
   },
   husky: {
     id: 'husky',
@@ -656,9 +666,10 @@ export const DOG_BREEDS: Record<DogBreedId, DogBreedConfig> = {
       tailStyle: 'plume',
       tailFluff: 1,
       legLength: 1.0,
-      bodyLength: 1.06,
-      bodyHeight: 1.0,
-      mane: 0.5,
+      bodyLength: 1.12,
+      bodyHeight: 1.04,
+      tailLength: 1.15,
+      mane: 0.7,
       muzzle: 1.15,
       tongue: false,
       browMask: 0.35,
@@ -704,8 +715,9 @@ export const DOG_BREEDS: Record<DogBreedId, DogBreedConfig> = {
       tailStyle: 'plume',
       tailFluff: 0.7,
       legLength: 1.16,
-      bodyLength: 1.1,
-      bodyHeight: 1.0,
+      bodyLength: 1.14,
+      bodyHeight: 1.03,
+      tailLength: 1.15,
       mane: 0.35,
       muzzle: 1.25,
       tongue: false,
@@ -751,6 +763,7 @@ export const DOG_BREEDS: Record<DogBreedId, DogBreedConfig> = {
       legLength: 1.0,
       bodyLength: 1.0,
       bodyHeight: 0.98,
+      tailLength: 1.15,
       mane: 0.45,
       muzzle: 1.1,
       tongue: false,

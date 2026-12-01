@@ -17,12 +17,12 @@ export type Temperament = 'gentle' | 'normal' | 'lively';
 
 /** 待机时间轴的四个阶段阈值（分钟，自最后一次互动起累计）。 */
 export interface IdleMinutes {
-  /** 进入发呆。 */
-  daze: number;
-  /** 进入无聊。 */
-  bored: number;
   /** 进入走动。 */
   wander: number;
+  /** 进入无聊。 */
+  bored: number;
+  /** 进入发呆。 */
+  daze: number;
   /** 进入睡觉；睡觉是终点，睡到用户交互为止。 */
   sleep: number;
 }
@@ -32,11 +32,11 @@ export const IDLE_MIN = 1;
 export const IDLE_MAX = 120;
 export const IDLE_STEP = 1;
 
-/** 默认 3 / 5 / 10 / 20 分钟：睡觉排最后且不自动醒，因此实际最长。 */
+/** 默认 3 / 8 / 12 / 20 分钟：走动 → 无聊 → 发呆 → 睡觉，睡觉排最后且不自动醒，因此实际最长。 */
 export const DEFAULT_IDLE_MINUTES: IdleMinutes = {
-  daze: 3,
-  bored: 5,
-  wander: 10,
+  wander: 3,
+  bored: 8,
+  daze: 12,
   sleep: 20,
 };
 
@@ -206,20 +206,20 @@ function readMinutes(value: unknown, fallback: number): number {
  * 先按顺序向后推到至少 +1 分钟；若睡觉被顶到上限，再把前面的阶段往前收。
  */
 export function normalizeIdleMinutes(input: Partial<IdleMinutes>): IdleMinutes {
-  const daze = readMinutes(input.daze, DEFAULT_IDLE_MINUTES.daze);
-  const bored = Math.max(readMinutes(input.bored, DEFAULT_IDLE_MINUTES.bored), daze + 1);
-  const wander = Math.max(readMinutes(input.wander, DEFAULT_IDLE_MINUTES.wander), bored + 1);
-  const sleep = Math.max(readMinutes(input.sleep, DEFAULT_IDLE_MINUTES.sleep), wander + 1);
-  if (sleep <= IDLE_MAX) return { daze, bored, wander, sleep };
+  const wander = readMinutes(input.wander, DEFAULT_IDLE_MINUTES.wander);
+  const bored = Math.max(readMinutes(input.bored, DEFAULT_IDLE_MINUTES.bored), wander + 1);
+  const daze = Math.max(readMinutes(input.daze, DEFAULT_IDLE_MINUTES.daze), bored + 1);
+  const sleep = Math.max(readMinutes(input.sleep, DEFAULT_IDLE_MINUTES.sleep), daze + 1);
+  if (sleep <= IDLE_MAX) return { wander, bored, daze, sleep };
   // 睡觉被夹在上限：整体往前收，保证相邻至少差 1 分钟
   const fixedSleep = IDLE_MAX;
-  const fixedWander = Math.min(wander, fixedSleep - 1);
-  const fixedBored = Math.min(bored, fixedWander - 1);
-  const fixedDaze = Math.min(daze, fixedBored - 1);
+  const fixedDaze = Math.min(daze, fixedSleep - 1);
+  const fixedBored = Math.min(bored, fixedDaze - 1);
+  const fixedWander = Math.min(wander, fixedBored - 1);
   return {
-    daze: Math.max(IDLE_MIN, fixedDaze),
-    bored: Math.max(IDLE_MIN, fixedBored),
     wander: Math.max(IDLE_MIN, fixedWander),
+    bored: Math.max(IDLE_MIN, fixedBored),
+    daze: Math.max(IDLE_MIN, fixedDaze),
     sleep: fixedSleep,
   };
 }

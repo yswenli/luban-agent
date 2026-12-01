@@ -218,6 +218,14 @@ export class PetEngine {
         if (dog) this.engine.triggerBarkDemo();
         else this.engine.triggerHuntDemo();
         return;
+      case 'ball':
+        // 抓球是猫狗通用动作：都追着皮球拍击
+        this.engine.triggerBallDemo();
+        return;
+      case 'chew':
+        // 啃骨头：猫狗通用，狗不再借鱼道具
+        this.engine.triggerChewDemo();
+        return;
       case 'stretch':
         this.engine.triggerStretchDemo();
         return;

@@ -84,7 +84,7 @@ const en = {
   'settings.deskPet.rate.normal': 'Normal',
   'settings.deskPet.rate.high': 'Fast',
   'settings.deskPet.idleTimeline': 'Idle timeline',
-  'settings.deskPet.idleHint': 'Counted from your last interaction; sleep is the last stage and lasts until you come back.',
+  'settings.deskPet.idleHint': 'Counted from your last interaction: wander → bored → daze → sleep; sleep is the last stage and lasts until you come back.',
   'settings.deskPet.idleDaze': 'Daze',
   'settings.deskPet.idleBored': 'Bored',
   'settings.deskPet.idleWander': 'Wander',

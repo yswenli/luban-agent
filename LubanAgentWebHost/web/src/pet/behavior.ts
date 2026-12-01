@@ -7,33 +7,33 @@ import type { PetSpecies } from './species';
 /**
  * 无活动时间轴的阶段。
  *
- * 顺序固定为 活跃 → 发呆 → 无聊 → 走动 → 睡觉；各阶段阈值来自设置页，
+ * 顺序固定为 活跃 → 走动 → 无聊 → 发呆 → 睡觉；各阶段阈值来自设置页，
  * 睡觉是终态：进入后不再自动轮播，睡到用户交互为止。
  */
-export type IdleTier = 'active' | 'daze' | 'bored' | 'wander' | 'sleep';
+export type IdleTier = 'active' | 'wander' | 'bored' | 'daze' | 'sleep';
 
 /** 可轮播动作的阶段（活跃与睡觉不轮播）。 */
 type IdleStageTier = Exclude<IdleTier, 'active' | 'sleep'>;
 
-/** 各档位可轮播的动作；只含首版已实现动作，二期动作落地后补入。 */
+/** 各档位可轮播的动作；时间轴前期先消耗精力（走动），越久越静态。 */
 const IDLE_POOL: Record<IdleStageTier, PetAction[]> = {
-  // 3 分钟档：发呆与原地放松（进食类归入无聊档，避免刚闲下来就吃）
-  daze: ['sit', 'lie', 'scratch', 'stretch'],
-  // 5 分钟档：无聊 → 打呵欠为主；伸懒腰与踩奶归入原地放松类
-  bored: ['yawn', 'lie', 'groom', 'scratch', 'drink', 'hunt', 'stretch', 'knead'],
-  // 10 分钟档：原地徘徊；重复 walk/run 降低 travel 权重
-  wander: ['walk', 'walk', 'run', 'run', 'travel'],
+  // 第一阶段：先到处走到发泄精力（重复 walk/run 降低 travel/球类权重）
+  wander: ['walk', 'walk', 'run', 'travel', 'hunt', 'ball'],
+  // 第二阶段：无聊 → 舔毛、进食、抓痒、啃咬、打呵欠
+  bored: ['groom', 'eat', 'drink', 'scratch', 'chew', 'yawn'],
+  // 第三阶段：发呆 → 只剩坐/躺/打呵欠
+  daze: ['sit', 'lie', 'yawn'],
 };
 
 /**
- * 狗的动作池：剔除猫专属的踩奶/舔毛/扑猎，换成犬类动作。
+ * 狗的动作池：剔除猫专属的踩奶，换成犬类动作。
  *
- * 坐/躺/走/跑/打呵欠/伸懒腰/吃/喝与猫共用；狗额外有叫、摇尾、嗅地。
+ * 走/跑/旅游/抓球/啃咬/喝水与猫共用；狗额外有嗅地。
  */
 const IDLE_POOL_DOG: Record<IdleStageTier, PetAction[]> = {
-  daze: ['sit', 'lie', 'wag', 'sniff'],
-  bored: ['yawn', 'lie', 'drink', 'wag', 'sniff', 'bark', 'stretch'],
-  wander: ['walk', 'walk', 'run', 'run', 'travel'],
+  wander: ['walk', 'walk', 'run', 'travel', 'hunt', 'ball'],
+  bored: ['groom', 'chew', 'drink', 'scratch', 'sniff', 'yawn'],
+  daze: ['sit', 'lie', 'yawn'],
 };
 
 /** 轮播频率对应的间隔区间（毫秒）。 */
@@ -53,6 +53,8 @@ const ACTION_DURATION_MS: Partial<Record<PetAction, number>> = {
   eat: 2_600,
   drink: 2_200,
   hunt: 3_000,
+  ball: 3_200,
+  chew: 3_000,
   bark: 1_400,
   wag: 2_600,
   sniff: 2_800,
@@ -241,9 +243,10 @@ export class PetBehavior {
         // 睡觉是时间轴终点，直接进入；情绪保持进入前的无聊，避免再触发打盹演示
         this.playAction('sleep', 0);
       } else if (tier === 'daze') {
-        // 3 分钟：发呆；情绪交给轮播后的 applyMood
+        // 最后一段：发呆；情绪交给轮播后的 applyMood
         this.applyMood('idle');
       } else if (tier === 'bored' || tier === 'wander') {
+        // 走动/无聊：情绪交给轮播后的 applyMood
         this.applyMood('bored');
       } else {
         this.applyMood('idle');
@@ -277,9 +280,9 @@ export class PetBehavior {
     const minutes = this.options.idleMinutes;
     const at = (value: number) => value * 60_000;
     if (idleMs >= at(minutes.sleep)) return 'sleep';
-    if (idleMs >= at(minutes.wander)) return 'wander';
-    if (idleMs >= at(minutes.bored)) return 'bored';
     if (idleMs >= at(minutes.daze)) return 'daze';
+    if (idleMs >= at(minutes.bored)) return 'bored';
+    if (idleMs >= at(minutes.wander)) return 'wander';
     return 'active';
   }
 

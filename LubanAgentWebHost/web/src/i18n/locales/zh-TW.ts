@@ -78,7 +78,7 @@ const zhTW = {
   'settings.deskPet.rate.normal': '中',
   'settings.deskPet.rate.high': '快',
   'settings.deskPet.idleTimeline': '待機時間軸',
-  'settings.deskPet.idleHint': '從最後一次互動開始計時；睡覺是最後階段，睡到你回來為止。',
+  'settings.deskPet.idleHint': '從最後一次互動開始計時：走動 → 無聊 → 發呆 → 睡覺；睡覺是終點，睡到你回來為止。',
   'settings.deskPet.idleDaze': '發呆',
   'settings.deskPet.idleBored': '無聊',
   'settings.deskPet.idleWander': '走動',

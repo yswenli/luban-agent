@@ -59,7 +59,7 @@ const TEMPERAMENTS: Array<{ id: Temperament; key: MessageKey }> = [
 ];
 
 /**
- * 待机时间轴四段，顺序即展示顺序（活跃 → 发呆 → 无聊 → 走动 → 睡觉）。
+ * 待机时间轴四段，顺序即展示顺序（活跃 → 走动 → 无聊 → 发呆 → 睡觉）。
  *
  * `field` 是偏好里的字段名；改动后统一走 `normalizeIdleMinutes` 兜底，
  * 保证四段严格递增——否则后面的阶段永远到不了。
@@ -69,9 +69,9 @@ const IDLE_STAGES: Array<{
   field: 'idleDazeMinutes' | 'idleBoredMinutes' | 'idleWanderMinutes' | 'idleSleepMinutes';
   key: MessageKey;
 }> = [
-  { id: 'daze', field: 'idleDazeMinutes', key: 'settings.deskPet.idleDaze' },
-  { id: 'bored', field: 'idleBoredMinutes', key: 'settings.deskPet.idleBored' },
   { id: 'wander', field: 'idleWanderMinutes', key: 'settings.deskPet.idleWander' },
+  { id: 'bored', field: 'idleBoredMinutes', key: 'settings.deskPet.idleBored' },
+  { id: 'daze', field: 'idleDazeMinutes', key: 'settings.deskPet.idleDaze' },
   { id: 'sleep', field: 'idleSleepMinutes', key: 'settings.deskPet.idleSleep' },
 ];
 

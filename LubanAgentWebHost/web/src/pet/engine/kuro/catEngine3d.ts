@@ -38,6 +38,8 @@ const HEAD_CY = 1.56;
 const DOG_HEAD_SCALE = 0.9;
 /** 狗尾整体长度倍率：只拉长 y/z，球半径不变，做到「变长不变粗」。 */
 const DOG_TAIL_LENGTH = 1.15;
+/** 全局吻长倍率：品种 `muzzle` 是相对基准，最终伸出量再统一放大一档，让犬吻更明显。 */
+const DOG_MUZZLE_GLOBAL = 1.1;
 
 interface PawTrack3D {
   side: -1 | 1;
@@ -931,7 +933,8 @@ export class KuroCatEngine3D {
     bodyLength: 0.92,
     bodyHeight: 1.06,
     mane: 1,
-    muzzle: 0.9,
+    tailLength: DOG_TAIL_LENGTH,
+    muzzle: 0.9 * DOG_MUZZLE_GLOBAL,
     tongue: true,
     browMask: 0,
   };
@@ -1024,6 +1027,10 @@ export class KuroCatEngine3D {
   private squintAmt = 0;
   private asleep = false;
   private sleepAmt = 0;
+  /** 睡姿：每次入睡随机一种，醒来复位为 `curl`。 */
+  private sleepPose: 'curl' | 'side' | 'sprawl' = 'curl';
+  /** 睡姿带来的整体侧倾；随 `sleepAmt` 进给，避免醒来时瞬间回正。 */
+  private sleepRoll = 0;
   /** 竖尾通道：`tailRaiseAmt` 为插值权重，`tailRaiseUntil` 为自动落下的时刻。 */
   private tailRaiseAmt = 0;
   private tailRaiseUntil = -100;
@@ -1082,11 +1089,12 @@ export class KuroCatEngine3D {
   private feedLickPhase = 0;
   private feedPhase = 0;
   private feedUntil = -100;
-  private feedItem: 'none' | 'fish' | 'water' = 'none';
+  private feedItem: 'none' | 'fish' | 'water' | 'bone' = 'none';
   private feedItemAmt = 0;
   private feedGroup: THREE.Group | null = null;
   private feedFishMesh: THREE.Mesh | null = null;
   private feedBowlMesh: THREE.Group | null = null;
+  private feedBoneMesh: THREE.Group | null = null;
   /**
    * 抓老鼠通道。
    *
@@ -1099,6 +1107,9 @@ export class KuroCatEngine3D {
   private huntStartAt = -100;
   private huntGroup: THREE.Group | null = null;
   private huntMouseMesh: THREE.Group | null = null;
+  private huntBallMesh: THREE.Group | null = null;
+  /** 当前抓猎道具：`mouse` 老鼠 / `ball` 皮球；两套网格互斥显示。 */
+  private huntPropKind: 'mouse' | 'ball' = 'mouse';
   /**
    * 旅游通道：嘴上叼一只小行李箱（由外壳驱动视口底边绕行）。
    *
@@ -3040,7 +3051,16 @@ export class KuroCatEngine3D {
     this.asleep = true;
     this.lastInput = this.elapsed - 90;
     this.nextZ = this.elapsed + 0.45;
+    // 每次入睡随机一种睡姿，睡到用户交互为止
+    const poses = ['curl', 'side', 'sprawl'] as const;
+    this.sleepPose = poses[Math.floor(Math.random() * poses.length)] ?? 'curl';
     // 鼾声/睡眠呼噜由渲染循环按 sleepAmt 起停（见更新里的发声通道分流）
+    this.wakeRendering();
+  }
+
+  /** 指定睡姿（验证台/调试用）；下一次自然入睡仍随机。 */
+  public setSleepPose(pose: 'curl' | 'side' | 'sprawl'): void {
+    this.sleepPose = pose === 'side' || pose === 'sprawl' ? pose : 'curl';
     this.wakeRendering();
   }
 
@@ -3093,6 +3113,8 @@ export class KuroCatEngine3D {
     this.tailYowlStartAt = -100;
     this.tailYowlAmt = 0;
     this.tailYowlWidth = 1;
+    // 醒来复位睡姿，下一次入睡重新随机
+    this.sleepPose = 'curl';
     this.wakeRendering();
   }
 
@@ -3339,8 +3361,22 @@ export class KuroCatEngine3D {
     this.startFeed('water', durSec);
   }
 
+  /** 啃骨头：放下一根骨棒，低头小口咀嚼。 */
+  public triggerChewDemo(durSec = 4.6): void {
+    this.startFeed('bone', durSec);
+  }
+
   /** 抓老鼠：老鼠身前来回窜，猫追着摆头并前爪扑击。 */
   public triggerHuntDemo(durSec = 6.0): void {
+    this.startHunt('mouse', durSec);
+  }
+
+  /** 抓球：双色皮球在身前弹跳滚动，猫追着拍击。 */
+  public triggerBallDemo(durSec = 5.4): void {
+    this.startHunt('ball', durSec);
+  }
+
+  private startHunt(kind: 'mouse' | 'ball', durSec: number): void {
     if (this.privacyMode) return;
     this.wake('gentle');
     this.wakeAt = -100;
@@ -3348,6 +3384,7 @@ export class KuroCatEngine3D {
     this.annoy = 0;
     this.idleAct = null;
     this.curiousUntil = -100;
+    this.huntPropKind = kind;
     this.ensureHuntProp();
     this.huntUntil = this.elapsed + durSec;
     this.huntStartAt = this.elapsed;
@@ -3471,10 +3508,17 @@ export class KuroCatEngine3D {
     this.travelGroup = group;
   }
 
-  /** 惰性构建老鼠道具：椭球身体 + 圆耳 + 细尾，挂在 catRoot 上沿身前窜动。 */
+  /** 惰性构建抓猎道具容器；老鼠与皮球两套网格互斥显示，挂在 catRoot 上沿身前窜动。 */
   private ensureHuntProp(): void {
     if (this.huntGroup) return;
+    // 容器只负责位置/缩放；具体道具作为子网格，切换道具不用重建容器
     const group = new THREE.Group();
+    group.visible = false;
+    this.catRoot.add(group);
+    this.huntGroup = group;
+
+    // 老鼠：椭球身体 + 圆耳 + 细尾
+    const mouse = new THREE.Group();
     const mat = this.furSystem.createMaterial('PAW');
     const bodyGeo = new THREE.SphereGeometry(1, 16, 12);
     bodyGeo.scale(1.55, 0.86, 0.92);
@@ -3493,14 +3537,51 @@ export class KuroCatEngine3D {
     const tail = new THREE.Mesh(tailGeo, mat);
     tail.position.set(-0.100, 0.012, 0.0);
     tail.rotation.y = 0.34;
-    group.add(body, earL, earR, tail);
-    group.visible = false;
-    this.catRoot.add(group);
-    this.huntGroup = group;
-    this.huntMouseMesh = group;
+    mouse.add(body, earL, earR, tail);
+    group.add(mouse);
+    this.huntMouseMesh = mouse;
+
+    // 皮球：双色球体 + 两条白色接缝
+    const ball = this.buildBallProp();
+    group.add(ball);
+    this.huntBallMesh = ball;
   }
 
-  private startFeed(item: 'fish' | 'water', durSec: number): void {
+  /**
+   * 双色皮球：没有场景灯光，按顶点法线烘一层假高光，避免纯色球体看起来像一张圆片。
+   * 颜色按绕 Y 轴的角度交替分块，正面能看到两种颜色。
+   */
+  private buildBallProp(): THREE.Group {
+    const ball = new THREE.Group();
+    const geo = new THREE.SphereGeometry(0.082, 24, 18);
+    const pos = geo.attributes.position;
+    const colors = new Float32Array(pos.count * 3);
+    const colorA = new THREE.Color('#e5533d');
+    const colorB = new THREE.Color('#f3e7cf');
+    const lightDir = new THREE.Vector3(0.32, 0.58, 0.75).normalize();
+    const normal = new THREE.Vector3();
+    const tint = new THREE.Color();
+    for (let i = 0; i < pos.count; i++) {
+      normal.set(pos.getX(i), pos.getY(i), pos.getZ(i)).normalize();
+      const base = Math.sin(Math.atan2(normal.x, normal.z) * 2 + Math.PI / 2) > 0 ? colorA : colorB;
+      const shade = 0.55 + 0.45 * Math.max(0, normal.dot(lightDir));
+      tint.copy(base).multiplyScalar(shade);
+      colors[i * 3] = tint.r;
+      colors[i * 3 + 1] = tint.g;
+      colors[i * 3 + 2] = tint.b;
+    }
+    geo.setAttribute('color', new THREE.BufferAttribute(colors, 3));
+    const sphere = new THREE.Mesh(geo, new THREE.MeshBasicMaterial({ vertexColors: true }));
+    // 只留一道斜接缝：两道环正交时正面看着像「+」，球感反而变差
+    const bandMat = new THREE.MeshBasicMaterial({ color: '#f7f1e3' });
+    const bandGeo = new THREE.TorusGeometry(0.0825, 0.011, 8, 28);
+    const band = new THREE.Mesh(bandGeo, bandMat);
+    band.rotation.set(Math.PI / 2, 0, 0.42);
+    ball.add(sphere, band);
+    return ball;
+  }
+
+  private startFeed(item: 'fish' | 'water' | 'bone', durSec: number): void {
     if (this.privacyMode) return;
     this.wake('gentle');
     this.wakeAt = -100;
@@ -3510,14 +3591,18 @@ export class KuroCatEngine3D {
     this.curiousUntil = -100;
     this.feedItem = item;
     this.ensureFeedProp(item);
+    // 三套道具互斥：同一时刻只显示当前 item 对应的网格
+    if (this.feedFishMesh) this.feedFishMesh.visible = item === 'fish';
+    if (this.feedBowlMesh) this.feedBowlMesh.visible = item === 'water';
+    if (this.feedBoneMesh) this.feedBoneMesh.visible = item === 'bone';
     this.feedUntil = this.elapsed + durSec;
     this.feedPhase = this.elapsed;
     this.nextIdleAct = this.elapsed + durSec + 3.6 + Math.random() * 3.0;
     this.wakeRendering();
   }
 
-  /** 惰性构建进食道具；鱼是扁平梭形体 + 尾鳍，水碗是环壁 + 碗底 + 水面。 */
-  private ensureFeedProp(item: 'fish' | 'water'): void {
+  /** 惰性构建进食道具；鱼是扁平梭形体 + 尾鳍，水碗是环壁 + 碗底 + 水面，骨头是两端膨大的骨棒。 */
+  private ensureFeedProp(item: 'fish' | 'water' | 'bone'): void {
     if (!this.feedGroup) {
       this.feedGroup = new THREE.Group();
       this.feedGroup.visible = false;
@@ -3569,6 +3654,30 @@ export class KuroCatEngine3D {
       bowl.position.set(0.02, 0.006, 0.44);
       this.feedBowlMesh = bowl;
       this.feedGroup.add(bowl);
+    }
+    if (item === 'bone' && !this.feedBoneMesh) {
+      const bone = new THREE.Group();
+      const boneMat = new THREE.MeshBasicMaterial({ color: '#efe6d0' });
+      const knobMat = new THREE.MeshBasicMaterial({ color: '#ddd2b8' });
+      const shaftGeo = new THREE.CylinderGeometry(0.026, 0.026, 0.205, 12);
+      shaftGeo.rotateZ(Math.PI / 2);
+      const shaft = new THREE.Mesh(shaftGeo, boneMat);
+      bone.add(shaft);
+      // 两端各两个小球：侧视呈「8」字，读得出骨棒
+      const knobGeo = new THREE.SphereGeometry(0.040, 12, 10);
+      for (const sx of [-1, 1]) {
+        for (const oy of [-1, 1]) {
+          const knob = new THREE.Mesh(knobGeo, knobMat);
+          knob.position.set(sx * 0.102, oy * 0.026, 0);
+          bone.add(knob);
+        }
+      }
+      // 放身前而不是脚边：坐姿前爪的 z 已到 0.5 左右，贴着放会被爪子挡住大半
+      bone.position.set(0.02, 0.075, 0.78);
+      bone.rotation.y = 0.22;
+      bone.rotation.z = 0.10;
+      this.feedBoneMesh = bone;
+      this.feedGroup.add(bone);
     }
   }
 
@@ -4015,9 +4124,11 @@ export class KuroCatEngine3D {
       [0, -0.54, -0.24, 0.115],
       [0, -0.70, -0.12, 0.09],
     ];
+    // 长度按品种倍率缩放；半径不变，做到「变长不变粗」
+    const tailLen = t.tailLength > 0 ? t.tailLength : DOG_TAIL_LENGTH;
     const pts = (t.tailStyle === 'curl' ? curlPts : plumePts).map(
       ([x, y, z, radius]) =>
-        [x, y * DOG_TAIL_LENGTH, z * DOG_TAIL_LENGTH, radius] as [number, number, number, number],
+        [x, y * tailLen, z * tailLen, radius] as [number, number, number, number],
     );
     // 沿 Catmull-Rom 曲线均匀撒球，球间距远小于半径，避免看出「串珠」接缝
     const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
@@ -4090,7 +4201,8 @@ export class KuroCatEngine3D {
    * 品种切换会重建犬身（腿长/体长/颈毛/尾型都几何化），并重建吻部与耳朵。
    */
   public setDogTraits(traits: DogTraits): void {
-    this.dogTraits = { ...traits };
+    // 品种只写相对基准的吻长，全局倍率在这里统一放大，后续新增品种自动生效
+    this.dogTraits = { ...traits, muzzle: traits.muzzle * DOG_MUZZLE_GLOBAL };
     this.furSystem.uniforms.uDogBrow.value = this.species === 'dog' ? traits.browMask : 0;
     if (this.species === 'dog' || this.dogBodyGroup) this.rebuildDogBody();
     // 先按新参数重建侧影与面部贴片（刷新 faceSnoutZ 与头部半径），再重建吻部
@@ -4819,6 +4931,7 @@ export class KuroCatEngine3D {
     orbitEl: number;
     collar: CollarColorId;
     style: RenderStyle3D;
+    sleepPose: 'curl' | 'side' | 'sprawl';
   } {
     const previewActive = this.peekPreviewEdge !== 'none';
     const scruffActive = !previewActive && (this.isDragging || this.elapsed < this.scruffDemoUntil || this.scruffAmt > 0.35);
@@ -4871,6 +4984,7 @@ export class KuroCatEngine3D {
       orbitEl: Math.round(this.orbitElevTarget),
       collar: this.collarId,
       style: this.renderStyle,
+      sleepPose: this.sleepPose,
     };
   }
 
@@ -4898,6 +5012,8 @@ export class KuroCatEngine3D {
       this.asleep = false;
       this.wakeAt = t;
       this.sSquash.kick(-1.1);
+      // 醒来复位睡姿，下一次入睡重新随机
+      this.sleepPose = 'curl';
     }
     if (mode === 'abrupt' && recentlyWoken && !this.privacyMode && !this.petting && !this.isCross) {
       // Grumpy wake-up ("起床气"): ~3.2s airplane ears + 3-beat tail desk-thump when rudely jolted from sleep!
@@ -5377,7 +5493,7 @@ export class KuroCatEngine3D {
       this.feedGroup.visible = this.feedItemAmt > 0.004;
       this.feedGroup.scale.setScalar(Math.max(0.001, this.feedItemAmt));
     }
-    if (this.feedAmt > 0.001) this.feedLickPhase = (this.feedLickPhase + dt * 9.0 * this.feedAmt) % (Math.PI * 2);
+    if (this.feedAmt > 0.001) this.feedLickPhase = (this.feedLickPhase + dt * (this.feedItem === 'bone' ? 5.2 : 9.0) * this.feedAmt) % (Math.PI * 2);
 
     // 抓老鼠：老鼠沿身前窜动，猫追着摆头并在接近峰值时扑击
     let targetHunt = 0;
@@ -5423,13 +5539,29 @@ export class KuroCatEngine3D {
       this.travelGroup.scale.setScalar(Math.max(0.001, this.travelAmt));
     }
     if (this.huntGroup && this.huntMouseMesh) {
+      // 道具要落在前爪之外：坐姿前爪一直伸到 z≈0.8，贴地放会被整只挡住
+      const isBall = this.huntPropKind === 'ball';
+      const mz = isBall ? 0.95 : 0.86;
+      const mx = Math.sin(this.huntPhase) * (isBall ? 0.34 : 0.40);
+      const my = isBall
+        ? 0.115 + Math.abs(Math.cos(this.huntPhase)) * 0.155
+        : 0.075 + Math.abs(Math.cos(this.huntPhase)) * 0.045;
       this.huntGroup.visible = this.huntAmt > 0.004;
-      const mz = 0.60;
-      const mx = Math.sin(this.huntPhase) * 0.42;
-      const my = 0.055 + Math.abs(Math.cos(this.huntPhase)) * 0.028;
-      this.huntMouseMesh.position.set(mx, my, mz);
-      this.huntMouseMesh.rotation.y = Math.cos(this.huntPhase) > 0 ? 0.5 : -0.5;
-      this.huntMouseMesh.scale.setScalar(Math.max(0.001, this.huntAmt));
+      this.huntGroup.position.set(mx, my, mz);
+      this.huntGroup.scale.setScalar(Math.max(0.001, this.huntAmt));
+      this.huntMouseMesh.visible = this.huntPropKind === 'mouse';
+      if (this.huntMouseMesh.visible) {
+        this.huntMouseMesh.rotation.y = Math.cos(this.huntPhase) > 0 ? 0.5 : -0.5;
+      }
+      if (this.huntBallMesh) {
+        this.huntBallMesh.visible = this.huntPropKind === 'ball';
+        if (this.huntBallMesh.visible) {
+          // 球自转与老鼠朝向分开算：绕 X 滚动 + 轻微偏转，避免看起来在「抖」
+          const spin = this.huntPhase * 1.7;
+          this.huntBallMesh.rotation.x = spin;
+          this.huntBallMesh.rotation.z = spin * 0.35;
+        }
+      }
     }
 
     const anyCozySquint =
@@ -5465,8 +5597,14 @@ export class KuroCatEngine3D {
       : peekWanted
         ? 0
         : curious * 0.07 + this.stretchAmt * 0.16 + this.kneadAmt * 0.06 + (petActive ? -0.05 : 0);
+    // 睡姿：三项都在既有 sleepAmt 姿态上叠加，权重全部乘 sleepAmt * peekCalm，
+    // 让位给贴边偷看（peek）与被拎（scruff）通道。
+    const sleepSquash =
+      this.sleepPose === 'side' ? 0.26 : this.sleepPose === 'sprawl' ? 0.30 : 0.20;
+    const sleepBelly =
+      this.sleepPose === 'side' ? 0.15 : this.sleepPose === 'sprawl' ? 0.20 : 0.095;
     const targetSquash =
-      (this.sleepAmt * 0.20 +
+      (this.sleepAmt * sleepSquash +
         (petActive ? 0.06 : 0) +
         this.dozeNod * 0.07 -
         curious * 0.04 -
@@ -5483,7 +5621,7 @@ export class KuroCatEngine3D {
     this.bend.z = this.sHunch.step(targetHunch * peekCalm, dt) * peekCalm;
     this.bend.squash = this.sSquash.step(targetSquash, dt);
     this.bend.bellySwell =
-      (this.sleepAmt * 0.095 - scruff * 0.16 - this.stretchAmt * 0.05) * peekCalm;
+      (this.sleepAmt * sleepBelly - scruff * 0.16 - this.stretchAmt * 0.05) * peekCalm;
 
     // 步态：躯干左右摇摆 + 上下起伏（四爪相位见 updatePaw）
     if (GAIT_W > 0.001) {
@@ -5497,9 +5635,18 @@ export class KuroCatEngine3D {
     }
 
     // Lift gently within top frustum headroom & true scruff-pivoted pendulum-swing when scruffed, OR dock head-only flush against screen edge when peeking!
-    const baseRotZ = clamp(scruff * this.scruffSwing * 0.21, -0.38, 0.38);
+    // 睡姿侧倾：侧躺偏一侧、摊平略回正，醒来随 sleepAmt 一起消退
+    const sleepRollTarget =
+      (this.sleepPose === 'side' ? 0.28 : this.sleepPose === 'sprawl' ? -0.10 : 0) *
+      this.sleepAmt *
+      peekCalm;
+    this.sleepRoll += (sleepRollTarget - this.sleepRoll) * approach(6, dt);
+    if (Math.abs(this.sleepRoll) < 0.001) this.sleepRoll = 0;
+
+    const baseRotZ = clamp(scruff * this.scruffSwing * 0.21, -0.38, 0.38) + this.sleepRoll;
     const baseRootX = this.homePos.x + Math.sin(baseRotZ) * 1.32;
-    const baseRootY = this.homePos.y + scruff * 0.08 + (1 - Math.cos(baseRotZ)) * 0.55;
+    const baseRootY =
+      this.homePos.y + scruff * 0.08 + (1 - Math.cos(baseRotZ)) * 0.55 + Math.abs(this.sleepRoll) * 0.22;
     const baseRootZ = this.homePos.z;
 
     const peekEdgeSign = this.peekVisualEdge === 'left' ? -1 : 1;
@@ -5621,8 +5768,18 @@ export class KuroCatEngine3D {
       targetPitch = 0.09;
       targetRoll = 0.05;
     } else if (this.asleep) {
-      targetPitch = 0.16;
-      targetRoll = 0.08;
+      // 睡姿决定头部：卷睡侧偏、侧躺偏头、摊平贴地
+      if (this.sleepPose === 'side') {
+        targetPitch = 0.14;
+        targetRoll = 0.20;
+      } else if (this.sleepPose === 'sprawl') {
+        targetPitch = 0.24;
+        targetRoll = -0.06;
+      } else {
+        targetPitch = 0.16;
+        targetRoll = 0.08;
+        targetYaw = -0.10;
+      }
     } else if (scruff > 0.15) {
       targetPitch = -0.08;
       targetRoll = -this.scruffSwing * 0.10 * scruff;
@@ -5698,7 +5855,7 @@ export class KuroCatEngine3D {
     }
     // 进食/饮水姿态：低头俯身，舔食时小幅点头。与 idleAct 无关，独立于动作包络。
     if (this.feedAmt > 0.001) {
-      const lickBob = Math.sin(this.feedLickPhase) * 0.055 * this.feedLickAmt;
+      const lickBob = Math.sin(this.feedLickPhase) * 0.055 * this.feedLickAmt * (this.feedItem === 'bone' ? 0.45 : 1);
       targetPitch += this.feedAmt * 0.30 + lickBob;
       targetGazeY -= this.feedAmt * 0.55;
       targetGazeX *= 1 - this.feedAmt * 0.7;
@@ -6142,7 +6299,14 @@ export class KuroCatEngine3D {
           : 0;
       paw.tuckWeight += (wantTuck - paw.tuckWeight) * approach(wantTuck ? 6.5 : 20, dt);
 
-      this.tmpPawLocal.set(paw.side * 0.24, 0.16 - this.sleepAmt * 0.06, 0.54);
+      // 睡姿前爪：摊平外展、侧躺收向胸前，其余保持原位
+      const sprawlW = this.sleepPose === 'sprawl' ? this.sleepAmt : 0;
+      const sideW = this.sleepPose === 'side' ? this.sleepAmt : 0;
+      this.tmpPawLocal.set(
+        paw.side * (0.24 + sprawlW * 0.12 - sideW * 0.05),
+        0.16 - this.sleepAmt * 0.06 + sideW * 0.05,
+        0.54 + sprawlW * 0.06 - sideW * 0.05,
+      );
       const tuckHome = this.attachLocal(this.tmpPawLocal, this.tmpV3);
 
       if (activeForPrivacy) {
@@ -6240,13 +6404,16 @@ export class KuroCatEngine3D {
       }
 
       if (activeForHunt) {
-        // 抓老鼠：前爪伸向老鼠所在的水平位置，扑击瞬间抬高并前压
-        const mx = Math.sin(this.huntPhase) * 0.42;
+        // 抓猎：前爪够向道具所在的水平位置，扑击瞬间抬高并前压。
+        // 幅度与 z 要对上 `huntGroup` 的落点（容器挂在 catRoot 上，需乘缩放），
+        // 否则爪子会在道具后面空挥。
+        const mx = Math.sin(this.huntPhase) * (this.huntPropKind === 'ball' ? 0.34 : 0.40);
+        const reach = 0.94 * this.catRoot.scale.x;
         const pw = this.huntPounce * (isLeft ? (mx < 0 ? 1 : 0.35) : mx > 0 ? 1 : 0.35);
         this.tmpV1.set(
           mx * this.huntAmt + paw.side * 0.14,
           0.16 + pw * 0.20,
-          this.homePos.z + 0.58 + pw * 0.22,
+          this.homePos.z + reach - 0.20 + pw * 0.22,
         );
         paw.pos.copy(paw.spring.step(this.tmpV1, dt));
         paw.last.copy(paw.pos);

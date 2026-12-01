@@ -84,7 +84,7 @@ const zhCN = {
   'settings.deskPet.rate.normal': '中',
   'settings.deskPet.rate.high': '快',
   'settings.deskPet.idleTimeline': '待机时间轴',
-  'settings.deskPet.idleHint': '从最后一次互动开始计时；睡觉是最后阶段，睡到你回来为止。',
+  'settings.deskPet.idleHint': '从最后一次互动开始计时：走动 → 无聊 → 发呆 → 睡觉；睡觉是终点，睡到你回来为止。',
   'settings.deskPet.idleDaze': '发呆',
   'settings.deskPet.idleBored': '无聊',
   'settings.deskPet.idleWander': '走动',
