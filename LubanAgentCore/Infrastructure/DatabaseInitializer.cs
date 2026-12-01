@@ -55,6 +55,7 @@ public static class DatabaseInitializer
         EnsureWorktreeSessionTable();
         EnsureAuthTables();
         EnsureGitCredentialTable();
+        EnsurePetTable();
 
         return messages;
     }
@@ -254,6 +255,35 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("初始化 Git 仓库凭据表失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保用户桌宠表与名字唯一索引存在。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）；
+    /// 名字查重键（trim + 小写）由唯一索引兜底并发同名，建表后单独创建。
+    /// </summary>
+    private static void EnsurePetTable()
+    {
+        var context = new PetRepository().Context;
+
+        try
+        {
+            context.CodeFirst.InitTables<DbPet>();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("初始化用户桌宠表失败", ex);
+            return;
+        }
+
+        try
+        {
+            context.Ado.ExecuteCommand("CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_pet_namekey ON ai_pet(NameKey)");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("创建用户桌宠名字唯一索引失败", ex);
         }
     }
 

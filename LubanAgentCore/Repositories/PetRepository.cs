@@ -1,0 +1,109 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentCore.Repositories
+*文件名： PetRepository
+*描述：用户桌宠档案仓储（一人一只，名字按小写键唯一）
+*
+*****************************************************************************/
+
+using LubanAgentCore.PetSocial;
+
+namespace LubanAgentCore.Repositories;
+
+/// <summary>
+/// 用户桌宠档案仓储抽象：供业务层注入/替换（测试可用内存实现）。
+/// </summary>
+public interface IPetRepository
+{
+    /// <summary>按用户查桌宠档案。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <returns>档案；不存在时为 <c>null</c>。</returns>
+    Task<DbPet?> GetByUserIdAsync(string userId);
+
+    /// <summary>按名字查重键查档案。</summary>
+    /// <param name="nameKey">名字查重键（trim + 小写）。</param>
+    /// <returns>档案；不存在时为 <c>null</c>。</returns>
+    Task<DbPet?> GetByNameKeyAsync(string nameKey);
+
+    /// <summary>申请或改名：名字被他人占用时抛异常。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="name">用户输入的名字（原样展示）。</param>
+    /// <returns>保存后的档案。</returns>
+    Task<DbPet> UpsertAsync(string userId, string name);
+
+    /// <summary>判断名字是否已被除指定用户之外的人占用。</summary>
+    /// <param name="nameKey">名字查重键（trim + 小写）。</param>
+    /// <param name="exceptUserId">排除的用户标识（通常是当前用户）。</param>
+    /// <returns>被占用返回 <c>true</c>。</returns>
+    Task<bool> IsNameKeyTakenAsync(string nameKey, string exceptUserId);
+
+    /// <summary>按用户硬删除档案（删账号时释放名字）。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <returns>删除的行数。</returns>
+    Task<int> DeleteByUserAsync(string userId);
+}
+
+/// <summary>
+/// 用户桌宠档案仓储（SQLite 实现）。
+/// </summary>
+public class PetRepository : AgentRepository<DbPet>, IPetRepository
+{
+    /// <summary>创建仓储。</summary>
+    /// <param name="tenantId">租户ID，默认使用系统默认租户。</param>
+    public PetRepository(long tenantId = LuBanOrmConst.DefaultTenantId)
+        : base(tenantId)
+    {
+    }
+
+    /// <inheritdoc />
+    public Task<DbPet?> GetByUserIdAsync(string userId)
+        => GetFirstAsync(p => !p.IsDelete && p.UserId == userId);
+
+    /// <inheritdoc />
+    public Task<DbPet?> GetByNameKeyAsync(string nameKey)
+        => GetFirstAsync(p => !p.IsDelete && p.NameKey == nameKey);
+
+    /// <inheritdoc />
+    public Task<bool> IsNameKeyTakenAsync(string nameKey, string exceptUserId)
+        => AnyAsync(p => !p.IsDelete && p.NameKey == nameKey && p.UserId != exceptUserId);
+
+    /// <inheritdoc />
+    public async Task<DbPet> UpsertAsync(string userId, string name)
+    {
+        var trimmed = (name ?? "").Trim();
+        var nameKey = PetNames.Normalize(name);
+
+        // 应用层先查重给出明确提示；并发同名由 NameKey 唯一索引兜底。
+        if (await IsNameKeyTakenAsync(nameKey, userId).ConfigureAwait(false))
+        {
+            throw new InvalidOperationException("名字已被占用");
+        }
+
+        var existing = await GetByUserIdAsync(userId).ConfigureAwait(false);
+        if (existing is null)
+        {
+            var created = new DbPet
+            {
+                UserId = userId,
+                Name = trimmed,
+                NameKey = nameKey,
+                CreateTime = DateTime.Now,
+            };
+            await InsertAsync(created).ConfigureAwait(false);
+            return created;
+        }
+
+        existing.Name = trimmed;
+        existing.NameKey = nameKey;
+        existing.UpdateTime = DateTime.Now;
+        await UpdateAsync(existing).ConfigureAwait(false);
+        return existing;
+    }
+
+    /// <inheritdoc />
+    public Task<int> DeleteByUserAsync(string userId)
+        => Context.Deleteable<DbPet>()
+            .Where(p => p.UserId == userId)
+            .ExecuteCommandAsync();
+}
