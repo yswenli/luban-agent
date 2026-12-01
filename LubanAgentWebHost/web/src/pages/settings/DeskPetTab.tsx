@@ -1,6 +1,7 @@
 import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 
 import { t, type MessageKey } from '../../i18n';
+import { ApiError, get, post } from '../../lib/api';
 import {
   IDLE_MAX,
   IDLE_MIN,
@@ -84,6 +85,12 @@ const IDLE_STAGES: Array<{
 export function DeskPetTab() {
   const [settings, setSettings] = createSignal<DeskPetSettings>(loadSettings());
 
+  // 名字只存服务端（档案按登录用户归属），这里只做本地草稿与提交状态
+  const [petName, setPetName] = createSignal('');
+  const [nameBusy, setNameBusy] = createSignal(false);
+  const [nameErr, setNameErr] = createSignal<'' | 'taken' | 'fail'>('');
+  const [nameReady, setNameReady] = createSignal(false);
+
   function update(next: Partial<DeskPetSettings>): void {
     const merged = { ...settings(), ...next };
     setSettings(merged);
@@ -109,6 +116,20 @@ export function DeskPetTab() {
     });
   }
 
+  /** 申请名字或改名：409 表示被别人占用，其余失败统一走通用提示。 */
+  async function saveName(): Promise<void> {
+    setNameBusy(true);
+    setNameErr('');
+    try {
+      const saved = await post<{ name: string }>('/Pet/Claim', { name: petName().trim() });
+      setPetName(saved.name);
+    } catch (error) {
+      setNameErr(error instanceof ApiError && error.code === 409 ? 'taken' : 'fail');
+    } finally {
+      setNameBusy(false);
+    }
+  }
+
   // 桌宠自身落盘的改动（拖动坐标、贴边方向）也要同步回来，
   // 否则这里下一次合并设置会带着旧坐标写回去
   onMount(() => {
@@ -118,6 +139,19 @@ export function DeskPetTab() {
     };
     window.addEventListener('deskpetchange', onChange);
     onCleanup(() => window.removeEventListener('deskpetchange', onChange));
+  });
+
+  // 已有档案就把名字填进来；未登录或请求失败则禁用控件并提示
+  onMount(() => {
+    void (async () => {
+      try {
+        const mine = await get<{ name: string } | null>('/Pet/Mine');
+        setPetName(mine?.name ?? '');
+        setNameReady(true);
+      } catch {
+        setNameReady(false);
+      }
+    })();
   });
 
   return (
@@ -135,6 +169,36 @@ export function DeskPetTab() {
           />
           <span>{t('settings.deskPet.enable')}</span>
         </label>
+
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.petName')}</span>
+          <input
+            class="text-input"
+            type="text"
+            value={petName()}
+            maxLength={10}
+            disabled={!nameReady() || nameBusy()}
+            placeholder={t('settings.deskPet.petName')}
+            onInput={(event) => setPetName(event.currentTarget.value)}
+          />
+          <button
+            type="button"
+            class="btn"
+            disabled={!nameReady() || nameBusy()}
+            onClick={() => void saveName()}
+          >
+            {t('settings.deskPet.petNameSave')}
+          </button>
+          <Show when={nameErr() === 'taken'}>
+            <span class="field-hint">{t('settings.deskPet.petNameTaken')}</span>
+          </Show>
+          <Show when={nameErr() === 'fail'}>
+            <span class="field-hint">{t('api.requestFailed')}</span>
+          </Show>
+          <Show when={!nameReady()}>
+            <span class="field-hint">{t('settings.deskPet.petNameHint')}</span>
+          </Show>
+        </div>
 
         <div class="field">
           <span class="field-label">{t('settings.deskPet.species')}</span>
