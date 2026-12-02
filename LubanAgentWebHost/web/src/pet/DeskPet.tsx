@@ -1419,6 +1419,8 @@ export function DeskPet(props: DeskPetProps) {
     // 视口尺寸变化：画布跟上容器，贴边态重新吸附，普通态把宠物收回可视区（缓动，不硬跳）
     const onWindowResize = () => {
       engine?.resize();
+      // 访客画布尺寸由 guestPlacement 跟着视口变，WebGL drawing buffer 也要跟上
+      guestEngine?.resize();
       // 拖拽中由 onPointerMove 自行夹取；退场中不再写位置
       if (dragging() || exitStarted) return;
       const next = reflowPosition();
@@ -1650,7 +1652,10 @@ export function DeskPet(props: DeskPetProps) {
         glideTo(next.x, next.y);
         persist({ x: next.x, y: next.y });
       }
-      requestAnimationFrame(() => engine?.resize());
+      requestAnimationFrame(() => {
+        engine?.resize();
+        guestEngine?.resize();
+      });
     }
   });
 
