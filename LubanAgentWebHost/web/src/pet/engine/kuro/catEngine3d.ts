@@ -54,7 +54,13 @@ const DOG_TAIL_LENGTH = 1.15;
 /** 全局吻长倍率：品种 `muzzle` 是相对基准，最终伸出量再统一放大一档，让犬吻更明显。 */
 const DOG_MUZZLE_GLOBAL = 1.1;
 /** 桌宠道具（鱼/碟/罐头/水碗/骨头/老鼠/皮球）统一放大倍率：原尺寸太小看不清。 */
-const PROP_SCALE = 1.8;
+const PROP_SCALE = 2.4;
+/** 喂食道具摆在前爪之外的 z（与 PROP_SCALE 配合，避免大鱼压到胸口）。 */
+const FEED_PROP_Z = 0.50;
+/** 骨头单独放远一点，给鱼/罐头让位。 */
+const FEED_BONE_Z = 0.82;
+/** 鱼停在碟面上的高度：盘沿顶 + 鱼身半高（都随 PROP_SCALE 缩放）。 */
+const FISH_REST_Y = (0.032 + 0.115 * 0.62) * PROP_SCALE;
 /** 犬坐姿侧坐偏转（弧度）：身体侧过去、头再反向转回面向用户，尾巴露在侧边。 */
 const DOG_SIT_SIDE_YAW = 1.0;
 
@@ -4022,7 +4028,7 @@ export class KuroCatEngine3D {
     if (this.feedBowlMesh) this.feedBowlMesh.visible = item === 'water';
     if (this.feedBoneMesh) this.feedBoneMesh.visible = item === 'bone';
     if (this.feedPlateMesh) this.feedPlateMesh.visible = item === 'fish';
-    if (this.feedFishMesh) this.feedFishMesh.position.y = 0.075;
+    if (this.feedFishMesh) this.feedFishMesh.position.y = FISH_REST_Y;
     if (this.feedCanMesh) this.feedCanMesh.visible = item === 'can';
     if (this.feedCanLid) {
       this.feedCanLid.visible = true;
@@ -4136,7 +4142,7 @@ export class KuroCatEngine3D {
       const fish = new THREE.Mesh();
       fish.add(body as unknown as THREE.Mesh);
       fish.add(fin);
-      fish.position.set(0.02, 0.075 * PROP_SCALE, 0.42);
+      fish.position.set(0.02, FISH_REST_Y, FEED_PROP_Z);
       fish.scale.setScalar(PROP_SCALE);
       fish.rotation.y = 0.22;
       this.feedFishMesh = fish;
@@ -4145,14 +4151,14 @@ export class KuroCatEngine3D {
     if (item === 'fish' && !this.feedPlateMesh) {
       // 碟子与鱼同套：托在鱼下方，随 feedItem 一起显隐
       const plate = createPlate(new THREE.MeshBasicMaterial({ color: '#f4efe4' }));
-      plate.position.set(0.02, 0, 0.42);
+      plate.position.set(0.02, 0, FEED_PROP_Z);
       plate.scale.setScalar(PROP_SCALE);
       this.feedPlateMesh = plate;
       this.feedGroup.add(plate);
     }
     if (item === 'can' && !this.feedCanMesh) {
       const { group, lid } = createCan(new THREE.MeshBasicMaterial({ color: '#b9bcc2' }));
-      group.position.set(0.02, 0, 0.44);
+      group.position.set(0.02, 0, FEED_PROP_Z);
       group.scale.setScalar(PROP_SCALE);
       this.feedCanMesh = group;
       this.feedCanLid = lid;
@@ -4174,7 +4180,7 @@ export class KuroCatEngine3D {
       const waterMesh = new THREE.Mesh(waterGeo, waterMat);
       waterMesh.position.y = 0.068;
       bowl.add(wall, bottom, waterMesh);
-      bowl.position.set(0.02, 0.006, 0.44);
+      bowl.position.set(0.02, 0.006, FEED_PROP_Z);
       bowl.scale.setScalar(PROP_SCALE);
       this.feedBowlMesh = bowl;
       this.feedGroup.add(bowl);
@@ -4197,7 +4203,7 @@ export class KuroCatEngine3D {
         }
       }
       // 放身前而不是脚边：坐姿前爪的 z 已到 0.5 左右，贴着放会被爪子挡住大半
-      bone.position.set(0.02, 0.075 * PROP_SCALE, 0.78);
+      bone.position.set(0.02, 0.075 * PROP_SCALE, FEED_BONE_Z);
       bone.scale.setScalar(PROP_SCALE);
       bone.rotation.y = 0.22;
       bone.rotation.z = 0.10;
@@ -6088,7 +6094,7 @@ export class KuroCatEngine3D {
         if (this.feedFishMesh) {
           // 叼起：鱼随头抬 0.15 再落回碟面（不做挂头骨骼）
           const lift = smoothstep(0.12, 0.18, u) * (1 - smoothstep(0.26, 0.36, u));
-          this.feedFishMesh.position.y = 0.075 + lift * 0.15;
+          this.feedFishMesh.position.y = FISH_REST_Y + lift * 0.15 * PROP_SCALE;
         }
       }
       if (this.feedItem === 'can') {
@@ -6174,11 +6180,12 @@ export class KuroCatEngine3D {
     if (this.huntGroup && this.huntMouseMesh) {
       // 道具要落在前爪之外：坐姿前爪一直伸到 z≈0.8，贴地放会被整只挡住
       const isBall = this.huntPropKind === 'ball';
-      const mz = isBall ? 0.95 : 0.86;
+      const mz = isBall ? 1.0 : 0.92;
       const mx = Math.sin(this.huntPhase) * (isBall ? 0.34 : 0.40);
+      // 道具放大后，落地高度必须按实际半径/半高计算，否则会陷进地板
       const my = isBall
-        ? 0.115 + Math.abs(Math.cos(this.huntPhase)) * 0.155
-        : 0.075 + Math.abs(Math.cos(this.huntPhase)) * 0.045;
+        ? 0.082 * PROP_SCALE + Math.abs(Math.cos(this.huntPhase)) * 0.155
+        : 0.055 * 0.86 * PROP_SCALE + Math.abs(Math.cos(this.huntPhase)) * 0.045;
       this.huntGroup.visible = this.huntAmt > 0.004;
       this.huntGroup.position.set(mx, my, mz);
       this.huntGroup.scale.setScalar(Math.max(0.001, this.huntAmt));
