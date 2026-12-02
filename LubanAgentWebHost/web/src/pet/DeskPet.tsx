@@ -737,53 +737,15 @@ export function DeskPet(props: DeskPetProps) {
       // 解除行为层挂起：漏了这一步，宠物视觉上离开边缘但时间轴永远停着
       // （顺序与拖出边缘一致：先复位探头，再恢复时间轴）
       behavior?.setSuspended(false);
-      // 与 finishDrag 一致：躲藏时不显示同伴，出屏后要立刻请回来
-      syncCompanion();
     }
     if (action === 'feed') engine?.feed();
     else engine?.bath();
   }
 
-  /**
-   * 把「该在场的同伴」映射到引擎。
-   *
-   * 单同伴渲染，优先级依次是：贴边躲藏（一律不显示）→「一起玩」配对（配对对象优先，
-   * 不受「显示好友」限制）→ 自动访友 `friends[0]`（需开启「显示好友」）。
-   * 多好友/配对同时存在时只请一位到场，避免同屏两人打架。
-   * 站位按自己当前位置决定：贴哪边就往另一边站。
-   */
-  function syncCompanion(play: PetSocialPlay | undefined = activePlay()): void {
-    if (!engine) return;
-    // 贴边躲藏期间不显示同伴：贴边即静默，不让访客在屏幕边缘冒出来
-    if (peekEdge !== null) {
-      engine.setFriend(false);
-      engine.setFriendName('');
-      return;
-    }
-    // 配对期间走完整模型编排（inviter 的访客画布 / invitee 的本体退场），
-    // 低模同伴不再显示，避免同一段关系出现两只访客
-    if (play) {
-      engine.setFriend(false);
-      engine.setFriendName('');
-      return;
-    }
-    const companion = props.settings.showFriends ? onlineFriends()[0] : undefined;
-    if (!companion) {
-      engine.setFriend(false);
-      engine.setFriendName('');
-      return;
-    }
-    const { w } = size();
-    const selfCenter = pos().x + w / 2;
-    const side = selfCenter > window.innerWidth / 2 ? -1 : 1;
-    engine.setFriend(true, side, companion.species === 'dog');
-    engine.setFriendName(companion.name);
-  }
 
-  /** 访友快照到达：只刷新列表，同伴渲染统一交给 `syncCompanion`（配对优先）。 */
+  /** 访友快照到达：刷新在线好友列表，供好友浮层与邀请使用。 */
   function applyFriends(friends: PetFriends): void {
     setOnlineFriends((prev) => mergeFriends(prev, friends.friends));
-    syncCompanion();
   }
 
   /** 拉取自己的宠物名：填服务端缓存，同时更新头顶名牌。改名后由事件再次触发。 */
@@ -829,8 +791,6 @@ export function DeskPet(props: DeskPetProps) {
     friendship = null;
     // 停止轮询后快照不再更新：留着会冻结在旧名字上，邀请只会打到早已离线的用户
     setOnlineFriends([]);
-    // 同伴渲染要重算：进行中的「一起玩」配对不受「显示好友」开关影响，仍应在场
-    syncCompanion();
   }
 
   /** 浮层列表：只展示有昵称的好友（没昵称的条目认不出是谁）。 */
@@ -938,7 +898,8 @@ export function DeskPet(props: DeskPetProps) {
           ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
           : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
       guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
-      guestEngine.setOwnName(play.name);
+      // 访客只展示完整模型，不再自带名牌，避免与本体名牌在贴边时叠在一起
+      guestEngine.setOwnName('');
       return;
     }
     // 递增 session：<Show keyed> 会卸载旧 canvas、创建全新 canvas，
@@ -958,7 +919,8 @@ export function DeskPet(props: DeskPetProps) {
           ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
           : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
       guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
-      guestEngine.setOwnName(play.name);
+      // 访客只展示完整模型，不再自带名牌，避免与本体名牌在贴边时叠在一起
+      guestEngine.setOwnName('');
       guestEngine.start();
       // 访客入场：小→大淡入；不占用本体的 transition（两套独立画布）
       const guestHost = canvas.parentElement;
@@ -1340,7 +1302,7 @@ export function DeskPet(props: DeskPetProps) {
       untrack(() => {
         const role = play?.role ?? null;
         const pairId = play?.pairId ?? '';
-        // 贴边即静默：挂边期间不启动访客/做客编排，也不让低模同伴冒出来。
+        // 贴边即静默：挂边期间不启动访客/做客编排。
         // 已有编排则收场（配对本身仍由服务端记着，解除贴边后下一轮会补上）。
         // 贴边即静默：无论有无配对，都要收场已有编排，否则配对在贴边期间结束时
         // 访客引擎/做客态会永久残留（peekEdge 不是信号，拖离边缘不会重跑本 effect）。
@@ -1348,17 +1310,14 @@ export function DeskPet(props: DeskPetProps) {
           if (visitingRole === 'inviter') endVisit();
           else if (visitingRole === 'invitee') endAway();
           visitingRole = null;
-          syncCompanion(undefined);
           return;
         }
         if (role === visitingRole && pairId === activePairId) {
-          syncCompanion(play);
           return;
         }
         // 同角色换伙伴：startVisit 内部会更新外观/名字，不走完整收场
         if (role === 'inviter' && visitingRole === 'inviter' && pairId !== activePairId) {
           if (play) startVisit(play);
-          syncCompanion(play);
           return;
         }
         // 先收场旧角色
@@ -1368,7 +1327,6 @@ export function DeskPet(props: DeskPetProps) {
         // 再开场新角色
         if (role === 'inviter' && play) startVisit(play);
         else if (role === 'invitee') startAway();
-        syncCompanion(play);
       });
     });
 
@@ -1805,7 +1763,6 @@ export function DeskPet(props: DeskPetProps) {
       // 贴边即静默：先复位成探头（收道具/醒睡/清步态与狗坐姿），再挂起时间轴与 Agent 事件
       engine?.resetIdlePose();
       behavior?.setSuspended(true);
-      engine?.setFriend(false);
       persist({ x: next.x, y: next.y, edge });
     } else {
       peekEdge = null;
@@ -1813,8 +1770,6 @@ export function DeskPet(props: DeskPetProps) {
       engine?.setPeekEdge('none');
       behavior?.setSuspended(false);
       persist({ x: current.x, y: current.y, edge: 'none' });
-      // 拖离边缘后恢复同伴：「一起玩」的配对对象不受「显示好友」开关影响
-      syncCompanion();
     }
   }
 

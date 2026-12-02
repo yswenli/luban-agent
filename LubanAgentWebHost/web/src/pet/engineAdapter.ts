@@ -147,25 +147,9 @@ export class PetEngine {
     return this.engine.getSleepStatus();
   }
 
-  /**
-   * 访友：让同伴出现在旁边。
-   *
-   * @param present 是否有同伴在场。
-   * @param side    同伴站位（-1 左 / 1 右）。
-   * @param isDog   同伴物种，决定耳型。
-   */
-  setFriend(present: boolean, side = 1, isDog = false): void {
-    this.engine.setFriendPresence(present ? 1 : 0, side, isDog);
-  }
-
   /** 设置自己宠物头顶的名字；空串隐藏。 */
   setOwnName(name: string): void {
     this.engine.setOwnName(name);
-  }
-
-  /** 设置访友同伴头顶的名字；空串隐藏。 */
-  setFriendName(name: string): void {
-    this.engine.setFriendName(name);
   }
 
   /** 切换物种与品种：同一引擎换皮肤，避免重建 WebGL 上下文。 */

@@ -45,8 +45,6 @@ const DOG_HEAD_SCALE = 0.9;
 const NAMEPLATE_HEIGHT_PX = 34.9;
 /** 名牌底边与耳尖之间的固定间距（CSS px）。 */
 const NAMEPLATE_GAP_PX = 8;
-/** 访友同伴头顶（耳尖）在 friendGroup 局部坐标里的高度。 */
-const FRIEND_HEAD_TOP = 1.02;
 /**
  * 狗头前移量（Lathe 局部 z），由 `dogHeadFwd` 按高度渐变施加。
  *
@@ -1296,27 +1294,11 @@ export class KuroCatEngine3D {
   private travelAmt = 0;
   private travelTarget = 0;
   private travelGroup: THREE.Group | null = null;
-  /**
-   * 访友同伴：场景里另外一只简化版宠物，用于表现「别的用户的宠物走进来」。
-   *
-   * 只用基础几何体拼装（不复制整套毛发系统），避免为访客再开一次 WebGL 上下文。
-   */
-  private friendGroup: THREE.Group | null = null;
-  private friendBody: THREE.Mesh | null = null;
-  private friendHead: THREE.Mesh | null = null;
-  /** 头顶名牌：本体与访友同伴各一个；名字为空或贴边时隐藏。 */
+  /** 头顶名牌：名字为空或贴边时隐藏。 */
   private ownNameplate: THREE.Sprite | null = null;
-  private friendNameplate: THREE.Sprite | null = null;
   private ownName = '';
-  private friendName = '';
   /** 名牌锚点：headMount 局部坐标下的耳尖高度（至少取头顶），随皮肤耳型刷新。 */
   private nameplateAnchorY = 0.42;
-  private friendEarL: THREE.Mesh | null = null;
-  private friendEarR: THREE.Mesh | null = null;
-  private friendAmt = 0;
-  private friendTarget = 0;
-  private friendBounce = 0;
-  private friendSide = 1;
   private hadHeartyPet = false;
   private petEndedAt = -100;
   private yawnDoneThisIdle = false;
@@ -2934,7 +2916,6 @@ export class KuroCatEngine3D {
     if (this.quiet) {
       // 访客名字纹理走独立 key，逐张释放，不累积；共享特效纹理与本体名牌不动
       if (this.ownName) disposeNameplateTexture(this.ownName, true);
-      if (this.friendName) disposeNameplateTexture(this.friendName, true);
     } else {
       // 只有本体实例能清全局纹理缓存：访客可能仍在引用同一批 Sprite 纹理
       disposeSpriteTexCache();
@@ -3944,24 +3925,6 @@ export class KuroCatEngine3D {
     this.applyNameplate(this.ownNameplate, next);
   }
 
-  /** 设置访友同伴头顶的名字；空串隐藏名牌。 */
-  public setFriendName(name: string): void {
-    const next = (name ?? '').trim();
-    if (next === this.friendName) return;
-    if (this.quiet && this.friendName) disposeNameplateTexture(this.friendName, true);
-    this.friendName = next;
-    if (!next) {
-      if (this.friendNameplate) this.friendNameplate.visible = false;
-      return;
-    }
-    if (!this.friendNameplate) {
-      this.friendNameplate = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
-      this.friendNameplate.renderOrder = 45;
-      this.scene.add(this.friendNameplate);
-    }
-    this.applyNameplate(this.friendNameplate, next);
-  }
-
   /** 换名牌纹理：按文字宽度定 sprite 宽高比，高度由每帧固定像素换算决定。 */
   private applyNameplate(sprite: THREE.Sprite, name: string): void {
     // 访客实例用独立 key：换对手时旧纹理可单独释放，不与本体同名名牌冲突
@@ -4027,80 +3990,6 @@ export class KuroCatEngine3D {
       const right = this.tmpV1.setFromMatrixColumn(this.camera.matrixWorld, 0).normalize();
       sprite.position.addScaledVector(right, dx * worldPerPx).addScaledVector(up, -dy * worldPerPx);
     }
-  }
-
-  /**
-   * 设置访友同伴的显示状态。
-   *
-   * @param amt   0 = 没有同伴；1 = 同伴在场。
-   * @param side  同伴停在一侧（-1 左 / 1 右），用于错开站位。
-   * @param isDog 同伴是否为狗（决定耳型与吻部）。
-   */
-  public setFriendPresence(amt: number, side = 1, isDog = false): void {
-    this.friendTarget = clamp(amt, 0, 1);
-    this.friendSide = side < 0 ? -1 : 1;
-    if (this.friendTarget > 0.001) this.ensureFriend();
-    if (this.friendEarL && this.friendEarR) {
-      // 狗：耳朵下垂（压扁 + 外撇）；猫：直立尖耳
-      const droop = isDog ? 1 : 0;
-      this.friendEarL.rotation.z = -0.35 - droop * 1.05;
-      this.friendEarR.rotation.z = 0.35 + droop * 1.05;
-      this.friendEarL.scale.set(0.038, 0.052 - droop * 0.016, 0.030);
-      this.friendEarR.scale.set(0.038, 0.052 - droop * 0.016, 0.030);
-    }
-  }
-
-  /** 惰性构建访友同伴：基础几何体拼一只同款坐姿宠物。 */
-  private ensureFriend(): void {
-    if (this.friendGroup) return;
-    const group = new THREE.Group();
-    const pal = this.currentPalette;
-    const bodyColor = pal?.fur ?? '#b0a89c';
-    const mat = new THREE.MeshBasicMaterial({ color: bodyColor });
-    // 躯干：梨形（下半宽上半窄）
-    const bodyGeo = new THREE.SphereGeometry(1, 16, 12);
-    const bp = bodyGeo.attributes.position;
-    for (let i = 0; i < bp.count; i++) {
-      const y = bp.getY(i);
-      const w = 1 - Math.max(0, y) * 0.32;
-      bp.setXYZ(i, bp.getX(i) * w, y, bp.getZ(i) * w);
-    }
-    bodyGeo.computeVertexNormals();
-    const body = new THREE.Mesh(bodyGeo, mat);
-    body.scale.set(0.30, 0.34, 0.26);
-    body.position.set(0, 0.34, 0);
-    // 头：略小的圆球，压在躯干上方
-    const headGeo = new THREE.SphereGeometry(1, 16, 12);
-    headGeo.scale(1.16, 0.96, 1.0);
-    const head = new THREE.Mesh(headGeo, mat);
-    head.scale.setScalar(0.225);
-    head.position.set(0, 0.78, 0.02);
-    // 耳：两片压扁锥体
-    const earGeo = new THREE.ConeGeometry(1, 1, 12);
-    earGeo.scale(0.34, 1.0, 0.20);
-    const earL = new THREE.Mesh(earGeo, mat);
-    earL.position.set(-0.105, 0.955, 0.01);
-    earL.scale.set(0.038, 0.052, 0.030);
-    earL.rotation.z = -0.35;
-    const earR = new THREE.Mesh(earGeo, mat);
-    earR.position.set(0.105, 0.955, 0.01);
-    earR.scale.set(0.038, 0.052, 0.030);
-    earR.rotation.z = 0.35;
-    // 眼睛：两个小黑点
-    const eyeGeo = new THREE.SphereGeometry(0.0175, 8, 6);
-    const eyeMat = new THREE.MeshBasicMaterial({ color: '#20222a' });
-    const eyeL = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeL.position.set(-0.070, 0.80, 0.205);
-    const eyeR = new THREE.Mesh(eyeGeo, eyeMat);
-    eyeR.position.set(0.070, 0.80, 0.205);
-    group.add(body, head, earL, earR, eyeL, eyeR);
-    group.visible = false;
-    this.scene.add(group);
-    this.friendGroup = group;
-    this.friendBody = body;
-    this.friendHead = head;
-    this.friendEarL = earL;
-    this.friendEarR = earR;
   }
 
   /** 惰性构建行李箱：圆角箱体 + 提手 + 两条束带，叼在嘴前下方。 */
@@ -4947,8 +4836,10 @@ export class KuroCatEngine3D {
       [0, -0.02, -0.02, 0.10],
       [0, -0.14, -0.16, 0.12],
       [0, -0.34, -0.26, 0.13],
-      [0, -0.54, -0.24, 0.115],
-      [0, -0.70, -0.12, 0.09],
+      [0, -0.54, -0.28, 0.115],
+      // 尾尖继续向后（-Z）收，不能朝头侧回勾：走路抬尾后 +Z 段会变成向下垂，
+      // 看起来像尾巴装反。保持 -Z 后，抬尾时末段转为向上扫。
+      [0, -0.70, -0.34, 0.09],
     ];
     // 长度按品种倍率缩放；半径不变，做到「变长不变粗」
     const tailLen = t.tailLength > 0 ? t.tailLength : DOG_TAIL_LENGTH;
@@ -6438,21 +6329,6 @@ export class KuroCatEngine3D {
     this.huntAmt += (targetHunt - this.huntAmt) * approach(8, dt);
     this.travelAmt += (this.travelTarget - this.travelAmt) * approach(8, dt);
 
-    // 访友同伴：淡入淡出 + 轻轻上下点头，站位错开在猫的侧后方
-    this.friendAmt += (this.friendTarget - this.friendAmt) * approach(5, dt);
-    if (this.friendGroup) {
-      this.friendGroup.visible = this.friendAmt > 0.004;
-      if (this.friendGroup.visible) {
-        this.friendBounce += dt * 1.8;
-        const nx = this.catRoot.position.x + this.friendSide * 0.86 * this.friendAmt;
-        const nz = this.catRoot.position.z - 0.10;
-        this.friendGroup.position.set(nx, this.catRoot.position.y + Math.abs(Math.sin(this.friendBounce)) * 0.018, nz);
-        // 朝向本体：按左右站位转脸
-        this.friendGroup.rotation.y = -this.friendSide * 0.42 * this.friendAmt;
-        this.friendGroup.scale.setScalar(Math.max(0.001, this.friendAmt));
-        if (this.friendHead) this.friendHead.rotation.x = Math.sin(this.friendBounce * 1.4) * 0.05 * this.friendAmt;
-      }
-    }
     if (this.travelGroup) {
       this.travelGroup.visible = this.travelAmt > 0.004;
       this.travelGroup.scale.setScalar(Math.max(0.001, this.travelAmt));
@@ -7633,9 +7509,11 @@ export class KuroCatEngine3D {
     if (this.dogTailPivot) {
       const amp = 0.16 + wag * 0.55 + bark * 0.30 + gait * 0.30 + sit * 0.35;
       // 坐姿时尾巴沿身侧垂下、盘到前爪旁（参考图：尾贴左侧下行到爪），随 dogSitAmt 平滑混入；
-      // 行走/站立 sit→0，恢复原有左右摆。
-      const sitCurlYaw = sit * 1.6;
-      const sitCurlRoll = sit * 0.25;
+      // 行走/站立 sit→0，恢复原有左右摆。卷尾主体朝 +Z（头侧），+Y 偏航把它带到 +X（狗左侧）；
+      // 羽状尾朝 -Z（尾后），同一偏航会甩到右侧，故两种尾型的偏航/侧倾取相反符号。
+      const sitSide = this.dogTraits.tailStyle === 'curl' ? 1 : -1;
+      const sitCurlYaw = sit * 1.6 * sitSide;
+      const sitCurlRoll = sit * 0.25 * sitSide;
       this.dogTailPivot.rotation.y = Math.sin(this.dogWagPhase) * amp + sitCurlYaw;
       this.dogTailPivot.rotation.z = Math.sin(this.dogWagPhase * 0.5) * 0.10 * amp + sitCurlRoll;
       // 羽状尾（金毛/德牧/哈士奇）静止时垂到近地面：行走/奔跑时绕 X 抬起，
@@ -7779,7 +7657,7 @@ export class KuroCatEngine3D {
     this.updateTransientFx(dt, t);
   }
 
-  /** 名牌每帧跟随头顶：本体取 headMount 耳尖世界坐标，同伴取 friendGroup；贴边时都隐藏。 */
+  /** 名牌每帧跟随头顶：取 headMount 耳尖世界坐标；贴边时隐藏。 */
   private updateNameplates(): void {
     const hidden = this.peekEdge !== 'none' || this.privacyMode;
     if (this.ownNameplate) {
@@ -7793,22 +7671,6 @@ export class KuroCatEngine3D {
           .applyMatrix4(this.headMount.matrixWorld);
         this.placeNameplate(this.ownNameplate, anchor);
         (this.ownNameplate.material as THREE.SpriteMaterial).opacity = 1;
-      }
-    }
-    if (this.friendNameplate) {
-      const group = this.friendGroup;
-      const present = group !== null && group.visible && this.friendAmt > 0.01;
-      this.friendNameplate.visible = !hidden && present && this.friendName.length > 0;
-      if (this.friendNameplate.visible && group) {
-        // 同伴整体按 friendAmt 缩放，头顶高度跟着缩放；名牌自身保持固定像素，只淡入透明度
-        const amt = this.friendAmt;
-        const anchor = this.tmpFxPos.set(
-          group.position.x,
-          group.position.y + FRIEND_HEAD_TOP * amt,
-          group.position.z,
-        );
-        this.placeNameplate(this.friendNameplate, anchor);
-        (this.friendNameplate.material as THREE.SpriteMaterial).opacity = clamp(amt, 0, 1);
       }
     }
   }
