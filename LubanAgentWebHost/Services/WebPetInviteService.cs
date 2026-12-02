@@ -20,6 +20,8 @@ namespace LubanAgentWebHost.Services;
 /// 约束：每人同时只允许 1 对配对、1 条待接受邀请，发起新邀请会先结束自己进行中的配对并作废自己此前的邀请；
 /// 发起方与目标都必须「在线且已取名」的宠物——名字是邀请提示与好友列表的唯一标识，未取名不可邀请也不可发起；
 /// 接受方同样要在线，否则会生下一条对方看不见的单边配对。
+/// 对外（<see cref="Poll"/>）只给 <see cref="PetHandles"/> 句柄，内部字典仍按登录身份索引，
+/// 身份与句柄的换算集中在 <see cref="Invite"/> / <see cref="Respond"/> 的调用方与 <see cref="Poll"/> 的组装处。
 /// </remarks>
 public static class WebPetInviteService
 {
@@ -274,11 +276,11 @@ public static class WebPetInviteService
                     continue;
                 }
 
-                invites.Add(new InviteDto(from, sender.Name, sender.Species));
+                invites.Add(new InviteDto(PetHandles.For(from), sender.Name, sender.Species));
             }
             else if (string.Equals(from, userId, StringComparison.Ordinal))
             {
-                outgoing.Add(new OutgoingDto(to, "waiting"));
+                outgoing.Add(new OutgoingDto(PetHandles.For(to), "waiting"));
             }
         }
 
@@ -289,7 +291,7 @@ public static class WebPetInviteService
                 continue;
             }
 
-            outgoing.Add(new OutgoingDto(entry.Key.To, "rejected"));
+            outgoing.Add(new OutgoingDto(PetHandles.For(entry.Key.To), "rejected"));
         }
 
         // 过期回执：仅在没有重新发出有效邀请时下发，避免同一目标同时出现「等待中」与「已过期」
@@ -305,7 +307,7 @@ public static class WebPetInviteService
                 continue;
             }
 
-            outgoing.Add(new OutgoingDto(entry.Key.To, "expired"));
+            outgoing.Add(new OutgoingDto(PetHandles.For(entry.Key.To), "expired"));
         }
 
         foreach (var entry in Pairs)
@@ -333,7 +335,7 @@ public static class WebPetInviteService
             var role = string.Equals(pair.A, userId, StringComparison.Ordinal) ? "inviter" : "invitee";
             plays.Add(new PlayDto(
                 entry.Key,
-                other,
+                PetHandles.For(other),
                 ReadName(other, partner),
                 partner.Species,
                 role,
@@ -341,9 +343,9 @@ public static class WebPetInviteService
         }
 
         // 稳定排序，前端可直接按顺序渲染
-        invites.Sort(static (a, b) => string.CompareOrdinal(a.FromUserId, b.FromUserId));
-        outgoing.Sort(static (a, b) => string.CompareOrdinal(a.ToUserId, b.ToUserId));
-        plays.Sort(static (a, b) => string.CompareOrdinal(a.UserId, b.UserId));
+        invites.Sort(static (a, b) => string.CompareOrdinal(a.FromHandle, b.FromHandle));
+        outgoing.Sort(static (a, b) => string.CompareOrdinal(a.ToHandle, b.ToHandle));
+        plays.Sort(static (a, b) => string.CompareOrdinal(a.PartnerHandle, b.PartnerHandle));
 
         return new PollDto(invites, outgoing, plays);
     }

@@ -1,17 +1,17 @@
 import { get, post } from '../lib/api';
 
-/** 在线宠物（其它用户）。 */
+/** 在线宠物（其它用户）。身份只以服务端签发的句柄给出。 */
 export interface PetFriend {
-  userId: string;
+  /**
+   * 对外句柄。
+   *
+   * 由服务端按进程密钥派生：进程重启后会变，只用于列表展示与邀请路由，
+   * 不能当持久身份用。
+   */
+  handle: string;
   /** 好友昵称；为空表示对方未设置昵称，列表里按空昵称过滤。 */
   name: string;
   species: string;
-  scale: number;
-  x: number;
-  y: number;
-  mood: string;
-  action: string;
-  updatedAt: string;
 }
 
 /** 访友查询结果。 */
@@ -40,7 +40,7 @@ const POLL_MS = 8000;
 /**
  * 访友通道。
  *
- * 只做两件事：上报自己在哪、拉取别人的位置。渲染仍由引擎负责（同一套引擎实例）。
+ * 只做两件事：上报自己在哪、拉取别人的名字/物种。渲染仍由引擎负责（同一套引擎实例）。
  * 任何网络失败都静默降级——访友是附加效果，不能因此影响本地桌宠。
  */
 export class PetFriendship {

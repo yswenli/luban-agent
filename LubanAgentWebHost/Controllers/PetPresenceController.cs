@@ -39,7 +39,7 @@ public sealed class PetPresenceController : Controller
     /// <summary>
     /// 查询同宿主内的其它在线宠物。
     /// </summary>
-    /// <returns>好友列表与在线总数。</returns>
+    /// <returns>好友列表（身份只以 <see cref="PetHandles"/> 句柄给出）与在线总数。</returns>
     [HttpGet]
     public Task<ActionResult> Friends() => WebApi.RunGuardedAsync(() =>
         Task.FromResult(WebApi.OkJson(WebPetPresenceService.Query(WebApi.UserId))));

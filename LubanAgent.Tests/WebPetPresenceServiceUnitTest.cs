@@ -56,10 +56,13 @@ public class WebPetPresenceServiceUnitTest
             Assert.AreEqual("咪咪", reported.Name, "上报结果应带上缓存里的宠物名");
 
             var result = WebPetPresenceService.Query(me);
+            var friend = result.Friends.Single(f => f.Handle == PetHandles.For(other));
 
-            Assert.IsTrue(result.Friends.Any(f => f.UserId == other), "应能在好友列表里看到另一个用户");
-            Assert.AreEqual("咪咪", result.Friends.Single(f => f.UserId == other).Name, "好友列表应带名字");
-            Assert.IsFalse(result.Friends.Any(f => f.UserId == me), "结果不能包含自己");
+            Assert.AreEqual("咪咪", friend.Name, "好友列表应带名字");
+            Assert.AreEqual("cat", friend.Species);
+            Assert.IsFalse(string.IsNullOrEmpty(friend.Handle), "好友必须带对外句柄，前端靠它发起邀请");
+            Assert.AreNotEqual(other, friend.Handle, "句柄不能等于登录身份（登录身份即登录名）");
+            Assert.IsFalse(result.Friends.Any(f => f.Handle == PetHandles.For(me)), "结果不能包含自己");
             Assert.IsTrue(result.OnlineCount >= 1);
         }
         finally
@@ -78,7 +81,10 @@ public class WebPetPresenceServiceUnitTest
             WebPetPresenceService.Report(me, Report());
             var result = WebPetPresenceService.Query(me);
 
-            Assert.IsFalse(result.Friends.Any(f => f.UserId == me), "查询结果必须排除自己");
+            Assert.IsFalse(
+                result.Friends.Any(f => f.Handle == PetHandles.For(me)),
+                "查询结果必须排除自己");
+            Assert.IsFalse(result.Friends.Any(f => f.Name == "自己"), "查询结果不能包含自己的宠物名");
         }
         finally
         {
@@ -101,9 +107,11 @@ public class WebPetPresenceServiceUnitTest
             var result = WebPetPresenceService.Query(me);
 
             Assert.IsFalse(
-                result.Friends.Any(f => f.UserId == unnamed),
+                result.Friends.Any(f => f.Handle == PetHandles.For(unnamed)),
                 "未取名的宠物不进好友列表，否则会邀请到没有名字的宠物");
-            Assert.IsTrue(result.Friends.Any(f => f.UserId == named), "已取名的在线宠物应出现在好友列表里");
+            Assert.IsTrue(
+                result.Friends.Any(f => f.Handle == PetHandles.For(named)),
+                "已取名的在线宠物应出现在好友列表里");
             Assert.IsTrue(result.OnlineCount >= 2, "在线总数仍统计未取名的在线宠物");
         }
         finally
@@ -225,11 +233,11 @@ public class WebPetPresenceServiceUnitTest
         {
             PetNameCache.Set(me, "小黄");
             WebPetPresenceService.Report(me, Report());
-            Assert.IsTrue(WebPetPresenceService.Query(other).Friends.Any(f => f.UserId == me));
+            Assert.IsTrue(WebPetPresenceService.Query(other).Friends.Any(f => f.Handle == PetHandles.For(me)));
 
             WebPetPresenceService.Leave(me);
             Assert.IsFalse(
-                WebPetPresenceService.Query(other).Friends.Any(f => f.UserId == me),
+                WebPetPresenceService.Query(other).Friends.Any(f => f.Handle == PetHandles.For(me)),
                 "下线后不应再出现在好友列表里");
         }
         finally
@@ -250,9 +258,10 @@ public class WebPetPresenceServiceUnitTest
             WebPetPresenceService.Report(me, Report(x: 2));
             WebPetPresenceService.Report(me, Report(x: 3));
 
-            var mine = WebPetPresenceService.Query(other).Friends.Where(f => f.UserId == me).ToList();
-            Assert.HasCount(1, mine, "同一用户重复上报应只保留最新一条");
-            Assert.AreEqual(3, mine[0].X);
+            var mine = WebPetPresenceService.Query(other).Friends
+                .Where(f => f.Handle == PetHandles.For(me))
+                .ToList();
+            Assert.HasCount(1, mine, "同一用户重复上报应只保留一条");
         }
         finally
         {

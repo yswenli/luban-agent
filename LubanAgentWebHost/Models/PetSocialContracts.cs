@@ -18,38 +18,38 @@ public sealed record PetClaimRequest(string? Name);
 public sealed record PetMineDto(string Name);
 
 /// <summary>发起「一起玩」邀请的请求。</summary>
-/// <param name="ToUserId">被邀请人的身份；服务端校验其在线且已取名。</param>
-public sealed record InviteRequest(string? ToUserId);
+/// <param name="ToHandle">被邀请宠物的对外句柄；服务端换回身份后校验其在线且已取名。</param>
+public sealed record InviteRequest(string? ToHandle);
 
 /// <summary>接受或拒绝收到的邀请。</summary>
-/// <param name="FromUserId">邀请发起人身份。</param>
+/// <param name="FromHandle">邀请发起宠物的对外句柄。</param>
 /// <param name="Accept"><c>true</c> 接受；<c>false</c> 拒绝。</param>
-public sealed record RespondRequest(string? FromUserId, bool Accept);
+public sealed record RespondRequest(string? FromHandle, bool Accept);
 
 /// <summary>收到的待接受邀请。</summary>
-/// <param name="FromUserId">邀请发起人身份。</param>
+/// <param name="FromHandle">邀请发起宠物的对外句柄。</param>
 /// <param name="Name">发起人宠物名。</param>
 /// <param name="Species">发起人宠物物种：<c>cat</c> 或 <c>dog</c>。</param>
-public sealed record InviteDto(string FromUserId, string Name, string Species);
+public sealed record InviteDto(string FromHandle, string Name, string Species);
 
 /// <summary>我发出的邀请当前状态。</summary>
-/// <param name="ToUserId">被邀请人身份。</param>
+/// <param name="ToHandle">被邀请宠物的对外句柄。</param>
 /// <param name="State">
 /// 等待接受 <c>waiting</c>、已被拒绝 <c>rejected</c> 或已过期 <c>expired</c>。
 /// 过期状态只保留约 10 秒，够发起方看到一次；收到拒绝后 60 秒内不可再邀请同一目标。
 /// </param>
-public sealed record OutgoingDto(string ToUserId, string State);
+public sealed record OutgoingDto(string ToHandle, string State);
 
 /// <summary>进行中的「一起玩」配对（以某一方视角看）。</summary>
 /// <param name="PairId">配对标识；前端同一 <c>PairId</c> 只触发一次玩闹动作。</param>
-/// <param name="UserId">配对中另一方身份。</param>
+/// <param name="PartnerHandle">配对中另一方的对外句柄。</param>
 /// <param name="Name">另一方宠物名。</param>
 /// <param name="Species">另一方宠物物种。</param>
 /// <param name="Role">自己在配对中的角色：<c>inviter</c>（发起邀请）或 <c>invitee</c>（接受邀请）。</param>
 /// <param name="StartedAt">配对建立时刻（UTC）。</param>
 public sealed record PlayDto(
     string PairId,
-    string UserId,
+    string PartnerHandle,
     string Name,
     string Species,
     string Role,

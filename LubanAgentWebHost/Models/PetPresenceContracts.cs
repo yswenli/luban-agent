@@ -45,9 +45,15 @@ public sealed record PetPresenceReportRequest(
     string? Mood,
     string? Action);
 
+/// <summary>好友列表里的一个在线宠物。</summary>
+/// <param name="Handle">对外句柄；邀请时原样回传，进程重启后失效。</param>
+/// <param name="Name">宠物名（保留用户输入的原始大小写）。</param>
+/// <param name="Species">物种：<c>cat</c> 或 <c>dog</c>。</param>
+public sealed record PetFriendDto(string Handle, string Name, string Species);
+
 /// <summary>访友查询结果。</summary>
-/// <param name="Friends">同宿主内其它在线宠物（不含自己）。</param>
-/// <param name="OnlineCount">在线宠物总数（含自己）。</param>
-public sealed record PetPresenceListDto(
-    IReadOnlyList<PetPresenceDto> Friends,
+/// <param name="Friends">同宿主内其它在线宠物（不含自己），身份只以句柄给出。</param>
+/// <param name="OnlineCount">在线宠物总数（含自己与未取名）。</param>
+public sealed record PetFriendsDto(
+    IReadOnlyList<PetFriendDto> Friends,
     int OnlineCount);

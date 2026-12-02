@@ -81,15 +81,16 @@ public static class WebPetPresenceService
     /// <remarks>
     /// 只有已取名的宠物会出现在 <paramref name="userId"/> 的 <c>friends</c> 里；
     /// 未取名的宠物无法被邀请，因此不进列表。在线总数仍统计所有在线条目（含未取名与自己）。
+    /// 别人身份一律以 <see cref="PetHandles"/> 句柄给出，不下发登录身份。
     /// </remarks>
     /// <param name="userId">当前登录身份；结果里不会包含该身份自己的宠物。</param>
     /// <returns>好友列表与在线总数。</returns>
-    public static PetPresenceListDto Query(string userId)
+    public static PetFriendsDto Query(string userId)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
         SweepExpired(DateTime.UtcNow);
 
-        var friends = new List<PetPresenceDto>();
+        var friends = new List<PetFriendDto>();
         var onlineCount = 0;
         foreach (var pair in Online)
         {
@@ -106,13 +107,16 @@ public static class WebPetPresenceService
 
             if (!string.Equals(pair.Key, userId, StringComparison.Ordinal))
             {
-                friends.Add(pair.Value);
+                friends.Add(new PetFriendDto(
+                    PetHandles.For(pair.Key),
+                    pair.Value.Name,
+                    pair.Value.Species));
             }
         }
 
         // 稳定排序，便于前端做增量对比
-        friends.Sort(static (a, b) => string.CompareOrdinal(a.UserId, b.UserId));
-        return new PetPresenceListDto(friends, onlineCount);
+        friends.Sort(static (a, b) => string.CompareOrdinal(a.Handle, b.Handle));
+        return new PetFriendsDto(friends, onlineCount);
     }
 
     /// <summary>

@@ -23,7 +23,7 @@ public sealed class PetSocialController : Controller
     /// 发起邀请。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="InviteRequest"/> JSON。</param>
-    /// <returns>空结果；目标为空、是自己、离线或未取名时 400。</returns>
+    /// <returns>空结果；句柄无法解析、目标为空、是自己、离线或未取名时 400。</returns>
     [HttpPost]
     public Task<ActionResult> Invite(string payload) => WebApi.RunGuardedAsync(() =>
     {
@@ -32,9 +32,16 @@ public sealed class PetSocialController : Controller
             return Task.FromResult(WebApi.FailJson(400, "请求内容格式不正确"));
         }
 
+        // 句柄只在本进程内有效：解析不到说明对方已下线或宿主重启过，按「不在线」回 400
+        var to = PetHandles.Resolve(request.ToHandle);
+        if (to is null)
+        {
+            return Task.FromResult(WebApi.FailJson(400, "宠物不在线"));
+        }
+
         try
         {
-            WebPetInviteService.Invite(WebApi.UserId, request.ToUserId ?? "");
+            WebPetInviteService.Invite(WebApi.UserId, to);
             return Task.FromResult(WebApi.OkJson());
         }
         catch (ArgumentException ex)
@@ -48,7 +55,7 @@ public sealed class PetSocialController : Controller
     /// 接受或拒绝收到的邀请。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="RespondRequest"/> JSON。</param>
-    /// <returns>空结果；邀请不存在或已过期时 409。</returns>
+    /// <returns>空结果；句柄无法解析、邀请不存在或已过期时 409。</returns>
     [HttpPost]
     public Task<ActionResult> Respond(string payload) => WebApi.RunGuardedAsync(() =>
     {
@@ -57,9 +64,16 @@ public sealed class PetSocialController : Controller
             return Task.FromResult(WebApi.FailJson(400, "请求内容格式不正确"));
         }
 
+        // 句柄解析不到与「邀请已过期」对调用方是同一件事：都说明这条邀请已经不能再处理
+        var from = PetHandles.Resolve(request.FromHandle);
+        if (from is null)
+        {
+            return Task.FromResult(WebApi.FailJson(409, "邀请不存在或已过期"));
+        }
+
         try
         {
-            WebPetInviteService.Respond(WebApi.UserId, request.FromUserId ?? "", request.Accept);
+            WebPetInviteService.Respond(WebApi.UserId, from, request.Accept);
             return Task.FromResult(WebApi.OkJson());
         }
         catch (InvalidOperationException)

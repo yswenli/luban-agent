@@ -61,7 +61,9 @@ public class WebPetInviteServiceUnitTest
 
             var targetPoll = WebPetInviteService.Poll(target);
             Assert.HasCount(1, targetPoll.Invites, "被邀请人应看到一条待接受邀请");
-            Assert.AreEqual(sender, targetPoll.Invites[0].FromUserId);
+            Assert.AreEqual(PetHandles.For(sender), targetPoll.Invites[0].FromHandle, "邀请应带发起人的对外句柄");
+            Assert.IsFalse(string.IsNullOrEmpty(targetPoll.Invites[0].FromHandle), "句柄非空才能回发应答");
+            Assert.AreNotEqual(sender, targetPoll.Invites[0].FromHandle, "句柄不能等于登录身份");
             Assert.AreEqual("阿黄", targetPoll.Invites[0].Name, "邀请应带发起人宠物名");
             Assert.AreEqual("cat", targetPoll.Invites[0].Species);
             Assert.IsEmpty(targetPoll.Outgoing);
@@ -70,7 +72,7 @@ public class WebPetInviteServiceUnitTest
             var senderPoll = WebPetInviteService.Poll(sender);
             Assert.IsEmpty(senderPoll.Invites, "发起人不应看到自己发出的邀请");
             Assert.HasCount(1, senderPoll.Outgoing);
-            Assert.AreEqual(target, senderPoll.Outgoing[0].ToUserId);
+            Assert.AreEqual(PetHandles.For(target), senderPoll.Outgoing[0].ToHandle);
             Assert.AreEqual("waiting", senderPoll.Outgoing[0].State);
         }
         finally
@@ -101,11 +103,13 @@ public class WebPetInviteServiceUnitTest
             var senderPlay = senderPoll.Plays[0];
             var targetPlay = targetPoll.Plays[0];
             Assert.AreEqual(senderPlay.PairId, targetPlay.PairId, "双方拿到的应是同一个配对");
-            Assert.AreEqual(target, senderPlay.UserId, "发起人看到的是对方");
+            Assert.AreEqual(PetHandles.For(target), senderPlay.PartnerHandle, "发起人看到的是对方句柄");
+            Assert.IsFalse(string.IsNullOrEmpty(senderPlay.PartnerHandle));
+            Assert.AreNotEqual(target, senderPlay.PartnerHandle, "句柄不能等于登录身份");
             Assert.AreEqual("小白", senderPlay.Name);
             Assert.AreEqual("dog", senderPlay.Species, "物种应取对方上报值");
             Assert.AreEqual("inviter", senderPlay.Role);
-            Assert.AreEqual(sender, targetPlay.UserId, "接受方看到的是对方");
+            Assert.AreEqual(PetHandles.For(sender), targetPlay.PartnerHandle, "接受方看到的是对方句柄");
             Assert.AreEqual("阿黄", targetPlay.Name);
             Assert.AreEqual("invitee", targetPlay.Role);
 
@@ -134,7 +138,7 @@ public class WebPetInviteServiceUnitTest
             var senderPoll = WebPetInviteService.Poll(sender);
             Assert.IsEmpty(senderPoll.Plays, "拒绝不应建立配对");
             Assert.HasCount(1, senderPoll.Outgoing);
-            Assert.AreEqual(target, senderPoll.Outgoing[0].ToUserId);
+            Assert.AreEqual(PetHandles.For(target), senderPoll.Outgoing[0].ToHandle);
             Assert.AreEqual("rejected", senderPoll.Outgoing[0].State, "发起人应看到被拒绝");
 
             Assert.IsEmpty(WebPetInviteService.Poll(target).Invites, "已处理的邀请应被移除");
@@ -545,7 +549,7 @@ public class WebPetInviteServiceUnitTest
 
             var senderPoll = WebPetInviteService.Poll(sender);
             Assert.HasCount(1, senderPoll.Outgoing);
-            Assert.AreEqual(second, senderPoll.Outgoing[0].ToUserId);
+            Assert.AreEqual(PetHandles.For(second), senderPoll.Outgoing[0].ToHandle);
             Assert.IsEmpty(WebPetInviteService.Poll(first).Invites, "旧目标的邀请应被作废");
             Assert.HasCount(1, WebPetInviteService.Poll(second).Invites);
         }
@@ -652,7 +656,7 @@ public class WebPetInviteServiceUnitTest
             var senderPoll = WebPetInviteService.Poll(sender);
             Assert.IsEmpty(senderPoll.Plays);
             Assert.HasCount(1, senderPoll.Outgoing);
-            Assert.AreEqual(target, senderPoll.Outgoing[0].ToUserId);
+            Assert.AreEqual(PetHandles.For(target), senderPoll.Outgoing[0].ToHandle);
             Assert.AreEqual("expired", senderPoll.Outgoing[0].State);
             Assert.IsEmpty(WebPetInviteService.Poll(target).Invites, "过期邀请不应再下发给目标");
         }

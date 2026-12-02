@@ -216,6 +216,15 @@
   color: rgba(255, 255, 255, 0.55);
 }
 
+/* 句柄前四位：同名人之间唯一的视觉区分，弱化到不抢名字的注意力 */
+.desk-pet-social-handle {
+  flex: none;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 10.5px;
+  letter-spacing: 0.02em;
+  color: rgba(255, 255, 255, 0.38);
+}
+
 .desk-pet-social-invite {
   flex: none;
   padding: 4px 10px;
@@ -309,6 +318,12 @@
   min-width: 0;
   font-size: 13px;
   line-height: 1.5;
+}
+
+/* 邀请标题里的句柄另起一行：接在名字后面会跟着文案一起换行，读起来像名字的一部分 */
+.desk-pet-invite-text .desk-pet-social-handle {
+  display: block;
+  margin-top: 2px;
 }
 
 .desk-pet-invite-actions {
