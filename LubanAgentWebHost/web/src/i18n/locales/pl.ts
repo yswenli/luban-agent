@@ -102,6 +102,7 @@ const pl = {
   'settings.deskPet.inviteDecline': 'Odrzuć',
   'settings.deskPet.inviteWaiting': 'Zaproszenie wysłane, czekam na odpowiedź…',
   'settings.deskPet.inviteRejected': 'Zaproszenie zostało odrzucone',
+  'settings.deskPet.inviteExpired': 'Zaproszenie wygasło',
   'settings.deskPet.inviteFailed': 'Nie udało się zaprosić, spróbuj później',
   'settings.deskPet.playTogether': 'Bawcie się razem',
   'settings.deskPet.playingWith': 'Bawisz się z {name}',

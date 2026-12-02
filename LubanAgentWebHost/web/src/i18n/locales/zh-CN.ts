@@ -108,6 +108,7 @@ const zhCN = {
   'settings.deskPet.inviteDecline': '拒绝',
   'settings.deskPet.inviteWaiting': '已邀请，等待对方接受…',
   'settings.deskPet.inviteRejected': '对方拒绝了邀请',
+  'settings.deskPet.inviteExpired': '邀请已过期',
   'settings.deskPet.inviteFailed': '邀请失败，请稍后再试',
   'settings.deskPet.playTogether': '一起玩',
   'settings.deskPet.playingWith': '正在和 {name} 一起玩',

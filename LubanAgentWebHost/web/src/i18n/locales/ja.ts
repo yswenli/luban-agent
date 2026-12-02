@@ -102,6 +102,7 @@ const ja = {
   'settings.deskPet.inviteDecline': '拒否',
   'settings.deskPet.inviteWaiting': '招待を送信しました。相手の返事を待っています…',
   'settings.deskPet.inviteRejected': '相手が招待を断りました',
+  'settings.deskPet.inviteExpired': '招待の有効期限が切れました',
   'settings.deskPet.inviteFailed': '招待に失敗しました。しばらくしてからもう一度お試しください',
   'settings.deskPet.playTogether': '一緒に遊ぶ',
   'settings.deskPet.playingWith': '{name} と一緒に遊んでいます',

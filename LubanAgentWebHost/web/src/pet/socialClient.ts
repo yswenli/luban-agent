@@ -16,10 +16,15 @@ export interface PetSocialInvite {
   species: string;
 }
 
-/** 我发出的邀请当前状态：等待接受 / 已被拒绝（过期由服务端 TTL 清理，不单独下发）。 */
+/**
+ * 我发出的邀请当前状态。
+ *
+ * `waiting` 等待对方应答；`rejected` 对方拒绝；`expired` 服务端 TTL 到期自动作废
+ * （对方一直没处理）。
+ */
 export interface PetSocialOutgoing {
   toUserId: string;
-  state: 'waiting' | 'rejected';
+  state: 'waiting' | 'rejected' | 'expired';
 }
 
 /** 已成对的「一起玩」；对方离线时后端不再下发。 */
@@ -47,6 +52,15 @@ export async function inviteOnlinePet(toUserId: string): Promise<void> {
 /** 接受或拒绝收到的邀请；邀请已失效（发起人离线等）由后端返回 409。 */
 export async function respondInvite(fromUserId: string, accept: boolean): Promise<void> {
   await post('/PetSocial/Respond', { fromUserId, accept }, { blockOnAuth: false });
+}
+
+/**
+ * 结束当前的「一起玩」配对。
+ *
+ * 本端关掉「一起玩」条时调用：后端解散配对后对方也不再下发，不会一直挂着等你。
+ */
+export async function stopPlay(): Promise<void> {
+  await post('/PetSocial/Stop', {}, { blockOnAuth: false });
 }
 
 /**

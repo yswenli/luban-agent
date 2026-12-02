@@ -102,6 +102,7 @@ const id = {
   'settings.deskPet.inviteDecline': 'Tolak',
   'settings.deskPet.inviteWaiting': 'Undangan terkirim, menunggu jawaban…',
   'settings.deskPet.inviteRejected': 'Mereka menolak undangan',
+  'settings.deskPet.inviteExpired': 'Undangan telah kedaluwarsa',
   'settings.deskPet.inviteFailed': 'Gagal mengundang, coba lagi nanti',
   'settings.deskPet.playTogether': 'Main bersama',
   'settings.deskPet.playingWith': 'Sedang bermain dengan {name}',

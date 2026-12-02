@@ -102,6 +102,7 @@ const it = {
   'settings.deskPet.inviteDecline': 'Rifiuta',
   'settings.deskPet.inviteWaiting': 'Invito inviato, in attesa di risposta…',
   'settings.deskPet.inviteRejected': 'Ha rifiutato l\'invito',
+  'settings.deskPet.inviteExpired': 'L\'invito è scaduto',
   'settings.deskPet.inviteFailed': 'Invito non riuscito, riprova più tardi',
   'settings.deskPet.playTogether': 'Gioca insieme',
   'settings.deskPet.playingWith': 'Stai giocando con {name}',

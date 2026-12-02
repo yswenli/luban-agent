@@ -11,6 +11,7 @@ import {
   inviteOnlinePet,
   pollSocial,
   respondInvite,
+  stopPlay,
   type PetSocialInvite,
   type PetSocialOutgoing,
   type PetSocialPlay,
@@ -54,10 +55,14 @@ const EXIT_MS = 1200;
  * 右键菜单尺寸（用于视口夹取，与 pet.css 的排版一致）。
  *
  * 高 = 6 项 × (13px × 1.2 + 14px 内边距) + 分隔线 9px + 容器内边距与边框 10px；
- * 宽 = `.desk-pet-menu` 的 min-width 加上内边距，再给长语种文案留余量。
+ * 宽 = `.desk-pet-menu` 的 min-width 加上内边距，再给长语种文案留余量
+ * （土耳其语「Çevrimiçi evcil hayvanlar」这类长条目在 168px 下会被截断）。
  */
-const MENU_W = 168;
+const MENU_W = 190;
 const MENU_H = 200;
+
+/** 社交轮询连续失败超过这个时长（距最近一次成功），清掉本端乐观态，避免残留条永久悬挂。 */
+const SOCIAL_STALE_MS = 45_000;
 
 /** 系统「减少动态效果」时跳过入退场位移/缩放。 */
 function prefersReducedMotion(): boolean {
@@ -104,6 +109,23 @@ function pickWeighted<T extends string>(weights: Record<T, number>): T {
     if (rest <= 0) return key;
   }
   return entries[entries.length - 1][0];
+}
+
+/**
+ * 好友快照合并：身份没变就复用上一轮的对象。
+ *
+ * 位置 / 情绪 / 动作每轮都在变，但它们只影响同伴渲染（`pos()` 自取自用），
+ * 列表行只看身份字段。整表替换会让 `<For>` 按引用重建所有行，
+ * 每 8 秒一次的轮询就会把正在点击/键盘聚焦的行冲掉。
+ */
+function mergeFriends(prev: PetFriend[], next: PetFriend[]): PetFriend[] {
+  if (prev.length === 0) return next;
+  const byId = new Map(prev.map((friend) => [friend.userId, friend]));
+  return next.map((friend) => {
+    const old = byId.get(friend.userId);
+    if (old && old.name === friend.name && old.species === friend.species) return old;
+    return friend;
+  });
 }
 
 /** 头部单击三选一的权重：按当前情绪偏移，开心偏「开心」、无聊/哭偏「打呵欠」、好奇偏「眯眼」。 */
@@ -270,6 +292,8 @@ export function DeskPet(props: DeskPetProps) {
   let socialTimer: ReturnType<typeof setInterval> | null = null;
   /** 已自动玩过的配对；同一 pair 只触发一次，避免每轮轮询重播动作。 */
   let lastPairId = '';
+  /** 最近一次社交轮询成功的时刻（毫秒）；0 表示还没成功过，用于判断状态是否已陈旧。 */
+  let lastSocialOkAt = 0;
 
   function size(): { w: number; h: number } {
     return {
@@ -647,6 +671,11 @@ export function DeskPet(props: DeskPetProps) {
       peekEdge = null;
       setDocked(false);
       engine?.setPeekEdge('none');
+      // 解除行为层挂起：漏了这一步，宠物视觉上离开边缘但时间轴永远停着
+      // （顺序与拖出边缘一致：先复位探头，再恢复时间轴）
+      behavior?.setSuspended(false);
+      // 与 finishDrag 一致：躲藏时不显示同伴，出屏后要立刻请回来
+      syncCompanion();
     }
     behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
     if (action === 'feed') engine?.feed();
@@ -681,7 +710,7 @@ export function DeskPet(props: DeskPetProps) {
 
   /** 访友快照到达：只刷新列表，同伴渲染统一交给 `syncCompanion`（配对优先）。 */
   function applyFriends(friends: PetFriends): void {
-    setOnlineFriends(friends.friends);
+    setOnlineFriends((prev) => mergeFriends(prev, friends.friends));
     syncCompanion();
   }
 
@@ -731,6 +760,9 @@ export function DeskPet(props: DeskPetProps) {
     setInviting(userId);
     try {
       await inviteOnlinePet(userId);
+      // 先按「等待中」占位：轮询是 8 秒一轮，不乐观更新的话按钮会在这段时间里仍可点，
+      // 用户看不到任何反应。服务端状态到达后由 syncSocial 整表覆盖。
+      setOutgoing((prev) => [...prev.filter((item) => item.toUserId !== userId), { toUserId: userId, state: 'waiting' }]);
     } catch (error) {
       if (error instanceof ApiError && (error.code === 400 || error.code === 409)) {
         setSocialError(t('settings.deskPet.inviteFailed'));
@@ -744,7 +776,7 @@ export function DeskPet(props: DeskPetProps) {
   async function refreshOnlineFriends(): Promise<void> {
     try {
       const next = await get<PetFriends>('/PetPresence/Friends', undefined, { blockOnAuth: false });
-      setOnlineFriends(next.friends);
+      setOnlineFriends((prev) => mergeFriends(prev, next.friends));
     } catch {
       /* 离线 / 未登录：保持当前列表 */
     }
@@ -794,9 +826,15 @@ export function DeskPet(props: DeskPetProps) {
   const activeInvite = () =>
     invites().find((invite) => !dismissedInviteIds().includes(invite.fromUserId));
 
-  /** 关闭邀请弹窗：只记下发起人，不改 `invites()`（轮询会重建）。 */
+  /**
+   * 关闭邀请弹窗：记下发起人（本地隐藏），同时当作「拒绝」告诉服务端。
+   *
+   * 不发应答的话发起方要一直等到 30 秒 TTL 才看到结果，而这期间他那边一直显示
+   * 「等待中」。请求不等待结果：本地已经收起来了，失败由下一轮轮询兜底。
+   */
   function dismissInvite(fromUserId: string): void {
     setDismissedInviteIds((prev) => (prev.includes(fromUserId) ? prev : [...prev, fromUserId]));
+    void respondInvite(fromUserId, false).catch(() => {});
   }
 
   /** 当前要展示的配对：跳过本端已经关闭的那一条。 */
@@ -831,14 +869,33 @@ export function DeskPet(props: DeskPetProps) {
     if (playTogether()) lastPairId = pairId;
   }
 
+  /**
+   * 宿主长时间不可达时清掉本端乐观态。
+   *
+   * 轮询失败不会再更新任何状态，断网 / 宿主停机时「已邀请，等待对方接受…」与
+   * 「一起玩」条会一直挂在屏幕上、等不到下一轮。只清这两处：
+   * - plays：整条清空（配对以服务端为准，恢复后轮询会重新拉回）；
+   * - outgoing：只清 waiting；rejected / expired 是已定性的结果，留着不影响操作。
+   * 不动 invites：服务端邀请自带 TTL，恢复后轮询自然会重建或消失，本地先清反而闪一下。
+   */
+  function dropStaleSocial(): void {
+    if (lastSocialOkAt === 0 || Date.now() - lastSocialOkAt <= SOCIAL_STALE_MS) return;
+    if (plays().length > 0) setPlays([]);
+    if (outgoing().some((item) => item.state === 'waiting')) {
+      setOutgoing((prev) => prev.filter((item) => item.state !== 'waiting'));
+    }
+  }
+
   /** 拉一次社交状态；离线 / 未登录 / 网络抖动都静默，下一轮再试。 */
   async function pollSocialOnce(): Promise<void> {
     // 页面隐藏时不轮询：前台轮询已够用，后台标签不必持续唤醒宿主
     if (document.hidden) return;
     try {
       syncSocial(await pollSocial());
+      lastSocialOkAt = Date.now();
     } catch {
       /* 未登录或服务不可用：桌宠照常显示，不弹任何提示 */
+      dropStaleSocial();
     }
   }
 
@@ -851,7 +908,11 @@ export function DeskPet(props: DeskPetProps) {
   function startSocialPolling(): void {
     if (socialTimer !== null) return;
     void pollSocialOnce();
-    socialTimer = window.setInterval(() => void pollSocialOnce(), SOCIAL_POLL_MS);
+    socialTimer = window.setInterval(() => {
+      // 页面隐藏时不清：这段时间本来就不轮询，清掉会把仍有效的状态误删
+      if (!document.hidden) dropStaleSocial();
+      void pollSocialOnce();
+    }, SOCIAL_POLL_MS);
   }
 
   function stopSocialPolling(): void {
@@ -1032,6 +1093,31 @@ export function DeskPet(props: DeskPetProps) {
     window.addEventListener('pointerdown', closeMenu);
     window.addEventListener('keydown', onMenuKey);
 
+    /*
+     * Esc 分层：邀请弹窗 → 在线列表 → 右键菜单 / 设置页。
+     *
+     * 必须走捕获阶段：设置页的 Esc 监听挂在 window 冒泡阶段，同一层里谁先注册谁先跑，
+     * 无法表达「邀请盖在设置页之上」。捕获阶段先手消费后 stopPropagation，
+     * 设置页与下面的 onMenuKey 都收不到这次按键，不会出现「关邀请顺带关设置」。
+     */
+    const onEscLayering = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape') return;
+      const invite = activeInvite();
+      if (invite) {
+        event.preventDefault();
+        event.stopPropagation();
+        dismissInvite(invite.fromUserId);
+        return;
+      }
+      if (socialOpen()) {
+        event.preventDefault();
+        event.stopPropagation();
+        setSocialOpen(false);
+      }
+      // 只剩右键菜单时交给 onMenuKey（它还负责关列表，但那两种已经先行命中）
+    };
+    window.addEventListener('keydown', onEscLayering, true);
+
     // WebGL 上下文丢失：先停渲染，恢复后重建尺寸；不可恢复时保留静态首帧与提示
     const onContextLost = (event: Event) => {
       event.preventDefault();
@@ -1077,6 +1163,7 @@ export function DeskPet(props: DeskPetProps) {
       window.removeEventListener('resize', onWindowResize);
       window.removeEventListener('pointerdown', closeMenu);
       window.removeEventListener('keydown', onMenuKey);
+      window.removeEventListener('keydown', onEscLayering, true);
       canvasRef?.removeEventListener('webglcontextlost', onContextLost, false);
       canvasRef?.removeEventListener('webglcontextrestored', onContextRestored, false);
       window.removeEventListener('pointermove', onWindowMove);
@@ -1578,6 +1665,8 @@ export function DeskPet(props: DeskPetProps) {
                     class="desk-pet-social-row"
                     classList={{ pending: outgoingState(friend.userId) !== null }}
                   >
+                    {/* 列表只收在线用户：常亮小圆点表示「在线」，省掉一行状态文案 */}
+                    <span class="desk-pet-social-dot" aria-hidden="true" />
                     <span class="desk-pet-social-name" title={friend.name}>
                       {friend.name}
                     </span>
@@ -1589,7 +1678,9 @@ export function DeskPet(props: DeskPetProps) {
                         <span class="desk-pet-social-hint" classList={{ warn: state() !== 'waiting' }}>
                           {state() === 'waiting'
                             ? t('settings.deskPet.inviteWaiting')
-                            : t('settings.deskPet.inviteRejected')}
+                            : state() === 'expired'
+                              ? t('settings.deskPet.inviteExpired')
+                              : t('settings.deskPet.inviteRejected')}
                         </span>
                       )}
                     </Show>
@@ -1674,7 +1765,11 @@ export function DeskPet(props: DeskPetProps) {
             <button
               type="button"
               class="desk-pet-social-close"
-              onClick={() => setDismissedPairId(play().pairId)}
+              onClick={() => {
+                setDismissedPairId(play().pairId);
+                // 本地只隐藏这一条，还要告诉服务端解散配对：否则对方那条一直挂着
+                void stopPlay().catch(() => {});
+              }}
             >
               {t('common.close')}
             </button>

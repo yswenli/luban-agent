@@ -102,6 +102,7 @@ const tr = {
   'settings.deskPet.inviteDecline': 'Reddet',
   'settings.deskPet.inviteWaiting': 'Davet gönderildi, yanıt bekleniyor…',
   'settings.deskPet.inviteRejected': 'Karşı taraf daveti reddetti',
+  'settings.deskPet.inviteExpired': 'Davetin süresi doldu',
   'settings.deskPet.inviteFailed': 'Davet gönderilemedi, lütfen daha sonra tekrar deneyin',
   'settings.deskPet.playTogether': 'Birlikte oyna',
   'settings.deskPet.playingWith': '{name} ile birlikte oynuyorsunuz',

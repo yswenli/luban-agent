@@ -102,6 +102,7 @@ const th = {
   'settings.deskPet.inviteDecline': 'ปฏิเสธ',
   'settings.deskPet.inviteWaiting': 'ส่งคำเชิญแล้ว กำลังรอการตอบรับ…',
   'settings.deskPet.inviteRejected': 'อีกฝ่ายปฏิเสธคำเชิญ',
+  'settings.deskPet.inviteExpired': 'คำเชิญหมดอายุแล้ว',
   'settings.deskPet.inviteFailed': 'เชิญไม่สำเร็จ โปรดลองอีกครั้งภายหลัง',
   'settings.deskPet.playTogether': 'เล่นด้วยกัน',
   'settings.deskPet.playingWith': 'กำลังเล่นกับ {name}',

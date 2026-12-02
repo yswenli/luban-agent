@@ -108,6 +108,7 @@ const ru = {
   'settings.deskPet.inviteDecline': 'Отклонить',
   'settings.deskPet.inviteWaiting': 'Приглашение отправлено, ждём ответа…',
   'settings.deskPet.inviteRejected': 'Приглашение отклонено',
+  'settings.deskPet.inviteExpired': 'Приглашение истекло',
   'settings.deskPet.inviteFailed': 'Не удалось пригласить, попробуйте позже',
   'settings.deskPet.playTogether': 'Играть вместе',
   'settings.deskPet.playingWith': 'Вы играете с {name}',

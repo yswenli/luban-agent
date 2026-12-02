@@ -36,6 +36,9 @@ const apiPrefixes = [
   '/PetAsset',
   // 桌宠访友：上报 / 好友列表 / 下线
   '/PetPresence',
+  // 桌宠档案与社交：邀请 / 应答 / 轮询 / 解散配对
+  '/Pet',
+  '/PetSocial',
 ];
 
 const proxy = Object.fromEntries(

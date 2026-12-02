@@ -192,6 +192,16 @@
   font-size: 13px;
 }
 
+/* 在线点：列表里的成员都在线，常亮即可；不随名字截断收缩 */
+.desk-pet-social-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #4ade80;
+  box-shadow: 0 0 4px rgba(74, 222, 128, 0.7);
+}
+
 .desk-pet-social-name {
   flex: 1;
   min-width: 0;

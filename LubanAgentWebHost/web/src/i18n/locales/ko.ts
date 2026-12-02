@@ -102,6 +102,7 @@ const ko = {
   'settings.deskPet.inviteDecline': '거절',
   'settings.deskPet.inviteWaiting': '초대를 보냈습니다. 상대의 응답을 기다리는 중…',
   'settings.deskPet.inviteRejected': '상대가 초대를 거절했습니다',
+  'settings.deskPet.inviteExpired': '초대가 만료되었습니다',
   'settings.deskPet.inviteFailed': '초대하지 못했습니다. 잠시 후 다시 시도하세요',
   'settings.deskPet.playTogether': '함께 놀기',
   'settings.deskPet.playingWith': '{name} 님과 함께 노는 중',

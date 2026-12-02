@@ -108,6 +108,7 @@ const az = {
   'settings.deskPet.inviteDecline': 'İmtina',
   'settings.deskPet.inviteWaiting': 'Dəvət göndərildi, cavab gözlənilir…',
   'settings.deskPet.inviteRejected': 'Qarşı tərəf dəvəti rədd etdi',
+  'settings.deskPet.inviteExpired': 'Dəvətin vaxtı bitdi',
   'settings.deskPet.inviteFailed': 'Dəvət alınmadı, sonra yenidən cəhd edin',
   'settings.deskPet.playTogether': 'Birlikdə oyna',
   'settings.deskPet.playingWith': '{name} ilə birlikdə oynayırsınız',

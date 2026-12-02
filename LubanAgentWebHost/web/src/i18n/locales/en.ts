@@ -108,6 +108,7 @@ const en = {
   'settings.deskPet.inviteDecline': 'Decline',
   'settings.deskPet.inviteWaiting': 'Invite sent, waiting for a reply…',
   'settings.deskPet.inviteRejected': 'They declined the invite',
+  'settings.deskPet.inviteExpired': 'The invite expired',
   'settings.deskPet.inviteFailed': 'Invite failed, please try again later',
   'settings.deskPet.playTogether': 'Play together',
   'settings.deskPet.playingWith': 'Playing with {name}',

@@ -102,6 +102,7 @@ const pt = {
   'settings.deskPet.inviteDecline': 'Recusar',
   'settings.deskPet.inviteWaiting': 'Convite enviado, aguardando resposta…',
   'settings.deskPet.inviteRejected': 'A pessoa recusou o convite',
+  'settings.deskPet.inviteExpired': 'O convite expirou',
   'settings.deskPet.inviteFailed': 'Não foi possível convidar, tente mais tarde',
   'settings.deskPet.playTogether': 'Brincar juntos',
   'settings.deskPet.playingWith': 'Brincando com {name}',

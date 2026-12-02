@@ -102,6 +102,7 @@ const zhTW = {
   'settings.deskPet.inviteDecline': '拒絕',
   'settings.deskPet.inviteWaiting': '已邀請，等待對方接受…',
   'settings.deskPet.inviteRejected': '對方拒絕了邀請',
+  'settings.deskPet.inviteExpired': '邀請已過期',
   'settings.deskPet.inviteFailed': '邀請失敗，請稍後再試',
   'settings.deskPet.playTogether': '一起玩',
   'settings.deskPet.playingWith': '正在和 {name} 一起玩',
