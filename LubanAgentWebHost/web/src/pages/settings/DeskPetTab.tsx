@@ -89,7 +89,19 @@ export function DeskPetTab() {
   const [petName, setPetName] = createSignal('');
   const [nameBusy, setNameBusy] = createSignal(false);
   const [nameErr, setNameErr] = createSignal<'' | 'taken' | 'invalid' | 'fail'>('');
-  const [nameReady, setNameReady] = createSignal(false);
+  /**
+   * 是否已有宠物档案：`null` 读取中、`false` 未申请、`true` 已申请。
+   *
+   * 未申请时只展示「名字 + 种类 + 品种 + 申请」，其余设置全部隐藏；
+   * 申请成功后这些本地偏好才会写盘，避免未领养就先把外观/行为配好。
+   */
+  const [claimed, setClaimed] = createSignal<boolean | null>(null);
+  const [profileError, setProfileError] = createSignal(false);
+
+  // 申请表单的种类/品种草稿：只有申请成功才写进 settings，取消申请不污染当前外观
+  const [draftSpecies, setDraftSpecies] = createSignal<PetSpecies>(settings().species);
+  const [draftCatBreed, setDraftCatBreed] = createSignal<CatBreed>(settings().catBreed);
+  const [draftDogBreed, setDraftDogBreed] = createSignal<DogBreed>(settings().dogBreed);
 
   function update(next: Partial<DeskPetSettings>): void {
     const merged = { ...settings(), ...next };
@@ -117,12 +129,12 @@ export function DeskPetTab() {
   }
 
   /**
-   * 申请名字或改名。
+   * 校验并提交名字。申请与改名共用：校验/409/400 的提示口径必须一致。
    *
-   * 2–10 个字符先用本地规则拦一次（与服务端校验一致），409 表示被别人占用，
-   * 服务端 400 同样是名字不合规，其余失败统一走通用提示。
+   * @param onSaved 服务端确认后的后续动作（申请成功要落种类/品种并解锁设置）。
    */
-  async function saveName(): Promise<void> {
+  async function claimName(onSaved: (name: string) => void): Promise<void> {
+    if (nameBusy()) return;
     const v = petName().trim();
     if (v.length < 2 || v.length > 10) {
       setNameErr('invalid');
@@ -133,12 +145,43 @@ export function DeskPetTab() {
     try {
       const saved = await post<{ name: string }>('/Pet/Claim', { name: v }, { blockOnAuth: false });
       setPetName(saved.name);
+      onSaved(saved.name);
     } catch (error) {
       if (error instanceof ApiError && error.code === 409) setNameErr('taken');
       else if (error instanceof ApiError && error.code === 400) setNameErr('invalid');
       else setNameErr('fail');
     } finally {
       setNameBusy(false);
+    }
+  }
+
+  /** 申请领养：名字 + 种类 + 品种一起生效，成功后解锁其余设置。 */
+  function applyPet(): void {
+    void claimName(() => {
+      update({ species: draftSpecies(), catBreed: draftCatBreed(), dogBreed: draftDogBreed() });
+      setClaimed(true);
+    });
+  }
+
+  /** 已领养后的改名。 */
+  function saveName(): void {
+    void claimName(() => {});
+  }
+
+  /**
+   * 读取自己的宠物档案。
+   *
+   * 未申请（返回 null）与读取失败要区分：失败时给重试，不能把已领养用户误降级成申请表单。
+   */
+  async function loadProfile(): Promise<void> {
+    setProfileError(false);
+    setClaimed(null);
+    try {
+      const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
+      setPetName(mine?.name ?? '');
+      setClaimed(!!mine?.name);
+    } catch {
+      setProfileError(true);
     }
   }
 
@@ -153,17 +196,9 @@ export function DeskPetTab() {
     onCleanup(() => window.removeEventListener('deskpetchange', onChange));
   });
 
-  // 已有档案就把名字填进来；未登录或请求失败则禁用控件并提示
+  // 已有档案就把名字填进来；未申请与读取失败由 `loadProfile` 区分
   onMount(() => {
-    void (async () => {
-      try {
-        const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
-        setPetName(mine?.name ?? '');
-        setNameReady(true);
-      } catch {
-        setNameReady(false);
-      }
-    })();
+    void loadProfile();
   });
 
   return (
@@ -172,7 +207,122 @@ export function DeskPetTab() {
         <span class="field-label">{t('settings.deskPet.title')}</span>
       </div>
 
-      <div class="form-stack">
+      {/* 读取中：先确认是否已领养，避免把已领养用户误显示成申请表单 */}
+      <Show when={claimed() === null}>
+        <div class="form-stack">
+          <Show
+            when={profileError()}
+            fallback={<span class="field-hint">{t('settings.deskPet.profileLoading')}</span>}
+          >
+            <div class="field">
+              <button type="button" class="btn" onClick={() => void loadProfile()}>
+                {t('settings.deskPet.profileRetry')}
+              </button>
+            </div>
+          </Show>
+        </div>
+      </Show>
+
+      {/* 未领养：只给名字 + 种类 + 品种 + 申请，其余设置不出现 */}
+      <Show when={claimed() === false}>
+        <div class="form-stack">
+          <div class="field">
+            <span class="field-label">{t('settings.deskPet.applyTitle')}</span>
+            <span class="field-hint">{t('settings.deskPet.applyHint')}</span>
+          </div>
+
+          <div class="field">
+            <span class="field-label">{t('settings.deskPet.petName')}</span>
+            <input
+              class="text-input"
+              type="text"
+              value={petName()}
+              maxLength={10}
+              disabled={nameBusy()}
+              placeholder={t('settings.deskPet.petName')}
+              onInput={(event) => {
+                setPetName(event.currentTarget.value);
+                // 输入即清掉上一次的撞名/失败提示，别把旧错误挂到下一次提交
+                setNameErr('');
+              }}
+            />
+            <Show when={nameErr() === 'taken'}>
+              <span class="auth-error">{t('settings.deskPet.petNameTaken')}</span>
+            </Show>
+            <Show when={nameErr() === 'invalid'}>
+              <span class="auth-error">{t('settings.deskPet.petNameInvalid')}</span>
+            </Show>
+            <Show when={nameErr() === 'fail'}>
+              <span class="auth-error">{t('api.requestFailed')}</span>
+            </Show>
+          </div>
+
+          <div class="field">
+            <span class="field-label">{t('settings.deskPet.species')}</span>
+            <div class="segmented">
+              {(['cat', 'dog'] as PetSpecies[]).map((species) => (
+                <button
+                  type="button"
+                  class="btn ghost sm"
+                  classList={{ active: draftSpecies() === species }}
+                  aria-pressed={draftSpecies() === species}
+                  onClick={() => setDraftSpecies(species)}
+                >
+                  {t(species === 'cat' ? 'settings.deskPet.cat' : 'settings.deskPet.dog')}
+                </button>
+              ))}
+            </div>
+          </div>
+
+          <Show when={draftSpecies() === 'cat'}>
+            <div class="field">
+              <span class="field-label">{t('settings.deskPet.breed')}</span>
+              <div class="segmented">
+                {BREEDS.map((breed) => (
+                  <button
+                    type="button"
+                    class="btn ghost sm"
+                    classList={{ active: draftCatBreed() === breed.id }}
+                    aria-pressed={draftCatBreed() === breed.id}
+                    onClick={() => setDraftCatBreed(breed.id)}
+                  >
+                    {t(breed.key)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Show>
+
+          <Show when={draftSpecies() === 'dog'}>
+            <div class="field">
+              <span class="field-label">{t('settings.deskPet.dogBreed')}</span>
+              <div class="segmented">
+                {DOG_BREEDS_UI.map((breed) => (
+                  <button
+                    type="button"
+                    class="btn ghost sm"
+                    classList={{ active: draftDogBreed() === breed.id }}
+                    aria-pressed={draftDogBreed() === breed.id}
+                    onClick={() => setDraftDogBreed(breed.id)}
+                  >
+                    {t(breed.key)}
+                  </button>
+                ))}
+              </div>
+            </div>
+          </Show>
+
+          <div class="field">
+            <button type="button" class="btn primary" disabled={nameBusy()} onClick={applyPet}>
+              {t('settings.deskPet.apply')}
+            </button>
+          </div>
+        </div>
+      </Show>
+
+      {/* 已领养：改名 + 全部设置 */}
+      <Show when={claimed() === true}>
+        <div class="form-stack">
         <label class="check-row">
           <input
             type="checkbox"
@@ -189,7 +339,7 @@ export function DeskPetTab() {
             type="text"
             value={petName()}
             maxLength={10}
-            disabled={!nameReady() || nameBusy()}
+            disabled={nameBusy()}
             placeholder={t('settings.deskPet.petName')}
             onInput={(event) => {
               setPetName(event.currentTarget.value);
@@ -200,10 +350,10 @@ export function DeskPetTab() {
           <button
             type="button"
             class="btn"
-            disabled={!nameReady() || nameBusy()}
-            onClick={() => void saveName()}
+            disabled={nameBusy()}
+            onClick={saveName}
           >
-            {t('settings.deskPet.petNameSave')}
+            {t('settings.deskPet.petNameRename')}
           </button>
           <Show when={nameErr() === 'taken'}>
             <span class="auth-error">{t('settings.deskPet.petNameTaken')}</span>
@@ -213,9 +363,6 @@ export function DeskPetTab() {
           </Show>
           <Show when={nameErr() === 'fail'}>
             <span class="auth-error">{t('api.requestFailed')}</span>
-          </Show>
-          <Show when={!nameReady()}>
-            <span class="field-hint">{t('settings.deskPet.petNameHint')}</span>
           </Show>
         </div>
 
@@ -510,11 +657,12 @@ export function DeskPetTab() {
           />
           <span>{t('settings.deskPet.powerSave')}</span>
         </label>
-      </div>
+        </div>
 
-      <div class="field-hint" style={{ 'margin-top': '18px' }}>
-        {t('settings.deskPet.hint')}
-      </div>
+        <div class="field-hint" style={{ 'margin-top': '18px' }}>
+          {t('settings.deskPet.hint')}
+        </div>
+      </Show>
     </div>
   );
 }
