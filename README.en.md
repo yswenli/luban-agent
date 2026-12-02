@@ -264,6 +264,19 @@ Operate through natural language—zero learning curve:
 - **Vector Store Isolation**: Index data from different workspaces is completely isolated
 - **Path Authorization Management**: Paths inside the workspace are allowed directly; paths outside the workspace are allowed after user confirmation, with grants remembered per path root (this-time/this-turn/this-session tiers)
 
+### 🐾 Desk Pet (Web Workbench)
+- **Full 3D pet**: 5 cat and 5 dog breeds with independent fur colors and rim lighting; walking, running, hunting, feeding, bathing, sleeping and other motions; recorded sounds take priority and fall back to synthesized audio when a clip is missing
+- **Autonomous behavior**: an idle timeline advances from dazing to boredom, wandering and sleep; sleep is terminal and needs user interaction to wake; moods and actions can follow Agent events
+- **Interaction**: zone-specific single/double-click reactions, long-press and wheel petting, tail pranks, drag shake and landing sounds; eyes follow the cursor
+- **Edge docking**: dragging to a screen edge docks and silences the pet; it re-anchors when the viewport resizes instead of staying at the old edge
+- **Nameplate**: nicknames above both your pet and visitors, with dark outline and backing for legibility on light or dark fur; hidden with the pet when docked
+- **Online friends**: visible across users on the same host, with position and appearance reported every 8 seconds; invite other pets from the online list
+- **Play together**: invites last 60 seconds with a countdown, and unanswered unexpired invites survive a page refresh. On acceptance the inviter's screen shows the other pet as a **full 3D model**, both play in turns for about a minute, then the scene tears down automatically; the invitee's pet leaves and returns with a vocal greeting when the session ends
+- **Offline & power saving**: silent degradation when signed out or the host is unavailable; power saving caps rendering and heartbeat, and hidden pages pause both
+- **Settings**: the Desk Pet tab in Settings manages species, breed, scale, volume, FPS cap, idle thresholds, interaction switches and edge docking; changes apply immediately
+
+> Friends and "Play together" are visible only **within one host process** — multiple instances do not see each other. Invites and presence are short-TTL, in-memory state and are not persisted. Pet nicknames live in the server-side profile, scoped to the signed-in user.
+
 ---
 
 ## 🚀 Quick Start
@@ -535,6 +548,11 @@ luban-agent/
 │   ├── Hosting/              # Process runtime, SSE writer, startup settings, shared guards
 │   ├── Docker/               # Container deployment (Dockerfile / compose / .env template / build script)
 │   ├── web/                  # Web UI sources (SolidJS + TypeScript + Vite)
+│   │   └── src/pet/          # Desk pet: shell interaction, behavior timeline, 3D engine, social protocol
+│   │       ├── DeskPet.tsx   # Pet shell (drag / edge docking / menu / invites / play orchestration)
+│   │       ├── behavior.ts   # Idle behavior timeline and mood decisions
+│   │       ├── engineAdapter.ts / friendship.ts / socialClient.ts  # Engine adapter, presence heartbeat, social API
+│   │       └── engine/core/  # 3D rendering core (KuroCatEngine3D, fur, audio, camera props)
 │   └── wwwroot/              # Web UI build output (copied into the build output by dotnet build)
 │
 ├── LubanAgent.Tests/         # MSTest automated tests
