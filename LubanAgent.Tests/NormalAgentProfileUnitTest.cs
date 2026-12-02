@@ -1,0 +1,56 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgent.Tests
+*文件名： NormalAgentProfileUnitTest
+*描述：普通工作区系统提示词注入工作区根目录 AGENTS.md 的回归测试
+*
+*****************************************************************************/
+
+using LuBan.AIAgent.Hosting;
+using LuBan.AIAgent.Rules;
+using LubanAgentCore.Agents;
+
+namespace LubanAgent.Tests;
+
+[TestClass]
+public class NormalAgentProfileUnitTest
+{
+    [TestMethod]
+    public void BuildFullPrompt_IncludesWorkspaceRootAgentsMd()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "luban-normal-agentsmd-test", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "AGENTS.md"), "项目规约：先读文档再改代码");
+            var nested = Path.Combine(root, "repo");
+            Directory.CreateDirectory(nested);
+            File.WriteAllText(Path.Combine(nested, "AGENTS.md"), "子目录规约不应自动注入");
+
+            var prompt = new ExposedNormalAgentProfile().Build(
+                new WorkspaceDescriptor("w", "W", root, "normal"));
+
+            StringAssert.Contains(prompt, "项目规约：先读文档再改代码");
+            Assert.IsFalse(prompt.Contains("子目录规约不应自动注入", StringComparison.Ordinal));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+                // 临时目录清理失败不影响测试结论
+            }
+        }
+    }
+
+    private sealed class ExposedNormalAgentProfile : NormalAgentProfile
+    {
+        public string Build(WorkspaceDescriptor workspace)
+            => BuildFullPrompt(workspace, new RuleEngine([]));
+    }
+}
