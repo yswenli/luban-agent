@@ -171,6 +171,36 @@ public class WebPetServiceUnitTest
         Assert.AreEqual("", PetNameCache.Get(userId), "撞名失败不应回填名字缓存");
     }
 
+    /// <summary>
+    /// 改名必须同时改缓存与查重键：缓存换成新名，旧名即刻释放给其他用户占用。
+    /// </summary>
+    /// <remarks>
+    /// 旧名若不释放，一次改名就等于永久占掉一个名字；这里连「旧名可被别人申请」一起断言，
+    /// 覆盖的是仓储侧 <c>NameKey</c> 随同一行改写（而非另插一行）的行为。
+    /// </remarks>
+    [TestMethod]
+    public async Task Claim_改名_更新缓存并释放旧名()
+    {
+        var repo = new FakePetRepository();
+        WebPetService.SetRepositoryForTests(repo);
+        var userId = NewUserForCleanup("rename");
+
+        await WebPetService.Claim(userId, "Tom");
+        await WebPetService.Claim(userId, "Mimi");
+
+        var mine = await WebPetService.GetMine(userId);
+        Assert.IsNotNull(mine, "改名后仍应读到自己唯一的档案");
+        Assert.AreEqual("Mimi", mine!.Name, "GetMine 应返回改名后的名字");
+        Assert.AreEqual("Mimi", PetNameCache.Get(userId), "改名必须覆盖名字缓存");
+
+        // 旧名已释放：另一个用户可以接着占用 Tom
+        var other = NewUserForCleanup("rename-other");
+        var claimed = await WebPetService.Claim(other, "Tom");
+        Assert.AreEqual("Tom", claimed.Name, "改名应释放旧名字，旧名可被他人占用");
+        Assert.AreEqual("Tom", (await repo.GetByUserIdAsync(other))!.Name);
+        Assert.AreEqual("Mimi", (await repo.GetByUserIdAsync(userId))!.Name, "改名后本人档案仍是新名字");
+    }
+
     [TestMethod]
     public async Task GetMine_ReturnsNameAndFillsCache()
     {

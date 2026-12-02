@@ -43,6 +43,14 @@ public static class WebPetInviteService
     /// <summary>过期回执保留时长，够发起方下一轮轮询看到一次「已过期」。</summary>
     private static readonly TimeSpan ExpiredNoticeTtl = TimeSpan.FromSeconds(10);
 
+    /// <summary>当前时刻（UTC）。</summary>
+    /// <remarks>
+    /// 做成可替换的委托仅为测试：邀请 30 秒、配对 60 秒、拒绝回执 60 秒都是真实等待，
+    /// 用例里直接推进这个时钟即可验证 TTL，不必 sleep。
+    /// <see cref="ResetForTests"/> 会还原成 <see cref="DateTime.UtcNow"/>。
+    /// </remarks>
+    internal static Func<DateTime> Now = static () => DateTime.UtcNow;
+
     /// <summary>待接受邀请：(发起人, 被邀请人) → 过期时刻。</summary>
     private static readonly ConcurrentDictionary<(string From, string To), DateTime> Invites = new();
 
@@ -128,7 +136,7 @@ public static class WebPetInviteService
             throw new ArgumentException("对方还没有给宠物取名");
         }
 
-        var now = DateTime.UtcNow;
+        var now = Now();
         SweepExpired(now);
 
         // 拒绝回执未过期前直接挡回；过期回执顺手清掉，让下一次邀请正常生效
@@ -190,7 +198,7 @@ public static class WebPetInviteService
             throw new ArgumentException("登录身份已失效，请重新登录");
         }
 
-        var now = DateTime.UtcNow;
+        var now = Now();
         if (string.IsNullOrWhiteSpace(from)
             || !Invites.TryRemove((from, userId), out var expires)
             || expires <= now)
@@ -252,7 +260,7 @@ public static class WebPetInviteService
             return new PollDto(new List<InviteDto>(), new List<OutgoingDto>(), new List<PlayDto>());
         }
 
-        var now = DateTime.UtcNow;
+        var now = Now();
         SweepExpired(now);
 
         var invites = new List<InviteDto>();
@@ -428,6 +436,7 @@ public static class WebPetInviteService
         Rejected.Clear();
         ExpiredInvites.Clear();
         InviteHistory.Clear();
+        Now = static () => DateTime.UtcNow;
     }
 
     /// <summary>
@@ -442,7 +451,7 @@ public static class WebPetInviteService
             return;
         }
 
-        ExpiredInvites[(from, to)] = DateTime.UtcNow + ExpiredNoticeTtl;
+        ExpiredInvites[(from, to)] = Now() + ExpiredNoticeTtl;
     }
 
     /// <summary>
@@ -454,7 +463,7 @@ public static class WebPetInviteService
     {
         if (Rejected.ContainsKey((from, to)))
         {
-            Rejected[(from, to)] = DateTime.UtcNow - TimeSpan.FromSeconds(1);
+            Rejected[(from, to)] = Now() - TimeSpan.FromSeconds(1);
         }
     }
 

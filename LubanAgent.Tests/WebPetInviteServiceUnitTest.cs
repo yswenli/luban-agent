@@ -28,11 +28,50 @@ public class WebPetInviteServiceUnitTest
     private static PetPresenceReportRequest Report(string species = "cat")
         => new(species, 1, 0, 0, "idle", "sit");
 
+    /// <summary>本用例上过线的 userId，供 <see cref="CleanupStatics"/> 兜底清理。</summary>
+    private readonly List<string> _usedUserIds = [];
+
     /// <summary>让用户以指定名字/物种上线（先写名字缓存，再上报心跳）。</summary>
-    private static void Online(string userId, string name, string species = "cat")
+    private void Online(string userId, string name, string species = "cat")
     {
+        _usedUserIds.Add(userId);
         PetNameCache.Set(userId, name);
         WebPetPresenceService.Report(userId, Report(species));
+    }
+
+    /// <summary>
+    /// 兜底清理所有参与用例的静态状态：在线记录、名字缓存、邀请/配对/拒绝回执、句柄映射与测试时钟。
+    /// </summary>
+    /// <remarks>
+    /// 各用例已在 <c>finally</c> 里精确清理过；这里防的是断言失败抛出后直接跳出用例、
+    /// 留下在线记录或邀请让后续用例看到幽灵宠物。清理都是幂等的。
+    /// </remarks>
+    [TestCleanup]
+    public void CleanupStatics()
+    {
+        foreach (var id in _usedUserIds)
+        {
+            WebPetPresenceService.Leave(id);
+            PetNameCache.Remove(id);
+        }
+
+        _usedUserIds.Clear();
+        WebPetInviteService.ResetForTests();
+        PetHandles.ResetForTests();
+    }
+
+    /// <summary>
+    /// 把社交服务的「当前时刻」推到 <paramref name="offset"/> 之后（相对真实时间，不真等）。
+    /// </summary>
+    /// <remarks>
+    /// 只替换 <see cref="WebPetInviteService"/> 的时钟：在线窗口仍按真实时间判定，
+    /// 因此推进 60 秒验证配对 TTL 时双方依旧在线，不会被「对方已离线」提前拆对。
+    /// </remarks>
+    /// <param name="offset">相对当前时刻的前推量。</param>
+    private static void AdvanceClock(TimeSpan offset)
+    {
+        var at = DateTime.UtcNow + offset;
+        WebPetInviteService.Now = () => at;
     }
 
     /// <summary>下线、清名字缓存并清空邀请/配对，避免静态状态跨用例泄漏。</summary>
@@ -659,6 +698,219 @@ public class WebPetInviteServiceUnitTest
             Assert.AreEqual(PetHandles.For(target), senderPoll.Outgoing[0].ToHandle);
             Assert.AreEqual("expired", senderPoll.Outgoing[0].State);
             Assert.IsEmpty(WebPetInviteService.Poll(target).Invites, "过期邀请不应再下发给目标");
+        }
+        finally
+        {
+            Cleanup(sender, target);
+        }
+    }
+
+    /// <summary>
+    /// 接受新邀请时，双方各自的旧配对都要结束——否则 A 那边会一直挂着一段已经不存在的关系。
+    /// </summary>
+    [TestMethod]
+    public void Respond_AcceptEndsBothPreviousPairs()
+    {
+        var a = NewUser("pair-a");
+        var b = NewUser("pair-b");
+        var c = NewUser("pair-c");
+        try
+        {
+            Online(a, "甲");
+            Online(b, "乙");
+            Online(c, "丙");
+
+            WebPetInviteService.Invite(a, b);
+            WebPetInviteService.Respond(b, a, true);
+            Assert.HasCount(1, WebPetInviteService.Poll(a).Plays, "先建立 A-B 配对");
+
+            // C 邀请 B：只结束 C 自己的配对，A-B 暂时不动
+            WebPetInviteService.Invite(c, b);
+            Assert.HasCount(1, WebPetInviteService.Poll(a).Plays, "邀请阶段不应拆掉对方的旧配对");
+
+            WebPetInviteService.Respond(b, c, true);
+
+            Assert.IsEmpty(
+                WebPetInviteService.Poll(a).Plays,
+                "B 接受 C 后，旧配对 A-B 对 A 也应结束（对方不会再来了）");
+
+            var bPoll = WebPetInviteService.Poll(b);
+            var cPoll = WebPetInviteService.Poll(c);
+            Assert.HasCount(1, bPoll.Plays, "B 应当只剩与 C 的配对");
+            Assert.HasCount(1, cPoll.Plays, "C 应当看到与 B 的配对");
+            Assert.AreEqual(cPoll.Plays[0].PairId, bPoll.Plays[0].PairId, "双方拿到的是同一个配对");
+            Assert.AreEqual(PetHandles.For(b), cPoll.Plays[0].PartnerHandle);
+            Assert.AreEqual(PetHandles.For(c), bPoll.Plays[0].PartnerHandle);
+            Assert.AreEqual("invitee", bPoll.Plays[0].Role, "B 这次是接受方");
+            Assert.AreEqual("inviter", cPoll.Plays[0].Role);
+        }
+        finally
+        {
+            Cleanup(a, b, c);
+        }
+    }
+
+    /// <summary>
+    /// 双方互发邀请时，接受一次就必须消费掉这段关系的两条邀请：
+    /// 反向邀请留着会让同一段关系被接受第二次，玩闹动作触发两遍。
+    /// </summary>
+    [TestMethod]
+    public void Respond_ClearsReverseInvite_NoDoubleAccept()
+    {
+        var a = NewUser("reverse-a");
+        var b = NewUser("reverse-b");
+        try
+        {
+            Online(a, "甲");
+            Online(b, "乙");
+
+            WebPetInviteService.Invite(a, b);
+            WebPetInviteService.Invite(b, a);
+            Assert.HasCount(1, WebPetInviteService.Poll(a).Invites, "A 应收到 B 的邀请");
+            Assert.HasCount(1, WebPetInviteService.Poll(b).Invites, "B 应收到 A 的邀请");
+
+            WebPetInviteService.Respond(b, a, true);
+
+            Assert.IsEmpty(WebPetInviteService.Poll(a).Invites, "配对建立后反向邀请应被清掉");
+            Assert.HasCount(1, WebPetInviteService.Poll(a).Plays, "双方只应有一段配对");
+            Assert.HasCount(1, WebPetInviteService.Poll(b).Plays, "双方只应有一段配对");
+
+            // 反向邀请已被消费：同一条关系不能再接受一次
+            Assert.ThrowsExactly<InvalidOperationException>(
+                () => WebPetInviteService.Respond(b, a, true));
+            Assert.HasCount(1, WebPetInviteService.Poll(b).Plays, "重复接受不能叠加第二个配对");
+        }
+        finally
+        {
+            Cleanup(a, b);
+        }
+    }
+
+    /// <summary>
+    /// 拒绝回执 TTL 到期后恢复可邀请：一次拒绝只挡住一段有限时间，不是永久拉黑。
+    /// </summary>
+    [TestMethod]
+    public void Invite_ReinviteAfterRejectExpires()
+    {
+        var sender = NewUser("reject-sender");
+        var target = NewUser("reject-target");
+        try
+        {
+            Online(sender, "阿黄");
+            Online(target, "小白");
+            WebPetInviteService.Invite(sender, target);
+            WebPetInviteService.Respond(target, sender, false);
+
+            var blocked = Assert.ThrowsExactly<ArgumentException>(
+                () => WebPetInviteService.Invite(sender, target));
+            StringAssert.Contains(blocked.Message, "对方暂时不想被打扰", "拒绝回执有效期内应挡回");
+
+            // 推进真实时间越过 60 秒拒绝回执窗口（不用 hook、不真等）
+            AdvanceClock(TimeSpan.FromSeconds(61));
+
+            WebPetInviteService.Invite(sender, target);
+
+            Assert.HasCount(1, WebPetInviteService.Poll(target).Invites, "回执到期后应能再次邀请");
+            Assert.AreEqual(
+                "waiting",
+                WebPetInviteService.Poll(sender).Outgoing.Single().State,
+                "重新邀请后发起方应看到等待中，而不是上一次的拒绝");
+        }
+        finally
+        {
+            Cleanup(sender, target);
+        }
+    }
+
+    /// <summary>
+    /// 发起人名字被清空后，这条邀请已认不出是谁，接受方不该再看到它。
+    /// </summary>
+    /// <remarks>
+    /// 心跳只读名字缓存，故清缓存后让该用户重新上报一次，在线记录里的名字就变成空串——
+    /// 这正是「用户改了名 / 名字缓存被清理但还没回源」时的真实中间态。
+    /// </remarks>
+    [TestMethod]
+    public void Poll_SkipsInviteWhenSenderNameCleared()
+    {
+        var sender = NewUser("noname-sender");
+        var target = NewUser("noname-target");
+        try
+        {
+            Online(sender, "阿黄");
+            Online(target, "小白");
+            WebPetInviteService.Invite(sender, target);
+            Assert.HasCount(1, WebPetInviteService.Poll(target).Invites, "名字还在时应能看到邀请");
+
+            PetNameCache.Remove(sender);
+            WebPetPresenceService.Report(sender, Report());
+
+            Assert.IsEmpty(
+                WebPetInviteService.Poll(target).Invites,
+                "发起人名字为空，接受方认不出是谁，不应再下发这条邀请");
+            Assert.AreEqual(
+                "waiting",
+                WebPetInviteService.Poll(sender).Outgoing.Single().State,
+                "邀请本身仍在等接受，只是不再展示给认不出人的接受方");
+        }
+        finally
+        {
+            Cleanup(sender, target);
+        }
+    }
+
+    /// <summary>
+    /// 邀请 30 秒未处理自动作废，且发起方能看到一次「已过期」，过期回执 10 秒后消失。
+    /// </summary>
+    [TestMethod]
+    public void Invite_ExpiresAfterTtl()
+    {
+        var sender = NewUser("ttl-sender");
+        var target = NewUser("ttl-target");
+        try
+        {
+            Online(sender, "阿黄");
+            Online(target, "小白");
+            WebPetInviteService.Invite(sender, target);
+
+            AdvanceClock(TimeSpan.FromSeconds(31));
+
+            Assert.IsEmpty(WebPetInviteService.Poll(target).Invites, "超过 30 秒的邀请不应再下发给目标");
+
+            var outgoing = WebPetInviteService.Poll(sender).Outgoing;
+            Assert.HasCount(1, outgoing, "发起方应看到一次过期回执");
+            Assert.AreEqual("expired", outgoing[0].State);
+            Assert.AreEqual(PetHandles.For(target), outgoing[0].ToHandle);
+
+            // 过期回执只保留 10 秒，够看到一次即可
+            AdvanceClock(TimeSpan.FromSeconds(42));
+            Assert.IsEmpty(WebPetInviteService.Poll(sender).Outgoing, "过期回执到期后应消失，不能一直挂着");
+        }
+        finally
+        {
+            Cleanup(sender, target);
+        }
+    }
+
+    /// <summary>
+    /// 配对 60 秒后到期，双方都不再看到「一起玩」；到期由轮询顺带清理，不需要后台定时器。
+    /// </summary>
+    [TestMethod]
+    public void Pair_ExpiresAfterTtl()
+    {
+        var sender = NewUser("pairttl-sender");
+        var target = NewUser("pairttl-target");
+        try
+        {
+            Online(sender, "阿黄");
+            Online(target, "小白");
+            WebPetInviteService.Invite(sender, target);
+            WebPetInviteService.Respond(target, sender, true);
+            Assert.HasCount(1, WebPetInviteService.Poll(sender).Plays);
+
+            AdvanceClock(TimeSpan.FromSeconds(61));
+
+            Assert.IsEmpty(WebPetInviteService.Poll(sender).Plays, "配对 TTL 到期后发起方不应再看到一起玩");
+            Assert.IsEmpty(WebPetInviteService.Poll(target).Plays, "配对 TTL 到期后接受方同样不应看到");
         }
         finally
         {
