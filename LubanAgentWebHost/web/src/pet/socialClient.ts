@@ -5,6 +5,8 @@ import { get, post } from '../lib/api';
  *
  * 只做「把请求打到后端」这一件事：成败判定与重试由调用方决定，
  * 邀请失败不在这里弹提示（浮层里的按钮自行吞掉异常）。
+ * 所有请求都关掉 401 的整页遮挡（`blockOnAuth: false`）：桌宠常驻任意页面，
+ * 会话失效时静默失败即可，不该弹「令牌已过期」。
  */
 
 /** 别人发给我、等待处理的邀请。 */
@@ -39,12 +41,12 @@ export interface PetSocialPoll {
 
 /** 邀请一位在线宠物互访。 */
 export async function inviteOnlinePet(toUserId: string): Promise<void> {
-  await post<unknown>('/PetSocial/Invite', { toUserId });
+  await post<unknown>('/PetSocial/Invite', { toUserId }, { blockOnAuth: false });
 }
 
 /** 接受或拒绝收到的邀请；邀请已失效（发起人离线等）由后端返回 409。 */
 export async function respondInvite(fromUserId: string, accept: boolean): Promise<void> {
-  await post('/PetSocial/Respond', { fromUserId, accept });
+  await post('/PetSocial/Respond', { fromUserId, accept }, { blockOnAuth: false });
 }
 
 /**

@@ -88,7 +88,7 @@ export function DeskPetTab() {
   // 名字只存服务端（档案按登录用户归属），这里只做本地草稿与提交状态
   const [petName, setPetName] = createSignal('');
   const [nameBusy, setNameBusy] = createSignal(false);
-  const [nameErr, setNameErr] = createSignal<'' | 'taken' | 'fail'>('');
+  const [nameErr, setNameErr] = createSignal<'' | 'taken' | 'invalid' | 'fail'>('');
   const [nameReady, setNameReady] = createSignal(false);
 
   function update(next: Partial<DeskPetSettings>): void {
@@ -116,15 +116,27 @@ export function DeskPetTab() {
     });
   }
 
-  /** 申请名字或改名：409 表示被别人占用，其余失败统一走通用提示。 */
+  /**
+   * 申请名字或改名。
+   *
+   * 2–10 个字符先用本地规则拦一次（与服务端校验一致），409 表示被别人占用，
+   * 服务端 400 同样是名字不合规，其余失败统一走通用提示。
+   */
   async function saveName(): Promise<void> {
+    const v = petName().trim();
+    if (v.length < 2 || v.length > 10) {
+      setNameErr('invalid');
+      return;
+    }
     setNameBusy(true);
     setNameErr('');
     try {
-      const saved = await post<{ name: string }>('/Pet/Claim', { name: petName().trim() });
+      const saved = await post<{ name: string }>('/Pet/Claim', { name: v }, { blockOnAuth: false });
       setPetName(saved.name);
     } catch (error) {
-      setNameErr(error instanceof ApiError && error.code === 409 ? 'taken' : 'fail');
+      if (error instanceof ApiError && error.code === 409) setNameErr('taken');
+      else if (error instanceof ApiError && error.code === 400) setNameErr('invalid');
+      else setNameErr('fail');
     } finally {
       setNameBusy(false);
     }
@@ -145,7 +157,7 @@ export function DeskPetTab() {
   onMount(() => {
     void (async () => {
       try {
-        const mine = await get<{ name: string } | null>('/Pet/Mine');
+        const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
         setPetName(mine?.name ?? '');
         setNameReady(true);
       } catch {
@@ -195,6 +207,9 @@ export function DeskPetTab() {
           </button>
           <Show when={nameErr() === 'taken'}>
             <span class="auth-error">{t('settings.deskPet.petNameTaken')}</span>
+          </Show>
+          <Show when={nameErr() === 'invalid'}>
+            <span class="auth-error">{t('settings.deskPet.petNameInvalid')}</span>
           </Show>
           <Show when={nameErr() === 'fail'}>
             <span class="auth-error">{t('api.requestFailed')}</span>

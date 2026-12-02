@@ -152,6 +152,11 @@ export class PetBehavior {
     return this.idleTier;
   }
 
+  /** 是否处于睡觉状态：自动「一起玩」据此让路（睡觉是时间轴终点，访客叫不醒）。 */
+  get asleep(): boolean {
+    return this.sleeping;
+  }
+
   /** 设置页改动后下发，无需重建状态机。 */
   updateOptions(next: Partial<BehaviorOptions>): void {
     const prev = this.options;

@@ -187,6 +187,12 @@ export function DeskPet(props: DeskPetProps) {
   const [dragging, setDragging] = createSignal(false);
   const [loaded, setLoaded] = createSignal(false);
   const [contextLost, setContextLost] = createSignal(false);
+  /**
+   * 贴边躲藏中。
+   *
+   * `peekEdge` 是普通变量、不参与渲染，这里只做信号镜像：躲藏时不显示「一起玩」条。
+   */
+  const [docked, setDocked] = createSignal(false);
   /** 入退场叠加变换（缩放围绕底边中点）；`null` 表示常态。 */
   const [transition, setTransition] = createSignal<{ scale: number; dy: number; opacity?: number } | null>(null);
   const [entering, setEntering] = createSignal(false);
@@ -214,6 +220,8 @@ export function DeskPet(props: DeskPetProps) {
   const [plays, setPlays] = createSignal<PetSocialPlay[]>([]);
   /** 接受 / 拒绝处理中；两个按钮一起禁用，避免重复提交。 */
   const [socialBusy, setSocialBusy] = createSignal(false);
+  /** 邀请失败的行内提示（400/409：对方已下线或已有配对）；下一次点击邀请时清掉。 */
+  const [socialError, setSocialError] = createSignal('');
   /**
    * 本端已关闭的配对。
    *
@@ -637,6 +645,7 @@ export function DeskPet(props: DeskPetProps) {
     // 否则交互门禁仍按躲藏分支走、盆会被画布裁切。
     if (peekEdge !== null) {
       peekEdge = null;
+      setDocked(false);
       engine?.setPeekEdge('none');
     }
     behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
@@ -707,17 +716,25 @@ export function DeskPet(props: DeskPetProps) {
 
   /** 浮层列表：只展示有昵称的好友（没昵称的条目认不出是谁）。 */
   function listedFriends(): PetFriend[] {
-    return onlineFriends().filter((friend) => friend.name.trim().length > 0);
+    return onlineFriends().filter((friend) => (friend.name ?? '').trim().length > 0);
   }
 
-  /** 发出邀请；失败静默（离线/未登录不打断桌宠），发送期间禁用按钮防连点。 */
+  /**
+   * 发出邀请；发送期间禁用按钮防连点。
+   *
+   * 400/409 是服务端明确的拒绝（对方已下线、已有配对等），要给一行可见提示；
+   * 其余失败（离线 / 未登录）保持静默，不打断桌宠。
+   */
   async function inviteFriend(userId: string): Promise<void> {
     if (inviting() !== null) return;
+    setSocialError('');
     setInviting(userId);
     try {
       await inviteOnlinePet(userId);
-    } catch {
-      /* 离线 / 对方已下线：静默跳过 */
+    } catch (error) {
+      if (error instanceof ApiError && (error.code === 400 || error.code === 409)) {
+        setSocialError(t('settings.deskPet.inviteFailed'));
+      }
     } finally {
       setInviting(null);
     }
@@ -726,7 +743,7 @@ export function DeskPet(props: DeskPetProps) {
   /** 按需拉一次在线好友快照：关掉「显示好友」后没有轮询，打开浮层前补这一次。 */
   async function refreshOnlineFriends(): Promise<void> {
     try {
-      const next = await get<PetFriends>('/PetPresence/Friends');
+      const next = await get<PetFriends>('/PetPresence/Friends', undefined, { blockOnAuth: false });
       setOnlineFriends(next.friends);
     } catch {
       /* 离线 / 未登录：保持当前列表 */
@@ -747,18 +764,28 @@ export function DeskPet(props: DeskPetProps) {
   /**
    * 立即玩一次（我的宠物播一次玩闹动作）。
    *
-   * @param force 用户点「一起玩」为 `true`：睡眠中也先唤醒再播；
-   *   收到新配对的自动播为 `false`：睡眠中直接跳过、不消费这次配对——
+   * @param force 用户点「一起玩」为 `true`：睡眠中也先唤醒再播，且不受贴边/入场限制；
+   *   收到新配对的自动播为 `false`：睡眠、贴边躲藏、入场动画期间直接跳过、
+   *   不消费这次配对（`lastPairId` 不记），下一轮轮询还能补上——
    *   睡眠是时间轴终点，不能被访客叫醒，否则行为层仍停在 `sleeping`，
-   *   引擎却被唤醒，`tick()` 提前返回会让宠物站着卡死。
+   *   引擎却被唤醒，`tick()` 提前返回会让宠物站着卡死；贴边时身体大半在屏幕外、
+   *   入场时姿态正被动画接管，都不适合插播动作。
    * @returns 是否真的播了动作。
    */
   function playTogether(force = false): boolean {
     if (!engine || exitStarted) return false;
     // 睡眠判定同时看引擎与行为层：两者任一认为在睡，自动播都不该插进去
-    if (!force && (engine.getSleepStatus().asleep || behavior?.tier === 'sleep')) return false;
-    // 用户主动播放：先让状态机退出睡眠（清 sleeping 并刷新活动计时），再播动作
-    if (force) behavior?.recordActivity();
+    if (!force && (engine.getSleepStatus().asleep || behavior?.asleep === true)) return false;
+    // 贴边躲藏 / 入场途中：自动播让路（手动按钮不受限）
+    if (!force && (peekEdge !== null || entranceActive)) return false;
+    if (!force) {
+      // 自动播要让行为层让路：先停掉位移，再清零活动计时，
+      // 否则下一秒的 tick 会按时间轴把动作切走、走动也会把宠物带离原位
+      stopMotion();
+    }
+    // 播放前统一刷新活动计时：手动播借此清掉睡眠标记，自动播则把时间轴清零，
+    // 避免下一秒的 tick 立刻把动作切走
+    behavior?.recordActivity();
     engine.play(playAction());
     return true;
   }
@@ -915,6 +942,7 @@ export function DeskPet(props: DeskPetProps) {
     // 永久挂边：刷新后仍保持躲藏态（关掉边缘停靠时不再恢复）
     if (props.settings.edge !== 'none' && props.settings.edgeDock) {
       peekEdge = props.settings.edge;
+      setDocked(true);
       engine.setPeekEdge(peekEdge);
       // 刷新后仍是贴边态：与刚拖过去一样静默，不摆坐姿、不推时间轴
       engine.resetIdlePose();
@@ -936,7 +964,7 @@ export function DeskPet(props: DeskPetProps) {
 
     // 宠物名字由服务端进程内缓存带给在场快照：宿主重启后，没打开过设置页的已取名宠物
     // 在别人列表里会显示成未取名（不能邀请）。挂载时静默查一次自己的档案把缓存填上。
-    void get<{ name: string } | null>('/Pet/Mine').catch(() => {});
+    void get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false }).catch(() => {});
 
     // 首帧后再 start：等布局完成，resize 读到正确容器尺寸
     requestAnimationFrame(() => {
@@ -1150,6 +1178,7 @@ export function DeskPet(props: DeskPetProps) {
     // 关掉边缘停靠时，正躲藏中的宠物立即回到常态并恢复行为
     if (!settings.edgeDock && peekEdge !== null) {
       peekEdge = null;
+      setDocked(false);
       engine?.setPeekEdge('none');
       behavior?.setSuspended(false);
       persist({ edge: 'none' });
@@ -1234,6 +1263,7 @@ export function DeskPet(props: DeskPetProps) {
       // 从永久挂边拖出：先退出躲藏再恢复行为，否则身体大半还在屏幕外
       if (peekEdge !== null) {
         peekEdge = null;
+        setDocked(false);
         engine?.setPeekEdge('none');
         behavior?.setSuspended(false);
         persist({ edge: 'none' });
@@ -1299,6 +1329,7 @@ export function DeskPet(props: DeskPetProps) {
       const next = { x: snappedX, y: current.y };
       setPos(next);
       peekEdge = edge;
+      setDocked(true);
       engine?.setPeekEdge(edge);
       // 贴边即静默：先复位成探头（收道具/醒睡/清步态与狗坐姿），再挂起时间轴与 Agent 事件
       engine?.resetIdlePose();
@@ -1307,6 +1338,7 @@ export function DeskPet(props: DeskPetProps) {
       persist({ x: next.x, y: next.y, edge });
     } else {
       peekEdge = null;
+      setDocked(false);
       engine?.setPeekEdge('none');
       behavior?.setSuspended(false);
       persist({ x: current.x, y: current.y, edge: 'none' });
@@ -1531,6 +1563,10 @@ export function DeskPet(props: DeskPetProps) {
               {t('common.close')}
             </button>
           </div>
+          {/* 「显示好友」关着时列表只是残留快照：邀请按钮禁用，并说明原因 */}
+          <Show when={!props.settings.showFriends}>
+            <div class="desk-pet-social-note">{t('settings.deskPet.onlineNeedsFriends')}</div>
+          </Show>
           <Show
             when={listedFriends().length > 0}
             fallback={<div class="desk-pet-social-empty">{t('settings.deskPet.onlineEmpty')}</div>}
@@ -1560,7 +1596,11 @@ export function DeskPet(props: DeskPetProps) {
                     <button
                       type="button"
                       class="desk-pet-social-invite"
-                      disabled={inviting() !== null || outgoingState(friend.userId) === 'waiting'}
+                      disabled={
+                        inviting() !== null ||
+                        !props.settings.showFriends ||
+                        outgoingState(friend.userId) === 'waiting'
+                      }
                       onClick={() => void inviteFriend(friend.userId)}
                     >
                       {t('settings.deskPet.invite')}
@@ -1569,6 +1609,9 @@ export function DeskPet(props: DeskPetProps) {
                 )}
               </For>
             </div>
+          </Show>
+          <Show when={socialError()}>
+            <div class="desk-pet-social-note warn">{socialError()}</div>
           </Show>
         </div>
       </Show>
@@ -1618,7 +1661,8 @@ export function DeskPet(props: DeskPetProps) {
           </div>
         )}
       </Show>
-      <Show when={activePlay()}>
+      {/* 贴边躲藏时整只宠物在屏幕外，条不该浮在那儿；「一起玩」按钮也只在该条里 */}
+      <Show when={docked() ? undefined : activePlay()}>
         {(play) => (
           <div class="desk-pet-playbar" role="status">
             <span class="desk-pet-playbar-text" title={play().name}>
