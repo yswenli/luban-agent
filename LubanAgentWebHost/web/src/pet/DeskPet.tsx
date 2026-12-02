@@ -2001,19 +2001,17 @@ export function DeskPet(props: DeskPetProps) {
       {/* keyed：session 变化即重建整棵子树，保证每次访客会话都是全新 canvas，
           两个 WebGL 引擎永远不会共用同一 canvas 的 GL 上下文 */}
       <Show when={guestSession()} keyed>
-        {() => (
-          <div
-            class="desk-pet-guest"
-            style={{
-              left: `${guestPlacement().left}px`,
-              top: `${guestPlacement().top}px`,
-              width: `${guestPlacement().width}px`,
-              height: `${guestPlacement().height}px`,
-            }}
-          >
-            <canvas ref={guestCanvasRef} class="desk-pet-canvas" />
-          </div>
-        )}
+        <div
+          class="desk-pet-guest"
+          style={{
+            left: `${guestPlacement().left}px`,
+            top: `${guestPlacement().top}px`,
+            width: `${guestPlacement().width}px`,
+            height: `${guestPlacement().height}px`,
+          }}
+        >
+          <canvas ref={guestCanvasRef} class="desk-pet-canvas" />
+        </div>
       </Show>
       <Show when={menu()}>
         {(m) => (
