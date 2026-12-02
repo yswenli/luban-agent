@@ -17,13 +17,13 @@ import {
   type PetSocialPlay,
   type PetSocialPoll,
 } from './socialClient';
-import { catAudio } from './engine/kuro/audio';
+import { catAudio } from './engine/core/audio';
 import {
   DEFAULT_CAT_BREED,
   DEFAULT_DOG_BREED,
   type CatBreedId,
   type DogBreedId,
-} from './engine/kuro/catSkins';
+} from './engine/core/catSkins';
 import { pickVoice } from './voice';
 import {
   loadSettings,
@@ -201,6 +201,11 @@ export function DeskPet(props: DeskPetProps) {
   /** 访客完整模型的独立画布与引擎；只在配对中 inviter 一侧创建。 */
   let guestCanvasRef: HTMLCanvasElement | undefined;
   let guestEngine: PetEngine | null = null;
+  /**
+   * 淡出中的旧访客引擎：endVisit 已把它从 guestEngine 摘下但延迟 dispose。
+   * 取消淡出定时器时必须显式 dispose 它，否则 WebGL 上下文与渲染循环永久泄漏。
+   */
+  let leavingGuest: PetEngine | null = null;
   /** 访客会话令牌：每次 startVisit 递增，过期的 rAF/延迟回调一律作废。 */
   let visitToken = 0;
   /** startVisit 等待 DOM 挂载的 rAF 句柄；配对提前结束时必须取消，否则造孤儿引擎。 */
@@ -250,8 +255,11 @@ export function DeskPet(props: DeskPetProps) {
   const [docked, setDocked] = createSignal(false);
   /** 入退场叠加变换（缩放围绕底边中点）；`null` 表示常态。 */
   const [transition, setTransition] = createSignal<{ scale: number; dy: number; opacity?: number } | null>(null);
-  /** 访客完整模型是否显示在旁边（inviter 配对期间）。 */
-  const [guestVisible, setGuestVisible] = createSignal(false);
+  /**
+   * 访客会话号；null=不显示，正整数=显示。每次开新访客递增，
+   * 配合 <Show keyed> 强制重建 canvas——绝不能让两个 WebGL 引擎共用同一个 canvas。
+   */
+  const [guestSession, setGuestSession] = createSignal<number | null>(null);
   /** 我作为被邀请方做客中：本体退场隐藏，配对结束后回来。 */
   const [awayVisiting, setAwayVisiting] = createSignal(false);
   const [entering, setEntering] = createSignal(false);
@@ -903,13 +911,23 @@ export function DeskPet(props: DeskPetProps) {
     }, 2400);
   }
 
-  /** inviter 侧：创建访客完整模型并播入场。画布由 guestVisible 信号挂载，需等 DOM 就绪。 */
+  /** 立即释放淡出中的旧访客引擎（取消退场定时器时必须调用）。 */
+  function disposeLeavingGuest(): void {
+    if (leavingGuest) {
+      leavingGuest.dispose();
+      leavingGuest = null;
+    }
+  }
+
+  /** inviter 侧：创建访客完整模型并播入场。画布由 guestSession 信号挂载，需等 DOM 就绪。 */
   function startVisit(play: PetSocialPlay): void {
-    // 取消上一轮挂起的入场/退场回调，避免旧会话把新画布藏掉或在卸载画布上造引擎
+    // 取消上一轮挂起的入场/退场回调
     if (visitRaf !== null) cancelAnimationFrame(visitRaf);
     if (visitExitTimer !== null) window.clearTimeout(visitExitTimer);
     visitRaf = null;
     visitExitTimer = null;
+    // 关键：取消退场定时器意味着旧的淡出引擎不会再被 dispose，这里立即补上
+    disposeLeavingGuest();
     const token = ++visitToken;
     activePairId = play.pairId;
     // 已有引擎：仅换伙伴时更新外观与名字，不重建 WebGL 上下文
@@ -923,9 +941,11 @@ export function DeskPet(props: DeskPetProps) {
       guestEngine.setOwnName(play.name);
       return;
     }
-    setGuestVisible(true);
+    // 递增 session：<Show keyed> 会卸载旧 canvas、创建全新 canvas，
+    // 杜绝新引擎与淡出中的旧引擎共用同一个 WebGL 上下文。
+    setGuestSession(token);
     // <Show> 挂载 DOM 在本次同步渲染之后，下一帧才能拿到 guestCanvasRef；
-    // 回调里必须校验令牌与画布仍 connected——Solid 的 ref 变量在卸载后不会自动清空。
+    // 回调里校验令牌与画布仍 connected——Solid 的 ref 变量在卸载后不会自动清空。
     visitRaf = requestAnimationFrame(() => {
       visitRaf = null;
       if (token !== visitToken || visitingRole !== 'inviter') return;
@@ -969,18 +989,20 @@ export function DeskPet(props: DeskPetProps) {
     stopInteraction();
     activePairId = '';
     if (!guestEngine) {
-      setGuestVisible(false);
+      disposeLeavingGuest();
+      setGuestSession(null);
       return;
     }
-    const leaving = guestEngine;
+    leavingGuest = guestEngine;
     guestEngine = null;
-    const canvas = guestCanvasRef;
-    const guestHost = canvas?.parentElement;
+    // 立即停掉渲染循环：淡出期间画布内容定格，但引擎对象留到动画结束再 dispose
+    leavingGuest.stop();
+    const guestHost = guestCanvasRef?.parentElement;
     const finish = () => {
       visitExitTimer = null;
-      leaving.dispose();
-      // 只有没有新会话接管时才隐藏画布；否则会藏掉正在渲染的新访客
-      if (!guestEngine && visitingRole !== 'inviter') setGuestVisible(false);
+      disposeLeavingGuest();
+      // 只有没有新会话接管时才卸载画布；keyed Show 的 session 由 startVisit 改写
+      if (!guestEngine && visitingRole !== 'inviter') setGuestSession(null);
       if (guestHost) guestHost.style.transition = '';
     };
     if (guestHost && !prefersReducedMotion()) {
@@ -1313,8 +1335,9 @@ export function DeskPet(props: DeskPetProps) {
         const pairId = play?.pairId ?? '';
         // 贴边即静默：挂边期间不启动访客/做客编排，也不让低模同伴冒出来。
         // 已有编排则收场（配对本身仍由服务端记着，解除贴边后下一轮会补上）。
-        if (peekEdge !== null && role === null) return;
-        if (peekEdge !== null && role !== null) {
+        // 贴边即静默：无论有无配对，都要收场已有编排，否则配对在贴边期间结束时
+        // 访客引擎/做客态会永久残留（peekEdge 不是信号，拖离边缘不会重跑本 effect）。
+        if (peekEdge !== null) {
           if (visitingRole === 'inviter') endVisit();
           else if (visitingRole === 'invitee') endAway();
           visitingRole = null;
@@ -1503,6 +1526,8 @@ export function DeskPet(props: DeskPetProps) {
       if (visitRaf !== null) cancelAnimationFrame(visitRaf);
       if (visitExitTimer !== null) window.clearTimeout(visitExitTimer);
       visitToken += 1;
+      // 淡出中的旧引擎只能由定时器 finish 释放；这里取消定时器后必须手动补上
+      disposeLeavingGuest();
       guestEngine?.dispose();
       guestEngine = null;
       if (singleTapTimer !== null) window.clearTimeout(singleTapTimer);
@@ -1957,18 +1982,22 @@ export function DeskPet(props: DeskPetProps) {
         </Show>
       </div>
       {/* 「一起玩」访客完整模型：inviter 一侧创建，独立画布与本体重叠错开站位 */}
-      <Show when={guestVisible()}>
-        <div
-          class="desk-pet-guest"
-          style={{
-            left: `${guestPlacement().left}px`,
-            top: `${guestPlacement().top}px`,
-            width: `${guestPlacement().width}px`,
-            height: `${guestPlacement().height}px`,
-          }}
-        >
-          <canvas ref={guestCanvasRef} class="desk-pet-canvas" />
-        </div>
+      {/* keyed：session 变化即重建整棵子树，保证每次访客会话都是全新 canvas，
+          两个 WebGL 引擎永远不会共用同一 canvas 的 GL 上下文 */}
+      <Show when={guestSession()} keyed>
+        {() => (
+          <div
+            class="desk-pet-guest"
+            style={{
+              left: `${guestPlacement().left}px`,
+              top: `${guestPlacement().top}px`,
+              width: `${guestPlacement().width}px`,
+              height: `${guestPlacement().height}px`,
+            }}
+          >
+            <canvas ref={guestCanvasRef} class="desk-pet-canvas" />
+          </div>
+        )}
       </Show>
       <Show when={menu()}>
         {(m) => (

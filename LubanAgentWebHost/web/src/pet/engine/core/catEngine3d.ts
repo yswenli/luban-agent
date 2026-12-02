@@ -37,6 +37,12 @@ const BODY_H = 1.98;
 const HEAD_CY = 1.56;
 /** 狗头整体缩放：以 `HEAD_CY` 为轴同时缩侧影与 `headMount`（眼耳口鼻），避免脸与头型错位。 */
 const DOG_HEAD_SCALE = 0.9;
+/** 头顶名牌的屏幕高度（CSS px）：固定不随宠物缩放档位变化，沿用默认 1.0× 的观感。 */
+const NAMEPLATE_HEIGHT_PX = 17;
+/** 名牌底边与耳尖之间的固定间距（CSS px）。 */
+const NAMEPLATE_GAP_PX = 8;
+/** 访友同伴头顶（耳尖）在 friendGroup 局部坐标里的高度。 */
+const FRIEND_HEAD_TOP = 1.02;
 /**
  * 狗头前移量（Lathe 局部 z），由 `dogHeadFwd` 按高度渐变施加。
  *
@@ -1314,6 +1320,8 @@ export class KuroCatEngine3D {
   private friendNameplate: THREE.Sprite | null = null;
   private ownName = '';
   private friendName = '';
+  /** 名牌锚点：headMount 局部坐标下的耳尖高度（至少取头顶），随皮肤耳型刷新。 */
+  private nameplateAnchorY = 0.42;
   private friendEarL: THREE.Mesh | null = null;
   private friendEarR: THREE.Mesh | null = null;
   private friendAmt = 0;
@@ -1400,6 +1408,8 @@ export class KuroCatEngine3D {
   public onInteractionSync: ((ev: PetInteractionEvent) => void) | null = null;
 
   private readonly viewportSize = new THREE.Vector2();
+  /** 画布 CSS 高度：把世界尺寸换算成屏幕像素时使用（与渲染像素比无关）。 */
+  private cssViewportH = 300;
   private readonly handleContextRestored = (): void => {
     this.applyChromaKeyState();
     this.wakeRendering();
@@ -1572,6 +1582,7 @@ export class KuroCatEngine3D {
       this.ears.push({ group: g, mesh, s, tilt: 0.06 });
       this.petMeshes.push(mesh);
     }
+    this.refreshNameplateAnchor();
 
     // 6) Curved Surface-Conforming KuroCat Eyes + Petting Lazy Slits + Closed Sleep Arcs + Soft Blush
     for (const s of [-1, 1] as const) {
@@ -2566,6 +2577,7 @@ export class KuroCatEngine3D {
       e.group.scale.set(this.earBaseScale, this.earBaseScale * 1.04, this.earBaseScale * earZFlat);
     }
     oldEarGeo.dispose();
+    this.refreshNameplateAnchor();
 
     // Re-conform curved eyes, blush, closed arcs, squint slits, nose, mouth, blep, eyebrows & whiskers onto the new face surface
     const eScale = contour.eyeScale;
@@ -2829,6 +2841,7 @@ export class KuroCatEngine3D {
     if (dprChanged || w !== this.viewportSize.x || h !== this.viewportSize.y) {
       this.renderer.setSize(w, h, false);
     }
+    this.cssViewportH = h;
     if (this.camera.view?.enabled) this.camera.clearViewOffset();
     this.camera.aspect = w / h;
     this.camera.updateProjectionMatrix();
@@ -3959,16 +3972,47 @@ export class KuroCatEngine3D {
     this.applyNameplate(this.friendNameplate, next);
   }
 
-  /** 换名牌纹理：按文字宽度定 sprite 宽高比，高度固定，长名字自然变宽。 */
+  /** 换名牌纹理：按文字宽度定 sprite 宽高比，高度由每帧固定像素换算决定。 */
   private applyNameplate(sprite: THREE.Sprite, name: string): void {
     // 访客实例用独立 key：换对手时旧纹理可单独释放，不与本体同名名牌冲突
     const { tex, aspect } = getNameplateTexture(name, this.quiet);
     const mat = sprite.material as THREE.SpriteMaterial;
     mat.map = tex;
     mat.needsUpdate = true;
-    const height = 0.20;
-    sprite.scale.set(height * aspect, height, 1);
+    sprite.userData.nameAspect = aspect;
+    sprite.scale.set(0.20 * aspect, 0.20, 1);
     sprite.visible = true;
+  }
+
+  /** 按当前耳型刷新名牌锚点：耳尖与头顶取高者，避免圆耳/垂耳时名牌陷进脑袋。 */
+  private refreshNameplateAnchor(): void {
+    this.earGeo.computeBoundingBox();
+    const tip = (this.earGeo.boundingBox?.max.y ?? 0) * this.earBaseScale * 1.04 + this.earMountY;
+    this.nameplateAnchorY = Math.max(0.42, tip);
+  }
+
+  /**
+   * 名牌世界尺寸换算：固定 CSS 像素大小，不随宠物缩放档位变化。
+   *
+   * 宠物大小只放大画布像素密度，因此按相机深度反推「1px 对应多少世界单位」，
+   * 名牌在世界里的尺寸随缩放档位反向补偿；省电模式拉远镜头也自动适配。
+   */
+  private nameplateWorldPerPx(anchor: THREE.Vector3): number {
+    const dir = this.camera.getWorldDirection(this.tmpV2);
+    const depth = Math.max(0.25, this.tmpV1.copy(anchor).sub(this.camera.position).dot(dir));
+    const tanHalf = Math.tan((this.camera.fov * Math.PI) / 360);
+    return (2 * depth * tanHalf) / Math.max(1, this.cssViewportH);
+  }
+
+  /** 把名牌放到锚点正上方：底边留固定像素间距，自身保持固定像素尺寸。 */
+  private placeNameplate(sprite: THREE.Sprite, anchor: THREE.Vector3): void {
+    const worldPerPx = this.nameplateWorldPerPx(anchor);
+    const aspect = typeof sprite.userData.nameAspect === 'number' ? sprite.userData.nameAspect : 1;
+    const height = NAMEPLATE_HEIGHT_PX * worldPerPx;
+    sprite.scale.set(height * aspect, height, 1);
+    this.camera.updateMatrixWorld();
+    const up = this.tmpV3.setFromMatrixColumn(this.camera.matrixWorld, 1).normalize();
+    sprite.position.copy(anchor).addScaledVector(up, (NAMEPLATE_GAP_PX + NAMEPLATE_HEIGHT_PX / 2) * worldPerPx);
   }
 
   /**
@@ -7758,7 +7802,7 @@ export class KuroCatEngine3D {
     this.updateTransientFx(dt, t);
   }
 
-  /** 名牌每帧跟随头顶：本体取 headMount 世界坐标，同伴取 friendGroup；贴边时都隐藏。 */
+  /** 名牌每帧跟随头顶：本体取 headMount 耳尖世界坐标，同伴取 friendGroup；贴边时都隐藏。 */
   private updateNameplates(): void {
     const hidden = this.peekEdge !== 'none' || this.privacyMode;
     if (this.ownNameplate) {
@@ -7766,9 +7810,12 @@ export class KuroCatEngine3D {
       if (this.ownNameplate.visible) {
         // 递归刷新父链，避免移动中名牌落后 catRoot 一帧
         this.headMount.updateWorldMatrix(true, false);
-        // 头顶正上方：Y 略高于耳尖，X 不偏移，Z 取头部中心
-        const pos = this.tmpFxPos.set(0, 0.42, 0.02).applyMatrix4(this.headMount.matrixWorld);
-        this.ownNameplate.position.copy(pos);
+        // 锚在耳尖上方，再按固定像素间距抬升；尺寸与间距都不随宠物缩放变化
+        const anchor = this.tmpFxPos
+          .set(0, this.nameplateAnchorY, 0.02)
+          .applyMatrix4(this.headMount.matrixWorld);
+        this.placeNameplate(this.ownNameplate, anchor);
+        (this.ownNameplate.material as THREE.SpriteMaterial).opacity = 1;
       }
     }
     if (this.friendNameplate) {
@@ -7776,12 +7823,15 @@ export class KuroCatEngine3D {
       const present = group !== null && group.visible && this.friendAmt > 0.01;
       this.friendNameplate.visible = !hidden && present && this.friendName.length > 0;
       if (this.friendNameplate.visible && group) {
-        // 同伴整体按 friendAmt 缩放，头顶高度与名牌自身尺寸都要跟着缩放，淡入淡出才不会错位
+        // 同伴整体按 friendAmt 缩放，头顶高度跟着缩放；名牌自身保持固定像素，只淡入透明度
         const amt = this.friendAmt;
-        this.friendNameplate.position.set(group.position.x, group.position.y + 1.12 * amt, group.position.z);
-        const aspect = this.friendNameplate.scale.x / Math.max(0.001, this.friendNameplate.scale.y);
-        const height = 0.20 * amt;
-        this.friendNameplate.scale.set(height * aspect, height, 1);
+        const anchor = this.tmpFxPos.set(
+          group.position.x,
+          group.position.y + FRIEND_HEAD_TOP * amt,
+          group.position.z,
+        );
+        this.placeNameplate(this.friendNameplate, anchor);
+        (this.friendNameplate.material as THREE.SpriteMaterial).opacity = clamp(amt, 0, 1);
       }
     }
   }

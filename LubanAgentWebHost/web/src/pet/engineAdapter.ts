@@ -1,6 +1,6 @@
 import type { PetMood } from './agentBridge';
-import type { CatHitZone, PeekEdge } from './engine/kuro/peekTypes';
-import { KuroCatEngine3D } from './engine/kuro/catEngine3d';
+import type { CatHitZone, PeekEdge } from './engine/core/peekTypes';
+import { KuroCatEngine3D } from './engine/core/catEngine3d';
 import {
   CAT_BREEDS,
   DEFAULT_CAT_BREED,
@@ -10,7 +10,7 @@ import {
   type CatBreedId,
   type CatSkinConfig,
   type DogBreedId,
-} from './engine/kuro/catSkins';
+} from './engine/core/catSkins';
 import { SPECIES_SKIN, type PetSpecies } from './storage';
 
 /** 情绪对应的引擎动作序列；`null` 表示该情绪不主动触发动作，只切表情。 */

@@ -1,4 +1,4 @@
-import type { CatSkinConfig } from './engine/kuro/catSkins';
+import type { CatSkinConfig } from './engine/core/catSkins';
 
 /** 物种标识；新增物种需同时提供皮肤预设与可选外观参数覆盖。 */
 export type PetSpecies = 'cat' | 'dog';
