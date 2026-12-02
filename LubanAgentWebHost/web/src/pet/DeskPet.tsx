@@ -1020,6 +1020,13 @@ export function DeskPet(props: DeskPetProps) {
     if (awayVisiting()) return;
     setAwayVisiting(true);
     stopMotion();
+    // 入场动画逐帧写 transition，必须在做客前停掉，否则它会把做客隐藏覆盖掉
+    entranceActive = false;
+    if (entranceRaf !== null) {
+      cancelAnimationFrame(entranceRaf);
+      entranceRaf = null;
+    }
+    setEntering(false);
     setMenu(null);
     const finish = () => setTransition({ scale: 0.45, dy: -120, opacity: 0 });
     if (prefersReducedMotion()) {
@@ -1582,6 +1589,8 @@ export function DeskPet(props: DeskPetProps) {
     // 显示→隐藏：先退场，退场完成再落盘+卸载（隐藏→显示由外壳重新挂载触发入场）
     if (settings.visible !== lastVisible) {
       lastVisible = settings.visible;
+      // 做客中本体处于隐藏 transition，先恢复常态再做退场，避免 opacity 被拉回 1 闪一下
+      if (!settings.visible && awayVisiting()) endAway();
       if (!settings.visible) {
         untrack(() =>
           playExit(() => {
@@ -1597,6 +1606,8 @@ export function DeskPet(props: DeskPetProps) {
     if (skinKey !== appliedSkinKey) {
       appliedSkinKey = skinKey;
       const swap = () => engine?.applySpecies(settings.species, settings.catBreed, settings.dogBreed);
+      // 做客中换物种：先让本体回来再走「退场→换皮→入场」，否则入场会把做客隐藏吃掉
+      if (awayVisiting()) endAway();
       if (settings.visible && !exitStarted) {
         untrack(() =>
           playExit(() => {
