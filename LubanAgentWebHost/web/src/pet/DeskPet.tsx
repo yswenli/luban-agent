@@ -327,6 +327,19 @@ export function DeskPet(props: DeskPetProps) {
     return Math.max(0, window.innerHeight - size().h);
   }
 
+  /**
+   * 视口或容器尺寸变化后的落位：贴边态重新吸附到当前边缘，普通态只把越界坐标夹回视口。
+   *
+   * clampPos 是单向约束——窗口变宽时旧坐标仍在视口内，不会自己跟到新边缘，
+   * 所以贴边态必须按新视口重算 x。
+   */
+  function reflowPosition(): { x: number; y: number } {
+    const clamped = clampPos(pos().x, pos().y);
+    if (peekEdge === 'left') return { x: 0, y: clamped.y };
+    if (peekEdge === 'right') return { x: maxX(), y: clamped.y };
+    return clamped;
+  }
+
   /** 到达一侧后要去的另一侧。 */
   function oppositeEdge(x: number, limit: number): number {
     return x >= limit - 0.5 ? 0 : limit;
@@ -1066,20 +1079,20 @@ export function DeskPet(props: DeskPetProps) {
     window.addEventListener('blur', onWindowBlur);
     window.addEventListener('focus', onWindowFocus);
 
-    // 视口尺寸变化：画布跟上容器，并把宠物收回可视区（缓动，不硬跳）
+    // 视口尺寸变化：画布跟上容器，贴边态重新吸附，普通态把宠物收回可视区（缓动，不硬跳）
     const onWindowResize = () => {
       engine?.resize();
       // 拖拽中由 onPointerMove 自行夹取；退场中不再写位置
       if (dragging() || exitStarted) return;
-      const clamped = clampPos(pos().x, pos().y);
-      if (clamped.x === pos().x && clamped.y === pos().y) return;
+      const next = reflowPosition();
+      if (next.x === pos().x && next.y === pos().y) return;
       // 入退场由 transition 接管位移表现，直接落位，避免两套缓动叠加
       if (entering() || exiting()) {
-        setPos(clamped);
+        setPos(next);
         return;
       }
-      glideTo(clamped.x, clamped.y);
-      persist({ x: clamped.x, y: clamped.y });
+      glideTo(next.x, next.y);
+      persist({ x: next.x, y: next.y });
     };
     window.addEventListener('resize', onWindowResize);
 
@@ -1270,13 +1283,13 @@ export function DeskPet(props: DeskPetProps) {
       behavior?.setSuspended(false);
       persist({ edge: 'none' });
     }
-    // 缩放变化后容器尺寸变了，原定位可能越界；缓动收回视口（不硬跳），画布也跟上新尺寸
+    // 缩放变化后容器尺寸变了：贴边态重新吸附，普通态收回视口（不硬跳），画布也跟上新尺寸
     if (settings.scale !== appliedScale) {
       appliedScale = settings.scale;
-      const clamped = untrack(() => clampPos(pos().x, pos().y));
-      if (clamped.x !== pos().x || clamped.y !== pos().y) {
-        glideTo(clamped.x, clamped.y);
-        persist({ x: clamped.x, y: clamped.y });
+      const next = untrack(reflowPosition);
+      if (next.x !== pos().x || next.y !== pos().y) {
+        glideTo(next.x, next.y);
+        persist({ x: next.x, y: next.y });
       }
       requestAnimationFrame(() => engine?.resize());
     }

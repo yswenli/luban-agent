@@ -944,6 +944,21 @@ export class KuroCatEngine3D {
   private stanceAmt = 0;
   /** 站姿时头部与项圈的下沉量，由 `applyCatStance` 每帧写入。 */
   private stanceHeadDrop = 0;
+  /**
+   * 走/跑弹性拉长门禁与包络（躯干参数化拉长）。
+   *
+   * `gait` 通道被旅游/逃跑/眩晕演示等复用，拉伸不能只看 `gait.amt`：由行为层映射
+   * （`engineAdapter.play`）在 walk/run 进入开、离开关（`setLocomotionStretch`）。
+   * `env` 为 0~1 平滑包络（进出各约 0.3s，避免跳变），`mul` 为躯干身长（z）向
+   * 倍率（1 = 原长，峰值 2.0）。狗模式恒不生效。
+   */
+  private locomotionStretchOn = false;
+  private locomotionStretchEnv = 0;
+  private locomotionStretchMul = 1;
+  /** 站姿躯干本体：只有它沿身长（z）参数化拉长；腿/颈/尾几何自身不缩放。 */
+  private catQuadTorso: THREE.Mesh | null = null;
+  /** 站姿链里 z 位置按 `baseZ * mul` 跟随拉长的枢轴/连接件（颈、四腿枢轴、尾枢轴）。 */
+  private catQuadZFollow: Array<{ obj: THREE.Object3D; baseZ: number; baseScaleZ?: number }> = [];
   /** 物种：狗使用独立立体躯干，猫沿用整条 Lathe 侧影。 */
   private species: 'cat' | 'dog' = 'cat';
   /** 狗躯干组；首次切到狗时惰性构建。 */
@@ -2664,6 +2679,9 @@ export class KuroCatEngine3D {
    * zero computeVertexNormals, zero per-frame PCIe vertex upload!).
    */
   private deformCatBody(): void {
+    // 头前移量随躯干拉长倍率跟随（baseZ * mul，中段锚点不动）：头壳与 headMount
+    // 五官必须同量前移，否则脸会从头上浮出去；头几何自身不缩放
+    const catHeadFwd = this.stanceAmt * CAT_HEAD_FWD * this.locomotionStretchMul;
     this.furSystem.setBodyDeform(
       this.bend.x,
       this.bend.z,
@@ -2674,8 +2692,8 @@ export class KuroCatEngine3D {
       this.headRot.roll,
       this.species === 'cat' ? this.stanceAmt : 0,
       this.stanceHeadDrop,
-      this.species === 'cat' ? this.stanceAmt * CAT_HEAD_FWD : 0,
-      this.species === 'cat' ? this.stanceAmt * CAT_HEAD_FWD : DOG_HEAD_FWD,
+      this.species === 'cat' ? catHeadFwd : 0,
+      this.species === 'cat' ? catHeadFwd : DOG_HEAD_FWD,
     );
   }
 
@@ -2686,7 +2704,9 @@ export class KuroCatEngine3D {
     // 猫站姿：头少量下沉坐到四足颈上，并前移到肩前露出脖子；坐姿两者均为 0。
     // 下沉/前移必须与着色器 uStanceDrop / uCatHeadFwd 同量，头壳与五官才不裂开。
     const stanceDrop = this.stanceHeadDrop;
-    const catFwd = this.species === 'cat' ? this.stanceAmt * CAT_HEAD_FWD : 0;
+    // 前移量随躯干拉长倍率跟随（与着色器 uCatHeadFwd / uHeadPivotZ 同量）
+    const catFwd =
+      this.species === 'cat' ? this.stanceAmt * CAT_HEAD_FWD * this.locomotionStretchMul : 0;
     this.headMount.position.set(
       this.bend.x * wHead + this.dogHeadOffX,
       HEAD_CY * (1 - this.bend.squash * sHead) +
@@ -4232,6 +4252,18 @@ export class KuroCatEngine3D {
   }
 
   /**
+   * 走/跑弹性拉长门禁（躯干参数化拉长）。
+   *
+   * 只在 walk/run 动作期间开启：`gait` 通道被旅游/逃跑/眩晕演示等复用，拉伸不能
+   * 只看 `gait.amt`。开启后拉伸量随步态相位周期振荡（每步一次拉伸-回弹，峰值 2.0），
+   * 关闭后约 0.3s 平滑收回；狗模式与坐姿梨形躯干恒不生效。
+   */
+  public setLocomotionStretch(on: boolean): void {
+    this.locomotionStretchOn = Boolean(on);
+    this.wakeRendering();
+  }
+
+  /**
    * 接管待机节奏。
    *
    * @param on false = 引擎不再自己打盹/打呵欠/随机挑小动作/自动入睡，
@@ -4447,6 +4479,7 @@ export class KuroCatEngine3D {
     };
 
     // 1) 躯干：球体做包络变形，得到一条两端收圆、背线平直的猫身
+    // 弹性拉长只作用在这条躯干上（mesh.scale.z），腿/颈/尾只做枢轴 z 跟随
     const torsoGeo = new THREE.SphereGeometry(1, 40, 26);
     {
       const pos = torsoGeo.attributes.position;
@@ -4471,20 +4504,26 @@ export class KuroCatEngine3D {
       pos.needsUpdate = true;
       torsoGeo.computeVertexNormals();
     }
-    addPart(group, torsoGeo, [0, 0, 0]);
+    this.catQuadTorso = addPart(group, torsoGeo, [0, 0, 0]);
 
     // 2) 颈：收窄成「脖子」，接住前移抬高的 Lathe 头。比头与躯干都窄，
     // 头→颈→躯干才有收窄；头已抬到背线之上，颈球填在头底与肩之间的缝里。
     const neck = new THREE.SphereGeometry(1, 20, 14);
-    addPart(group, neck, [0, 1.38, 0.32], [0, 0, 0], [0.15, 0.24, 0.26]);
+    const neckMesh = addPart(group, neck, [0, 1.38, 0.32], [0, 0, 0], [0.15, 0.24, 0.26]);
+    // 颈是头与躯干的连接件：躯干拉长时随前身一起外移（几何不缩放）
+    // 颈球随躯干拉长时既位移又伸长（scale.z 同倍率），填住头底与肩之间的缝
+    this.catQuadZFollow.push({ obj: neckMesh, baseZ: 0.32, baseScaleZ: neckMesh.scale.z });
 
     // 3) 四条腿：枢轴在肩/胯，绕 X 摆动；前腿落在头（z≈0.30）之后的肩下
     const legR = 0.155;
     const addLeg = (side: -1 | 1, front: boolean) => {
       const baseY = 0.90 * H;
       const pivot = new THREE.Group();
-      pivot.position.set(side * (front ? 0.235 : 0.255), baseY, front ? 0.18 : -0.70 * L);
+      const baseZ = front ? 0.18 : -0.70 * L;
+      pivot.position.set(side * (front ? 0.235 : 0.255), baseY, baseZ);
       group.add(pivot);
+      // 腿枢轴 z 随躯干拉长比例外移（落点跟着躯干两端走），腿几何自身不缩放
+      this.catQuadZFollow.push({ obj: pivot, baseZ });
       const thighLen = baseY * 0.92;
       const limb = new THREE.CylinderGeometry(legR * 0.86, legR, thighLen, 12);
       limb.translate(0, -thighLen / 2, 0);
@@ -4507,8 +4546,11 @@ export class KuroCatEngine3D {
 
     // 4) 尾巴：从臀端向后伸出并上翘（猫走路时尾巴离地、末端微卷）
     const tailPivot = new THREE.Group();
-    tailPivot.position.set(0, 0.90 * H, -0.98 * L);
+    const tailBaseZ = -0.98 * L;
+    tailPivot.position.set(0, 0.90 * H, tailBaseZ);
     group.add(tailPivot);
+    // 尾根随躯干拉长比例后移（尾几何自身不缩放）
+    this.catQuadZFollow.push({ obj: tailPivot, baseZ: tailBaseZ });
     const tailPts: Array<[number, number, number, number]> = [
       [0, 0.02, -0.02, 0.090],
       [0, 0.16, -0.20, 0.086],
@@ -7244,6 +7286,17 @@ export class KuroCatEngine3D {
     // 前移露颈由 CAT_HEAD_FWD / DOG_HEAD_FWD 负责。该量必须与着色器 uStanceDrop 同量。
     this.stanceHeadDrop = this.species === 'cat' ? stance * -0.13 : -0.12;
 
+    // 周期弹性拉长：门禁只认 walk/run 动作（`setLocomotionStretch`），且只在迈步时
+    // 生效；包络 ~0.3s 平滑进退。sin² 波形取值 0~1（只拉不压，最小 1.0 倍），
+    // 满包络峰值 2.0；每个整步一次「拉伸-回弹」（sin² 每 2π 两个峰），
+    // 走/跑同峰值，跑的快慢直接沿用 gait.speed 推进的 gaitPhase。
+    const wantStretch =
+      this.locomotionStretchOn && this.species === 'cat' && gaitAmt > 0.02 && prone < 0.05 ? 1 : 0;
+    this.locomotionStretchEnv += (wantStretch - this.locomotionStretchEnv) * approach(7, dt);
+    if (this.locomotionStretchEnv < 0.001) this.locomotionStretchEnv = 0;
+    const sinP = Math.sin(gaitPhase);
+    this.locomotionStretchMul = 1 + sinP * sinP * this.locomotionStretchEnv;
+
     if (!this.catQuadGroup) {
       if (wantStance === 0) return;
       this.buildCatQuadBody();
@@ -7258,6 +7311,15 @@ export class KuroCatEngine3D {
       group.position.y = mix(-0.16, 0, stance);
       group.scale.setScalar(mix(0.94, 1, stance));
       group.rotation.z = Math.sin(gaitPhase) * 0.035 * stance;
+      // 躯干沿身长（z）参数化拉长（峰值 2.0 倍）；头/四腿/尾枢轴的 z 按
+      // baseZ * mul 跟随（中段锚点 z=0 不动），腿/颈/尾几何自身不缩放
+      const lenMul = this.locomotionStretchMul;
+      if (this.catQuadTorso) this.catQuadTorso.scale.z = lenMul;
+      for (const part of this.catQuadZFollow) {
+        part.obj.position.z = part.baseZ * lenMul;
+        // 带 baseScaleZ 的部件（颈球）几何 z 向同倍率伸长，避免拉长后接缝露白
+        if (part.baseScaleZ !== undefined) part.obj.scale.z = part.baseScaleZ * lenMul;
+      }
       const tail = this.catQuadTailPivot;
       if (tail) {
         tail.rotation.y = Math.sin(gaitPhase * 0.5) * 0.22 * stance;

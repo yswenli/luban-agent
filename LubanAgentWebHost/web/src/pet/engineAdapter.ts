@@ -203,6 +203,8 @@ export class PetEngine {
 
   /** 播放动作；未知动作退回静止待机。 */
   play(action: string): void {
+    // 躯干弹性拉长只认 walk/run 动作：gait 通道被旅游/逃跑等复用，进入开、离开关
+    this.engine.setLocomotionStretch(action === 'walk' || action === 'run');
     // 除走/跑/躺/旅游以外的动作都先复位这些持续通道，避免姿态叠加
     if (action !== 'walk' && action !== 'run' && action !== 'lie' && action !== 'travel') {
       this.engine.setGait(0);
@@ -322,6 +324,7 @@ export class PetEngine {
 
   mood(mood: PetMood): void {
     // 情绪切换时停止持续位移姿态，交给行为层重新决定动作
+    this.engine.setLocomotionStretch(false);
     this.engine.setGait(0);
     this.engine.setProne(0);
     const dog = this.species === 'dog';
@@ -471,6 +474,7 @@ export class PetEngine {
       window.clearTimeout(this.fleeTimer);
       this.fleeTimer = null;
     }
+    this.engine.setLocomotionStretch(false);
     this.engine.setProne(0);
     this.engine.setGait(1, 3.4);
     this.fleeTimer = window.setTimeout(() => {
@@ -499,6 +503,7 @@ export class PetEngine {
    * 但解除挂起后狗会从坐姿开始，与「松手即恢复」的预期不符，因此单走这条通道。
    */
   resetIdlePose(): void {
+    this.engine.setLocomotionStretch(false);
     this.engine.setGait(0);
     this.engine.setProne(0);
     this.engine.setTravel(0);
