@@ -2,7 +2,7 @@
 // 音频走宿主端点，不用打包产物里的独立 mp3 文件：
 // SAEA 静态通道只给白名单扩展名配 MIME，.mp3 取不到 audio/mpeg 会被浏览器拒绝解码；
 // 端点 /PetAsset/Asset?name=xxx 显式下发 audio/mpeg（见 Controllers/PetAssetController.cs）。
-import { SYNTH_DOG_PANT, pickVoice, sfxName } from '../../voice';
+import { pickVoice, sfxName } from '../../voice';
 
 const voiceUrl = (name: string): string => `/PetAsset/Asset?name=${encodeURIComponent(name)}`;
 const purrMp3Url = voiceUrl('cat-happy-purr');
@@ -91,12 +91,12 @@ class CatAudio {
    *
    * 所有 `...Synth` 方法都是原运行时合成实现，保留为 onFallback 兜底。
    */
-  private playRecordedFirst(name: string | null, gain: number, synth: () => void): void {
+  private playRecordedFirst(name: string | null, gain: number, synth: () => void, rate = 1): void {
     if (!name) {
       synth();
       return;
     }
-    this.playVoice(name, { gain, onFallback: synth });
+    this.playVoice(name, { gain, rate, onFallback: synth });
   }
 
   /**
@@ -592,28 +592,6 @@ class CatAudio {
       out[i] = out[i] * Math.sin(angle) + raw[trim + loopLen + i] * Math.cos(angle);
     }
     return outBuf;
-  }
-
-  /**
-   * 狗的喘气循环（合成）：每 0.63 秒一次呼吸，1.89 秒正好三个周期，循环点无台阶。
-   */
-  private static buildPantBuffer(ctx: AudioContext): AudioBuffer {
-    const sr = ctx.sampleRate;
-    const dur = 1.89;
-    const len = Math.max(1024, Math.floor(sr * dur));
-    const buf = ctx.createBuffer(1, len, sr);
-    const data = buf.getChannelData(0);
-    let low = 0;
-    for (let i = 0; i < len; i++) {
-      const cycle = (i / sr) % 0.63;
-      const exhale = cycle < 0.2 ? Math.sin((cycle / 0.2) * Math.PI) * 0.5 : 0;
-      const inhale =
-        cycle >= 0.33 && cycle < 0.5 ? Math.sin(((cycle - 0.33) / 0.17) * Math.PI) * 0.16 : 0;
-      const noise = Math.random() * 2 - 1;
-      low += (noise - low) * 0.16;
-      data[i] = low * (exhale + inhale);
-    }
-    return buf;
   }
 
   /**
@@ -1480,19 +1458,7 @@ class CatAudio {
     void this.loadVoiceBuffer(name, ctx, true).then((buf) => {
       if (this.loopVoiceName !== name) return;
       if (!buf) {
-        // 喘气 mp3 解码失败：回落到合成喘气（SYNTH_DOG_PANT 走 loadVoiceBuffer 特判），
-        // 别让循环直接哑掉；其余循环清名字让下一帧重试（loadVoiceBuffer 内有 5 s 重试窗口）。
-        if (name === 'dog-happy-pant') {
-          void this.loadVoiceBuffer(SYNTH_DOG_PANT, ctx, true).then((pantBuf) => {
-            if (this.loopVoiceName !== name || this.ctx !== ctx) return;
-            if (pantBuf) {
-              this.startLoopBuffer(ctx, pantBuf);
-            } else if (!this.loopVoiceGain) {
-              this.loopVoiceName = null;
-            }
-          });
-          return;
-        }
+        // 录音解码失败：清名字让下一帧重试（loadVoiceBuffer 内有 5 s 重试窗口）。
         if (!this.loopVoiceGain) this.loopVoiceName = null;
         return;
       }
@@ -1500,7 +1466,7 @@ class CatAudio {
     });
   }
 
-  /** 用已解码的缓冲启动循环声源（含音量淡入），mp3 录音与合成喘气兜底共用。 */
+  /** 用已解码的缓冲启动循环声源（含音量淡入）。 */
   private startLoopBuffer(ctx: AudioContext, buf: AudioBuffer): void {
     if (this.ctx !== ctx) return;
     if (!this.enabled || this.isEffectivelyMuted()) return;
@@ -1612,13 +1578,10 @@ class CatAudio {
 
     const task = (async (): Promise<AudioBuffer | null> => {
       try {
-        const decoded =
-          name === SYNTH_DOG_PANT
-            ? CatAudio.buildPantBuffer(ctx)
-            : await CatAudio.decodeAudioBuffer(
-                ctx,
-                await this.fetchAudioWithCache(voiceUrl(name)),
-              );
+        const decoded = await CatAudio.decodeAudioBuffer(
+          ctx,
+          await this.fetchAudioWithCache(voiceUrl(name)),
+        );
         if (this.ctx !== ctx) return null;
         const buffer = loop ? CatAudio.buildSeamlessLoopBuffer(ctx, decoded) : decoded;
         this.voiceBuffers.set(key, buffer);
@@ -1680,10 +1643,13 @@ class CatAudio {
   }
 
   /**
-   * 呵欠声：按物种优先播 cat-yawn / dog-yawn 录音，失败回落到合成体。
+   * 呵欠声：猫用轻喵降速、狗用低闷咕哝降速，压低音量显得慵懒；
+   * 录音缺失时回落到合成体。
    */
   public playYawn(species: 'cat' | 'dog' = 'cat'): void {
-    this.playRecordedFirst(pickVoice(species, 'yawn'), 0.5, () => this.playYawnSynth(species));
+    const rate = species === 'cat' ? 0.82 : 0.85;
+    this.playRecordedFirst(pickVoice(species, 'yawn'), 0.35,
+      () => this.playYawnSynth(species), rate);
   }
 
   /**

@@ -8,9 +8,6 @@ import type { PetSpecies } from './species';
  */
 export type PetVoiceEmotion = 'happy' | 'angry' | 'scared' | 'fight' | 'sleep' | 'yawn';
 
-/** 合成声标识：录音全部加载失败时，循环喘气仍可由 WebAudio 现场合成兜底。 */
-export const SYNTH_DOG_PANT = 'synth-dog-pant';
-
 /**
  * 物理 / 拟声音效分类。
  *
@@ -47,15 +44,15 @@ export const PET_VOICES: Record<PetSpecies, Record<PetVoiceEmotion, PetVoiceSet>
     scared: { oneShot: ['cat-scared-mew'] },
     fight: { oneShot: ['cat-fight-yowl'] },
     sleep: { loop: 'cat-sleep-purr' },
-    yawn: { oneShot: ['cat-yawn'] },
+    yawn: { oneShot: ['cat-scared-mew'] },
   },
   dog: {
-    happy: { oneShot: ['dog-happy-bark1', 'dog-happy-bark2', 'dog-happy-bark3'], loop: 'dog-happy-pant' },
+    happy: { oneShot: ['dog-happy-bark1', 'dog-happy-bark2', 'dog-happy-bark3'], loop: 'dog-sleep-snore' },
     angry: { oneShot: ['dog-angry-growl', 'dog-angry-grumble'] },
     scared: { oneShot: ['dog-scared-whine'] },
     fight: { oneShot: ['dog-fight-snarl'] },
     sleep: { loop: 'dog-sleep-snore' },
-    yawn: { oneShot: ['dog-yawn'] },
+    yawn: { oneShot: ['dog-angry-grumble'] },
   },
 };
 

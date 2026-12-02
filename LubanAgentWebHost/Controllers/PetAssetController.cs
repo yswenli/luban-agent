@@ -36,7 +36,7 @@ public sealed class PetAssetController : Controller
     /// <summary>读取桌宠音频。</summary>
     /// <param name="name">
     /// 资源名（不含扩展名），形如 <c>cat-happy-mew</c>；
-    /// 磁盘位置为 <c>wwwroot/pet-audio/{物种}/{去掉物种前缀的名字}.mp3</c>。
+    /// 磁盘位置优先查 <c>wwwroot/pet-audio/sfx/{资源名}.mp3</c>，回退 <c>{物种}/{去掉物种前缀的名字}.mp3</c>。
     /// </param>
     /// <returns>音频流；名称不合法或文件缺失时 404。</returns>
     [HttpGet]
@@ -67,7 +67,7 @@ public sealed class PetAssetController : Controller
         };
 
     /// <summary>
-    /// 在 wwwroot/pet-audio/{物种}/ 下找音频文件。
+    /// 在 wwwroot/pet-audio/sfx/ 与 {物种}/ 下找音频文件。
     /// </summary>
     /// <remarks>
     /// 文件名固定（无构建哈希），放在 wwwroot 的独立子目录而不是 assets：
@@ -76,12 +76,22 @@ public sealed class PetAssetController : Controller
     private static string? FindAsset(string species, string slug)
     {
         var audioDir = Path.GetFullPath(Path.Combine(AppContext.BaseDirectory, "wwwroot", "pet-audio"));
-        var path = Path.GetFullPath(Path.Combine(audioDir, species, slug + ".mp3"));
-        // 正则已排除路径分隔符，这里再校验一次解析后的绝对路径仍在音频目录内（纵深防御）
-        if (!path.StartsWith(audioDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+        // 非叫声的拟声音效集中放在 sfx/，文件名用完整资源名；纯叫声保留 {物种}/ 布局。
+        // sfx/ 优先：构建输出按 PreserveNewest 拷贝，旧布局的残留副本不会被自动删除。
+        var candidates = new[]
         {
-            return null;
+            Path.GetFullPath(Path.Combine(audioDir, "sfx", species + "-" + slug + ".mp3")),
+            Path.GetFullPath(Path.Combine(audioDir, species, slug + ".mp3")),
+        };
+        // 正则已排除路径分隔符，这里再逐个校验解析后的绝对路径仍在音频目录内（纵深防御）
+        foreach (var path in candidates)
+        {
+            if (!path.StartsWith(audioDir + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+            if (System.IO.File.Exists(path)) return path;
         }
-        return System.IO.File.Exists(path) ? path : null;
+        return null;
     }
 }
