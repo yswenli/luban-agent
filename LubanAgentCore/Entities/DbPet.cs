@@ -15,8 +15,13 @@ namespace LubanAgentCore.Entities;
 /// <remarks>
 /// <para>
 /// <see cref="Name"/> 保留用户输入的原始大小写用于展示；
-/// <see cref="NameKey"/> 是 trim + 小写后的查重键，由 <c>PetNames.Normalize</c> 计算，
+/// <see cref="NameKey"/> 是 trim + FormKC 归一化 + 小写后的查重键，由 <c>PetNames.Normalize</c> 计算，
 /// 数据库对其建唯一索引兜底并发同名。
+/// </para>
+/// <para>
+/// 唯一索引由 <c>DatabaseInitializer</c> 显式创建为<b>部分索引</b>（<c>WHERE IsDelete = 0</c>），
+/// 因此这里不使用 <c>UniqueGroupNameList</c>：特性生成的是整表唯一索引，软删的历史行会继续占用
+/// UserId 与 NameKey，删账号后就再也不能用同一个名字。约束口径以初始化器为准。
 /// </para>
 /// </remarks>
 [SugarTable("ai_pet", "用户桌宠")]
@@ -25,9 +30,8 @@ public class DbPet : EntityBase
     /// <summary>名字展示列宽（实际长度校验由 <c>PetNames</c> 负责）。</summary>
     public const int NameMaxLength = 64;
 
-    /// <summary>用户标识（一人一只，唯一）。</summary>
-    [SugarColumn(ColumnDescription = "用户标识", Length = 64, IsNullable = false,
-        UniqueGroupNameList = ["pet_user_id_unique"])]
+    /// <summary>用户标识（一人一只，未删除行内唯一）。</summary>
+    [SugarColumn(ColumnDescription = "用户标识", Length = 64, IsNullable = false)]
     public string UserId { get; set; } = "";
 
     /// <summary>宠物名（展示用，保留原始大小写）。</summary>

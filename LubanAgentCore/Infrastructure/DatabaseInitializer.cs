@@ -34,6 +34,15 @@ public static class DatabaseInitializer
     /// </summary>
     private const long SkipInitThresholdBytes = 100L * 1024; // 100KB
 
+    /// <summary>桌宠表名。</summary>
+    private const string PetTable = "ai_pet";
+
+    /// <summary>桌宠名字查重键的部分唯一索引名。</summary>
+    private const string PetNameKeyIndex = "ux_ai_pet_namekey";
+
+    /// <summary>桌宠用户标识的部分唯一索引名。</summary>
+    private const string PetUserIdIndex = "ux_ai_pet_userid";
+
     /// <summary>
     /// 初始化数据库
     /// </summary>
@@ -55,7 +64,7 @@ public static class DatabaseInitializer
         EnsureWorktreeSessionTable();
         EnsureAuthTables();
         EnsureGitCredentialTable();
-        EnsurePetTable();
+        EnsurePetTable(messages);
 
         return messages;
     }
@@ -259,11 +268,24 @@ public static class DatabaseInitializer
     }
 
     /// <summary>
-    /// 确保用户桌宠表与名字唯一索引存在。
-    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）；
-    /// 名字查重键（trim + 小写）由唯一索引兜底并发同名，建表后单独创建。
+    /// 确保用户桌宠表与相关索引存在。
     /// </summary>
-    private static void EnsurePetTable()
+    /// <remarks>
+    /// <para>
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
+    /// </para>
+    /// <para>
+    /// 名字查重键与用户标识的唯一约束都由<b>部分唯一索引</b>（<c>WHERE IsDelete = 0</c>）承担：
+    /// 整表唯一索引会让软删的历史行继续占用名字与用户标识，删账号后同一名字就再也注册不了。
+    /// </para>
+    /// <para>
+    /// 索引 DDL 里的列名必须走 ORM 的映射结果——实体开了下划线转换（<c>NameKey</c> → <c>name_key</c>），
+    /// 直接写属性名建索引会报 <c>no such column</c>；旧版实现正是这样静默失败的，
+    /// 导致升级库上名字唯一约束实际缺失。
+    /// </para>
+    /// </remarks>
+    /// <param name="messages">初始化过程消息（用于回报索引维护与孤立数据清理结果）。</param>
+    private static void EnsurePetTable(List<string> messages)
     {
         var context = new PetRepository().Context;
 
@@ -277,14 +299,165 @@ public static class DatabaseInitializer
             return;
         }
 
+        var petColumns = ResolveColumnNames(context, typeof(DbPet), "ai_pet");
+        if (petColumns is null
+            || !petColumns.TryGetValue(nameof(DbPet.NameKey), out var nameKeyColumn)
+            || !petColumns.TryGetValue(nameof(DbPet.UserId), out var userIdColumn)
+            || !petColumns.TryGetValue(nameof(EntityBase.IsDelete), out var isDeleteColumn))
+        {
+            Logger.Warn("无法解析 ai_pet 的关键列名，跳过桌宠索引维护");
+            return;
+        }
+
+        EnsurePetPartialUniqueIndex(context, PetNameKeyIndex, nameKeyColumn, isDeleteColumn);
+        EnsurePetPartialUniqueIndex(context, PetUserIdIndex, userIdColumn, isDeleteColumn);
+
+        // 旧版 UniqueGroupNameList 生成的是整表唯一索引（软删行仍占 UserId），已改由部分唯一索引接管；
+        // 特性已移除，CodeFirst 不会再建，这里清掉历史库里的残留。
+        DropIndexIfExists(context, PetTable, "pet_user_id_unique");
+        DropIndexIfExists(context, PetTable, "Index_ai_pet_user_id_Unique");
+
+        SweepOrphanPets(context, messages);
+    }
+
+    /// <summary>
+    /// 确保指定索引是「<c>WHERE 删除标记 = 0</c>」的部分唯一索引；同名旧索引不是部分索引时先删后建。
+    /// </summary>
+    /// <param name="context">数据库上下文。</param>
+    /// <param name="indexName">索引名。</param>
+    /// <param name="column">建索引的列名（已按 ORM 映射解析）。</param>
+    /// <param name="isDeleteColumn">软删除列名（已按 ORM 映射解析）。</param>
+    private static void EnsurePetPartialUniqueIndex(
+        ISqlSugarClient context,
+        string indexName,
+        string column,
+        string isDeleteColumn)
+    {
         try
         {
-            context.Ado.ExecuteCommand("CREATE UNIQUE INDEX IF NOT EXISTS ux_ai_pet_namekey ON ai_pet(NameKey)");
+            var existingSql = context.Ado.GetString(
+                $"SELECT sql FROM sqlite_master WHERE type = 'index' AND name = '{indexName}'");
+
+            if (!string.IsNullOrWhiteSpace(existingSql))
+            {
+                if (existingSql.Contains("WHERE", StringComparison.OrdinalIgnoreCase)
+                    && existingSql.Contains(isDeleteColumn, StringComparison.OrdinalIgnoreCase))
+                {
+                    return;
+                }
+
+                // 同名旧索引是整表唯一：软删行会继续占用，删掉后按部分索引重建
+                context.Ado.ExecuteCommand($"DROP INDEX IF EXISTS \"{indexName}\"");
+            }
+
+            context.Ado.ExecuteCommand(
+                $"CREATE UNIQUE INDEX IF NOT EXISTS \"{indexName}\" ON \"{PetTable}\"(\"{column}\") " +
+                $"WHERE \"{isDeleteColumn}\" = 0");
         }
         catch (Exception ex)
         {
-            Logger.Error("创建用户桌宠名字唯一索引失败", ex);
+            Logger.Error($"维护用户桌宠索引 {indexName} 失败", ex);
         }
+    }
+
+    /// <summary>删除历史遗留索引（不存在时忽略）。</summary>
+    /// <param name="context">数据库上下文。</param>
+    /// <param name="table">所属表名（仅用于日志）。</param>
+    /// <param name="indexName">索引名。</param>
+    private static void DropIndexIfExists(ISqlSugarClient context, string table, string indexName)
+    {
+        try
+        {
+            context.Ado.ExecuteCommand($"DROP INDEX IF EXISTS \"{indexName}\"");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"删除用户桌宠历史索引 {indexName}（表 {table}）失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 清理已删账号遗留的桌宠档案（启动期一次性兜底）。
+    /// </summary>
+    /// <remarks>
+    /// 正常路径下账号删除会连带硬删桌宠行，但历史版本（清理逻辑在 Web 侧且失败被吞）可能留下孤儿行，
+    /// 它们会占住名字唯一索引。只在 <c>ai_user</c> 存在且列名可解析时执行，失败不影响启动。
+    /// </remarks>
+    /// <param name="context">数据库上下文。</param>
+    /// <param name="messages">初始化过程消息。</param>
+    private static void SweepOrphanPets(ISqlSugarClient context, List<string> messages)
+    {
+        try
+        {
+            if (!context.DbMaintenance.IsAnyTable("ai_user", false))
+            {
+                return;
+            }
+
+            var petColumns = ResolveColumnNames(context, typeof(DbPet), "ai_pet");
+            var userColumns = ResolveColumnNames(context, typeof(DbAgentUser), "ai_user");
+            if (petColumns is null || userColumns is null
+                || !petColumns.TryGetValue(nameof(DbPet.UserId), out var petUserIdColumn)
+                || !userColumns.TryGetValue(nameof(DbAgentUser.UserId), out var userUserIdColumn)
+                || !userColumns.TryGetValue(nameof(EntityBase.IsDelete), out var userIsDeleteColumn))
+            {
+                Logger.Warn("无法解析 ai_pet / ai_user 的关键列名，跳过孤立桌宠档案清理");
+                return;
+            }
+
+            var deleted = context.Ado.ExecuteCommand(
+                $"DELETE FROM \"{PetTable}\" " +
+                $"WHERE \"{petUserIdColumn}\" NOT IN (" +
+                $"SELECT \"{userUserIdColumn}\" FROM \"ai_user\" WHERE \"{userIsDeleteColumn}\" = 0)");
+
+            if (deleted > 0)
+            {
+                Logger.Info($"已清理 {deleted} 条已删账号遗留的桌宠档案");
+                messages.Add($"已清理 {deleted} 条已删账号遗留的桌宠档案");
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("清理孤立桌宠档案失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 按 ORM 映射解析「属性名 → 数据库列名」。
+    /// </summary>
+    /// <remarks>
+    /// 裸 SQL 不能用属性名：<c>EnableUnderLine</c> 开启时 ORM 会把 <c>NameKey</c> 映射成 <c>name_key</c>。
+    /// </remarks>
+    /// <param name="context">数据库上下文。</param>
+    /// <param name="entityType">实体类型。</param>
+    /// <param name="label">日志用的表/实体说明。</param>
+    /// <returns>映射表；解析失败返回 <c>null</c>。</returns>
+    private static Dictionary<string, string>? ResolveColumnNames(
+        ISqlSugarClient context,
+        Type entityType,
+        string label)
+    {
+        try
+        {
+            var entityInfo = context.EntityMaintenance.GetEntityInfo(entityType);
+            if (entityInfo?.Columns is { Count: > 0 } columns)
+            {
+                return columns
+                    .Where(c => !string.IsNullOrEmpty(c.DbColumnName))
+                    .ToDictionary(
+                        c => c.PropertyName,
+                        c => c.DbColumnName!,
+                        StringComparer.OrdinalIgnoreCase);
+            }
+
+            Logger.Warn($"解析 {label} 的列名映射失败：未取到列信息");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"解析 {label} 的列名映射失败", ex);
+        }
+
+        return null;
     }
 
     /// <summary>

@@ -21,11 +21,6 @@ public interface IPetRepository
     /// <returns>档案；不存在时为 <c>null</c>。</returns>
     Task<DbPet?> GetByUserIdAsync(string userId);
 
-    /// <summary>按名字查重键查档案。</summary>
-    /// <param name="nameKey">名字查重键（trim + 小写）。</param>
-    /// <returns>档案；不存在时为 <c>null</c>。</returns>
-    Task<DbPet?> GetByNameKeyAsync(string nameKey);
-
     /// <summary>申请或改名：名字被他人占用时抛异常。</summary>
     /// <param name="userId">用户标识。</param>
     /// <param name="name">用户输入的名字（原样展示）。</param>
@@ -61,13 +56,6 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
         => GetFirstAsync(p => !p.IsDelete && p.UserId == userId);
 
     /// <inheritdoc />
-    public Task<DbPet?> GetByNameKeyAsync(string nameKey)
-    {
-        var key = PetNames.Normalize(nameKey);
-        return GetFirstAsync(p => !p.IsDelete && p.NameKey == key);
-    }
-
-    /// <inheritdoc />
     public Task<bool> IsNameKeyTakenAsync(string nameKey, string exceptUserId)
     {
         var key = PetNames.Normalize(nameKey);
@@ -93,12 +81,12 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
         var existing = await GetByUserIdAsync(userId).ConfigureAwait(false);
         if (existing is null)
         {
+            // CreateTime 由 ORM 写入钩子统一赋值，实体上不必再写一遍
             var created = new DbPet
             {
                 UserId = userId,
                 Name = valid,
                 NameKey = nameKey,
-                CreateTime = DateTime.Now,
             };
             await AsNameConflictAsync(InsertAsync(created)).ConfigureAwait(false);
             return created;
@@ -106,7 +94,7 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
 
         existing.Name = valid;
         existing.NameKey = nameKey;
-        existing.UpdateTime = DateTime.Now;
+        // UpdateTime 由 ORM 更新钩子统一赋值
         await AsNameConflictAsync(UpdateAsync(existing)).ConfigureAwait(false);
         return existing;
     }

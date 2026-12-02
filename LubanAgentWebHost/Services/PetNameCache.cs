@@ -18,6 +18,8 @@ namespace LubanAgentWebHost.Services;
 ///
 /// 只缓存名字，不缓存档案本身——档案的正确性以 <c>ai_pet</c> 表为准，
 /// 缓存未命中时由调用方回源查询并回填。
+/// 写入口径分两种：申请/改名用 <see cref="Set"/>（覆盖，改名必须生效）；
+/// 回源读取用 <see cref="TryAdd"/>（只补空洞，避免慢查询把新名字覆盖回旧名字）。
 /// </remarks>
 public static class PetNameCache
 {
@@ -37,6 +39,27 @@ public static class PetNameCache
         }
 
         Names[userId] = name ?? "";
+    }
+
+    /// <summary>
+    /// 仅当缓存中没有该用户时写入名字（回源读取用）。
+    /// </summary>
+    /// <remarks>
+    /// 读路径（查自己档案、心跳回源）必须用本方法而不是 <see cref="Set"/>：
+    /// 慢查询可能在用户改名成功并已写入新名字之后才返回，若直接覆盖就把新名字回退成旧名字。
+    /// 「只补空洞、不覆盖已有值」即可杜绝这种写回竞争。
+    /// </remarks>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="name">宠物名；空值直接忽略。</param>
+    /// <returns>真正写入返回 <c>true</c>；参数为空或已存在返回 <c>false</c>。</returns>
+    public static bool TryAdd(string userId, string name)
+    {
+        if (string.IsNullOrWhiteSpace(userId) || string.IsNullOrWhiteSpace(name))
+        {
+            return false;
+        }
+
+        return Names.TryAdd(userId, name);
     }
 
     /// <summary>

@@ -27,6 +27,16 @@ public class WebPetServiceUnitTest
         Assert.AreEqual("tom", PetNames.Normalize("TOM"));
     }
 
+    /// <summary>
+    /// 全角字符按 FormKC 折成半角，否则同一名字可用全角形式绕过查重键。
+    /// </summary>
+    [TestMethod]
+    public void Normalize_FoldsFullWidthToHalfWidth()
+    {
+        Assert.AreEqual("tom", PetNames.Normalize("Ｔｏｍ"));
+        Assert.AreEqual("a1", PetNames.Normalize("Ａ１"));
+    }
+
     [TestMethod]
     public void Normalize_ReturnsEmptyForBlank()
     {
@@ -60,10 +70,28 @@ public class WebPetServiceUnitTest
     [DataRow("   ")]
     [DataRow("a\nb")]
     [DataRow("ab\n")]
+    [DataRow("\u200B\u200B")]      // 零宽空格 ×2：不可见，按格式字符拒绝
+    [DataRow("\u200D")]            // 零宽连接符（ZWJ）单独一个
+    [DataRow("\u202Eab")]          // 双向覆盖符：可让展示顺序反转
+    [DataRow("🐱")]                 // 一个 emoji = 一个文本元素，不足 2
+    [DataRow("😀😀😀😀😀😀😀😀😀😀😀")] // 11 个文本元素，超上界
     public void TryValidate_RejectsInvalidInput(string name)
     {
         Assert.IsFalse(PetNames.TryValidate(name, out var valid), $"「{name}」应判为非法");
         Assert.AreEqual("", valid);
+    }
+
+    /// <summary>
+    /// 合法边界：两字、十字、emoji 组合与首尾空白都由「文本元素」口径判定。
+    /// </summary>
+    [TestMethod]
+    [DataRow("  A1  ")]
+    [DataRow("🐱🐶")]
+    [DataRow("Tom")]
+    public void TryValidate_AcceptsValidInput(string name)
+    {
+        Assert.IsTrue(PetNames.TryValidate(name, out var valid), $"「{name}」应判为合法");
+        Assert.AreEqual(name.Trim(), valid, "valid 必须是归一化并 trim 后的原样，不转小写");
     }
 
     [TestMethod]
@@ -74,14 +102,40 @@ public class WebPetServiceUnitTest
     }
 
     /// <summary>
-    /// 名字缓存是进程级静态状态，用例之间用互不相同的 userId 隔离，互不清理也不会串味。
+    /// 名字缓存是进程级静态状态：用例之间用互不相同的 userId 隔离，
+    /// 并在 <see cref="Cleanup"/> 里重置服务静态状态、清掉用过的 userId，避免串味。
     /// </summary>
     private static string NewUser(string tag) => $"test-pet-{tag}-{Guid.NewGuid():N}";
+
+    /// <summary>本用例创建过的 userId，供 <see cref="Cleanup"/> 精确清理。</summary>
+    private readonly List<string> _usedUserIds = [];
+
+    /// <summary>用例结束清理进程级静态状态：假仓储引用、回源标记、负缓存与名字缓存。</summary>
+    [TestCleanup]
+    public void Cleanup()
+    {
+        WebPetService.ResetForTests();
+
+        foreach (var userId in _usedUserIds)
+        {
+            PetNameCache.Remove(userId);
+        }
+
+        _usedUserIds.Clear();
+    }
+
+    /// <summary>分配一个用例内唯一的 userId 并登记，便于结束清理。</summary>
+    private string NewUserForCleanup(string tag)
+    {
+        var userId = NewUser(tag);
+        _usedUserIds.Add(userId);
+        return userId;
+    }
 
     [TestMethod]
     public async Task Claim_ReturnsNameAndFillsCache()
     {
-        var userId = NewUser("claim");
+        var userId = NewUserForCleanup("claim");
         WebPetService.SetRepositoryForTests(new FakePetRepository());
 
         var mine = await WebPetService.Claim(userId, "Tom");
@@ -97,7 +151,7 @@ public class WebPetServiceUnitTest
     [DataRow("a\nb")]
     public async Task Claim_RejectsInvalidName(string name)
     {
-        var userId = NewUser("bad");
+        var userId = NewUserForCleanup("bad");
         WebPetService.SetRepositoryForTests(new FakePetRepository());
 
         await Assert.ThrowsExactlyAsync<ArgumentException>(() => WebPetService.Claim(userId, name));
@@ -109,9 +163,9 @@ public class WebPetServiceUnitTest
     {
         var repo = new FakePetRepository();
         WebPetService.SetRepositoryForTests(repo);
-        await repo.UpsertAsync(NewUser("owner"), "tom");
+        await repo.UpsertAsync(NewUserForCleanup("owner"), "tom");
 
-        var userId = NewUser("conflict");
+        var userId = NewUserForCleanup("conflict");
 
         await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => WebPetService.Claim(userId, "Tom"));
         Assert.AreEqual("", PetNameCache.Get(userId), "撞名失败不应回填名字缓存");
@@ -122,7 +176,7 @@ public class WebPetServiceUnitTest
     {
         var repo = new FakePetRepository();
         WebPetService.SetRepositoryForTests(repo);
-        var userId = NewUser("mine");
+        var userId = NewUserForCleanup("mine");
         await repo.UpsertAsync(userId, "Mimi");
 
         var mine = await WebPetService.GetMine(userId);
@@ -135,13 +189,72 @@ public class WebPetServiceUnitTest
     [TestMethod]
     public async Task GetMine_ReturnsNullWhenNoProfile()
     {
-        var userId = NewUser("empty");
+        var userId = NewUserForCleanup("empty");
         WebPetService.SetRepositoryForTests(new FakePetRepository());
 
         var mine = await WebPetService.GetMine(userId);
 
         Assert.IsNull(mine, "尚未取名应返回 null");
         Assert.AreEqual("", PetNameCache.Get(userId));
+    }
+
+    /// <summary>
+    /// 读路径只补空洞：回源查询比一次改名慢时，不能用查到旧名字覆盖缓存里的新名字。
+    /// </summary>
+    [TestMethod]
+    public async Task GetMine_DoesNotOverwriteNewerCachedName()
+    {
+        var repo = new FakePetRepository();
+        WebPetService.SetRepositoryForTests(repo);
+        var userId = NewUserForCleanup("race");
+        await repo.UpsertAsync(userId, "OldName");
+
+        // 模拟「查询已发出、用户随即改名」：结果返回前缓存里已经是新名字
+        repo.BeforeGet = id => PetNameCache.Set(id, "NewName");
+
+        var mine = await WebPetService.GetMine(userId);
+
+        Assert.AreEqual("OldName", mine!.Name, "返回值仍是本次查询到的档案");
+        Assert.AreEqual("NewName", PetNameCache.Get(userId), "读路径不能把新名字覆盖回旧名字");
+    }
+
+    /// <summary>
+    /// 未取名用户的负缓存：确认没有档案后 60 秒内不再回源，取名成功时立刻解除。
+    /// </summary>
+    [TestMethod]
+    public async Task WarmName_CachesNoPetResult()
+    {
+        var repo = new FakePetRepository();
+        WebPetService.SetRepositoryForTests(repo);
+        var userId = NewUserForCleanup("nopet");
+
+        await WebPetService.WarmNameAsync(userId);
+        await WebPetService.WarmNameAsync(userId);
+
+        Assert.AreEqual(1, repo.GetByUserCalls, "确认没有档案后应命中负缓存，不再每次心跳都查库");
+        Assert.AreEqual("", PetNameCache.Get(userId), "没有档案不应往名字缓存写空值");
+
+        await WebPetService.Claim(userId, "Tom");
+        await WebPetService.WarmNameAsync(userId);
+
+        Assert.AreEqual("Tom", PetNameCache.Get(userId));
+        Assert.AreEqual(1, repo.GetByUserCalls, "取名后缓存已有名字，回源应直接跳过");
+    }
+
+    /// <summary>缓存的写入口径：申请/改名覆盖，回源只补空洞。</summary>
+    [TestMethod]
+    public void PetNameCache_TryAddKeepsExistingName()
+    {
+        var userId = NewUserForCleanup("cache");
+
+        Assert.IsTrue(PetNameCache.TryAdd(userId, "OldName"), "空缓存应能写入");
+        Assert.IsFalse(PetNameCache.TryAdd(userId, "NewName"), "已有值时不应覆盖");
+        Assert.AreEqual("OldName", PetNameCache.Get(userId));
+
+        PetNameCache.Set(userId, "Renamed");
+        Assert.AreEqual("Renamed", PetNameCache.Get(userId), "申请/改名必须覆盖");
+
+        Assert.IsFalse(PetNameCache.TryAdd(userId, ""), "空名字不应写入缓存");
     }
 
     /// <summary>
@@ -181,13 +294,17 @@ public class WebPetServiceUnitTest
     {
         private readonly Dictionary<string, DbPet> _byUser = new(StringComparer.Ordinal);
 
-        public Task<DbPet?> GetByUserIdAsync(string userId)
-            => Task.FromResult(_byUser.TryGetValue(userId, out var pet) ? pet : null);
+        /// <summary>按用户查询的次数（用于验证负缓存确实挡住了回源）。</summary>
+        public int GetByUserCalls { get; private set; }
 
-        public Task<DbPet?> GetByNameKeyAsync(string nameKey)
+        /// <summary>查询返回前执行的回调（模拟「查询在途时缓存被改名写入」）。</summary>
+        public Action<string>? BeforeGet { get; set; }
+
+        public Task<DbPet?> GetByUserIdAsync(string userId)
         {
-            var key = PetNames.Normalize(nameKey);
-            return Task.FromResult(_byUser.Values.FirstOrDefault(p => p.NameKey == key));
+            GetByUserCalls++;
+            BeforeGet?.Invoke(userId);
+            return Task.FromResult(_byUser.TryGetValue(userId, out var pet) ? pet : null);
         }
 
         public Task<DbPet> UpsertAsync(string userId, string name)

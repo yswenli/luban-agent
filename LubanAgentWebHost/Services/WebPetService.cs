@@ -30,6 +30,16 @@ public static class WebPetService
     /// <summary>正在回源查名字的用户；同一用户并发只查一次库。</summary>
     private static readonly ConcurrentDictionary<string, byte> Warming = new(StringComparer.Ordinal);
 
+    /// <summary>确认「还没有宠物档案」的用户在此时刻之前不再回源查库。</summary>
+    /// <remarks>
+    /// 未取名的用户每次心跳都会缓存未命中，若不设负缓存就会每 8 秒查一次 SQLite，
+    /// 而绝大多数在线用户根本没有宠物档案。查不到后记 60 秒，取名成功时立即清掉。
+    /// </remarks>
+    private static readonly ConcurrentDictionary<string, DateTime> NoPetUntil = new(StringComparer.Ordinal);
+
+    /// <summary>负缓存有效期：未取名用户最多每分钟回源一次。</summary>
+    private static readonly TimeSpan NoPetTtl = TimeSpan.FromSeconds(60);
+
     /// <summary>
     /// 取仓储：延迟到首次使用才构造真实实现。
     /// </summary>
@@ -48,6 +58,20 @@ public static class WebPetService
         => _repo = repo ?? throw new ArgumentNullException(nameof(repo));
 
     /// <summary>
+    /// 重置进程级静态状态（仅供测试清理）。
+    /// </summary>
+    /// <remarks>
+    /// 仓储引用、进行中的回源标记与负缓存都是静态的，用例之间不清理会互相影响
+    /// （例如上一个用例注入的假仓储让下一个用例读不到预期数据）。
+    /// </remarks>
+    internal static void ResetForTests()
+    {
+        _repo = null;
+        Warming.Clear();
+        NoPetUntil.Clear();
+    }
+
+    /// <summary>
     /// 查询当前用户的桌宠档案。
     /// </summary>
     /// <param name="userId">当前登录身份。</param>
@@ -62,8 +86,9 @@ public static class WebPetService
             return null;
         }
 
-        // 命中即回填：在线列表靠这份缓存展示名字，避免心跳路径反复查库
-        PetNameCache.Set(userId, pet.Name);
+        // 命中即回填：在线列表靠这份缓存展示名字，避免心跳路径反复查库。
+        // 用 TryAdd 而非 Set：本方法可能比一次改名慢，覆盖会把新名字回退成旧名字。
+        PetNameCache.TryAdd(userId, pet.Name);
         return new PetMineDto(pet.Name);
     }
 
@@ -77,6 +102,9 @@ public static class WebPetService
     ///
     /// 查询失败一律吞掉——测试工程没有初始化 ORM，真实仓储构造即抛异常，
     /// 异常若漏到未观察任务会把宿主带崩；失败时保持未取名，下次心跳再试。
+    ///
+    /// 查不到档案时写入 60 秒负缓存（见 <see cref="NoPetUntil"/>）：未取名用户占在线人数的多数，
+    /// 否则每次心跳都会为同一个「确实没有档案」的结论查一次库。
     /// </remarks>
     /// <param name="userId">要补名字的用户标识。</param>
     internal static async Task WarmNameAsync(string userId)
@@ -84,6 +112,17 @@ public static class WebPetService
         if (string.IsNullOrWhiteSpace(userId) || !string.IsNullOrEmpty(PetNameCache.Get(userId)))
         {
             return;
+        }
+
+        // 刚确认过没有档案的用户，负缓存期内不再回源
+        if (NoPetUntil.TryGetValue(userId, out var noPetUntil))
+        {
+            if (noPetUntil > DateTime.UtcNow)
+            {
+                return;
+            }
+
+            NoPetUntil.TryRemove(userId, out _);
         }
 
         // 同一用户的心跳可能并发进来，只让第一个真正查库
@@ -98,7 +137,12 @@ public static class WebPetService
             var pet = await Repo.GetByUserIdAsync(userId).ConfigureAwait(false);
             if (pet is not null)
             {
-                PetNameCache.Set(userId, pet.Name);
+                PetNameCache.TryAdd(userId, pet.Name);
+                NoPetUntil.TryRemove(userId, out _);
+            }
+            else
+            {
+                NoPetUntil[userId] = DateTime.UtcNow + NoPetTtl;
             }
         }
         catch
@@ -117,7 +161,7 @@ public static class WebPetService
     /// <param name="userId">当前登录身份。</param>
     /// <param name="name">用户输入的名字（原样展示，查重按小写键）。</param>
     /// <returns>保存后的档案。</returns>
-    /// <exception cref="ArgumentException">名字为空、超长或含控制字符。</exception>
+    /// <exception cref="ArgumentException">名字为空、长度不合法或含不可见字符。</exception>
     /// <exception cref="InvalidOperationException">名字已被其他用户占用。</exception>
     public static async Task<PetMineDto> Claim(string userId, string name)
     {
@@ -131,6 +175,9 @@ public static class WebPetService
         // 冲突由仓储抛 InvalidOperationException，控制器据此映射 409，此处不吞不转
         var saved = await Repo.UpsertAsync(userId, valid).ConfigureAwait(false);
         PetNameCache.Set(userId, saved.Name);
+
+        // 取名成功即解除「没有档案」的负缓存
+        NoPetUntil.TryRemove(userId, out _);
         return new PetMineDto(saved.Name);
     }
 }

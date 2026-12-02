@@ -585,7 +585,9 @@ public sealed class UserAuthService
     /// </summary>
     /// <remarks>
     /// 软删除让审计仍可追溯，同时 <see cref="ValidateAsync"/> 不再返回该用户，已签发的令牌即刻作废。
-    /// 账号保存的 Git 凭据里是明文令牌，随账号一起硬删除，避免残留。工作区与磁盘文件不动。
+    /// 账号保存的 Git 凭据里是明文令牌，随账号一起硬删除，避免残留。
+    /// 桌宠档案同样硬删除：名字唯一索引只对未删除行生效，但历史行仍占名字，留着会让该名字永久不可用。
+    /// 工作区与磁盘文件不动。
     /// </remarks>
     /// <param name="targetUserId">被删除的用户标识。</param>
     /// <exception cref="AuthException">用户不存在，或目标是内置管理员。</exception>
@@ -601,6 +603,9 @@ public sealed class UserAuthService
 
         await _users.LogicDeleteAsync(u => u.Id == user.Id && !u.IsDelete).ConfigureAwait(false);
         await new GitCredentialRepository().DeleteByUserAsync(user.UserId).ConfigureAwait(false);
+
+        // 桌宠档案与账号生命周期绑定：账号已删，留下的行只会占住名字唯一索引
+        await DeletePetProfileAsync(user.UserId).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -608,7 +613,7 @@ public sealed class UserAuthService
     /// </summary>
     /// <remarks>
     /// 只有内置管理员不能自助注销：它是恢复宿主权限的最后入口，删掉后没人能再管理宿主。
-    /// 其余账号（含普通管理员）都允许注销。Git 凭据随账号删除，工作区与磁盘文件保留。
+    /// 其余账号（含普通管理员）都允许注销。Git 凭据与桌宠档案随账号删除，工作区与磁盘文件保留。
     /// </remarks>
     /// <param name="userId">当前登录用户标识。</param>
     /// <param name="password">当前密码；用于确认是本人操作。</param>
@@ -630,6 +635,30 @@ public sealed class UserAuthService
 
         await _users.LogicDeleteAsync(u => u.Id == user.Id && !u.IsDelete).ConfigureAwait(false);
         await new GitCredentialRepository().DeleteByUserAsync(user.UserId).ConfigureAwait(false);
+
+        // 桌宠档案与账号生命周期绑定：账号已删，留下的行只会占住名字唯一索引
+        await DeletePetProfileAsync(user.UserId).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 尽力删除用户的桌宠档案（账号删除流程内调用）。
+    /// </summary>
+    /// <remarks>
+    /// 账号已经删掉了，宠物清理失败不能反过来把成功操作报成失败，只记日志，孤立行由启动期清理兜底。
+    /// 放在核心层是因为账号生命周期属于核心职责：任何宿主都会得到同样的清理，
+    /// 而原先只在 Web 侧清理会漏掉非 Web 调用方。
+    /// </remarks>
+    /// <param name="userId">被删除的用户标识。</param>
+    private static async Task DeletePetProfileAsync(string userId)
+    {
+        try
+        {
+            await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"删除桌宠档案失败：userId={userId}", ex);
+        }
     }
 
     /// <summary>列出全部未删除用户（管理员视图）。</summary>

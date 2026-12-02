@@ -411,7 +411,7 @@ public static class WebAuthService
         ensureUser: false);
 
     /// <summary>
-    /// 删除指定用户（仅管理员）：软删除账号并立即失效其登录状态，同时硬删其桌宠档案、释放名字。
+    /// 删除指定用户（仅管理员）：软删除账号并立即失效其登录状态；桌宠档案由核心层随账号删除，这里再清本进程的社交状态。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="DeleteUserRequest"/> JSON。</param>
     /// <returns>成功壳。</returns>
@@ -441,20 +441,9 @@ public static class WebAuthService
             {
                 await WebApi.Runtime.Auth.DeleteUserAsync(userId).ConfigureAwait(false);
 
-                // 账号真的删掉了才动宠物：软删账号已从登录/用户列表中消失，但宠物行仍占 NameKey 唯一索引，
-                // 不硬删会让这个名字永久不可用，故连同缓存一起清理。
-                try
-                {
-                    await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    // 账号已删除，宠物清理失败不能反过来把成功操作报成失败；只记日志，名字留待人工/后续补偿。
-                    AgentWebRuntime.Log($"删除桌宠档案失败：userId={userId}，{ex}");
-                    Logger.Error("删除桌宠档案失败", ex);
-                }
-
-                PetNameCache.Remove(userId);
+                // 账号真的删掉了才释放进程内的社交状态：宠物档案本身已由核心层随账号删除，
+                // 此处只清与「本进程」绑定、核心层看不到的部分（名字缓存、在线心跳、配对/邀请）。
+                CleanupPetSocialState(userId);
 
                 return WebApi.OkJson(new { deleted = true });
             }
@@ -466,7 +455,7 @@ public static class WebAuthService
         ensureUser: false);
 
     /// <summary>
-    /// 注销本人账号：校验当前密码后软删除，并硬删其桌宠档案、释放名字，最后清掉登录 Cookie。
+    /// 注销本人账号：校验当前密码后软删除（桌宠档案由核心层随账号删除），清掉本进程社交状态与登录 Cookie。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="DeleteAccountRequest"/> JSON。</param>
     /// <returns>成功壳。</returns>
@@ -486,18 +475,8 @@ public static class WebAuthService
                     .DeleteOwnAccountAsync(userId, request!.Password)
                     .ConfigureAwait(false);
 
-                // 与管理员删人一致：认证删除成功后再硬删宠物行（尽力而为，失败不影响账号删除结果）并清缓存，释放名字。
-                try
-                {
-                    await new PetRepository().DeleteByUserAsync(userId).ConfigureAwait(false);
-                }
-                catch (Exception ex)
-                {
-                    AgentWebRuntime.Log($"删除桌宠档案失败：userId={userId}，{ex}");
-                    Logger.Error("删除桌宠档案失败", ex);
-                }
-
-                PetNameCache.Remove(userId);
+                // 与管理员删人一致：宠物档案由核心层随账号删除，这里只清本进程的社交状态（尽力而为，失败不影响结果）
+                CleanupPetSocialState(userId);
 
                 WebApi.Response.Headers["Set-Cookie"] = WebHostAccess.BuildClearAuthCookie(IsSecureRequest());
                 return WebApi.OkJson(new { deleted = true });
@@ -513,6 +492,29 @@ public static class WebAuthService
     /// <param name="token">JWT。</param>
     private static void SetAuthCookie(string token)
         => WebApi.Response.Headers["Set-Cookie"] = WebHostAccess.BuildAuthCookie(token, IsSecureRequest());
+
+    /// <summary>
+    /// 账号删除后清理与本进程绑定的桌宠社交状态（名字缓存、在线心跳、配对与邀请）。
+    /// </summary>
+    /// <remarks>
+    /// 桌宠档案本身已由核心层的账号删除流程硬删除，这里不碰数据库，只清核心层看不到的进程内状态。
+    /// 每一步各自兜异常：账号已经删掉了，清理失败不能反过来把成功操作报成 500，只记日志。
+    /// </remarks>
+    /// <param name="userId">被删除的用户标识。</param>
+    private static void CleanupPetSocialState(string userId)
+    {
+        try
+        {
+            PetNameCache.Remove(userId);
+            WebPetPresenceService.Leave(userId);
+            WebPetInviteService.PurgeUser(userId);
+        }
+        catch (Exception ex)
+        {
+            AgentWebRuntime.Log($"清理桌宠社交状态失败：userId={userId}，{ex}");
+            Logger.Error("清理桌宠社交状态失败", ex);
+        }
+    }
 
     /// <summary>Cookie 是否要带 <c>Secure</c>：跟请求实际协议走（反代终结 TLS 时看 X-Forwarded-Proto）。</summary>
     /// <returns>HTTPS 返回 true。</returns>
