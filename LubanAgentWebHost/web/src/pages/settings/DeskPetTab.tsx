@@ -2,6 +2,7 @@ import { Show, createSignal, onCleanup, onMount } from 'solid-js';
 
 import { t, type MessageKey } from '../../i18n';
 import { ApiError, get, post } from '../../lib/api';
+import { showToast } from '../../stores/app';
 import {
   IDLE_MAX,
   IDLE_MIN,
@@ -20,6 +21,8 @@ import {
   type PetSpecies,
   type Temperament,
 } from '../../pet/storage';
+
+import { FormActions } from './Shared';
 
 /** 猫品种选项；文案键与 `CAT_BREEDS` 一一对应。 */
 const BREEDS: Array<{ id: CatBreed; key: MessageKey }> = [
@@ -165,12 +168,35 @@ export function DeskPetTab() {
     return species === 'dog' ? settings().dogBreed : settings().catBreed;
   }
 
+  /** 申请/保存后的统一反馈：成功与失败都通过全局 toast 告知。 */
+  function notifyClaimResult(ok: boolean, mode: 'apply' | 'save'): void {
+    if (ok) {
+      showToast(
+        t(mode === 'apply' ? 'settings.deskPet.applySuccess' : 'settings.deskPet.saveSuccess'),
+        'success',
+      );
+      return;
+    }
+
+    const error = nameErr();
+    showToast(
+      error === 'taken'
+        ? t('settings.deskPet.petNameTaken')
+        : error === 'invalid'
+          ? t('settings.deskPet.petNameInvalid')
+          : t('api.requestFailed'),
+      'error',
+    );
+  }
+
   /** 申请领养：名字 + 种类 + 品种一起提交并落库，成功后解锁其余设置。 */
   function applyPet(): void {
     const species = draftSpecies();
     const breed = species === 'dog' ? draftDogBreed() : draftCatBreed();
     void (async () => {
-      if (!(await claimProfile(petName(), species, breed))) return;
+      const ok = await claimProfile(petName(), species, breed);
+      notifyClaimResult(ok, 'apply');
+      if (!ok) return;
       update(
         species === 'dog'
           ? { species, dogBreed: breed as DogBreed }
@@ -184,15 +210,19 @@ export function DeskPetTab() {
 
   /** 已领养后的改名：种类/品种沿用当前值。 */
   function saveName(): void {
-    void claimProfile(petName(), settings().species, currentBreed());
+    void (async () => {
+      const ok = await claimProfile(petName(), settings().species, currentBreed());
+      notifyClaimResult(ok, 'save');
+    })();
   }
 
   /** 已领养后改种类/品种：先本地生效，再回写服务端（失败时下次加载以服务端为准）。 */
-  async function persistProfile(species: PetSpecies, breed: string): Promise<void> {
+  async function persistProfile(species: PetSpecies, breed: string, silent = false): Promise<void> {
     try {
       await post('/Pet/Claim', { name: petName(), species, breed }, { blockOnAuth: false });
+      if (!silent) showToast(t('settings.deskPet.saveSuccess'), 'success');
     } catch {
-      /* 网络失败保持本地外观；下次打开设置页会以服务端档案为准 */
+      if (!silent) showToast(t('settings.deskPet.saveFailed'), 'error');
     }
   }
 
@@ -242,8 +272,8 @@ export function DeskPetTab() {
           : { species, catBreed: breed as CatBreed },
       );
       if (!mine.species || !mine.breed) {
-        // 旧档案缺种类/品种：用本地当前值补写，避免每次加载都当成空
-        void persistProfile(species, breed);
+        // 旧档案缺种类/品种：用本地当前值补写，避免每次加载都当成空（静默，不弹保存提示）
+        void persistProfile(species, breed, true);
       }
       setClaimed(true);
     } catch {
@@ -378,49 +408,41 @@ export function DeskPetTab() {
             </div>
           </Show>
 
-          <div class="field">
+          <FormActions>
             <button type="button" class="btn primary" disabled={nameBusy()} onClick={applyPet}>
               {t('settings.deskPet.apply')}
             </button>
-          </div>
+          </FormActions>
         </div>
       </Show>
 
       {/* 已领养：改名 + 全部设置 */}
       <Show when={claimed() === true}>
         <div class="form-stack">
-        <label class="check-row">
-          <input
-            type="checkbox"
-            checked={settings().visible}
-            onChange={(event) => update({ visible: event.currentTarget.checked })}
-          />
-          <span>{t('settings.deskPet.enable')}</span>
-        </label>
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.profileSection')}</span>
+        </div>
 
         <div class="field">
           <span class="field-label">{t('settings.deskPet.petName')}</span>
-          <input
-            class="text-input"
-            type="text"
-            value={petName()}
-            maxLength={10}
-            disabled={nameBusy()}
-            placeholder={t('settings.deskPet.petName')}
-            onInput={(event) => {
-              setPetName(event.currentTarget.value);
-              // 输入即清掉上一次的撞名/失败提示，别把旧错误挂到下一次提交
-              setNameErr('');
-            }}
-          />
-          <button
-            type="button"
-            class="btn"
-            disabled={nameBusy()}
-            onClick={saveName}
-          >
-            {t('settings.deskPet.petNameRename')}
-          </button>
+          <div class="inline-actions">
+            <input
+              class="text-input"
+              type="text"
+              value={petName()}
+              maxLength={10}
+              disabled={nameBusy()}
+              placeholder={t('settings.deskPet.petName')}
+              onInput={(event) => {
+                setPetName(event.currentTarget.value);
+                // 输入即清掉上一次的撞名/失败提示，别把旧错误挂到下一次提交
+                setNameErr('');
+              }}
+            />
+            <button type="button" class="btn primary" disabled={nameBusy()} onClick={saveName}>
+              {t('settings.deskPet.petNameRename')}
+            </button>
+          </div>
           <Show when={nameErr() === 'taken'}>
             <span class="auth-error">{t('settings.deskPet.petNameTaken')}</span>
           </Show>
@@ -486,6 +508,19 @@ export function DeskPetTab() {
             </div>
           </div>
         </Show>
+
+        <div class="field">
+          <span class="field-label">{t('settings.deskPet.displaySection')}</span>
+        </div>
+
+        <label class="check-row">
+          <input
+            type="checkbox"
+            checked={settings().visible}
+            onChange={(event) => update({ visible: event.currentTarget.checked })}
+          />
+          <span>{t('settings.deskPet.enable')}</span>
+        </label>
 
         <div class="field">
           <span class="field-label">{t('settings.deskPet.size')}</span>
