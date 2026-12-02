@@ -140,7 +140,7 @@
 
 ```
 web/src/pet/
-  engine/kuro/        # 裁剪后的 KuroCat 3D 引擎（保留原文件名与版权头）
+  engine/core/        # 裁剪后的 KuroCat 3D 引擎（保留原文件名与版权头）
     catEngine3d.ts    # 主引擎：猫体几何/毛发/表情动作 + 步态/躺卧/吻部/抓痒/喂食/抓老鼠/旅游/访友通道
     audio.ts          # WebAudio 合成音 + 录音下发（purr / tail_poke_yowl）
     catSkins.ts       # 猫的配色/轮廓
@@ -270,7 +270,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 
 ## 10.1 实现记录（2026-11-30）
 
-- 引擎改动仅在 `web/src/pet/engine/kuro/catEngine3d.ts`：新增 `gait` / `proneAmt` / `muzzleAmt` 三个私有字段（默认 0）与 `setGait` / `setProne` / `setMuzzle` 三个公开方法与私有 `ensureMuzzleMesh`；`update()` 内插入步态/躺卧的形态与根节点姿态项；`updatePaw` 内新增步态分支；`hindPaws` 循环加入反相摆动。通道为 0 时与原行为等价。
+- 引擎改动仅在 `web/src/pet/engine/core/catEngine3d.ts`：新增 `gait` / `proneAmt` / `muzzleAmt` 三个私有字段（默认 0）与 `setGait` / `setProne` / `setMuzzle` 三个公开方法与私有 `ensureMuzzleMesh`；`update()` 内插入步态/躺卧的形态与根节点姿态项；`updatePaw` 内新增步态分支；`hindPaws` 循环加入反相摆动。通道为 0 时与原行为等价。
 - 适配层 `web/src/pet/engineAdapter.ts`：`play()` 映射 `walk`→`setGait(1,1.6)`、`run`→`setGait(1,3.4)`、`lie`→`setProne(1)`，其余动作先复位两个通道；`mood()` 同样复位；`applySpecies()` 中 `dog` 调 `setMuzzle(1)`。
 - 外壳 `web/src/pet/DeskPet.tsx`：新增 `setRoam` / `stopRoam`（rAF 平移容器、边界折返、拖拽即停、仅在真正移动过时落盘）。
 - 行为层 `web/src/pet/behavior.ts`：`daze` 池加 `lie`，`bored` 池加 `lie`，`wander` 池改为 `['walk','run']`。

@@ -18,7 +18,7 @@
 
 - `IdleTier` 仍是旧顺序 `'active' | 'daze' | 'bored' | 'wander' | 'sleep'`，动作池里没有 `ball` / `chew`（`pet/behavior.ts` `IdleTier`、`IDLE_POOL`、`IDLE_POOL_DOG`）。
 - `PetAction` 联合类型没有 `ball` / `chew`（`pet/agentBridge.ts` `PetAction`）。
-- 抓猎通道已存在：`triggerHuntDemo()` + `ensureHuntProp()` + `huntAmt/huntPounce/huntUntil`（`engine/kuro/catEngine3d.ts` 同名符号）；道具是老鼠几何，挂在 `catRoot`。
+- 抓猎通道已存在：`triggerHuntDemo()` + `ensureHuntProp()` + `huntAmt/huntPounce/huntUntil`（`engine/core/catEngine3d.ts` 同名符号）；道具是老鼠几何，挂在 `catRoot`。
 - 进食通道已存在：`startFeed(item, durSec)` + `ensureFeedProp(item)` + `feedAmt/feedLickAmt/feedItem`；`feedItem` 类型为 `'none' | 'fish' | 'water'`。
 - 睡姿只有单一 `sleepAmt`（入睡时 `squash` 抬升 + `tailSleepPts` 换尾），无变体（`triggerSleepDemo()`、`tailSleepPts`、`bend.bellySwell` 的 `sleepAmt` 项）。
 - 猫品种字段 `headWidth` / `bodyChubbiness` **已存在且已被 `applyContourGeometry()` 使用**（`catSkins.ts` `CatSkinConfig`、`catEngine3d.ts` `radiusAtY()`→`outlineSamplePts`）；`CAT_BREEDS` 里 5 个品种都没填，走默认值。所以第 7 项的猫侧主要是**填参数 + 瞳色**，不是新增管线。

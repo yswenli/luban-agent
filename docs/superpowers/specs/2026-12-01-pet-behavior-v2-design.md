@@ -22,11 +22,11 @@
 |---|---|---|
 | 1 | 无入场：首帧后仅 `setLoaded(true)`，CSS 只做 `opacity` 160ms 淡入；无位移/缩放/叫声 | `pet/DeskPet.tsx:527-531`、`pet/pet.css` 的 `.desk-pet` / `.desk-pet.loaded` |
 | 2 | 无右键菜单：宿主只有 pointer 事件；全 `web/src` 的 `contextmenu` 仅在 `components/WorkspacePanel.tsx` | `pet/DeskPet.tsx:940-963` |
-| 3 | 后台必停：`document.hidden` 或窗口失焦都 `engine.stop()`，tick 也直接 return；`stop()` 取消 rAF | `pet/DeskPet.tsx:536-557`、`engine/kuro/catEngine3d.ts:2572-2584` |
+| 3 | 后台必停：`document.hidden` 或窗口失焦都 `engine.stop()`，tick 也直接 return；`stop()` 取消 rAF | `pet/DeskPet.tsx:536-557`、`engine/core/catEngine3d.ts:2572-2584` |
 | 4 | 时间轴顺序为 活跃→发呆→无聊→走动→睡觉，与用户要求相反 | `pet/behavior.ts:13`、`stageFor` `behavior.ts:273-284`、`IDLE_POOL` `behavior.ts:19-37` |
-| 5 | 音效存在明显不匹配：头部单击放落地音；空闲 >30s 无条件呼噜/喘气（走、抓、吃时也响） | `pet/DeskPet.tsx:895,899`；`engine/kuro/catEngine3d.ts:5602-5620` |
+| 5 | 音效存在明显不匹配：头部单击放落地音；空闲 >30s 无条件呼噜/喘气（走、抓、吃时也响） | `pet/DeskPet.tsx:895,899`；`engine/core/catEngine3d.ts:5602-5620` |
 | 6 | 狗头复用猫 `headMount`，无缩放；狗尾由 `curlPts`/`plumePts` 固定点串成球，无长度参数 | `catEngine3d.ts:1317`、`3602-3763`（尾 3707-3758） |
-| 7 | 狗 `DogTraits` 有腿长/体长/体高/吻长/颈毛，但猫品种无 `bodyChubbiness`/`headWidth` 覆盖；瞳色只有 `eyeColorTop/Bottom` + `pupilColor` | `engine/kuro/catSkins.ts:487-510`、`406-476` |
+| 7 | 狗 `DogTraits` 有腿长/体长/体高/吻长/颈毛，但猫品种无 `bodyChubbiness`/`headWidth` 覆盖；瞳色只有 `eyeColorTop/Bottom` + `pupilColor` | `engine/core/catSkins.ts:487-510`、`406-476` |
 
 已存在的可复用通道（决定实现规模）：
 

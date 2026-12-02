@@ -30,7 +30,7 @@
 ## 批次 B · 引擎（T4~T5）
 
 ### 任务 4：命中细分（猫狗通用）
-- `engine/kuro/catEngine3d.ts` 新增 `public hitTestRegionAtClientPoint(clientX, clientY): { zone: CatHitZone; region: 'upper' | 'lower' }`。
+- `engine/core/catEngine3d.ts` 新增 `public hitTestRegionAtClientPoint(clientX, clientY): { zone: CatHitZone; region: 'upper' | 'lower' }`。
 - 口径：复用 `hitTestCatZoneAtClientPoint` 取 `zone`；非 `body` 直接返回 `upper`；`body` 时再 raycast `petMeshes` 取首交点，与躯干包围盒中线比较世界 y（狗用 `dogBodyGroup`，猫用 `bodyMesh`，`Box3.setFromObject` 每次点击算一次）。
 - **不改 `CatHitZone`**，不改 `applyRemoteTap`。
 - 验证：preview 探针点躯干上/下部，返回 `upper`/`lower` 正确。

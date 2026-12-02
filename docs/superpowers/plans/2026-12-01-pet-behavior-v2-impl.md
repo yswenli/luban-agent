@@ -7,7 +7,7 @@
 >
 > 状态：已实现（2026-12-01）。下文为按实际落码修正后的版本，与初稿的差异已在各任务内注明。
 
-## 任务 1：引擎比例与音效门控（`pet/engine/kuro/catEngine3d.ts`）
+## 任务 1：引擎比例与音效门控（`pet/engine/core/catEngine3d.ts`）
 
 - 狗头缩小 10%（`applyContourGeometry`）：狗模式下 `ctrlPts` 中 `y >= 1.32` 的点整体 ×0.9，**缩放轴取 `HEAD_CY`（y=1.56）**——与 `headMount` 的缩放轴一致，避免头壳与脸相向不同轴缩放导致眼/鼻/耳浮离或陷进头里（初稿的「以颈部 1.32 为轴 + 位置补偏移」因此废弃）；`headMount.scale` 在同处按物种设 0.9。
 - 狗尾加长 15%（`buildDogBody`）：`curlPts` / `plumePts` 的 `y`、`z` 乘 `DOG_TAIL_LENGTH = 1.15`，球半径表不动（变长不变粗）。尾根点相对枢轴只偏移 0.02，×1.15 后位移 3mm，仍有首球半径包住，不会脱体。

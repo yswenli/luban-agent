@@ -33,7 +33,7 @@
 ### Task 1: 舞台基础设施（复位 / 镜头通道 / 低功耗 / 入口接线）
 
 **Files:**
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/catEngine3d.ts`（字段、`resetStageProps`、`triggerFeedDemo`、相机拟合）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/catEngine3d.ts`（字段、`resetStageProps`、`triggerFeedDemo`、相机拟合）
 - Modify: `LubanAgentWebHost/web/src/pet/engineAdapter.ts:418-424`（`feed()` 改入口）、`:101-104`（`setPowerSave`）
 - Modify: `LubanAgentWebHost/web/src/pet/DeskPet.tsx:555-565`（`runMenu` 先退出贴边）
 
@@ -82,9 +82,9 @@ Run: `npm run build` → 期望 exit 0。
 ### Task 2: 道具模块 + 喂食 A（鱼干小宴）
 
 **Files:**
-- Create: `LubanAgentWebHost/web/src/pet/engine/kuro/stageProps.ts`
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/catEngine3d.ts`（`ensureFeedProp`、吃食姿态、特效）
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/audio.ts:1131`（`playSoftLand` 加可选 `volumeScale`）
+- Create: `LubanAgentWebHost/web/src/pet/engine/core/stageProps.ts`
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/catEngine3d.ts`（`ensureFeedProp`、吃食姿态、特效）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/audio.ts:1131`（`playSoftLand` 加可选 `volumeScale`）
 
 **Interfaces:**
 - Produces: `createPlate(material: THREE.Material): THREE.Group`（磁盘：开口圆柱 + 盘沿）。
@@ -123,8 +123,8 @@ Run: `npx tsc --noEmit`、`npm run build` → exit 0。
 ### Task 3: 喂食 B（罐头大餐）+ 轮换
 
 **Files:**
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/stageProps.ts`（新增 `createCan`）
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/catEngine3d.ts`（`feedItem` 联合、开盖相位、轮换）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/stageProps.ts`（新增 `createCan`）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/catEngine3d.ts`（`feedItem` 联合、开盖相位、轮换）
 
 **Interfaces:**
 - Produces: `createCan(material: THREE.Material): { group: THREE.Group; lid: THREE.Mesh }`。
@@ -161,9 +161,9 @@ Run: `npx tsc --noEmit`、`npm run build` → exit 0。
 ### Task 4: 洗澡 B（水盆擦洗）
 
 **Files:**
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/stageProps.ts`（`createTub`/`createSponge`/`createTowel`/`createFoam`）
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/catEngine3d.ts`（bath 状态机）
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/audio.ts`（`playTailFlick` 追加 `volumeScale`）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/stageProps.ts`（`createTub`/`createSponge`/`createTowel`/`createFoam`）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/catEngine3d.ts`（bath 状态机）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/audio.ts`（`playTailFlick` 追加 `volumeScale`）
 
 **Interfaces:**
 - Produces: `createTub(material: THREE.Material, wall: number): { group: THREE.Group; water: THREE.Mesh }`；`createSponge(material): THREE.Mesh`；`createTowel(material): THREE.Mesh`；`createFoam(material, opts: { lowFx: boolean; ringRadius?: number; ballRadius?: number; count?: number }): THREE.Group`（默认 ringRadius 0.86、ballRadius 0.15、count 4，球心落在环上、y 0.20–0.55）。
@@ -200,7 +200,7 @@ Run: `npx tsc --noEmit`、`npm run build` → exit 0。
 ### Task 5: 洗澡 C（泡泡浴）
 
 **Files:**
-- Modify: `LubanAgentWebHost/web/src/pet/engine/kuro/catEngine3d.ts`（FX、泡沫堆、眯眼、扑盆）
+- Modify: `LubanAgentWebHost/web/src/pet/engine/core/catEngine3d.ts`（FX、泡沫堆、眯眼、扑盆）
 
 **Interfaces:**
 - Consumes: Task 4 的 `bathGroup` 与状态机。
