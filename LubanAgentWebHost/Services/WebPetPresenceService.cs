@@ -26,6 +26,12 @@ public static class WebPetPresenceService
     /// <summary>超过该时长没有心跳的宠物视为离线。</summary>
     private static readonly TimeSpan OnlineWindow = TimeSpan.FromSeconds(45);
 
+    /// <summary>猫/狗合法品种白名单，与 PetProfile 及前端 catSkins 保持一致。</summary>
+    private static readonly HashSet<string> CatBreedIds =
+        new(StringComparer.Ordinal) { "black", "white", "tabby", "golden", "calico" };
+    private static readonly HashSet<string> DogBreedIds =
+        new(StringComparer.Ordinal) { "pomeranian", "husky", "golden", "german", "tugou" };
+
     /// <summary>清理过期条目的最小间隔，避免每次查询都全表扫描。</summary>
     private static readonly TimeSpan SweepInterval = TimeSpan.FromSeconds(30);
 
@@ -191,18 +197,20 @@ public static class WebPetPresenceService
         double.IsFinite(value) ? Math.Clamp(value, 0, 20000) : 0;
 
     /// <summary>
-    /// 品种 id 校验：只允许字母、数字、下划线与短横线（与前端枚举一致），
-    /// 非法值回退到该物种默认品种，避免对方渲染时查不到外观配置。
+    /// 品种 id 校验：必须在所属物种的白名单内（与 PetProfile.TryResolve 的口径一致），
+    /// 非法值回退到该物种默认品种。跨种类品种会在对方渲染时拿不到外观配置，故在这里挡掉。
     /// </summary>
     private static string ReadBreed(string? value, string species)
     {
-        var fallback = string.Equals(species, "dog", StringComparison.Ordinal) ? "pomeranian" : "tabby";
-        if (string.IsNullOrWhiteSpace(value) || value.Length > 40)
+        var isDog = string.Equals(species, "dog", StringComparison.Ordinal);
+        var fallback = isDog ? "pomeranian" : "tabby";
+        var normalized = (value ?? "").Trim().ToLowerInvariant();
+        if (normalized.Length == 0 || normalized.Length > 40)
         {
             return fallback;
         }
 
-        foreach (var ch in value)
+        foreach (var ch in normalized)
         {
             if (!char.IsAsciiLetterOrDigit(ch) && ch != '-' && ch != '_')
             {
@@ -210,7 +218,9 @@ public static class WebPetPresenceService
             }
         }
 
-        return value;
+        // 与前端 CAT_BREEDS / DOG_BREEDS 及 PetProfile 白名单保持一致
+        var allowed = isDog ? DogBreedIds : CatBreedIds;
+        return allowed.Contains(normalized) ? normalized : fallback;
     }
 
     /// <summary>情绪/动作标识只允许短横线小写字母与数字，过滤掉注入类字符。</summary>

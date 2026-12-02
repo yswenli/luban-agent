@@ -1724,7 +1724,7 @@ export function DeskPet(props: DeskPetProps) {
       // 松手落地：开启拖拽手感才有抖毛/甩水，猫同时播落地音
       if (props.settings.dragPhysics) {
         engine?.shake();
-        catAudio.playSoftLand();
+        catAudio.playSoftLand(1, props.settings.species);
       }
       finishDrag();
       return;
