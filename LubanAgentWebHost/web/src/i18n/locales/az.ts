@@ -173,6 +173,7 @@ const az = {
   // ── Sorğu xətaları (lib/api.ts) ──────────────────────────────────────────
   'api.requestFailed': 'Sorğu uğursuz oldu',
   'api.httpFailed': 'Sorğu uğursuz oldu (HTTP {status})',
+  'api.networkFailed': 'Xidmət qısa fasilə verdi. Şəbəkə bağlantısını yoxlayın və ya sonra yenidən cəhd edin.',
 
   // ── Şəkil yükləmə (lib/image.ts) ─────────────────────────────────────────
   'image.tooLarge':

@@ -165,6 +165,7 @@ const zhTW = {
   // ── 請求錯誤（lib/api.ts） ──────────────────────────────────────────────
   'api.requestFailed': '請求失敗',
   'api.httpFailed': '請求失敗（HTTP {status}）',
+  'api.networkFailed': '服務暫時開小差了，請檢查網路連線，或稍後再試～',
 
   // ── 圖片上傳（lib/image.ts） ────────────────────────────────────────────
   'image.tooLarge': '圖片像素過大（{width}×{height}，上限 {max} 萬像素），請先縮小後再上傳',

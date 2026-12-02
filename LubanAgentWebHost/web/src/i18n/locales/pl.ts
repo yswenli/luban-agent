@@ -165,6 +165,7 @@ const pl = {
   // ── Błędy żądań (lib/api.ts) ────────────────────────────────────────────
   'api.requestFailed': 'Żądanie nie powiodło się',
   'api.httpFailed': 'Żądanie nie powiodło się (HTTP {status})',
+  'api.networkFailed': 'Usługa ma krótką przerwę. Sprawdź połączenie sieciowe lub spróbuj ponownie później.',
 
   // ── Przesyłanie obrazów (lib/image.ts) ──────────────────────────────────
   'image.tooLarge': 'Obraz ma zbyt dużą rozdzielczość ({width}×{height}, limit {max} mln pikseli). Zmniejsz go przed przesłaniem',

@@ -68,11 +68,17 @@ export async function loadFilePreview(target: FilePreviewTarget): Promise<FilePr
   const media = mediaKindOf(target.path);
   if (media) return { kind: media, url: fileReadUrl(target) };
 
-  const response = await fetch(fileReadUrl(target), {
-    headers: { Accept: '*/*' },
-    // 门禁认 HttpOnly Cookie，必须带同源凭据
-    credentials: 'same-origin',
-  });
+  let response: Response;
+  try {
+    response = await fetch(fileReadUrl(target), {
+      headers: { Accept: '*/*' },
+      // 门禁认 HttpOnly Cookie，必须带同源凭据
+      credentials: 'same-origin',
+    });
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'AbortError') throw error;
+    throw new ApiError(0, t('api.networkFailed'));
+  }
 
   if (!response.ok) {
     // 401 交给统一的整页「令牌已过期」提示，其余按状态码给一句能落地的说明

@@ -165,6 +165,7 @@ const id = {
   // ── Kesalahan permintaan (lib/api.ts) ──────────────────────────────────
   'api.requestFailed': 'Permintaan gagal',
   'api.httpFailed': 'Permintaan gagal (HTTP {status})',
+  'api.networkFailed': 'Layanan sedang istirahat sejenak. Periksa koneksi jaringan Anda atau coba lagi nanti.',
 
   // ── Unggah gambar (lib/image.ts) ───────────────────────────────────────
   'image.tooLarge': 'Piksel gambar terlalu besar ({width}×{height}, batas {max} juta piksel). Perkecil dulu sebelum mengunggah',

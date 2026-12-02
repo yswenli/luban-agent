@@ -90,12 +90,28 @@ export interface RequestOptions {
   blockOnAuth?: boolean;
 }
 
+/**
+ * 发请求。
+ *
+ * fetch 在服务不可达时抛 TypeError('Failed to fetch')，直接把 message 展示给用户
+ * 会变成英文技术错误；这里统一换成可读文案。主动取消（AbortError）保持原样抛出，
+ * 避免打断 SSE 停止流程。
+ */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  try {
+    return await fetch(url, init);
+  } catch (error) {
+    if ((error as { name?: string })?.name === 'AbortError') throw error;
+    throw new ApiError(0, t('api.networkFailed'));
+  }
+}
+
 export async function get<T>(
   path: string,
   params?: Record<string, string | number | boolean | null | undefined>,
   options?: RequestOptions,
 ): Promise<T> {
-  const response = await fetch(`${path}${buildQuery(params)}`, {
+  const response = await send(`${path}${buildQuery(params)}`, {
     method: 'GET',
     headers: authHeaders(),
     // 访问令牌放在 HttpOnly Cookie 里，必须带上同源凭据
@@ -105,7 +121,7 @@ export async function get<T>(
 }
 
 export async function post<T>(path: string, body: unknown = {}, options?: RequestOptions): Promise<T> {
-  const response = await fetch(path, {
+  const response = await send(path, {
     method: 'POST',
     headers: {
       ...authHeaders(),
@@ -120,7 +136,7 @@ export async function post<T>(path: string, body: unknown = {}, options?: Reques
 
 /** SSE 需要直接拿到 Response 与自定义请求头，故单独暴露请求构造。 */
 export function sseRequest(path: string, body: unknown, signal?: AbortSignal): Promise<Response> {
-  return fetch(path, {
+  return send(path, {
     method: 'POST',
     headers: {
       ...authHeaders(),

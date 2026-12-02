@@ -175,6 +175,7 @@ const es = {
   // ── Errores de solicitud (lib/api.ts) ───────────────────────────────────
   'api.requestFailed': 'Error en la solicitud',
   'api.httpFailed': 'Error en la solicitud (HTTP {status})',
+  'api.networkFailed': 'El servicio está tomando un breve descanso. Comprueba tu conexión de red o inténtalo de nuevo más tarde.',
 
   // ── Carga de imágenes (lib/image.ts) ────────────────────────────────────
   'image.tooLarge':

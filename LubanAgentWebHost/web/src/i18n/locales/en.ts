@@ -173,6 +173,8 @@ const en = {
   // ── Request errors (lib/api.ts) ─────────────────────────────────────────
   'api.requestFailed': 'Request failed',
   'api.httpFailed': 'Request failed (HTTP {status})',
+  'api.networkFailed':
+    'The service is taking a short break. Please check your network connection or try again later.',
 
   // ── Image upload (lib/image.ts) ─────────────────────────────────────────
   'image.tooLarge':

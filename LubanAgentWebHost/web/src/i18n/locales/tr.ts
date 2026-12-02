@@ -165,6 +165,7 @@ const tr = {
   // ── İstek hataları (lib/api.ts) ─────────────────────────────────────────
   'api.requestFailed': 'İstek başarısız',
   'api.httpFailed': 'İstek başarısız (HTTP {status})',
+  'api.networkFailed': 'Hizmet kısa bir ara verdi. Ağ bağlantınızı kontrol edin veya daha sonra tekrar deneyin.',
 
   // ── Resim yükleme (lib/image.ts) ────────────────────────────────────────
   'image.tooLarge': 'Resim piksel boyutu çok büyük ({width}×{height}, üst sınır {max} on bin piksel); lütfen küçültüp yeniden yükleyin',

@@ -165,6 +165,7 @@ const it = {
   // ── Errori di richiesta (lib/api.ts) ────────────────────────────────────
   'api.requestFailed': 'Richiesta non riuscita',
   'api.httpFailed': 'Richiesta non riuscita (HTTP {status})',
+  'api.networkFailed': 'Il servizio si sta prendendo una breve pausa. Controlla la connessione di rete o riprova più tardi.',
 
   // ── Caricamento immagini (lib/image.ts) ─────────────────────────────────
   'image.tooLarge': 'Immagine troppo grande ({width}×{height}, limite {max} megapixel): riducila prima di caricarla',

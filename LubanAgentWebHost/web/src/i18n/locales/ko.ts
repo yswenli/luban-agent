@@ -165,6 +165,7 @@ const ko = {
   // ── 요청 오류(lib/api.ts) ───────────────────────────────────────────────
   'api.requestFailed': '요청 실패',
   'api.httpFailed': '요청 실패(HTTP {status})',
+  'api.networkFailed': '서비스가 잠시 쉬고 있습니다. 네트워크 연결을 확인하거나 잠시 후 다시 시도해 주세요.',
 
   // ── 이미지 업로드(lib/image.ts) ─────────────────────────────────────────
   'image.tooLarge': '이미지 픽셀이 너무 큽니다({width}×{height}, 최대 {max}만 픽셀). 먼저 줄인 후 업로드하세요',

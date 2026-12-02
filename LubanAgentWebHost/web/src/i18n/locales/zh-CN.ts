@@ -171,6 +171,7 @@ const zhCN = {
   // ── 请求错误（lib/api.ts） ──────────────────────────────────────────────
   'api.requestFailed': '请求失败',
   'api.httpFailed': '请求失败（HTTP {status}）',
+  'api.networkFailed': '服务暂时开小差了，请检查网络连接，或稍后再试～',
 
   // ── 图片上传（lib/image.ts） ────────────────────────────────────────────
   'image.tooLarge': '图片像素过大（{width}×{height}，上限 {max} 万像素），请先缩小后再上传',

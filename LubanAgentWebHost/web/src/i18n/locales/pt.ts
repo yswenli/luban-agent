@@ -165,6 +165,7 @@ const pt = {
   // ── Erros de pedidos（lib/api.ts） ──────────────────────────────────────
   'api.requestFailed': 'O pedido falhou',
   'api.httpFailed': 'O pedido falhou (HTTP {status})',
+  'api.networkFailed': 'O serviço está fazendo uma breve pausa. Verifique sua conexão de rede ou tente novamente mais tarde.',
 
   // ── Carregamento de imagens（lib/image.ts） ─────────────────────────────
   'image.tooLarge': 'Imagem com demasiados píxeis ({width}×{height}, máximo {max} × 10 000 píxeis); reduza-a antes de carregar',
