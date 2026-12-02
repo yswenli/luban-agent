@@ -142,6 +142,59 @@ public class WebPetServiceUnitTest
 
         Assert.AreEqual("Tom", mine.Name, "展示名应保留用户输入的原始大小写");
         Assert.AreEqual("Tom", PetNameCache.Get(userId), "申请成功后应回填名字缓存");
+        Assert.AreEqual("cat", mine.Species, "只传名字的旧调用方应落到默认种类");
+        Assert.AreEqual("tabby", mine.Breed, "只传名字的旧调用方应落到该种类的默认品种");
+    }
+
+    /// <summary>申请时选择的种类/品种必须随档案一起落库，读回时原样返回。</summary>
+    [TestMethod]
+    public async Task Claim_PersistsSpeciesAndBreed()
+    {
+        var userId = NewUserForCleanup("profile");
+        WebPetService.SetRepositoryForTests(new FakePetRepository());
+
+        var mine = await WebPetService.Claim(userId, "Tom", "dog", "husky");
+        Assert.AreEqual("dog", mine.Species);
+        Assert.AreEqual("husky", mine.Breed);
+
+        var read = await WebPetService.GetMine(userId);
+        Assert.IsNotNull(read);
+        Assert.AreEqual("dog", read!.Species, "GetMine 应返回落库的种类");
+        Assert.AreEqual("husky", read.Breed, "GetMine 应返回落库的品种");
+    }
+
+    /// <summary>品种必须属于所选种类，跨种类组合应被拒绝。</summary>
+    [TestMethod]
+    public async Task Claim_RejectsBreedNotInSpecies()
+    {
+        var userId = NewUserForCleanup("bad-profile");
+        WebPetService.SetRepositoryForTests(new FakePetRepository());
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() => WebPetService.Claim(userId, "Tom", "cat", "husky"));
+    }
+
+    /// <summary>种类/品种白名单与默认值：空值沿用已有值，再退回默认。</summary>
+    [TestMethod]
+    [DataRow("cat", "black", "cat", "black", true)]
+    [DataRow("dog", "husky", "dog", "husky", true)]
+    [DataRow("cat", "husky", "cat", "husky", false)]
+    [DataRow("hamster", "black", "hamster", "black", false)]
+    [DataRow(null, null, "cat", "tabby", true)]
+    [DataRow(null, null, "dog", "husky", true)]
+    public void PetProfile_TryResolve(
+        string? species,
+        string? breed,
+        string? existingSpecies,
+        string? existingBreed,
+        bool expected)
+    {
+        var ok = PetProfile.TryResolve(species, breed, existingSpecies, existingBreed, out var normalizedSpecies, out var normalizedBreed);
+        Assert.AreEqual(expected, ok);
+        if (expected)
+        {
+            Assert.IsTrue(normalizedSpecies is PetProfile.Cat or PetProfile.Dog);
+            Assert.IsFalse(string.IsNullOrEmpty(normalizedBreed));
+        }
     }
 
     [TestMethod]
@@ -337,7 +390,7 @@ public class WebPetServiceUnitTest
             return Task.FromResult(_byUser.TryGetValue(userId, out var pet) ? pet : null);
         }
 
-        public Task<DbPet> UpsertAsync(string userId, string name)
+        public Task<DbPet> UpsertAsync(string userId, string name, string? species = null, string? breed = null)
         {
             if (!PetNames.TryValidate(name, out var valid))
             {
@@ -356,8 +409,15 @@ public class WebPetServiceUnitTest
                 _byUser[userId] = pet;
             }
 
+            if (!PetProfile.TryResolve(species, breed, pet.Species, pet.Breed, out var validSpecies, out var validBreed))
+            {
+                throw new ArgumentException("种类或品种不合法", nameof(species));
+            }
+
             pet.Name = valid;
             pet.NameKey = nameKey;
+            pet.Species = validSpecies;
+            pet.Breed = validBreed;
             return Task.FromResult(pet);
         }
 

@@ -49,16 +49,17 @@
 ## 6. 设计（怎么建）
 
 ### 6.1 数据模型（持久化）
-- 新实体 `DbPet`：`SugarTable("ai_pet","用户桌宠")`，字段 `UserId`（**唯一**，一人一只）、`Name`（trim 后 **2~10 字符**，展示用，允许中英文/数字/常见符号，禁纯空白/控制符）、`NameKey`（= `Name` 转小写后的规范化值，**唯一索引**，用于大小写不敏感去重，仿 `DbAgentUser` 用小写 `UserId` 当唯一键的手法）、`CreateTime`/`UpdateTime`、`IsDelete`（沿用 `EntityBase`）。
-  - **不含 Species**：物种/品种/外观仍在客户端 `storage.ts`，在线列表的物种由 presence 上报携带（现 `PetPresenceReportRequest.Species` 已有），避免「库里的物种 ≠ 客户端实际皮肤」的对不齐。
-- 新仓储 `PetRepository : AgentRepository<DbPet>`（沿用 `GitCredentialRepository` 风格）：`GetByUserIdAsync`、`GetByNameKeyAsync`、`UpsertAsync(userId, name)`（内部先算 `NameKey`、改名/首次申请统一走它、撞唯一约束转 409）、`IsNameKeyTakenAsync(nameKey, exceptUserId)`、`DeleteByUserAsync(userId)`（删账号时硬删、释放名字，见 §8）。
-- 建表：在 `DatabaseInitializer` 增加 `new PetRepository().Context.CodeFirst.InitTables<DbPet>()`（幂等）。
-- **唯一性**：应用层按 `NameKey`（小写）查重；数据库对 `NameKey` 建**唯一索引**（`[SugarIndex]` 或建表后 `CREATE UNIQUE INDEX ... ON ai_pet(NameKey)`）——**并发同名由 `NameKey` 唯一约束兜底**（插入失败回 409），不再是 BINARY 大小写陷阱。
+- 新实体 `DbPet`：`SugarTable("ai_pet","用户桌宠")`，字段 `UserId`（**唯一**，一人一只）、`Name`（trim 后 **2~10 字符**，展示用，允许中英文/数字/常见符号，禁纯空白/不可见字符）、`NameKey`（= `Name` 的 FormKC + 小写规范化值，**唯一索引**）、`Species`（`cat`|`dog`）、`Breed`（种类内的品种白名单）、`CreateTime`/`UpdateTime`、`IsDelete`（沿用 `EntityBase`）。
+  - **种类/品种落库**（2026-12-02 产品决定）：申请时与名字一起提交并持久化，换设备/重启后外观一致。品种必须属于所选种类（猫：black/white/tabby/golden/calico；狗：pomeranian/husky/golden/german/tugou）。
+  - 旧库行没有这两列时为空串，首次保存/改外貌时按本地当前值补齐；新申请一定写入合法值。presence 上报的物种仍以客户端为准（与档案同步后一致）。
+- 新仓储 `PetRepository : AgentRepository<DbPet>`（沿用 `GitCredentialRepository` 风格）：`GetByUserIdAsync`、`UpsertAsync(userId, name, species, breed)`（内部算 `NameKey`、校验种类/品种、改名/首次申请统一走它、撞唯一约束转 409）、`IsNameKeyTakenAsync(nameKey, exceptUserId)`、`DeleteByUserAsync(userId)`（删账号时硬删、释放名字，见 §8）。
+- 建表：在 `DatabaseInitializer` 增加 `new PetRepository().Context.CodeFirst.InitTables<DbPet>()`（幂等）；旧表先补 `species`/`breed` 列（`TEXT NOT NULL DEFAULT ''`）再交给 CodeFirst，避免往非空表加 NOT NULL 列失败。
+- **唯一性**：应用层按 `NameKey`（小写）查重；数据库对 `NameKey` 建**部分唯一索引**（`WHERE is_delete = 0`）——**并发同名由唯一约束兜底**（插入失败回 409）。
 
 ### 6.2 后端接口
 - 新增 `Controllers/PetController.cs`（静态服务 `WebPetService`，与 `WebPetPresenceService` 同风格，身份取 `WebApi.UserId`）：
-  - `GET /Pet/Mine` → 我的宠物 `{name} | null`（物种不入库，前端用本地设置）。
-  - `POST /Pet/Claim` `{name}` → 首次申请或改名；名字被占 → 409；非法 → 400；成功返回 `{name}`。（物种不在此处，由 presence 带。）
+  - `GET /Pet/Mine` → 我的宠物 `{name, species, breed} | null`。
+  - `POST /Pet/Claim` `{name, species, breed}` → 首次申请、改名或改外貌；名字被占 → 409；名字/种类/品种非法 → 400；成功返回 `{name, species, breed}`。`species`/`breed` 省略时沿用已有档案（旧调用方兼容）。
   - （可选）`GET /Pet/NameAvailable?name=` → 取名实时查重（UX 用，**最终以 Claim 的原子查重为准**）。
 - `WebPetPresenceService` 扩展：DTO 加 `Name`。**`Report` 不直接查库**——读一个静态 `PetNameCache`（userId→name，由 `WebPetService` 在申请/改名/查询时填充，改名即时刷新），因此现有 presence 单测不会因 `LuBanOrm` 未初始化而炸；未填缓存时 name 为 `""`——**`Query` 只把「已取名」的在线宠物放进 `friends`（未取名不进列表、不可被邀请）**。新增 `IsOnline(userId)`（供邀请校验「目标须在线」）。
 - 新增邀请通道 `WebPetInviteService`（静态、内存、同宿主，仿 presence）+ `PetSocialController`：

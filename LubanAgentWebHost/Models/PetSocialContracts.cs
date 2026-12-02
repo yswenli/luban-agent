@@ -11,11 +11,15 @@ namespace LubanAgentWebHost.Models;
 
 /// <summary>申请名字或改名请求。</summary>
 /// <param name="Name">用户输入的名字；规范化与校验由服务端负责。</param>
-public sealed record PetClaimRequest(string? Name);
+/// <param name="Species">宠物种类：<c>cat</c> 或 <c>dog</c>；缺省沿用已有值或默认值。</param>
+/// <param name="Breed">宠物品种；缺省沿用已有值或默认值。</param>
+public sealed record PetClaimRequest(string? Name, string? Species = null, string? Breed = null);
 
 /// <summary>自己的桌宠档案。</summary>
 /// <param name="Name">宠物名（保留用户输入的原始大小写）。</param>
-public sealed record PetMineDto(string Name);
+/// <param name="Species">宠物种类：<c>cat</c> 或 <c>dog</c>。</param>
+/// <param name="Breed">宠物品种（种类内的枚举）。</param>
+public sealed record PetMineDto(string Name, string Species, string Breed);
 
 /// <summary>发起「一起玩」邀请的请求。</summary>
 /// <param name="ToHandle">被邀请宠物的对外句柄；服务端换回身份后校验其在线且已取名。</param>

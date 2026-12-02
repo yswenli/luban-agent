@@ -1,5 +1,6 @@
 import { createSignal, lazy, onCleanup, onMount, Show, Suspense } from 'solid-js';
 
+import { get } from '../lib/api';
 import { loadSettings, saveSettings, type DeskPetSettings } from './storage';
 
 /**
@@ -25,20 +26,65 @@ import './pet.css';
 export function PetMount(props: { sessionId: string | null }) {
   const [settings, setSettings] = createSignal<DeskPetSettings>(loadSettings());
   /** 是否挂载 DeskPet（含退场中）；与 `settings.visible` 解耦以支持「退场后再卸载」。 */
-  const [mounted, setMounted] = createSignal(settings().visible);
+  const [mounted, setMounted] = createSignal(false);
+  /** 是否已有宠物档案：`null` 确认中。未申请前不挂载桌宠。 */
+  const [hasPet, setHasPet] = createSignal<boolean | null>(null);
+
+  let disposed = false;
+  let retryTimer: number | null = null;
+
+  /**
+   * 确认当前登录用户是否已申请宠物。
+   *
+   * 只有确认「有档案」且用户没关显示时才挂载；未申请时桌面上完全不出现宠物。
+   * 读取失败重试两次，仍失败就保持隐藏（宁可晚一点出现，也不给未申请用户凭空放一只）。
+   */
+  async function checkProfile(attempt = 0): Promise<void> {
+    try {
+      const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
+      if (disposed) return;
+      const has = !!mine?.name;
+      setHasPet(has);
+      if (has) {
+        if (settings().visible) setMounted(true);
+      } else {
+        setMounted(false);
+      }
+    } catch {
+      if (disposed) return;
+      if (attempt < 2) {
+        retryTimer = window.setTimeout(() => void checkProfile(attempt + 1), 2000);
+      } else {
+        setHasPet(false);
+        setMounted(false);
+      }
+    }
+  }
 
   onMount(() => {
+    void checkProfile();
+
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<DeskPetSettings>).detail;
       if (!detail) return;
       const wasVisible = settings().visible;
       setSettings(detail);
-      // 隐藏→显示：重新挂载；DeskPet 首帧播入场。
-      // 显示→隐藏：不在此卸载，等 DeskPet 退场完成经 onExited 卸载。
-      if (!wasVisible && detail.visible) setMounted(true);
+      // 隐藏→显示：只有确认有档案才重新挂载；未申请用户切换开关也不该出现宠物
+      if (!wasVisible && detail.visible && hasPet() === true) setMounted(true);
     };
+    // 设置页完成申请后通知：重新确认档案，成功则立即挂载
+    const onProfileChanged = () => {
+      void checkProfile();
+    };
+
     window.addEventListener('deskpetchange', onChange);
-    onCleanup(() => window.removeEventListener('deskpetchange', onChange));
+    window.addEventListener('deskpet:profile-changed', onProfileChanged);
+    onCleanup(() => {
+      disposed = true;
+      if (retryTimer !== null) window.clearTimeout(retryTimer);
+      window.removeEventListener('deskpetchange', onChange);
+      window.removeEventListener('deskpet:profile-changed', onProfileChanged);
+    });
   });
 
   return (

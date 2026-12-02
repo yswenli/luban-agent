@@ -291,6 +291,14 @@ public static class DatabaseInitializer
 
         try
         {
+            // 旧库升级：新列必须在 InitTables 之前补上（带默认值），
+            // 否则 CodeFirst 往非空表加 NOT NULL 列可能失败，整套初始化会提前返回。
+            if (PetTableExists(context))
+            {
+                EnsurePetColumn(context, "species");
+                EnsurePetColumn(context, "breed");
+            }
+
             context.CodeFirst.InitTables<DbPet>();
         }
         catch (Exception ex)
@@ -419,6 +427,57 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("清理孤立桌宠档案失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 判断桌宠表是否已存在。
+    /// </summary>
+    /// <remarks>旧库升级时先补新列，再交给 CodeFirst 做其余 schema 同步。</remarks>
+    /// <param name="context">数据库上下文。</param>
+    /// <returns>表存在返回 <c>true</c>。</returns>
+    private static bool PetTableExists(ISqlSugarClient context)
+    {
+        try
+        {
+            var names = context.Ado.SqlQuery<string>(
+                $"SELECT name FROM sqlite_master WHERE type = 'table' AND name = '{PetTable}'");
+            return names.Count > 0;
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("检查桌宠表是否存在失败", ex);
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 确保桌宠表存在指定列。
+    /// </summary>
+    /// <remarks>
+    /// 旧行用空串作为默认值，首次保存种类/品种时再由业务层补齐；
+    /// 列名与实体属性同名（species / breed），不走下划线转换。
+    /// </remarks>
+    /// <param name="context">数据库上下文。</param>
+    /// <param name="column">列名。</param>
+    private static void EnsurePetColumn(ISqlSugarClient context, string column)
+    {
+        try
+        {
+            var names = context.Ado.SqlQuery<string>(
+                $"SELECT name FROM pragma_table_info('{PetTable}')");
+            if (names.Any(name => string.Equals(name, column, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            context.Ado.ExecuteCommand(
+                $"ALTER TABLE \"{PetTable}\" ADD COLUMN \"{column}\" TEXT NOT NULL DEFAULT ''");
+            Logger.Info($"已为 {PetTable} 补充列 {column}");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"为 {PetTable} 补充列 {column} 失败", ex);
         }
     }
 

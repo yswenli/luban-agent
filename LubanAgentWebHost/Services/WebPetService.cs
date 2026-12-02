@@ -89,7 +89,7 @@ public static class WebPetService
         // 命中即回填：在线列表靠这份缓存展示名字，避免心跳路径反复查库。
         // 用 TryAdd 而非 Set：本方法可能比一次改名慢，覆盖会把新名字回退成旧名字。
         PetNameCache.TryAdd(userId, pet.Name);
-        return new PetMineDto(pet.Name);
+        return new PetMineDto(pet.Name, pet.Species, pet.Breed);
     }
 
     /// <summary>
@@ -160,10 +160,12 @@ public static class WebPetService
     /// </summary>
     /// <param name="userId">当前登录身份。</param>
     /// <param name="name">用户输入的名字（原样展示，查重按小写键）。</param>
+    /// <param name="species">宠物种类；空表示沿用已有值或默认值。</param>
+    /// <param name="breed">宠物品种；空表示沿用已有值或默认值。</param>
     /// <returns>保存后的档案。</returns>
-    /// <exception cref="ArgumentException">名字为空、长度不合法或含不可见字符。</exception>
+    /// <exception cref="ArgumentException">名字为空、长度不合法、含不可见字符，或种类/品种不合法。</exception>
     /// <exception cref="InvalidOperationException">名字已被其他用户占用。</exception>
-    public static async Task<PetMineDto> Claim(string userId, string name)
+    public static async Task<PetMineDto> Claim(string userId, string name, string? species = null, string? breed = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(userId);
 
@@ -173,11 +175,11 @@ public static class WebPetService
         }
 
         // 冲突由仓储抛 InvalidOperationException，控制器据此映射 409，此处不吞不转
-        var saved = await Repo.UpsertAsync(userId, valid).ConfigureAwait(false);
+        var saved = await Repo.UpsertAsync(userId, valid, species, breed).ConfigureAwait(false);
         PetNameCache.Set(userId, saved.Name);
 
         // 取名成功即解除「没有档案」的负缓存
         NoPetUntil.TryRemove(userId, out _);
-        return new PetMineDto(saved.Name);
+        return new PetMineDto(saved.Name, saved.Species, saved.Breed);
     }
 }

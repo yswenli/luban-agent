@@ -41,4 +41,16 @@ public class DbPet : EntityBase
     /// <summary>名字查重键（trim + 小写，唯一索引）。</summary>
     [SugarColumn(ColumnDescription = "名字查重键", Length = NameMaxLength, IsNullable = false)]
     public string NameKey { get; set; } = "";
+
+    /// <summary>宠物种类：`cat` 或 `dog`。</summary>
+    /// <remarks>
+    /// 旧库行没有这一列时为空白，首次保存/改外貌会按 <c>PetProfile</c> 的默认值补齐；
+    /// 新申请一定写入合法值。
+    /// </remarks>
+    [SugarColumn(ColumnDescription = "宠物种类", Length = 16, IsNullable = false)]
+    public string Species { get; set; } = "";
+
+    /// <summary>宠物品种（种类内的枚举，如 tabby / pomeranian）。</summary>
+    [SugarColumn(ColumnDescription = "宠物品种", Length = 32, IsNullable = false)]
+    public string Breed { get; set; } = "";
 }

@@ -24,8 +24,10 @@ public interface IPetRepository
     /// <summary>申请或改名：名字被他人占用时抛异常。</summary>
     /// <param name="userId">用户标识。</param>
     /// <param name="name">用户输入的名字（原样展示）。</param>
+    /// <param name="species">宠物种类；空表示沿用已有值或默认值。</param>
+    /// <param name="breed">宠物品种；空表示沿用已有值或默认值。</param>
     /// <returns>保存后的档案。</returns>
-    Task<DbPet> UpsertAsync(string userId, string name);
+    Task<DbPet> UpsertAsync(string userId, string name, string? species = null, string? breed = null);
 
     /// <summary>判断名字是否已被除指定用户之外的人占用。</summary>
     /// <param name="nameKey">名字查重键（trim + 小写）。</param>
@@ -63,11 +65,19 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
     }
 
     /// <inheritdoc />
-    public async Task<DbPet> UpsertAsync(string userId, string name)
+    public async Task<DbPet> UpsertAsync(string userId, string name, string? species = null, string? breed = null)
     {
         if (!PetNames.TryValidate(name, out var valid))
         {
             throw new ArgumentException("名字不合法", nameof(name));
+        }
+
+        var existing = await GetByUserIdAsync(userId).ConfigureAwait(false);
+
+        // 种类/品种允许旧调用方只传名字：空值沿用已有档案，再退回默认值。
+        if (!PetProfile.TryResolve(species, breed, existing?.Species, existing?.Breed, out var validSpecies, out var validBreed))
+        {
+            throw new ArgumentException("种类或品种不合法", nameof(species));
         }
 
         var nameKey = PetNames.Normalize(valid);
@@ -78,7 +88,6 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
             throw new InvalidOperationException("名字已被占用");
         }
 
-        var existing = await GetByUserIdAsync(userId).ConfigureAwait(false);
         if (existing is null)
         {
             // CreateTime 由 ORM 写入钩子统一赋值，实体上不必再写一遍
@@ -87,6 +96,8 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
                 UserId = userId,
                 Name = valid,
                 NameKey = nameKey,
+                Species = validSpecies,
+                Breed = validBreed,
             };
             await AsNameConflictAsync(InsertAsync(created)).ConfigureAwait(false);
             return created;
@@ -94,6 +105,8 @@ public class PetRepository : AgentRepository<DbPet>, IPetRepository
 
         existing.Name = valid;
         existing.NameKey = nameKey;
+        existing.Species = validSpecies;
+        existing.Breed = validBreed;
         // UpdateTime 由 ORM 更新钩子统一赋值
         await AsNameConflictAsync(UpdateAsync(existing)).ConfigureAwait(false);
         return existing;

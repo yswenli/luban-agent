@@ -246,3 +246,4 @@ public async Task Upsert_大小写或空白重复_抛冲突()
 5. **真实 SQLite 仓储集成测试仍未补**：`LubanAgent.Tests` 不初始化 `LuBanOrm`，`PetRepository` 的落库行为只经「接口缝」（`IPetRepository` + 内存假仓储）与唯一约束异常翻译（`PetRepository.AsNameConflictAsync`）覆盖，**未对真实 SQLite 建表 / 部分唯一索引 / 改名释放旧名跑集成测试**，这部分目前靠宿主启动时的手动冒烟。
 6. **同形异码（homoglyph）仍是残余风险**：查重键是 `FormKC` + 小写，全角已被折成半角，但西里尔 `а` / 希腊 `ο` 与拉丁 `a` / `o` 视觉相同的名字仍可注册成两个；`PetNames` 已挡控制 / 格式 / 代理 / 私用字符，同形字需另行引入 confusable 表，本轮未做。
 7. **实机桌面观察仍未运行**：Task 9 的 Step 3 / Step 4 已按「代码与自动化验证已收口」勾选，但双账号实机（两个浏览器 / 桌面端）的观感验收没有做过，清单见 `docs/实施设计-WebHost桌宠.md` §10.8「手动验收清单」，留人工执行。
+8. **种类/品种改为落库、未申请不显示桌宠（2026-12-02 产品决定）**：`DbPet` 增加 `Species`/`Breed`，`POST /Pet/Claim` 与 `GET /Pet/Mine` 都带这两个字段；旧库先补 `TEXT NOT NULL DEFAULT ''` 列，旧行空值由前端用本地当前外观补写一次。设置页未申请时只渲染「名字 + 种类 + 品种 + 申请」，申请成功后才解锁其余设置；`PetMount` 先查 `/Pet/Mine`，确认有档案且用户没关显示才挂载桌宠，未申请时桌面不出现宠物。

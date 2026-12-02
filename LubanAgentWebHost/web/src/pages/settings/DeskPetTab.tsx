@@ -129,57 +129,123 @@ export function DeskPetTab() {
   }
 
   /**
-   * 校验并提交名字。申请与改名共用：校验/409/400 的提示口径必须一致。
+   * 校验并提交档案（名字 + 种类 + 品种）。申请、改名与改外貌共用一条链路。
    *
-   * @param onSaved 服务端确认后的后续动作（申请成功要落种类/品种并解锁设置）。
+   * @returns 服务端确认成功返回 `true`；校验失败/撞名/网络失败返回 `false`。
    */
-  async function claimName(onSaved: (name: string) => void): Promise<void> {
-    if (nameBusy()) return;
-    const v = petName().trim();
+  async function claimProfile(name: string, species: PetSpecies, breed: string): Promise<boolean> {
+    if (nameBusy()) return false;
+    const v = name.trim();
     if (v.length < 2 || v.length > 10) {
       setNameErr('invalid');
-      return;
+      return false;
     }
     setNameBusy(true);
     setNameErr('');
     try {
-      const saved = await post<{ name: string }>('/Pet/Claim', { name: v }, { blockOnAuth: false });
+      const saved = await post<{ name: string; species: string; breed: string }>(
+        '/Pet/Claim',
+        { name: v, species, breed },
+        { blockOnAuth: false },
+      );
       setPetName(saved.name);
-      onSaved(saved.name);
+      return true;
     } catch (error) {
       if (error instanceof ApiError && error.code === 409) setNameErr('taken');
       else if (error instanceof ApiError && error.code === 400) setNameErr('invalid');
       else setNameErr('fail');
+      return false;
     } finally {
       setNameBusy(false);
     }
   }
 
-  /** 申请领养：名字 + 种类 + 品种一起生效，成功后解锁其余设置。 */
-  function applyPet(): void {
-    void claimName(() => {
-      update({ species: draftSpecies(), catBreed: draftCatBreed(), dogBreed: draftDogBreed() });
-      setClaimed(true);
-    });
+  /** 当前品种：种类决定取 catBreed 还是 dogBreed。 */
+  function currentBreed(species: PetSpecies = settings().species): string {
+    return species === 'dog' ? settings().dogBreed : settings().catBreed;
   }
 
-  /** 已领养后的改名。 */
+  /** 申请领养：名字 + 种类 + 品种一起提交并落库，成功后解锁其余设置。 */
+  function applyPet(): void {
+    const species = draftSpecies();
+    const breed = species === 'dog' ? draftDogBreed() : draftCatBreed();
+    void (async () => {
+      if (!(await claimProfile(petName(), species, breed))) return;
+      update(
+        species === 'dog'
+          ? { species, dogBreed: breed as DogBreed }
+          : { species, catBreed: breed as CatBreed },
+      );
+      setClaimed(true);
+      // 通知挂载点：档案已存在，可以显示桌宠了
+      window.dispatchEvent(new Event('deskpet:profile-changed'));
+    })();
+  }
+
+  /** 已领养后的改名：种类/品种沿用当前值。 */
   function saveName(): void {
-    void claimName(() => {});
+    void claimProfile(petName(), settings().species, currentBreed());
+  }
+
+  /** 已领养后改种类/品种：先本地生效，再回写服务端（失败时下次加载以服务端为准）。 */
+  async function persistProfile(species: PetSpecies, breed: string): Promise<void> {
+    try {
+      await post('/Pet/Claim', { name: petName(), species, breed }, { blockOnAuth: false });
+    } catch {
+      /* 网络失败保持本地外观；下次打开设置页会以服务端档案为准 */
+    }
+  }
+
+  function changeSpecies(species: PetSpecies): void {
+    update({ species });
+    void persistProfile(species, currentBreed(species));
+  }
+
+  function changeCatBreed(breed: CatBreed): void {
+    update({ catBreed: breed });
+    void persistProfile('cat', breed);
+  }
+
+  function changeDogBreed(breed: DogBreed): void {
+    update({ dogBreed: breed });
+    void persistProfile('dog', breed);
   }
 
   /**
    * 读取自己的宠物档案。
    *
    * 未申请（返回 null）与读取失败要区分：失败时给重试，不能把已领养用户误降级成申请表单。
+   * 旧档案没有种类/品种时，用本地当前外观补写一次，保持与升级前一致。
    */
   async function loadProfile(): Promise<void> {
     setProfileError(false);
     setClaimed(null);
     try {
-      const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
-      setPetName(mine?.name ?? '');
-      setClaimed(!!mine?.name);
+      const mine = await get<{ name: string; species?: string; breed?: string } | null>(
+        '/Pet/Mine',
+        undefined,
+        { blockOnAuth: false },
+      );
+      if (!mine?.name) {
+        setPetName('');
+        setClaimed(false);
+        return;
+      }
+
+      setPetName(mine.name);
+      const species: PetSpecies = mine.species === 'dog' ? 'dog' : 'cat';
+      const localBreed = species === 'dog' ? settings().dogBreed : settings().catBreed;
+      const breed = mine.breed || localBreed;
+      update(
+        species === 'dog'
+          ? { species, dogBreed: breed as DogBreed }
+          : { species, catBreed: breed as CatBreed },
+      );
+      if (!mine.species || !mine.breed) {
+        // 旧档案缺种类/品种：用本地当前值补写，避免每次加载都当成空
+        void persistProfile(species, breed);
+      }
+      setClaimed(true);
     } catch {
       setProfileError(true);
     }
@@ -375,7 +441,7 @@ export function DeskPetTab() {
                 class="btn ghost sm"
                 classList={{ active: settings().species === species }}
                 aria-pressed={settings().species === species}
-                onClick={() => update({ species })}
+                onClick={() => changeSpecies(species)}
               >
                 {t(species === 'cat' ? 'settings.deskPet.cat' : 'settings.deskPet.dog')}
               </button>
@@ -393,7 +459,7 @@ export function DeskPetTab() {
                   class="btn ghost sm"
                   classList={{ active: settings().catBreed === breed.id }}
                   aria-pressed={settings().catBreed === breed.id}
-                  onClick={() => update({ catBreed: breed.id })}
+                  onClick={() => changeCatBreed(breed.id)}
                 >
                   {t(breed.key)}
                 </button>
@@ -412,7 +478,7 @@ export function DeskPetTab() {
                   class="btn ghost sm"
                   classList={{ active: settings().dogBreed === breed.id }}
                   aria-pressed={settings().dogBreed === breed.id}
-                  onClick={() => update({ dogBreed: breed.id })}
+                  onClick={() => changeDogBreed(breed.id)}
                 >
                   {t(breed.key)}
                 </button>

@@ -31,7 +31,7 @@ public sealed class PetController : Controller
     /// 申请名字或改名。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="PetClaimRequest"/> JSON。</param>
-    /// <returns>保存后的档案；名字非法 400、被占用 409。</returns>
+    /// <returns>保存后的档案；名字/种类/品种非法 400、被占用 409。</returns>
     [HttpPost]
     public Task<ActionResult> Claim(string payload) => WebApi.RunGuardedAsync(async () =>
     {
@@ -42,7 +42,7 @@ public sealed class PetController : Controller
 
         try
         {
-            var mine = await WebPetService.Claim(WebApi.UserId, request.Name ?? "").ConfigureAwait(false);
+            var mine = await WebPetService.Claim(WebApi.UserId, request.Name ?? "", request.Species, request.Breed).ConfigureAwait(false);
             return WebApi.OkJson(mine);
         }
         catch (InvalidOperationException)
@@ -51,7 +51,7 @@ public sealed class PetController : Controller
         }
         catch (ArgumentException)
         {
-            return WebApi.FailJson(400, "名字不合法");
+            return WebApi.FailJson(400, "名字或品种不合法");
         }
     });
 }

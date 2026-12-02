@@ -593,9 +593,10 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 | 项 | 内容 |
 |---|---|
 | 表 | `ai_pet`（`DbPet : EntityBase`，含 `CreateTime/UpdateTime/IsDelete`） |
-| 列 | `user_id`（一人一只）、`name`（展示名，保留原始大小写）、`name_key`（查重键） |
+| 列 | `user_id`（一人一只）、`name`（展示名，保留原始大小写）、`name_key`（查重键）、`species`（`cat`/`dog`）、`breed`（种类内品种白名单） |
 | 查重键 | `PetNames.Normalize` = `trim` → `NormalizationForm.FormKC` → `ToLowerInvariant`；全角「Ｔｏｍ」与「Tom」同键 |
 | 名字规则 | `trim` 后按**文本元素**计 2~10；禁控制 / 格式 / 代理 / 私用字符（零宽空格、ZWJ、双向覆盖符、换行都在拦）；展示名不转小写 |
+| 种类/品种 | `PetProfile.TryResolve` 校验：猫 `black/white/tabby/golden/calico`，狗 `pomeranian/husky/golden/german/tugou`；空值沿用已有档案再退回默认（猫 `tabby`、狗 `pomeranian`） |
 | `ux_ai_pet_namekey` | 对 `name_key` 的**部分唯一索引**，`WHERE is_delete = 0` |
 | `ux_ai_pet_userid` | 对 `user_id` 的**部分唯一索引**，`WHERE is_delete = 0` |
 
@@ -603,14 +604,15 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 - **索引 DDL 的列名必须走 ORM 映射结果**（`NameKey` → `name_key`）：直接写属性名会 `no such column` 静默失败，旧版正是这样丢掉了名字唯一约束。
 - **并发同名**：应用层先 `IsNameKeyTakenAsync` 给提示，真正兜底靠唯一索引；写入失败在 `PetRepository.AsNameConflictAsync` 翻译成 `InvalidOperationException`（上层映射 409），不会退化成 500。
 - **改名即释放旧名**：改名是更新同一行而非另插一行，因此旧 `name_key` 立刻可被他人占用。
+- **种类/品种落库**：申请时与名字一起写入；已领养后改种类/品种也会回写。旧库行缺这两列时先补 `TEXT NOT NULL DEFAULT ''`，首次保存/改外貌时按本地当前外观补齐；旧调用方只传名字时沿用已有值。
 - **孤儿档案清理**：`DatabaseInitializer.SweepOrphanPets` 删掉 `ai_pet` 里 `user_id` 不在「`ai_user` 未删行」中的记录，避免已删账号（含软删）长期占名。
 
 ### 接口
 
 | 路由 | 方法 | 说明 |
 |---|---|---|
-| `/Pet/Mine` | GET | 自己的档案 `{name} \| null`；命中即回填名字缓存 |
-| `/Pet/Claim` | POST | 申请或改名 `{name}`；成功返回 `{name}`，被占 409、非法 400 |
+| `/Pet/Mine` | GET | 自己的档案 `{name,species,breed} \| null`；命中即回填名字缓存 |
+| `/Pet/Claim` | POST | 申请 / 改名 / 改外貌 `{name,species,breed}`；成功返回 `{name,species,breed}`，被占 409、名字或品种非法 400；`species`/`breed` 可省略（沿用已有档案） |
 | `/PetPresence/Friends` | GET | 在线宠物列表，`friends` 逐项为 `{handle,name,species}`（不含自己的、不含未取名的），另带在线总数 |
 | `/PetSocial/Invite` | POST | `{toHandle}` 邀请；句柄解析不到 / 目标为空 / 邀自己 / 对方离线或未取名 → 400 |
 | `/PetSocial/Respond` | POST | `{fromHandle,accept}`；邀请不存在或已过期 → 409，接受方未开启桌宠 / 未取名 → 409 |
@@ -657,7 +659,9 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 
 ### 前端接线
 
-- 设置页「桌面宠物」新增名字栏：挂载 `GET /Pet/Mine` 回填，保存走 `POST /Pet/Claim`，409 提示「名字已被占用」；名字只存服务端，不写 `localStorage`。
+- 设置页「桌面宠物」按档案状态分两段：**未申请**时只显示「名字 + 种类 + 品种 + 申请」，其余设置不渲染；申请成功后解锁全部设置，名字栏改为「保存」（改名）。已领养用户直接进入完整设置。
+- 申请/改名/改种类品种都走 `POST /Pet/Claim`（名字 + `species` + `breed`），种类品种随档案落库；已领养后点种类/品种会先本地生效再回写，失败时下次加载以服务端为准。
+- `PetMount` 先查 `GET /Pet/Mine`：确认有档案且用户没关「显示桌宠」才挂载桌宠；**未申请时桌面完全不出现宠物**。设置页申请成功后派发 `deskpet:profile-changed`，挂载点重新确认并立即显示（无需刷新）。读取失败重试两次，仍失败保持隐藏。
 - `DeskPet.tsx` 右键菜单新增「在线宠物」入口（`MENU_W/MENU_H` 同步调大），设置页同时放一个入口作为 `pointerInteract` 关闭时的替代。
 - `socialClient.ts` 每 `SOCIAL_POLL_MS = 8000` 轮询一次，页面隐藏跳过；任何失败静默（`blockOnAuth: false`，桌宠常驻任意页面，会话失效时不该弹「令牌已过期」）。
 - 收到邀请弹「X 邀请一起玩」[接受]/[拒绝]（关闭弹窗等同拒绝）；有新 `pairId` 自动播一次玩闹动作（猫 `hunt`、狗 `ball`），同一 `pairId` 只播一次；关闭「一起玩」条时调 `/PetSocial/Stop`。
@@ -681,14 +685,17 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 | 12 | B 关闭「访友显示」 | B 立即下线（前端 `stop()` 发 `/PetPresence/Leave`，最迟 45 秒心跳窗口过期）并从 A 的列表消失；A 邀 B 得到「对方已离线」 |
 | 13 | 重启宿主，两个账号刷新页面 | 名字由心跳回源自动回填；在线列表重新出现（句柄换新，旧的邀请自然失效） |
 | 14 | 删除 B 的账号，再用该名字申请 | 申请成功（档案硬删、名字已释放）；B 的邀请 / 配对 / 缓存均被清掉 |
+| 15 | 用未申请的新账号登录 | 桌面**不出现宠物**；设置 → 桌面宠物只显示「名字 + 种类 + 品种 + 申请」 |
+| 16 | 申请时选「狗 / 哈士奇」并提交 | 桌面立即变成哈士奇；刷新页面、换浏览器登录仍是哈士奇（种类品种已落库） |
+| 17 | 已领养后改品种（如猫：狸花 → 金渐层） | 立即换肤；刷新后仍是新品质（回写成功） |
 
 ### 测试与验证
 
 | 项 | 结果 |
 |---|---|
 | `dotnet build LubanAgent.slnx -v q` | **0 个错误**（7 个既有警告） |
-| `dotnet test LubanAgent.Tests` | **1013 通过、0 失败、0 跳过** |
-| 单测落点 | `WebPetServiceUnitTest`（规范化 / 校验 / 申请 / 改名释放旧名 / 负缓存 / 唯一约束异常翻译）、`WebPetInviteServiceUnitTest`（可见性 / 接受 / 拒绝 / 反向邀请消费 / 新配对结束旧配对 / 拒绝回执与邀请与配对三档 TTL / 名字清空后不下发 / 配额 / Stop）、`WebPetPresenceServiceUnitTest`（未取名排除 / 句柄 / 在线窗口）、`PetHandlesUnitTest`（稳定性 / 不可反推 / 往返解析） |
+| `dotnet test LubanAgent.Tests` | **1021 通过、0 失败、0 跳过** |
+| 单测落点 | `WebPetServiceUnitTest`（规范化 / 校验 / 申请 / 种类品种落库与白名单 / 改名释放旧名 / 负缓存 / 唯一约束异常翻译）、`WebPetInviteServiceUnitTest`（可见性 / 接受 / 拒绝 / 反向邀请消费 / 新配对结束旧配对 / 拒绝回执与邀请与配对三档 TTL / 名字清空后不下发 / 配额 / Stop）、`WebPetPresenceServiceUnitTest`（未取名排除 / 句柄 / 在线窗口）、`PetHandlesUnitTest`（稳定性 / 不可反推 / 往返解析） |
 | TTL 测法 | `WebPetInviteService.Now` 是 `internal static Func<DateTime>`，用例直接推进时钟，不 sleep；`ResetForTests` 还原成真实时钟 |
 
 **未做 / 已知偏离**
