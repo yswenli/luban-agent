@@ -75,8 +75,19 @@ public sealed class PetSocialController : Controller
     /// <summary>
     /// 轮询当前用户的社交状态。
     /// </summary>
-    /// <returns>收到的邀请、我发出的邀请与进行中的配对。</returns>
+    /// <returns>收到的邀请、我发出的邀请与进行中的配对；自己离线时三项皆空。</returns>
     [HttpGet]
     public Task<ActionResult> Poll() => WebApi.RunGuardedAsync(() =>
         Task.FromResult(WebApi.OkJson(WebPetInviteService.Poll(WebApi.UserId))));
+
+    /// <summary>
+    /// 结束当前用户的社交往来：退掉所有配对，并清掉两个方向的待接受邀请。
+    /// </summary>
+    /// <returns>空结果。</returns>
+    [HttpPost]
+    public Task<ActionResult> Stop() => WebApi.RunGuardedAsync(() =>
+    {
+        WebPetInviteService.Stop(WebApi.UserId);
+        return Task.FromResult(WebApi.OkJson());
+    });
 }

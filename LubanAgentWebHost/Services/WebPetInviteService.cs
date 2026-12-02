@@ -14,11 +14,12 @@ namespace LubanAgentWebHost.Services;
 /// </summary>
 /// <remarks>
 /// 与 <see cref="WebPetPresenceService"/> 同风格：静态类 + 进程内字典，只在同宿主多用户之间生效，
-/// 不落库，多实例部署时各实例互相不可见。三份状态都带短 TTL（邀请 30 秒、配对 60 秒、拒绝回执 10 秒），
+/// 不落库，多实例部署时各实例互相不可见。三份状态都带短 TTL（邀请 30 秒、配对 60 秒、拒绝回执 60 秒），
 /// 让「对方没响应」「页面已关闭」这类没人收场的场景自然过期，不必再发拆除消息。
 ///
-/// 约束：每人同时只允许 1 对配对，发起新邀请会先结束自己进行中的配对；
-/// 发起方与目标都必须「在线且已取名」的宠物——名字是邀请提示与好友列表的唯一标识，未取名不可邀请也不可发起。
+/// 约束：每人同时只允许 1 对配对、1 条待接受邀请，发起新邀请会先结束自己进行中的配对并作废自己此前的邀请；
+/// 发起方与目标都必须「在线且已取名」的宠物——名字是邀请提示与好友列表的唯一标识，未取名不可邀请也不可发起；
+/// 接受方同样要在线，否则会生下一条对方看不见的单边配对。
 /// </remarks>
 public static class WebPetInviteService
 {
@@ -28,8 +29,17 @@ public static class WebPetInviteService
     /// <summary>配对持续时长；到期在 <see cref="Poll"/> 里清理。</summary>
     private static readonly TimeSpan PairTtl = TimeSpan.FromSeconds(60);
 
-    /// <summary>拒绝回执保留时长，够发起方下一轮轮询看到一次「被拒绝」。</summary>
-    private static readonly TimeSpan RejectedTtl = TimeSpan.FromSeconds(10);
+    /// <summary>拒绝回执保留时长：发起方在窗口内再次邀请会被挡回，避免「拒绝」形同虚设。</summary>
+    private static readonly TimeSpan RejectedTtl = TimeSpan.FromSeconds(60);
+
+    /// <summary>邀请配额窗口长度。</summary>
+    private static readonly TimeSpan InviteQuotaWindow = TimeSpan.FromMinutes(10);
+
+    /// <summary>单个用户在 <see cref="InviteQuotaWindow"/> 内允许发出的新邀请数。</summary>
+    private const int InviteQuotaLimit = 20;
+
+    /// <summary>过期回执保留时长，够发起方下一轮轮询看到一次「已过期」。</summary>
+    private static readonly TimeSpan ExpiredNoticeTtl = TimeSpan.FromSeconds(10);
 
     /// <summary>待接受邀请：(发起人, 被邀请人) → 过期时刻。</summary>
     private static readonly ConcurrentDictionary<(string From, string To), DateTime> Invites = new();
@@ -39,6 +49,15 @@ public static class WebPetInviteService
 
     /// <summary>拒绝回执：(发起人, 被邀请人) → 过期时刻。</summary>
     private static readonly ConcurrentDictionary<(string From, string To), DateTime> Rejected = new();
+
+    /// <summary>过期回执：(发起人, 被邀请人) → 保留截止时刻。</summary>
+    private static readonly ConcurrentDictionary<(string From, string To), DateTime> ExpiredInvites = new();
+
+    /// <summary>邀请配额记录：(发起人, 被邀请人) → 最近一次邀请时刻。</summary>
+    /// <remarks>
+    /// 以「目标」为键，同一目标在窗口内重复邀请只记一次，刷新待接受邀请不占额度。
+    /// </remarks>
+    private static readonly ConcurrentDictionary<(string From, string To), DateTime> InviteHistory = new();
 
     /// <summary>
     /// 配对写入的互斥锁：保证「结束旧配对 + 写新配对」是一个整体。
@@ -61,12 +80,15 @@ public static class WebPetInviteService
     /// 发起邀请。
     /// </summary>
     /// <remarks>
-    /// 同一 (发起人, 被邀请人) 重复发起只刷新过期时间，不会产生重复邀请；
-    /// 发起人此前被同一目标拒绝过的回执会一并清掉，避免轮询里同时出现「等待中」与「已拒绝」。
+    /// 同一 (发起人, 被邀请人) 重复发起只刷新过期时间，不会产生重复邀请，也不占配额；
+    /// 发起新邀请会作废自己此前发出的其它邀请——每人同时只保留一条待接受邀请。
+    /// 拒绝回执未过期前不可再次邀请同一目标，否则「拒绝」没有实际效果。
     /// </remarks>
     /// <param name="from">发起人身份。</param>
     /// <param name="to">被邀请人身份。</param>
-    /// <exception cref="ArgumentException">发起方离线或未取名、目标为空、是自己、已离线或尚未取名。</exception>
+    /// <exception cref="ArgumentException">
+    /// 发起方离线或未取名、目标为空、是自己、已离线或尚未取名，对方刚拒绝过，或邀请过于频繁。
+    /// </exception>
     public static void Invite(string from, string to)
     {
         if (string.IsNullOrWhiteSpace(from))
@@ -107,14 +129,44 @@ public static class WebPetInviteService
         var now = DateTime.UtcNow;
         SweepExpired(now);
 
-        // 每人同时仅 1 对：再次发起邀请即结束自己进行中的配对
-        lock (PairGate)
+        // 拒绝回执未过期前直接挡回；过期回执顺手清掉，让下一次邀请正常生效
+        if (Rejected.TryGetValue((from, to), out var rejectedUntil))
         {
-            EndPairsOf(from);
+            if (rejectedUntil > now)
+            {
+                throw new ArgumentException("对方暂时不想被打扰");
+            }
+
+            Rejected.TryRemove((from, to), out _);
         }
 
-        Rejected.TryRemove((from, to), out _);
-        Invites[(from, to)] = now + InviteTtl;
+        // 同一目标还有效的邀请只刷新 TTL，不重复占配额
+        var isRefresh = Invites.TryGetValue((from, to), out var existingUntil) && existingUntil > now;
+        if (!isRefresh)
+        {
+            CheckQuota(from, to, now);
+        }
+
+        lock (PairGate)
+        {
+            // 每人同时仅 1 对：再次发起邀请即结束自己进行中的配对
+            EndPairsOf(from);
+
+            // 每人同时仅 1 条待接受邀请：新邀请作废自己此前发出的其它邀请，避免旧目标事后仍能接受
+            foreach (var entry in Invites)
+            {
+                if (string.Equals(entry.Key.From, from, StringComparison.Ordinal)
+                    && !entry.Key.Equals((from, to)))
+                {
+                    Invites.TryRemove(entry.Key, out _);
+                }
+            }
+
+            Invites[(from, to)] = now + InviteTtl;
+        }
+
+        // 重新邀请后旧的「已过期」回执不再成立
+        ExpiredInvites.TryRemove((from, to), out _);
     }
 
     /// <summary>
@@ -122,13 +174,13 @@ public static class WebPetInviteService
     /// </summary>
     /// <remarks>
     /// 接受时建立配对并结束双方原有的其它配对；拒绝只留一条短 TTL 的回执给发起方看。
-    /// 发起人已离线时按「邀请已失效」处理，不建立配对——否则接受方会拿到一条对方根本不在场的单边配对。
+    /// 发起人或接受方已离线时按「邀请已失效」处理，不建立配对——否则会拿到一条对方根本不在场的单边配对。
     /// 配对建立后顺带清掉双方之间残留的反向邀请，避免双方各自再接受一次、同一个玩闹动作触发两遍。
     /// </remarks>
     /// <param name="userId">被邀请人（当前登录身份）。</param>
     /// <param name="from">邀请发起人。</param>
     /// <param name="accept"><c>true</c> 接受；<c>false</c> 拒绝。</param>
-    /// <exception cref="InvalidOperationException">邀请不存在或已过期。</exception>
+    /// <exception cref="InvalidOperationException">邀请不存在或已过期，或接受方自己尚未开启桌宠展示。</exception>
     public static void Respond(string userId, string from, bool accept)
     {
         if (string.IsNullOrWhiteSpace(userId))
@@ -148,6 +200,13 @@ public static class WebPetInviteService
         {
             Rejected[(from, userId)] = now + RejectedTtl;
             return;
+        }
+
+        // 接受方自己也必须在线且已取名：否则会生下一条只有发起方看得见的单边配对
+        var me = WebPetPresenceService.GetOnline(userId);
+        if (me is null || string.IsNullOrWhiteSpace(me.Name))
+        {
+            throw new InvalidOperationException("请先开启桌宠展示并给宠物取名");
         }
 
         // 发起人已离线：不接受，避免生下一条只有接受方存在的单边配对
@@ -172,17 +231,23 @@ public static class WebPetInviteService
     /// </summary>
     /// <remarks>
     /// 顺带清理过期条目，使整套状态不需要独立的后台定时器。
+    /// 自己已离线时一律返回空：关掉桌宠后不该再被旧邀请打扰，也不该继续持有配对。
     /// 配对里对方已离线时不再下发（离线即拆对），但条目本身留到 TTL 到期再删，
     /// 避免双方心跳抖动一下就把配对拆掉；同理，发起方已离线或名字为空的邀请也不再下发
     /// （对方已不可能接受，留着只会让弹窗卡片挂到 TTL 结束）。
     /// </remarks>
     /// <param name="userId">当前登录身份。</param>
-    /// <returns>收到的邀请、我发出的邀请与进行中的配对。</returns>
+    /// <returns>收到的邀请、我发出的邀请与进行中的配对；自己离线时三项皆空。</returns>
     public static PollDto Poll(string userId)
     {
         if (string.IsNullOrWhiteSpace(userId))
         {
             throw new ArgumentException("登录身份已失效，请重新登录");
+        }
+
+        if (WebPetPresenceService.GetOnline(userId) is null)
+        {
+            return new PollDto(new List<InviteDto>(), new List<OutgoingDto>(), new List<PlayDto>());
         }
 
         var now = DateTime.UtcNow;
@@ -227,6 +292,22 @@ public static class WebPetInviteService
             outgoing.Add(new OutgoingDto(entry.Key.To, "rejected"));
         }
 
+        // 过期回执：仅在没有重新发出有效邀请时下发，避免同一目标同时出现「等待中」与「已过期」
+        foreach (var entry in ExpiredInvites)
+        {
+            if (entry.Value <= now || !string.Equals(entry.Key.From, userId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            if (Invites.TryGetValue(entry.Key, out var live) && live > now)
+            {
+                continue;
+            }
+
+            outgoing.Add(new OutgoingDto(entry.Key.To, "expired"));
+        }
+
         foreach (var entry in Pairs)
         {
             var pair = entry.Value;
@@ -268,6 +349,74 @@ public static class WebPetInviteService
     }
 
     /// <summary>
+    /// 结束该用户的社交往来（关闭桌宠展示 / 退出登录时调用）。
+    /// </summary>
+    /// <remarks>
+    /// 结束其参与的所有配对，并清掉其作为发起方与接收方的待接受邀请，
+    /// 避免对方仍看到一条永远等不到响应的邀请。拒绝回执与配额记录不受影响。
+    /// </remarks>
+    /// <param name="userId">用户标识；为空时忽略。</param>
+    public static void Stop(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return;
+        }
+
+        lock (PairGate)
+        {
+            EndPairsOf(userId);
+            RemoveInvitesOf(userId);
+        }
+    }
+
+    /// <summary>
+    /// 清除某用户的全部社交状态（账号注销时调用）。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="Stop"/> 的区别：这里连拒绝回执、过期回执与邀请配额记录一起清掉，
+    /// 账号删除后同一标识重新注册不会继承旧状态。
+    /// </remarks>
+    /// <param name="userId">用户标识；为空时忽略。</param>
+    internal static void PurgeUser(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return;
+        }
+
+        lock (PairGate)
+        {
+            EndPairsOf(userId);
+            RemoveInvitesOf(userId);
+        }
+
+        foreach (var entry in Rejected)
+        {
+            if (Involves(entry.Key, userId))
+            {
+                Rejected.TryRemove(entry.Key, out _);
+            }
+        }
+
+        foreach (var entry in ExpiredInvites)
+        {
+            if (Involves(entry.Key, userId))
+            {
+                ExpiredInvites.TryRemove(entry.Key, out _);
+            }
+        }
+
+        foreach (var entry in InviteHistory)
+        {
+            if (Involves(entry.Key, userId))
+            {
+                InviteHistory.TryRemove(entry.Key, out _);
+            }
+        }
+    }
+
+    /// <summary>
     /// 清空全部状态（仅供测试，避免进程级静态字典跨用例泄漏）。
     /// </summary>
     internal static void ResetForTests()
@@ -275,6 +424,36 @@ public static class WebPetInviteService
         Invites.Clear();
         Pairs.Clear();
         Rejected.Clear();
+        ExpiredInvites.Clear();
+        InviteHistory.Clear();
+    }
+
+    /// <summary>
+    /// 把一条待接受邀请直接置为已过期（仅供测试，避免用例真等 30 秒）。
+    /// </summary>
+    /// <param name="from">邀请发起人。</param>
+    /// <param name="to">被邀请人。</param>
+    internal static void ExpireInviteForTests(string from, string to)
+    {
+        if (!Invites.TryRemove((from, to), out _))
+        {
+            return;
+        }
+
+        ExpiredInvites[(from, to)] = DateTime.UtcNow + ExpiredNoticeTtl;
+    }
+
+    /// <summary>
+    /// 把一条拒绝回执直接置为已过期（仅供测试，避免用例真等 60 秒）。
+    /// </summary>
+    /// <param name="from">被拒绝的发起人。</param>
+    /// <param name="to">拒绝方。</param>
+    internal static void ExpireRejectForTests(string from, string to)
+    {
+        if (Rejected.ContainsKey((from, to)))
+        {
+            Rejected[(from, to)] = DateTime.UtcNow - TimeSpan.FromSeconds(1);
+        }
     }
 
     /// <summary>
@@ -288,6 +467,38 @@ public static class WebPetInviteService
     /// <param name="online">该用户当前在线状态；离线为 <c>null</c>。</param>
     private static string ReadName(string userId, PetPresenceDto? online)
         => string.IsNullOrWhiteSpace(online?.Name) ? PetNameCache.Get(userId) : online!.Name;
+
+    /// <summary>统计并记入邀请配额；超出窗口内上限时抛异常。</summary>
+    /// <param name="from">发起人身份。</param>
+    /// <param name="to">被邀请人身份。</param>
+    /// <param name="now">当前时刻。</param>
+    /// <exception cref="ArgumentException">窗口内新邀请数已达上限。</exception>
+    private static void CheckQuota(string from, string to, DateTime now)
+    {
+        var windowStart = now - InviteQuotaWindow;
+        var recent = 0;
+        foreach (var entry in InviteHistory)
+        {
+            // 顺手清掉滑出窗口的记录，使字典规模与活跃用户数同量级
+            if (entry.Value <= windowStart)
+            {
+                InviteHistory.TryRemove(entry.Key, out _);
+                continue;
+            }
+
+            if (string.Equals(entry.Key.From, from, StringComparison.Ordinal))
+            {
+                recent++;
+            }
+        }
+
+        if (recent >= InviteQuotaLimit)
+        {
+            throw new ArgumentException("邀请太频繁，请稍后再试");
+        }
+
+        InviteHistory[(from, to)] = now;
+    }
 
     /// <summary>结束某个用户参与的所有配对（每人同时仅 1 对）。</summary>
     /// <param name="userId">用户标识。</param>
@@ -303,7 +514,27 @@ public static class WebPetInviteService
         }
     }
 
-    /// <summary>清掉邀请、配对与拒绝回执里已过期的条目。</summary>
+    /// <summary>移除与该用户相关的待接受邀请（发起方与接收方两个方向）。</summary>
+    /// <param name="userId">用户标识。</param>
+    private static void RemoveInvitesOf(string userId)
+    {
+        foreach (var entry in Invites)
+        {
+            if (Involves(entry.Key, userId))
+            {
+                Invites.TryRemove(entry.Key, out _);
+            }
+        }
+    }
+
+    /// <summary>判断一条 (发起人, 被邀请人) 记录是否涉及该用户。</summary>
+    /// <param name="key">记录键。</param>
+    /// <param name="userId">用户标识。</param>
+    private static bool Involves((string From, string To) key, string userId)
+        => string.Equals(key.From, userId, StringComparison.Ordinal)
+            || string.Equals(key.To, userId, StringComparison.Ordinal);
+
+    /// <summary>清掉邀请、配对、拒绝回执与过期回执里已过期的条目。</summary>
     /// <param name="now">当前时刻。</param>
     private static void SweepExpired(DateTime now)
     {
@@ -311,6 +542,8 @@ public static class WebPetInviteService
         {
             if (entry.Value <= now)
             {
+                // 先留一条「已过期」回执给发起方看到，再删邀请
+                ExpiredInvites[entry.Key] = now + ExpiredNoticeTtl;
                 Invites.TryRemove(entry.Key, out _);
             }
         }
@@ -328,6 +561,14 @@ public static class WebPetInviteService
             if (entry.Value <= now)
             {
                 Rejected.TryRemove(entry.Key, out _);
+            }
+        }
+
+        foreach (var entry in ExpiredInvites)
+        {
+            if (entry.Value <= now)
+            {
+                ExpiredInvites.TryRemove(entry.Key, out _);
             }
         }
     }
