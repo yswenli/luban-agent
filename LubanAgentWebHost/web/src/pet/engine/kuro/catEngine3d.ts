@@ -55,8 +55,8 @@ const DOG_TAIL_LENGTH = 1.15;
 const DOG_MUZZLE_GLOBAL = 1.1;
 /** 桌宠道具（鱼/碟/罐头/水碗/骨头/老鼠/皮球）统一放大倍率：原尺寸太小看不清。 */
 const PROP_SCALE = 2.4;
-/** 喂食道具摆在前爪之外的 z（与 PROP_SCALE 配合，避免大鱼压到胸口）。 */
-const FEED_PROP_Z = 0.50;
+/** 喂食道具摆在前爪之外的 z（2.4 倍鱼身较长，0.66 才能让鱼尾避开胸口）。 */
+const FEED_PROP_Z = 0.66;
 /** 骨头单独放远一点，给鱼/罐头让位。 */
 const FEED_BONE_Z = 0.82;
 /** 鱼停在碟面上的高度：盘沿顶 + 鱼身半高（都随 PROP_SCALE 缩放）。 */
@@ -4071,7 +4071,7 @@ export class KuroCatEngine3D {
     if (this.feedItem === 'can' && this.species === 'dog') {
       this.catRoot.updateMatrixWorld(false);
       for (let i = 0; i < 2; i++) {
-        const pos = new THREE.Vector3(0.16 - i * 0.12, 0.18, 0.34).applyMatrix4(this.catRoot.matrixWorld);
+        const pos = new THREE.Vector3(0.16 - i * 0.12, 0.18 * PROP_SCALE, FEED_PROP_Z - 0.10).applyMatrix4(this.catRoot.matrixWorld);
         this.spawnFx('dust', pos, new THREE.Vector3(i === 0 ? 0.06 : -0.06, 0.12, 0), 0.18, 0.8);
       }
     }
@@ -4109,7 +4109,7 @@ export class KuroCatEngine3D {
     this.feedSparkleAt = t + 0.7;
     this.feedSparkleCount++;
     this.catRoot.updateMatrixWorld(false);
-    const pos = new THREE.Vector3(0.02, 0.20, 0.44).applyMatrix4(this.catRoot.matrixWorld);
+    const pos = new THREE.Vector3(0.02, 0.16 * PROP_SCALE, FEED_PROP_Z).applyMatrix4(this.catRoot.matrixWorld);
     this.spawnFx('sparkle', pos, new THREE.Vector3(0, 0.25, 0), 0.14, 1.2);
   }
 
