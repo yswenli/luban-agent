@@ -68,6 +68,7 @@ public static class WebPetPresenceService
             ClampCoordinate(request.Y),
             ReadToken(request.Mood, "idle"),
             ReadToken(request.Action, "sit"),
+            ReadBreed(request.Breed, ReadSpecies(request.Species)),
             now);
 
         Online[userId] = current;
@@ -110,7 +111,8 @@ public static class WebPetPresenceService
                 friends.Add(new PetFriendDto(
                     PetHandles.For(pair.Key),
                     pair.Value.Name,
-                    pair.Value.Species));
+                    pair.Value.Species,
+                    pair.Value.Breed));
             }
         }
 
@@ -187,6 +189,29 @@ public static class WebPetPresenceService
     /// <summary>坐标限制在合理视口范围内，防止异常值把好友甩出屏幕。</summary>
     private static double ClampCoordinate(double value) =>
         double.IsFinite(value) ? Math.Clamp(value, 0, 20000) : 0;
+
+    /// <summary>
+    /// 品种 id 校验：只允许字母、数字、下划线与短横线（与前端枚举一致），
+    /// 非法值回退到该物种默认品种，避免对方渲染时查不到外观配置。
+    /// </summary>
+    private static string ReadBreed(string? value, string species)
+    {
+        var fallback = string.Equals(species, "dog", StringComparison.Ordinal) ? "pomeranian" : "tabby";
+        if (string.IsNullOrWhiteSpace(value) || value.Length > 40)
+        {
+            return fallback;
+        }
+
+        foreach (var ch in value)
+        {
+            if (!char.IsAsciiLetterOrDigit(ch) && ch != '-' && ch != '_')
+            {
+                return fallback;
+            }
+        }
+
+        return value;
+    }
 
     /// <summary>情绪/动作标识只允许短横线小写字母与数字，过滤掉注入类字符。</summary>
     private static string ReadToken(string? value, string fallback)

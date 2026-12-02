@@ -2,7 +2,7 @@
 // 音频走宿主端点，不用打包产物里的独立 mp3 文件：
 // SAEA 静态通道只给白名单扩展名配 MIME，.mp3 取不到 audio/mpeg 会被浏览器拒绝解码；
 // 端点 /PetAsset/Asset?name=xxx 显式下发 audio/mpeg（见 Controllers/PetAssetController.cs）。
-import { SYNTH_DOG_PANT } from '../../voice';
+import { SYNTH_DOG_PANT, pickVoice, sfxName } from '../../voice';
 
 const voiceUrl = (name: string): string => `/PetAsset/Asset?name=${encodeURIComponent(name)}`;
 const purrMp3Url = voiceUrl('cat-happy-purr');
@@ -73,6 +73,30 @@ class CatAudio {
 
   private isEffectivelyMuted(): boolean {
     return this.muted || this.masterVolume <= 0.001;
+  }
+
+  /** 当前物种（默认兜底）：由引擎 setSpecies 下发。
+      catAudio 是模块级单例，主宠与访客引擎共用；播放方法支持调用点显式传 species，
+      显式值优先，避免后创建的访客引擎把主宠的音效物种覆盖掉。 */
+  private species: 'cat' | 'dog' = 'cat';
+
+  /** 由引擎在初始化与换物种时调用，同步录音选择的物种；默认猫。 */
+  public setSpecies(species: 'cat' | 'dog'): void {
+    this.species = species;
+  }
+
+  /**
+   * 录音优先入口：有登记名就走 playVoice（加载失败自动回落 `synth` 合成体），
+   * 没有登记名（该物种未录此音效）则直接合成。
+   *
+   * 所有 `...Synth` 方法都是原运行时合成实现，保留为 onFallback 兜底。
+   */
+  private playRecordedFirst(name: string | null, gain: number, synth: () => void): void {
+    if (!name) {
+      synth();
+      return;
+    }
+    this.playVoice(name, { gain, onFallback: synth });
   }
 
   /**
@@ -943,9 +967,22 @@ class CatAudio {
   }
 
   /**
-   * Cute soft nose-boop squeak + tiny kitten sneeze puff!
+   * 猫脸 boop 喷嚏：优先播 cat-boop-sneeze 录音，取不到时回落到合成体。
+   *
+   * 语义拆分：罐头开盖音效曾复用本合成体，现在开盖单独播 {species}-can-pop
+   * （见 catEngine3d.ts 的 updateCanLid），这里只负责猫脸 boop。
    */
   public playBoopSneeze(volumeScale = 1): void {
+    const volume = Math.max(0, Math.min(1, volumeScale));
+    this.playRecordedFirst(sfxName('cat', 'boop-sneeze'), 0.55 * volume,
+      () => this.playBoopSneezeSynth(volume));
+  }
+
+  /**
+   * boop 喷嚏的纯合成实现：录音 onFallback 兜底，也供罐头开盖失败时回落。
+   * 设为 public 是因为开盖点在引擎侧需要直接回落到这段合成体。
+   */
+  public playBoopSneezeSynth(volumeScale = 1): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
@@ -1120,38 +1157,53 @@ class CatAudio {
   }
 
   /**
-   * Grumpy "老吴~" cat yowl when tail is poked (escalated = true), falling back to a quick
-   * synthesized flick chirp if audio decoding is unavailable or non-escalated.
+   * 尾戳：升级（escalated = true）走原有「老吴~」长嚎录音解码链路，完全不碰；
+   * 非升级的 chirp 改为优先播 {species}-tail-flick 录音，失败回落合成 chirp。
    */
-  public playTailFlick(escalated = false, onYowlStart?: () => void, volumeScale = 1): void {
+  public playTailFlick(escalated = false, onYowlStart?: () => void, volumeScale = 1, species?: 'cat' | 'dog'): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
     const volume = Math.max(0, Math.min(1, volumeScale));
+
+    if (!escalated) {
+      // 保持原有预加热：尾戳 #1/#2 预热长嚎缓冲，让 #3 零延迟触发
+      this.prewarmTailPokeYowlBuffer(ctx);
+      this.playRecordedFirst(sfxName(species ?? this.species, 'tail-flick'), 0.5 * volume,
+        () => this.playTailFlickChirp(false, volume));
+      return;
+    }
+
+    // 以下为原升级长嚎解码链路（含解码尚未就绪/失败时的过渡 chirp），保持不动
     try {
-      if (escalated) {
-        if (this.tailYowlBuffer) {
-          this.playDecodedTailYowlBuffer(ctx, this.tailYowlBuffer, onYowlStart);
+      if (this.tailYowlBuffer) {
+        this.playDecodedTailYowlBuffer(ctx, this.tailYowlBuffer, onYowlStart);
+        return;
+      }
+      const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
+      if (this.tailYowlDecodeFailedCtx !== ctx || nowMs >= this.tailYowlDecodeRetryAfterMs) {
+        this.prewarmTailPokeYowlBuffer(ctx);
+        const pending = this.tailYowlDecodePromise;
+        if (pending) {
+          void pending.then(() => {
+            if (this.enabled && !this.isEffectivelyMuted() && this.ctx === ctx && this.tailYowlBuffer) {
+              this.playDecodedTailYowlBuffer(ctx, this.tailYowlBuffer, onYowlStart);
+            }
+          });
           return;
         }
-        const nowMs = typeof performance !== 'undefined' ? performance.now() : Date.now();
-        if (this.tailYowlDecodeFailedCtx !== ctx || nowMs >= this.tailYowlDecodeRetryAfterMs) {
-          this.prewarmTailPokeYowlBuffer(ctx);
-          const pending = this.tailYowlDecodePromise;
-          if (pending) {
-            void pending.then(() => {
-              if (this.enabled && !this.isEffectivelyMuted() && this.ctx === ctx && this.tailYowlBuffer) {
-                this.playDecodedTailYowlBuffer(ctx, this.tailYowlBuffer, onYowlStart);
-              }
-            });
-            return;
-          }
-        }
-      } else {
-        // Prewarm the "老吴~" yowl buffer on poke #1/#2 so poke #3 fires with 0ms latency!
-        this.prewarmTailPokeYowlBuffer(ctx);
       }
+      this.playTailFlickChirp(true, volume);
+    } catch {
+      // Never throw on blocked autoplay or missing audio hardware
+    }
+  }
 
+  /** 尾戳 chirp 的纯合成实现：非升级录音的 onFallback 兜底，也是升级链路的过渡啾声。 */
+  private playTailFlickChirp(escalated: boolean, volume: number): void {
+    const ctx = this.getReadyContext();
+    if (!ctx) return;
+    try {
       const t0 = ctx.currentTime + 0.006;
       const osc = ctx.createOscillator();
       const g = ctx.createGain();
@@ -1248,10 +1300,15 @@ class CatAudio {
     }
   }
 
-  /**
-   * Soft mochi "boing" thump on scruff landing!
-   */
-  public playSoftLand(volumeScale = 1): void {
+  /** 软着陆：优先播 {species}-soft-land 录音，失败回落到合成体。 */
+  public playSoftLand(volumeScale = 1, species?: 'cat' | 'dog'): void {
+    const volume = Math.max(0, Math.min(1, volumeScale));
+    this.playRecordedFirst(sfxName(species ?? this.species, 'soft-land'), 0.55 * volume,
+      () => this.playSoftLandSynth(volume));
+  }
+
+  /** 软着陆的纯合成实现（mochi boing），作为录音 onFallback 兜底。 */
+  private playSoftLandSynth(volumeScale = 1): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
@@ -1283,10 +1340,13 @@ class CatAudio {
     }
   }
 
-  /**
-   * Cute playful wobbling vibrato chime when the cat gets shaken dizzy!
-   */
-  public playDizzy(): void {
+  /** 头晕摇晃：优先播 {species}-dizzy 录音，失败回落到合成体。 */
+  public playDizzy(species?: 'cat' | 'dog'): void {
+    this.playRecordedFirst(sfxName(species ?? this.species, 'dizzy'), 0.5, () => this.playDizzySynth());
+  }
+
+  /** 头晕摇晃的纯合成实现（颤音 chime），作为录音 onFallback 兜底。 */
+  private playDizzySynth(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
 
@@ -1420,28 +1480,45 @@ class CatAudio {
     void this.loadVoiceBuffer(name, ctx, true).then((buf) => {
       if (this.loopVoiceName !== name) return;
       if (!buf) {
-        // 解码失败：清掉名字让下一帧重试（loadVoiceBuffer 内部有 5 s 重试窗口）
+        // 喘气 mp3 解码失败：回落到合成喘气（SYNTH_DOG_PANT 走 loadVoiceBuffer 特判），
+        // 别让循环直接哑掉；其余循环清名字让下一帧重试（loadVoiceBuffer 内有 5 s 重试窗口）。
+        if (name === 'dog-happy-pant') {
+          void this.loadVoiceBuffer(SYNTH_DOG_PANT, ctx, true).then((pantBuf) => {
+            if (this.loopVoiceName !== name || this.ctx !== ctx) return;
+            if (pantBuf) {
+              this.startLoopBuffer(ctx, pantBuf);
+            } else if (!this.loopVoiceGain) {
+              this.loopVoiceName = null;
+            }
+          });
+          return;
+        }
         if (!this.loopVoiceGain) this.loopVoiceName = null;
         return;
       }
-      if (this.ctx !== ctx) return;
-      if (!this.enabled || this.isEffectivelyMuted()) return;
-      try {
-        const src = ctx.createBufferSource();
-        src.buffer = buf;
-        src.loop = true;
-        const gain = ctx.createGain();
-        gain.gain.value = 0.0001;
-        src.connect(gain);
-        gain.connect(this.getMasterOutput(ctx));
-        src.start();
-        this.loopVoiceSource = src;
-        this.loopVoiceGain = gain;
-        this.applyLoopGain(ctx, this.loopVoiceTarget);
-      } catch {
-        // ignore
-      }
+      this.startLoopBuffer(ctx, buf);
     });
+  }
+
+  /** 用已解码的缓冲启动循环声源（含音量淡入），mp3 录音与合成喘气兜底共用。 */
+  private startLoopBuffer(ctx: AudioContext, buf: AudioBuffer): void {
+    if (this.ctx !== ctx) return;
+    if (!this.enabled || this.isEffectivelyMuted()) return;
+    try {
+      const src = ctx.createBufferSource();
+      src.buffer = buf;
+      src.loop = true;
+      const gain = ctx.createGain();
+      gain.gain.value = 0.0001;
+      src.connect(gain);
+      gain.connect(this.getMasterOutput(ctx));
+      src.start();
+      this.loopVoiceSource = src;
+      this.loopVoiceGain = gain;
+      this.applyLoopGain(ctx, this.loopVoiceTarget);
+    } catch {
+      // ignore
+    }
   }
 
   private applyLoopGain(ctx: AudioContext, value: number): void {
@@ -1558,8 +1635,13 @@ class CatAudio {
     return task;
   }
 
-  /** 猫的哈气（无合适 CC0 录音，合成：高通噪声 + 快速衰减）。 */
+  /** 猫的哈气：优先播 cat-hiss 录音，失败回落到合成（高通噪声 + 快速衰减）。固定猫系。 */
   public playHiss(): void {
+    this.playRecordedFirst(sfxName('cat', 'hiss'), 0.5, () => this.playHissSynth());
+  }
+
+  /** 哈气的纯合成实现，作为录音 onFallback 兜底。 */
+  private playHissSynth(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
     try {
@@ -1598,11 +1680,17 @@ class CatAudio {
   }
 
   /**
-   * 呵欠声（无合适 CC0 猫狗录音，合成）。
-   *
-   * 低频锯齿波做声道基频、低通扫频模拟张口到闭口，再叠一段低通噪声当呼气。
+   * 呵欠声：按物种优先播 cat-yawn / dog-yawn 录音，失败回落到合成体。
    */
   public playYawn(species: 'cat' | 'dog' = 'cat'): void {
+    this.playRecordedFirst(pickVoice(species, 'yawn'), 0.5, () => this.playYawnSynth(species));
+  }
+
+  /**
+   * 呵欠的纯合成实现：低频锯齿波做声道基频、低通扫频模拟张口到闭口，
+   * 再叠一段低通噪声当呼气。作为录音 onFallback 兜底。
+   */
+  private playYawnSynth(species: 'cat' | 'dog' = 'cat'): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
     try {
@@ -1674,8 +1762,13 @@ class CatAudio {
     }
   }
 
-  /** 猫打斗的示威长嚎（无合适 CC0 录音，合成：滑音 + 颤音 + 气声）。 */
+  /** 猫打斗的示威长嚎：优先播 cat-fight-yowl 录音，失败回落到合成体。固定猫系。 */
   public playFightYowl(): void {
+    this.playRecordedFirst(pickVoice('cat', 'fight'), 0.5, () => this.playFightYowlSynth());
+  }
+
+  /** 示威长嚎的纯合成实现（滑音 + 颤音 + 气声），作为录音 onFallback 兜底。 */
+  private playFightYowlSynth(): void {
     const ctx = this.getReadyContext();
     if (!ctx) return;
     try {

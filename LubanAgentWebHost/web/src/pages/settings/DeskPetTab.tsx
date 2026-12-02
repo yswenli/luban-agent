@@ -213,6 +213,9 @@ export function DeskPetTab() {
     void (async () => {
       const ok = await claimProfile(petName(), settings().species, currentBreed());
       notifyClaimResult(ok, 'save');
+      if (!ok) return;
+      // 通知桌宠重拉档案：头顶名牌要跟上新名字
+      window.dispatchEvent(new Event('deskpet:profile-changed'));
     })();
   }
 

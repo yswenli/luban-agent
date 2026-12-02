@@ -18,6 +18,7 @@ namespace LubanAgentWebHost.Models;
 /// <param name="Y">在主人视口中的垂直位置（px）。</param>
 /// <param name="Mood">当前情绪标识。</param>
 /// <param name="Action">当前动作标识。</param>
+/// <param name="Breed">宠物品种（种类内的枚举 id）；空串表示沿用默认外观。</param>
 /// <param name="UpdatedAt">最后心跳时刻（UTC）。</param>
 public sealed record PetPresenceDto(
     string UserId,
@@ -28,6 +29,7 @@ public sealed record PetPresenceDto(
     double Y,
     string Mood,
     string Action,
+    string Breed,
     DateTime UpdatedAt);
 
 /// <summary>心跳上报请求。</summary>
@@ -37,19 +39,22 @@ public sealed record PetPresenceDto(
 /// <param name="Y">视口垂直位置（px）。</param>
 /// <param name="Mood">当前情绪标识。</param>
 /// <param name="Action">当前动作标识。</param>
+/// <param name="Breed">宠物品种（种类内的枚举 id）；用于让对方渲染完整模型。</param>
 public sealed record PetPresenceReportRequest(
     string? Species,
     double Scale,
     double X,
     double Y,
     string? Mood,
-    string? Action);
+    string? Action,
+    string? Breed = null);
 
 /// <summary>好友列表里的一个在线宠物。</summary>
 /// <param name="Handle">对外句柄；邀请时原样回传，进程重启后失效。</param>
 /// <param name="Name">宠物名（保留用户输入的原始大小写）。</param>
 /// <param name="Species">物种：<c>cat</c> 或 <c>dog</c>。</param>
-public sealed record PetFriendDto(string Handle, string Name, string Species);
+/// <param name="Breed">宠物品种（种类内的枚举 id）；空串表示默认外观。</param>
+public sealed record PetFriendDto(string Handle, string Name, string Species, string Breed = "");
 
 /// <summary>访友查询结果。</summary>
 /// <param name="Friends">同宿主内其它在线宠物（不含自己），身份只以句柄给出。</param>

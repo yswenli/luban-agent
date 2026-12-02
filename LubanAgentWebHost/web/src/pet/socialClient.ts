@@ -14,6 +14,8 @@ export interface PetSocialInvite {
   fromHandle: string;
   name: string;
   species: string;
+  /** 邀请到期时刻（ISO UTC 字符串）；倒计时按绝对时刻算，刷新后仍能续上。 */
+  expiresAt: string;
 }
 
 /**
@@ -34,6 +36,8 @@ export interface PetSocialPlay {
   name: string;
   species: string;
   role: 'inviter' | 'invitee';
+  /** 另一方宠物品种 id；inviter 用它渲染对方的完整模型。 */
+  breed: string;
   startedAt: string;
 }
 

@@ -10,7 +10,7 @@ import {
 import type { CatHitZone, PeekEdge } from './peekTypes';
 import type { PetInteractionEvent, PetTapZone } from './tapTypes';
 import { catAudio, sampleTailYowlMouth } from './audio';
-import { loopVoice, pickVoice, SYNTH_DOG_PANT } from '../../voice';
+import { loopVoice, pickVoice, sfxName } from '../../voice';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -184,6 +184,18 @@ function disposeSpriteTexCache(): void {
   spriteTexCache.clear();
 }
 
+/**
+ * 释放单个名牌纹理。访客实例的名字按对方逐个变化，不能等本体 dispose 才整体清，
+ * 否则一次会话里换过多少个对手就累积多少张纹理。
+ */
+function disposeNameplateTexture(name: string, scoped = false): void {
+  const key = `name:${scoped ? 'guest:' : ''}${name}`;
+  const entry = spriteTexCache.get(key);
+  if (!entry) return;
+  entry.tex.dispose();
+  spriteTexCache.delete(key);
+}
+
 function getFxTexture(
   kind: 'z' | 'anger' | 'bang' | 'dust' | 'heart' | 'sparkle' | 'sneeze' | 'sweat' | 'clash' | 'dizzyStar' | 'bubble',
 ): THREE.CanvasTexture {
@@ -355,6 +367,59 @@ function getFxTexture(
   tex.colorSpace = THREE.SRGBColorSpace;
   spriteTexCache.set(key, { tex, aspect: 1 });
   return tex;
+}
+
+/**
+ * 头顶名牌纹理：深色半透明胶囊底 + 白字黑描边，保证浅色/深色毛色上都清楚。
+ *
+ * 纹理按名字缓存；测量后按文字宽度定画布宽，避免长名字被压缩或截断。
+ */
+function getNameplateTexture(name: string, scoped = false): { tex: THREE.CanvasTexture; aspect: number } {
+  const key = `name:${scoped ? 'guest:' : ''}${name}`;
+  const hit = spriteTexCache.get(key);
+  if (hit) return hit;
+
+  const font = '700 44px "Segoe UI", system-ui, sans-serif';
+  const measure = document.createElement('canvas').getContext('2d')!;
+  measure.font = font;
+  const textWidth = Math.ceil(measure.measureText(name).width);
+  const padX = 34;
+  const padY = 20;
+  const width = THREE.MathUtils.ceilPowerOfTwo(textWidth + padX * 2);
+  const height = 128;
+  const c = document.createElement('canvas');
+  c.width = width;
+  c.height = height;
+  const g = c.getContext('2d')!;
+  const cx = width / 2;
+  const cy = height / 2;
+  const radius = 30;
+  // 胶囊底：深色半透明，压住毛色，白字才有对比
+  g.fillStyle = 'rgba(18, 20, 28, 0.72)';
+  g.beginPath();
+  g.moveTo(cx - width / 2 + radius, cy - height / 2);
+  g.arcTo(cx + width / 2, cy - height / 2, cx + width / 2, cy + height / 2, radius);
+  g.arcTo(cx + width / 2, cy + height / 2, cx - width / 2, cy + height / 2, radius);
+  g.arcTo(cx - width / 2, cy + height / 2, cx - width / 2, cy - height / 2, radius);
+  g.arcTo(cx - width / 2, cy - height / 2, cx + width / 2, cy - height / 2, radius);
+  g.closePath();
+  g.fill();
+  // 白字 + 深色描边，双层保证任何背景下都可读
+  g.font = font;
+  g.textAlign = 'center';
+  g.textBaseline = 'middle';
+  g.lineJoin = 'round';
+  g.lineWidth = 8;
+  g.strokeStyle = 'rgba(0, 0, 0, 0.9)';
+  g.strokeText(name, cx, cy + 2);
+  g.fillStyle = '#ffffff';
+  g.fillText(name, cx, cy + 2);
+
+  const tex = new THREE.CanvasTexture(c);
+  tex.colorSpace = THREE.SRGBColorSpace;
+  const entry = { tex, aspect: width / height };
+  spriteTexCache.set(key, entry);
+  return entry;
 }
 
 function makeSoftShadowTex(): THREE.CanvasTexture {
@@ -898,6 +963,12 @@ export class KuroCatEngine3D {
   private collarId: CollarColorId = 'none';
   private chromaKeyBg: string | null = null;
   private embedded = false;
+  /**
+   * 安静模式：访客完整实例使用，停掉每帧的持续声（呼噜/鼾声/喘气），
+   * 避免与本体引擎争用 catAudio 的单一循环声槽；一次性互动叫声仍保留。
+   * 该实例销毁时也不清全局 sprite 纹理缓存（本体可能仍在引用）。
+   */
+  private quiet = false;
   private renderScale = 1.0;
   private bend = { x: 0, z: 0, squash: 0, bellySwell: 0 };
   private headRot = { pitch: -0.04, yaw: 0, roll: 0 };
@@ -1238,6 +1309,11 @@ export class KuroCatEngine3D {
   private friendGroup: THREE.Group | null = null;
   private friendBody: THREE.Mesh | null = null;
   private friendHead: THREE.Mesh | null = null;
+  /** 头顶名牌：本体与访友同伴各一个；名字为空或贴边时隐藏。 */
+  private ownNameplate: THREE.Sprite | null = null;
+  private friendNameplate: THREE.Sprite | null = null;
+  private ownName = '';
+  private friendName = '';
   private friendEarL: THREE.Mesh | null = null;
   private friendEarR: THREE.Mesh | null = null;
   private friendAmt = 0;
@@ -1329,9 +1405,10 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   };
 
-  constructor(canvas: HTMLCanvasElement, options?: { embedded?: boolean }) {
+  constructor(canvas: HTMLCanvasElement, options?: { embedded?: boolean; quiet?: boolean }) {
     this.canvas = canvas;
     this.embedded = Boolean(options?.embedded);
+    this.quiet = Boolean(options?.quiet);
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -2831,21 +2908,34 @@ export class KuroCatEngine3D {
       const mesh = obj as THREE.Mesh;
       if (mesh.geometry) mesh.geometry.dispose();
       const mat = mesh.material;
+      // 安静实例（访客）不 dispose 贴图：Sprite 的 map 来自全局 spriteTexCache，
+      // 本体可能仍在用；贴图统一由本体实例的 disposeSpriteTexCache() 释放。
       if (Array.isArray(mat)) {
         for (const m of mat) {
-          const anyMat = m as unknown as { map?: THREE.Texture | null };
-          anyMat.map?.dispose();
+          if (!this.quiet) {
+            const anyMat = m as unknown as { map?: THREE.Texture | null };
+            anyMat.map?.dispose();
+          }
           m.dispose();
         }
       } else if (mat) {
-        const anyMat = mat as unknown as { map?: THREE.Texture | null };
-        anyMat.map?.dispose();
+        if (!this.quiet) {
+          const anyMat = mat as unknown as { map?: THREE.Texture | null };
+          anyMat.map?.dispose();
+        }
         mat.dispose();
       }
     });
     this.capGeoStart.dispose();
     this.capGeoEnd.dispose();
-    disposeSpriteTexCache();
+    if (this.quiet) {
+      // 访客名字纹理走独立 key，逐张释放，不累积；共享特效纹理与本体名牌不动
+      if (this.ownName) disposeNameplateTexture(this.ownName, true);
+      if (this.friendName) disposeNameplateTexture(this.friendName, true);
+    } else {
+      // 只有本体实例能清全局纹理缓存：访客可能仍在引用同一批 Sprite 纹理
+      disposeSpriteTexCache();
+    }
     this.renderer.dispose();
     try {
       this.renderer.forceContextLoss();
@@ -2978,9 +3068,6 @@ export class KuroCatEngine3D {
 
   public setCatSkin(skin: CatSkinConfig): void {
     this.currentSkin = skin;
-    if (skin.id === 'dafeiyu') {
-      return;
-    }
     this.applyContourGeometry(skin);
     const p = resolveFurPalette3D(skin, this.renderStyle);
     this.currentPalette = p;
@@ -3417,6 +3504,11 @@ export class KuroCatEngine3D {
     this.annoy = 0;
     this.dogSitTarget = 0;
     this.dogSniffUntil = Math.max(this.dogSniffUntil, this.elapsed + durSec);
+    // 单击下巴发声：dog/ 目录随机一条犬吠（与摇尾/翻肚/追尾同口径）
+    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      gain: 0.5,
+      onFallback: () => catAudio.playBark(),
+    });
     this.wakeRendering();
   }
 
@@ -3436,6 +3528,11 @@ export class KuroCatEngine3D {
     this.dogSitTarget = 0;
     this.dogBellyUpUntil = Math.max(this.dogBellyUpUntil, this.elapsed + durSec);
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
+    // 单击肚子发声：dog/ 目录随机一条犬吠
+    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      gain: 0.5,
+      onFallback: () => catAudio.playBark(),
+    });
     this.wakeRendering();
   }
 
@@ -3466,6 +3563,11 @@ export class KuroCatEngine3D {
     this.dogChaseDur = Math.max(0.8, durSec);
     this.dogChaseStart = this.elapsed;
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + this.dogChaseDur);
+    // 单击尾巴发声：dog/ 目录随机一条犬吠
+    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      gain: 0.5,
+      onFallback: () => catAudio.playBark(),
+    });
     this.wakeRendering();
   }
 
@@ -3550,26 +3652,35 @@ export class KuroCatEngine3D {
       this.catRoot.add(this.bathGroup);
     }
     if (!this.bathTub) {
-      const { group, water } = createTub(
-        new THREE.MeshBasicMaterial({ color: '#e8eef4', side: THREE.DoubleSide }),
-      );
+      const { group, water } = createTub({
+        front: new THREE.MeshBasicMaterial({ color: '#dceae8', side: THREE.DoubleSide }),
+        back: new THREE.MeshBasicMaterial({ color: '#c4d9d6', side: THREE.DoubleSide }),
+        bottom: new THREE.MeshBasicMaterial({ color: '#f5faf8', side: THREE.DoubleSide }),
+        rim: new THREE.MeshBasicMaterial({ color: '#a8c5c2', side: THREE.DoubleSide }),
+      });
       group.position.set(0, 0, 0.08);
       this.bathTub = group;
       this.bathWater = water;
       this.bathGroup.add(group);
     }
     if (!this.bathSponge) {
-      this.bathSponge = createSponge(new THREE.MeshBasicMaterial({ color: '#f2d38a' }));
+      this.bathSponge = createSponge(
+        new THREE.MeshBasicMaterial({ color: '#f2d38a' }),
+        new THREE.MeshBasicMaterial({ color: '#8fbf7a' }),
+      );
       this.bathSponge.visible = false;
       this.bathGroup.add(this.bathSponge);
     }
     if (!this.bathTowel) {
-      this.bathTowel = createTowel(new THREE.MeshBasicMaterial({ color: '#dbe7f2' }));
+      this.bathTowel = createTowel(
+        new THREE.MeshBasicMaterial({ color: '#dbe7f2' }),
+        new THREE.MeshBasicMaterial({ color: '#ffffff' }),
+      );
       this.bathTowel.visible = false;
       this.bathGroup.add(this.bathTowel);
     }
     if (!this.bathRimFoam) {
-      this.bathRimFoam = createFoam(new THREE.MeshBasicMaterial({ color: '#ffffff' }), {
+      this.bathRimFoam = createFoam({
         lowFx: this.lowFx,
         ringRadius: 0.86,
         ballRadius: 0.15,
@@ -3578,10 +3689,12 @@ export class KuroCatEngine3D {
       this.bathGroup.add(this.bathRimFoam);
     }
     if (!this.bathFoam) {
-      this.bathFoam = createFoam(
-        new THREE.MeshBasicMaterial({ color: '#ffffff', transparent: true, opacity: 0.9 }),
-        { lowFx: this.lowFx, ringRadius: 0.90, ballRadius: 0.18, count: 8 },
-      );
+      this.bathFoam = createFoam({
+        lowFx: this.lowFx,
+        ringRadius: 0.90,
+        ballRadius: 0.18,
+        count: 8,
+      });
       this.bathGroup.add(this.bathFoam);
     }
     this.bathRimFoam.visible = kind === 'basin';
@@ -3689,7 +3802,7 @@ export class KuroCatEngine3D {
     if (this.bathKind === 'basin' && u >= 0.22 && u < 0.55) {
       if (!this.bathWaterSound) {
         this.bathWaterSound = true;
-        catAudio.playSoftLand(0.5);
+        catAudio.playSoftLand(0.5, this.species);
       }
       if (!this.lowFx && this.bathSponge) {
         const sub = (u - 0.22) / 0.33;
@@ -3728,7 +3841,7 @@ export class KuroCatEngine3D {
     if (this.bathKind === 'basin' && u >= 0.70 && u < 0.88 && !this.lowFx) {
       if (!this.bathTowelSound) {
         this.bathTowelSound = true;
-        catAudio.playTailFlick(false, undefined, 0.4);
+        catAudio.playTailFlick(false, undefined, 0.4, this.species);
       }
       if (this.bathTowel) {
         const sub = (u - 0.70) / 0.18;
@@ -3809,6 +3922,55 @@ export class KuroCatEngine3D {
     if (this.travelTarget > 0.001) this.ensureTravelProp();
   }
 
+  /** 设置自己宠物头顶的名字；空串隐藏名牌。 */
+  public setOwnName(name: string): void {
+    const next = (name ?? '').trim();
+    if (next === this.ownName) return;
+    // 访客换对手：旧名字纹理用独立 key，先释放再换，避免逐个名字累积
+    if (this.quiet && this.ownName) disposeNameplateTexture(this.ownName, true);
+    this.ownName = next;
+    if (!next) {
+      if (this.ownNameplate) this.ownNameplate.visible = false;
+      return;
+    }
+    if (!this.ownNameplate) {
+      this.ownNameplate = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+      this.ownNameplate.renderOrder = 45;
+      this.scene.add(this.ownNameplate);
+    }
+    this.applyNameplate(this.ownNameplate, next);
+  }
+
+  /** 设置访友同伴头顶的名字；空串隐藏名牌。 */
+  public setFriendName(name: string): void {
+    const next = (name ?? '').trim();
+    if (next === this.friendName) return;
+    if (this.quiet && this.friendName) disposeNameplateTexture(this.friendName, true);
+    this.friendName = next;
+    if (!next) {
+      if (this.friendNameplate) this.friendNameplate.visible = false;
+      return;
+    }
+    if (!this.friendNameplate) {
+      this.friendNameplate = new THREE.Sprite(new THREE.SpriteMaterial({ transparent: true, depthTest: false }));
+      this.friendNameplate.renderOrder = 45;
+      this.scene.add(this.friendNameplate);
+    }
+    this.applyNameplate(this.friendNameplate, next);
+  }
+
+  /** 换名牌纹理：按文字宽度定 sprite 宽高比，高度固定，长名字自然变宽。 */
+  private applyNameplate(sprite: THREE.Sprite, name: string): void {
+    // 访客实例用独立 key：换对手时旧纹理可单独释放，不与本体同名名牌冲突
+    const { tex, aspect } = getNameplateTexture(name, this.quiet);
+    const mat = sprite.material as THREE.SpriteMaterial;
+    mat.map = tex;
+    mat.needsUpdate = true;
+    const height = 0.20;
+    sprite.scale.set(height * aspect, height, 1);
+    sprite.visible = true;
+  }
+
   /**
    * 设置访友同伴的显示状态。
    *
@@ -3887,7 +4049,6 @@ export class KuroCatEngine3D {
   private ensureTravelProp(): void {
     if (this.travelGroup) return;
     const group = new THREE.Group();
-    const mat = this.furSystem.createMaterial('PAW');
     const shellMat = new THREE.MeshBasicMaterial({ color: '#c4683f' });
     const strapMat = new THREE.MeshBasicMaterial({ color: '#5a3722' });
     const boxGeo = new THREE.BoxGeometry(0.150, 0.185, 0.075);
@@ -3923,27 +4084,32 @@ export class KuroCatEngine3D {
     this.catRoot.add(group);
     this.huntGroup = group;
 
-    // 老鼠：椭球身体 + 圆耳 + 细尾
+    // 老鼠：灰蓝身体 + 粉耳粉尾 + 黑眼，独立于桌宠毛色
     const mouse = new THREE.Group();
-    const mat = this.furSystem.createMaterial('PAW');
+    const bodyMat = new THREE.MeshBasicMaterial({ color: '#9aa3ab' });
+    const pinkMat = new THREE.MeshBasicMaterial({ color: '#e8b4b8' });
     const bodyGeo = new THREE.SphereGeometry(1, 16, 12);
     bodyGeo.scale(1.55, 0.86, 0.92);
-    const body = new THREE.Mesh(bodyGeo, mat);
+    const body = new THREE.Mesh(bodyGeo, bodyMat);
     body.scale.setScalar(0.055);
     const earGeo = new THREE.SphereGeometry(1, 10, 8);
     earGeo.scale(0.86, 1.0, 0.42);
-    const earL = new THREE.Mesh(earGeo, mat);
+    const earL = new THREE.Mesh(earGeo, pinkMat);
     earL.position.set(-0.018, 0.052, 0.008);
     earL.scale.setScalar(0.030);
-    const earR = new THREE.Mesh(earGeo, mat);
+    const earR = new THREE.Mesh(earGeo, pinkMat);
     earR.position.set(0.018, 0.052, 0.008);
     earR.scale.setScalar(0.030);
     const tailGeo = new THREE.CylinderGeometry(0.0045, 0.0022, 0.115, 8);
     tailGeo.rotateZ(Math.PI / 2);
-    const tail = new THREE.Mesh(tailGeo, mat);
+    const tail = new THREE.Mesh(tailGeo, pinkMat);
     tail.position.set(-0.100, 0.012, 0.0);
     tail.rotation.y = 0.34;
-    mouse.add(body, earL, earR, tail);
+    const eyeGeo = new THREE.SphereGeometry(0.006, 8, 6);
+    const eyeMat = new THREE.MeshBasicMaterial({ color: '#2a2a2a' });
+    const eye = new THREE.Mesh(eyeGeo, eyeMat);
+    eye.position.set(0.042, 0.012, 0.045);
+    mouse.add(body, earL, earR, tail, eye);
     mouse.scale.setScalar(PROP_SCALE);
     group.add(mouse);
     this.huntMouseMesh = mouse;
@@ -4080,7 +4246,7 @@ export class KuroCatEngine3D {
     // 只有右键菜单的喂食才播放收尾氛围；待机吃/喝/啃保持原样
     if (!this.feedStageActive) return;
     if (this.species === 'dog') {
-      catAudio.playSoftLand(0.45);
+      catAudio.playSoftLand(0.45, this.species);
       this.triggerWagDemo(1.2);
     } else {
       this.triggerGroomDemo();
@@ -4111,7 +4277,17 @@ export class KuroCatEngine3D {
     const open = smoothstep(0.12, 0.20, u);
     if (open > 0.01 && !this.feedLidSound) {
       this.feedLidSound = true;
-      catAudio.playBoopSneeze(0.5);
+      // 罐头开盖：播 {species}-can-pop 录音，失败回落到 boop 喷嚏合成体。
+      // 与猫脸 boop（cat-boop-sneeze）共用合成体的旧行为在此拆开。
+      const popName = sfxName(this.species, 'can-pop');
+      if (popName) {
+        catAudio.playVoice(popName, {
+          gain: 0.5,
+          onFallback: () => catAudio.playBoopSneezeSynth(0.5),
+        });
+      } else {
+        catAudio.playBoopSneezeSynth(0.5);
+      }
     }
     lid.visible = open < 1;
     lid.position.y = this.feedCanLidBaseY + 0.25 * open;
@@ -4151,14 +4327,21 @@ export class KuroCatEngine3D {
         pos.setXYZ(i, x * 2.05, y * 0.62, z * (x > 0 ? 0.72 : 0.52));
       }
       g.computeVertexNormals();
-      const body = new THREE.Mesh(g, this.furSystem.createMaterial('PAW'));
+      const body = new THREE.Mesh(g, new THREE.MeshBasicMaterial({ color: '#c9cdd2' }));
       body.scale.setScalar(0.115);
       // 尾鳍：一片扁平三角，接在尾端
       const finGeo = new THREE.ConeGeometry(1, 1, 3);
       finGeo.scale(0.30, 0.24, 0.10);
-      const fin = new THREE.Mesh(finGeo, body.material);
+      const fin = new THREE.Mesh(finGeo, new THREE.MeshBasicMaterial({ color: '#9fa5ac' }));
       fin.position.set(-0.30, 0, 0);
       fin.rotation.z = Math.PI / 2;
+      // 鱼眼：让鱼头有辨识方向
+      const fishEye = new THREE.Mesh(
+        new THREE.SphereGeometry(0.045, 8, 6),
+        new THREE.MeshBasicMaterial({ color: '#4a4f55' }),
+      );
+      fishEye.position.set(0.90, 0.22, 0.58);
+      body.add(fishEye);
       const fish = new THREE.Mesh();
       fish.add(body as unknown as THREE.Mesh);
       fish.add(fin);
@@ -4170,7 +4353,10 @@ export class KuroCatEngine3D {
     }
     if (item === 'fish' && !this.feedPlateMesh) {
       // 碟子与鱼同套：托在鱼下方，随 feedItem 一起显隐
-      const plate = createPlate(new THREE.MeshBasicMaterial({ color: '#f4efe4' }));
+      const plate = createPlate(
+        new THREE.MeshBasicMaterial({ color: '#f4efe4' }),
+        new THREE.MeshBasicMaterial({ color: '#c9d6d3' }),
+      );
       plate.position.set(0.02, 0, FEED_PROP_Z);
       plate.scale.setScalar(PROP_SCALE);
       this.feedPlateMesh = plate;
@@ -4187,7 +4373,7 @@ export class KuroCatEngine3D {
     if (item === 'water' && !this.feedBowlMesh) {
       const bowl = new THREE.Group();
       const wallGeo = new THREE.CylinderGeometry(0.150, 0.116, 0.085, 22, 1, true);
-      const wallMat = this.furSystem.createMaterial('PAW');
+      const wallMat = new THREE.MeshBasicMaterial({ color: '#dce6e0', side: THREE.DoubleSide });
       const wall = new THREE.Mesh(wallGeo, wallMat);
       wall.position.y = 0.0425;
       const bottomGeo = new THREE.CircleGeometry(0.116, 22);
@@ -4349,6 +4535,9 @@ export class KuroCatEngine3D {
    * 面部贴片，因此换物种不会破坏眼睛/鼻子/胡须的贴合（`surfaceZ` 只依赖上半段半径）。
    */
   public setSpecies(species: 'cat' | 'dog'): void {
+    // 同步到音频层：物理 / 拟声音效按物种取各自录音（猫默认一致，狗在此切换）。
+    // 放在早退判断之前，保证初始化时一定下发一次。
+    catAudio.setSpecies(species);
     if (this.species === species) return;
     this.species = species;
     // 犬面罩/眉点由着色器按物种切换；切回猫必须归零，否则猫脸上会留两块白斑
@@ -4833,7 +5022,7 @@ export class KuroCatEngine3D {
         this.sPeek.kick(1.4);
       } else {
         this.sSquash.kick(0.95);
-        catAudio.playSoftLand();
+        catAudio.playSoftLand(1, this.species);
       }
       this.wakeRendering();
     } else if (hadPreview) {
@@ -5023,7 +5212,7 @@ export class KuroCatEngine3D {
     this.sEars.kick(-1.5);
     if (this.elapsed - this.lastDizzySfxAt > 2.4) {
       this.lastDizzySfxAt = this.elapsed;
-      catAudio.playDizzy();
+      catAudio.playDizzy(this.species);
     }
     this.wakeRendering();
   }
@@ -5033,7 +5222,7 @@ export class KuroCatEngine3D {
       this.dizzyUntil = Math.max(this.dizzyUntil, this.elapsed + 2.8);
     }
     this.sSquash.kick(1.45);
-    catAudio.playSoftLand();
+    catAudio.playSoftLand(1, this.species);
     for (const side of [-1, 1] as const) {
       this.spawnFx(
         'dust',
@@ -5077,7 +5266,15 @@ export class KuroCatEngine3D {
     this.sPitch.kick(-1.1);
     this.sRoll.kick((Math.random() < 0.5 ? -1 : 1) * 1.2);
     this.sEars.kick(1.8);
-    catAudio.playBoopSneeze();
+    // 狗的鼻头 boop 发犬吠（dog/ 目录随机一条）；猫保留合成小猫喷嚏
+    if (this.species === 'dog') {
+      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+        gain: 0.5,
+        onFallback: () => catAudio.playBark(),
+      });
+    } else {
+      catAudio.playBoopSneeze();
+    }
     this.wakeRendering();
   }
 
@@ -5136,7 +5333,7 @@ export class KuroCatEngine3D {
       // 狗被戳尾巴：轻呜一声
       catAudio.playVoice('dog-scared-whine', { gain: 0.35, rate: 1.15 });
     } else {
-      catAudio.playTailFlick(false);
+      catAudio.playTailFlick(false, undefined, 1, this.species);
     }
     this.wakeRendering();
   }
@@ -6796,7 +6993,10 @@ export class KuroCatEngine3D {
       this.feedAmt < 0.02 &&
       this.huntAmt < 0.02 &&
       this.gait.amt < 0.02;
-    if (this.privacyMode || scruffWanted || dizzyActive || this.peekEdge !== 'none') {
+    if (this.quiet) {
+      // 访客实例不碰全局持续声槽：连 0 都不写（写 0 也会停掉本体的呼噜）。
+      // 一次性互动叫声走 playVoice，不受此分支影响。
+    } else if (this.privacyMode || scruffWanted || dizzyActive || this.peekEdge !== 'none') {
       // 贴边躲藏同样静音：空闲呼噜/喘气与睡眠鼾声都停，只闻其声不见其形会显得诡异
       catAudio.setPurrIntensity(0);
       catAudio.setLoopVoice(null, 0);
@@ -6807,9 +7007,9 @@ export class KuroCatEngine3D {
         catAudio.setLoopVoice(loopVoice('dog', 'sleep'), this.sleepAmt * 0.55);
       } else if (t < this.dogWagUntil && t >= this.dogBarkUntil) {
         // 摇尾（高兴）时轻喘；正在吠叫时让位给叫声
-        catAudio.setLoopVoice(SYNTH_DOG_PANT, 0.55);
+        catAudio.setLoopVoice(loopVoice('dog', 'happy'), 0.55);
       } else if (idleSec > 30 && restVoice) {
-        catAudio.setLoopVoice(SYNTH_DOG_PANT, Math.min(0.45, ((idleSec - 30) / 30) * 0.45));
+        catAudio.setLoopVoice(loopVoice('dog', 'happy'), Math.min(0.45, ((idleSec - 30) / 30) * 0.45));
       } else {
         catAudio.setLoopVoice(null, 0);
       }
@@ -7554,7 +7754,36 @@ export class KuroCatEngine3D {
       this.spawnFx('z', zPos, new THREE.Vector3(0.08, 0.36, 0), 0.22, 2.3);
     }
 
+    this.updateNameplates();
     this.updateTransientFx(dt, t);
+  }
+
+  /** 名牌每帧跟随头顶：本体取 headMount 世界坐标，同伴取 friendGroup；贴边时都隐藏。 */
+  private updateNameplates(): void {
+    const hidden = this.peekEdge !== 'none' || this.privacyMode;
+    if (this.ownNameplate) {
+      this.ownNameplate.visible = !hidden && this.ownName.length > 0;
+      if (this.ownNameplate.visible) {
+        // 递归刷新父链，避免移动中名牌落后 catRoot 一帧
+        this.headMount.updateWorldMatrix(true, false);
+        // 头顶正上方：Y 略高于耳尖，X 不偏移，Z 取头部中心
+        const pos = this.tmpFxPos.set(0, 0.42, 0.02).applyMatrix4(this.headMount.matrixWorld);
+        this.ownNameplate.position.copy(pos);
+      }
+    }
+    if (this.friendNameplate) {
+      const group = this.friendGroup;
+      const present = group !== null && group.visible && this.friendAmt > 0.01;
+      this.friendNameplate.visible = !hidden && present && this.friendName.length > 0;
+      if (this.friendNameplate.visible && group) {
+        // 同伴整体按 friendAmt 缩放，头顶高度与名牌自身尺寸都要跟着缩放，淡入淡出才不会错位
+        const amt = this.friendAmt;
+        this.friendNameplate.position.set(group.position.x, group.position.y + 1.12 * amt, group.position.z);
+        const aspect = this.friendNameplate.scale.x / Math.max(0.001, this.friendNameplate.scale.y);
+        const height = 0.20 * amt;
+        this.friendNameplate.scale.set(height * aspect, height, 1);
+      }
+    }
   }
 
   private updateTransientFx(dt: number, t: number): void {

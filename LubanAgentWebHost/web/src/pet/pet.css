@@ -30,7 +30,9 @@
 
 /* 入退场期间不接收指针：避免动画中途被拖走或点出菜单 */
 .desk-pet.entering,
-.desk-pet.exiting {
+.desk-pet.exiting,
+/* 做客中本体已退场隐藏，不接收指针 */
+.desk-pet.away {
   pointer-events: none;
 }
 
@@ -50,6 +52,17 @@
   height: 100%;
   background: transparent;
   pointer-events: none;
+}
+
+/* 「一起玩」访客完整模型：独立画布，不接收指针，层级在本体之下 */
+.desk-pet-guest {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 39;
+  pointer-events: none;
+  transform-origin: 50% 100%;
+  will-change: transform, opacity;
 }
 
 /* WebGL 上下文丢失后的静态降级占位；不拦截指针事件，仍可拖动/双击恢复 */
@@ -324,6 +337,14 @@
 .desk-pet-invite-text .desk-pet-social-handle {
   display: block;
   margin-top: 2px;
+}
+
+/* 倒计时：秒级跳动，弱化处理但保持可读，不抢邀请文案 */
+.desk-pet-invite-text .desk-pet-invite-countdown {
+  display: block;
+  margin-top: 3px;
+  font-size: 11.5px;
+  opacity: 0.8;
 }
 
 .desk-pet-invite-actions {

@@ -14,7 +14,7 @@ namespace LubanAgentWebHost.Services;
 /// </summary>
 /// <remarks>
 /// 与 <see cref="WebPetPresenceService"/> 同风格：静态类 + 进程内字典，只在同宿主多用户之间生效，
-/// 不落库，多实例部署时各实例互相不可见。三份状态都带短 TTL（邀请 30 秒、配对 60 秒、拒绝回执 60 秒），
+/// 不落库，多实例部署时各实例互相不可见。三份状态都带短 TTL（邀请 60 秒、配对 60 秒、拒绝回执 60 秒），
 /// 让「对方没响应」「页面已关闭」这类没人收场的场景自然过期，不必再发拆除消息。
 ///
 /// 约束：每人同时只允许 1 对配对、1 条待接受邀请，发起新邀请会先结束自己进行中的配对并作废自己此前的邀请；
@@ -26,7 +26,7 @@ namespace LubanAgentWebHost.Services;
 public static class WebPetInviteService
 {
     /// <summary>邀请等待接受的时长。</summary>
-    private static readonly TimeSpan InviteTtl = TimeSpan.FromSeconds(30);
+    private static readonly TimeSpan InviteTtl = TimeSpan.FromSeconds(60);
 
     /// <summary>配对持续时长；到期在 <see cref="Poll"/> 里清理。</summary>
     private static readonly TimeSpan PairTtl = TimeSpan.FromSeconds(60);
@@ -45,7 +45,7 @@ public static class WebPetInviteService
 
     /// <summary>当前时刻（UTC）。</summary>
     /// <remarks>
-    /// 做成可替换的委托仅为测试：邀请 30 秒、配对 60 秒、拒绝回执 60 秒都是真实等待，
+    /// 做成可替换的委托仅为测试：邀请 60 秒、配对 60 秒、拒绝回执 60 秒都是真实等待，
     /// 用例里直接推进这个时钟即可验证 TTL，不必 sleep。
     /// <see cref="ResetForTests"/> 会还原成 <see cref="DateTime.UtcNow"/>。
     /// </remarks>
@@ -284,7 +284,7 @@ public static class WebPetInviteService
                     continue;
                 }
 
-                invites.Add(new InviteDto(PetHandles.For(from), sender.Name, sender.Species));
+                invites.Add(new InviteDto(PetHandles.For(from), sender.Name, sender.Species, entry.Value));
             }
             else if (string.Equals(from, userId, StringComparison.Ordinal))
             {
@@ -347,6 +347,7 @@ public static class WebPetInviteService
                 ReadName(other, partner),
                 partner.Species,
                 role,
+                partner.Breed,
                 pair.StartedAt));
         }
 
@@ -440,7 +441,7 @@ public static class WebPetInviteService
     }
 
     /// <summary>
-    /// 把一条待接受邀请直接置为已过期（仅供测试，避免用例真等 30 秒）。
+    /// 把一条待接受邀请直接置为已过期（仅供测试，避免用例真等 60 秒）。
     /// </summary>
     /// <param name="from">邀请发起人。</param>
     /// <param name="to">被邀请人。</param>

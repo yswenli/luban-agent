@@ -205,10 +205,28 @@ export class PetBehavior {
     if (!next) this.playAction('sit', 0);
   }
 
-  /** 用户交互：最高优先级，立即唤醒并清零活动计时。 */
-  interact(action: PetAction, mood?: PetMood): void {
+  /**
+   * 时间轴归零：以「此刻刚被用户交互过」为原点重算待机阶段。
+   *
+   * 档位回 active、轮播等待清零；睡觉中被叫醒时只把动作名收回坐姿并复位情绪，
+   * 唤醒演示由交互外壳直接驱动引擎，这里不 play（避免把演示冲掉）。
+   */
+  private restartIdleTimeline(): void {
+    const wasSleeping = this.sleeping || this.curAction === 'sleep';
     this.lastActivityAt = Date.now();
     this.sleeping = false;
+    this.idleTier = 'active';
+    this.nextIdleActAt = 0;
+    if (wasSleeping) {
+      this.curAction = 'sit';
+      this.actionUntil = 0;
+      this.applyMood('idle');
+    }
+  }
+
+  /** 用户交互：最高优先级，立即唤醒并把待机时间轴归零重算。 */
+  interact(action: PetAction, mood?: PetMood): void {
+    this.restartIdleTimeline();
     if (mood) this.applyMood(mood);
     this.playAction(action, 0);
   }
@@ -219,8 +237,7 @@ export class PetBehavior {
    * 单击/双击触发的是短暂动作，播完不应停留在该动作上。
    */
   interactTransient(action: PetAction, durationMs: number, mood?: PetMood): void {
-    this.lastActivityAt = Date.now();
-    this.sleeping = false;
+    this.restartIdleTimeline();
     if (mood) this.applyMood(mood);
     this.playAction(action, durationMs);
   }
@@ -232,8 +249,7 @@ export class PetBehavior {
    * 步态通道、把刚触发的效果冲掉），这里只负责把「刚有过交互」同步给时间轴。
    */
   recordActivity(mood?: PetMood): void {
-    this.lastActivityAt = Date.now();
-    this.sleeping = false;
+    this.restartIdleTimeline();
     if (mood) this.applyMood(mood);
   }
 

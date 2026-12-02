@@ -382,16 +382,6 @@ export const DEFAULT_BUILTIN_CATS: CatSkinConfig[] = [
     accentColor: '#7ac7ff',
     accentSideColor: '#4690d8',
   },
-  {
-    id: 'dafeiyu',
-    name: '大肥鱼',
-    emoji: '🐳',
-    builtin: true,
-    furColor: '#2957a4',
-    eyeColorTop: '#2563eb',
-    accentColor: '#5cc8ff',
-    accentSideColor: '#2563eb',
-  },
 ];
 
 /** 设置页可选的猫品种 id；与 `storage.ts` 的 `CatBreed` 字符串一一对应。 */

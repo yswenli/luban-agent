@@ -109,6 +109,7 @@ const zhTW = {
   'settings.deskPet.onlineNeedsFriends': '開啟「顯示好友」後才能邀請',
   'settings.deskPet.invite': '邀請',
   'settings.deskPet.inviteIncoming': '{name} 邀請你的寵物一起玩',
+  'settings.deskPet.inviteCountdown': '{seconds} 秒後自動過期',
   'settings.deskPet.inviteAccept': '接受',
   'settings.deskPet.inviteDecline': '拒絕',
   'settings.deskPet.inviteWaiting': '已邀請，等待對方接受…',

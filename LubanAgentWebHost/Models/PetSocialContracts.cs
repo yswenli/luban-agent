@@ -34,7 +34,8 @@ public sealed record RespondRequest(string? FromHandle, bool Accept);
 /// <param name="FromHandle">邀请发起宠物的对外句柄。</param>
 /// <param name="Name">发起人宠物名。</param>
 /// <param name="Species">发起人宠物物种：<c>cat</c> 或 <c>dog</c>。</param>
-public sealed record InviteDto(string FromHandle, string Name, string Species);
+/// <param name="ExpiresAt">邀请到期时刻（UTC）；前端据此显示剩余秒数，刷新后仍能续上倒计时。</param>
+public sealed record InviteDto(string FromHandle, string Name, string Species, DateTime ExpiresAt);
 
 /// <summary>我发出的邀请当前状态。</summary>
 /// <param name="ToHandle">被邀请宠物的对外句柄。</param>
@@ -50,6 +51,7 @@ public sealed record OutgoingDto(string ToHandle, string State);
 /// <param name="Name">另一方宠物名。</param>
 /// <param name="Species">另一方宠物物种。</param>
 /// <param name="Role">自己在配对中的角色：<c>inviter</c>（发起邀请）或 <c>invitee</c>（接受邀请）。</param>
+/// <param name="Breed">另一方宠物品种；用于渲染其完整模型。</param>
 /// <param name="StartedAt">配对建立时刻（UTC）。</param>
 public sealed record PlayDto(
     string PairId,
@@ -57,6 +59,7 @@ public sealed record PlayDto(
     string Name,
     string Species,
     string Role,
+    string Breed,
     DateTime StartedAt);
 
 /// <summary>轮询结果：收到的邀请、我发出的邀请与进行中的配对。</summary>

@@ -12,6 +12,8 @@ export interface PetFriend {
   /** 好友昵称；为空表示对方未设置昵称，列表里按空昵称过滤。 */
   name: string;
   species: string;
+  /** 品种 id；用于渲染对方的完整 3D 模型（毛色由品种决定）。 */
+  breed: string;
 }
 
 /** 访友查询结果。 */
@@ -28,6 +30,8 @@ export interface PresenceReport {
   y: number;
   mood: string;
   action: string;
+  /** 品种 id；让对方能渲染自己的完整模型。 */
+  breed: string;
 }
 
 /**

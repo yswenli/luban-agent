@@ -40,10 +40,11 @@ export class PetEngine {
   /** 「逃跑」第二段（停下发抖）的收尾定时器；dispose 时清除，避免回调打到已销毁的引擎。 */
   private fleeTimer: number | null = null;
 
-  constructor(canvas: HTMLCanvasElement, species: PetSpecies) {
+  constructor(canvas: HTMLCanvasElement, species: PetSpecies, quiet = false) {
     this.canvas = canvas;
     // embedded: true 按内嵌（网页）节奏运行：更快打盹，且不使用全局屏幕光标
-    this.engine = new KuroCatEngine3D(canvas, { embedded: true });
+    // quiet: 访客实例不占用全局持续声槽、销毁时不释放共享 Sprite 纹理
+    this.engine = new KuroCatEngine3D(canvas, { embedded: true, quiet });
     // 待机时间轴由行为层统一控制：关掉引擎自带的打盹/入睡，避免两套作息打架
     this.engine.setIdlePacingEnabled(false);
     this.engine.setFpsCap(30);
@@ -155,6 +156,16 @@ export class PetEngine {
    */
   setFriend(present: boolean, side = 1, isDog = false): void {
     this.engine.setFriendPresence(present ? 1 : 0, side, isDog);
+  }
+
+  /** 设置自己宠物头顶的名字；空串隐藏。 */
+  setOwnName(name: string): void {
+    this.engine.setOwnName(name);
+  }
+
+  /** 设置访友同伴头顶的名字；空串隐藏。 */
+  setFriendName(name: string): void {
+    this.engine.setFriendName(name);
   }
 
   /** 切换物种与品种：同一引擎换皮肤，避免重建 WebGL 上下文。 */

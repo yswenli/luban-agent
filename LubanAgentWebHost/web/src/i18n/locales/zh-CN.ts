@@ -115,6 +115,7 @@ const zhCN = {
   'settings.deskPet.onlineNeedsFriends': '开启「显示好友」后才能邀请',
   'settings.deskPet.invite': '邀请',
   'settings.deskPet.inviteIncoming': '{name} 邀请你的宠物一起玩',
+  'settings.deskPet.inviteCountdown': '{seconds} 秒后自动过期',
   'settings.deskPet.inviteAccept': '接受',
   'settings.deskPet.inviteDecline': '拒绝',
   'settings.deskPet.inviteWaiting': '已邀请，等待对方接受…',

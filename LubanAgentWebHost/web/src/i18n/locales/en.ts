@@ -115,6 +115,7 @@ const en = {
   'settings.deskPet.onlineNeedsFriends': 'Turn on "Show friends" to invite',
   'settings.deskPet.invite': 'Invite',
   'settings.deskPet.inviteIncoming': '{name} wants to play with your pet',
+  'settings.deskPet.inviteCountdown': 'Expires in {seconds}s',
   'settings.deskPet.inviteAccept': 'Accept',
   'settings.deskPet.inviteDecline': 'Decline',
   'settings.deskPet.inviteWaiting': 'Invite sent, waiting for a reply…',

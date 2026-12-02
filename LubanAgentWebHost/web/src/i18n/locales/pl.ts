@@ -109,6 +109,7 @@ const pl = {
   'settings.deskPet.onlineNeedsFriends': 'Włącz „Pokaż znajomych”, aby zapraszać',
   'settings.deskPet.invite': 'Zaproś',
   'settings.deskPet.inviteIncoming': '{name} chce się bawić z twoim pupilem',
+  'settings.deskPet.inviteCountdown': 'Wygasa za {seconds} s',
   'settings.deskPet.inviteAccept': 'Akceptuj',
   'settings.deskPet.inviteDecline': 'Odrzuć',
   'settings.deskPet.inviteWaiting': 'Zaproszenie wysłane, czekam na odpowiedź…',

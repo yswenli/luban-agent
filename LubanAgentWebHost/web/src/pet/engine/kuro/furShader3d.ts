@@ -453,6 +453,8 @@ export class FurShaderSystem {
       uInnerAmt: { value: 0.5 },
       uShade: { value: 1.0 },
       uIsDarkFur: { value: 1.0 },
+      // 边缘轮廓色：深毛用浅色、浅毛用深色，在 applyPalette 里按 isDarkFur 反推。
+      uRimColor: { value: new THREE.Color('#7fd4e8') },
       uPawColor: { value: new THREE.Color('#151417') },
       uEarOuter: { value: new THREE.Color('#141315') },
       uEarOuterAmt: { value: 0 },
@@ -635,7 +637,7 @@ export class FurShaderSystem {
     `;
 
     const fragmentShader = `
-      uniform vec3 uFur, uLight, uDark, uPatchA, uPatchB, uPoint, uInner, uPawColor, uEarOuter, uEarTip, uArmColor, uTailBase, uTailTip;
+      uniform vec3 uFur, uLight, uDark, uPatchA, uPatchB, uPoint, uInner, uPawColor, uEarOuter, uEarTip, uArmColor, uTailBase, uTailTip, uRimColor;
       uniform float uStripes, uMuzzle, uBib, uCalico, uTuxedo, uPoints, uInnerAmt, uShade, uIsDarkFur, uEarOuterAmt, uEarTipAmt, uArmColorAmt, uTailBaseAmt, uTailTipAmt, uTailStripes;
       uniform float uDogMask, uDogBrow;
       uniform int uSpotCount;
@@ -989,6 +991,10 @@ export class FurShaderSystem {
           col *= 1.0 - uShade * 0.14 * pow(1.0 - ndv, 2.2);
         }
 
+        // 细而清晰的外缘轮廓：只在法线几乎背对视线的窄带显色，让宠物在任意桌面背景上都有边界。
+        float rimBand = pow(1.0 - ndv, 8.0);
+        col = mix(col, uRimColor, rimBand * 0.72);
+
         gl_FragColor = vec4(col, 1.0);
         #include <colorspace_fragment>
       }
@@ -1023,6 +1029,8 @@ export class FurShaderSystem {
     this.uniforms.uInnerAmt.value = p.innerAmt;
     this.uniforms.uShade.value = p.shade;
     this.uniforms.uIsDarkFur.value = p.isDarkFur ? 1.0 : 0.0;
+    // 深毛用冷青浅轮廓、浅毛用暖褐深轮廓，让宠物在任意桌面背景上都有清晰边界。
+    setColor('uRimColor', p.isDarkFur ? '#7fd4e8' : '#4a3d35');
     if (p.earOuter) {
       setColor('uEarOuter', p.earOuter);
       this.uniforms.uEarOuterAmt.value = 1.0;

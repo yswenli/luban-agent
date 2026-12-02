@@ -109,6 +109,7 @@ const ja = {
   'settings.deskPet.onlineNeedsFriends': '「フレンドを表示」をオンにすると招待できます',
   'settings.deskPet.invite': '招待',
   'settings.deskPet.inviteIncoming': '{name} があなたのペットと遊びたがっています',
+  'settings.deskPet.inviteCountdown': 'あと {seconds} 秒で期限切れ',
   'settings.deskPet.inviteAccept': '承認',
   'settings.deskPet.inviteDecline': '拒否',
   'settings.deskPet.inviteWaiting': '招待を送信しました。相手の返事を待っています…',

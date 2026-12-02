@@ -115,6 +115,7 @@ const ru = {
   'settings.deskPet.onlineNeedsFriends': 'Включите «Показывать друзей», чтобы приглашать',
   'settings.deskPet.invite': 'Пригласить',
   'settings.deskPet.inviteIncoming': '{name} хочет поиграть с вашим питомцем',
+  'settings.deskPet.inviteCountdown': 'Истекает через {seconds} с',
   'settings.deskPet.inviteAccept': 'Принять',
   'settings.deskPet.inviteDecline': 'Отклонить',
   'settings.deskPet.inviteWaiting': 'Приглашение отправлено, ждём ответа…',

@@ -115,6 +115,7 @@ const az = {
   'settings.deskPet.onlineNeedsFriends': '"Dostları göstər" açıldıqdan sonra dəvət edə bilərsiniz',
   'settings.deskPet.invite': 'Dəvət et',
   'settings.deskPet.inviteIncoming': '{name} ev heyvanınızla oynamaq istəyir',
+  'settings.deskPet.inviteCountdown': '{seconds} saniyə sonra vaxtı bitər',
   'settings.deskPet.inviteAccept': 'Qəbul et',
   'settings.deskPet.inviteDecline': 'İmtina',
   'settings.deskPet.inviteWaiting': 'Dəvət göndərildi, cavab gözlənilir…',

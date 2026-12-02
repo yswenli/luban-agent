@@ -109,6 +109,7 @@ const it = {
   'settings.deskPet.onlineNeedsFriends': 'Attiva «Mostra amici» per invitare',
   'settings.deskPet.invite': 'Invita',
   'settings.deskPet.inviteIncoming': '{name} vuole giocare con il tuo pet',
+  'settings.deskPet.inviteCountdown': 'Scade tra {seconds} s',
   'settings.deskPet.inviteAccept': 'Accetta',
   'settings.deskPet.inviteDecline': 'Rifiuta',
   'settings.deskPet.inviteWaiting': 'Invito inviato, in attesa di risposta…',

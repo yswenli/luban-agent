@@ -109,6 +109,7 @@ const ko = {
   'settings.deskPet.onlineNeedsFriends': '"친구 표시"를 켜야 초대할 수 있습니다',
   'settings.deskPet.invite': '초대',
   'settings.deskPet.inviteIncoming': '{name} 님이 당신의 펫과 함께 놀고 싶어 합니다',
+  'settings.deskPet.inviteCountdown': '{seconds}초 후 만료',
   'settings.deskPet.inviteAccept': '수락',
   'settings.deskPet.inviteDecline': '거절',
   'settings.deskPet.inviteWaiting': '초대를 보냈습니다. 상대의 응답을 기다리는 중…',

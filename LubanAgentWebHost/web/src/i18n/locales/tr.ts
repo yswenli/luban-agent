@@ -109,6 +109,7 @@ const tr = {
   'settings.deskPet.onlineNeedsFriends': 'Davet etmek için "Arkadaşları göster" seçeneğini açın',
   'settings.deskPet.invite': 'Davet et',
   'settings.deskPet.inviteIncoming': '{name} evcil hayvanınızla oynamak istiyor',
+  'settings.deskPet.inviteCountdown': '{seconds} sn içinde süresi dolacak',
   'settings.deskPet.inviteAccept': 'Kabul et',
   'settings.deskPet.inviteDecline': 'Reddet',
   'settings.deskPet.inviteWaiting': 'Davet gönderildi, yanıt bekleniyor…',

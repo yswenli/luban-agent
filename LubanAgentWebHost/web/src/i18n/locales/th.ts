@@ -109,6 +109,7 @@ const th = {
   'settings.deskPet.onlineNeedsFriends': 'เปิด "แสดงเพื่อน" ก่อนจึงจะเชิญได้',
   'settings.deskPet.invite': 'เชิญ',
   'settings.deskPet.inviteIncoming': '{name} อยากเล่นกับสัตว์เลี้ยงของคุณ',
+  'settings.deskPet.inviteCountdown': 'หมดอายุใน {seconds} วิ',
   'settings.deskPet.inviteAccept': 'ยอมรับ',
   'settings.deskPet.inviteDecline': 'ปฏิเสธ',
   'settings.deskPet.inviteWaiting': 'ส่งคำเชิญแล้ว กำลังรอการตอบรับ…',

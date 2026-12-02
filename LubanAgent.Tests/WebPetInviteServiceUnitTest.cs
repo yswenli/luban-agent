@@ -859,7 +859,7 @@ public class WebPetInviteServiceUnitTest
     }
 
     /// <summary>
-    /// 邀请 30 秒未处理自动作废，且发起方能看到一次「已过期」，过期回执 10 秒后消失。
+    /// 邀请 60 秒未处理自动作废，且发起方能看到一次「已过期」，过期回执 10 秒后消失。
     /// </summary>
     [TestMethod]
     public void Invite_ExpiresAfterTtl()
@@ -872,9 +872,14 @@ public class WebPetInviteServiceUnitTest
             Online(target, "小白");
             WebPetInviteService.Invite(sender, target);
 
-            AdvanceClock(TimeSpan.FromSeconds(31));
+            var live = WebPetInviteService.Poll(target).Invites;
+            Assert.HasCount(1, live, "目标应收到待接受邀请");
+            var remaining = live[0].ExpiresAt - DateTime.UtcNow;
+            Assert.IsTrue(remaining > TimeSpan.FromSeconds(59) && remaining <= TimeSpan.FromSeconds(60), "邀请应携带约 60 秒后的绝对到期时刻供倒计时使用");
 
-            Assert.IsEmpty(WebPetInviteService.Poll(target).Invites, "超过 30 秒的邀请不应再下发给目标");
+            AdvanceClock(TimeSpan.FromSeconds(61));
+
+            Assert.IsEmpty(WebPetInviteService.Poll(target).Invites, "超过 60 秒的邀请不应再下发给目标");
 
             var outgoing = WebPetInviteService.Poll(sender).Outgoing;
             Assert.HasCount(1, outgoing, "发起方应看到一次过期回执");
@@ -882,7 +887,7 @@ public class WebPetInviteServiceUnitTest
             Assert.AreEqual(PetHandles.For(target), outgoing[0].ToHandle);
 
             // 过期回执只保留 10 秒，够看到一次即可
-            AdvanceClock(TimeSpan.FromSeconds(42));
+            AdvanceClock(TimeSpan.FromSeconds(72));
             Assert.IsEmpty(WebPetInviteService.Poll(sender).Outgoing, "过期回执到期后应消失，不能一直挂着");
         }
         finally

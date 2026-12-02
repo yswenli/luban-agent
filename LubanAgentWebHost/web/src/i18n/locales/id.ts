@@ -109,6 +109,7 @@ const id = {
   'settings.deskPet.onlineNeedsFriends': 'Aktifkan "Tampilkan teman" untuk mengundang',
   'settings.deskPet.invite': 'Undang',
   'settings.deskPet.inviteIncoming': '{name} ingin bermain dengan hewan peliharaanmu',
+  'settings.deskPet.inviteCountdown': 'Kedaluwarsa dalam {seconds} dtk',
   'settings.deskPet.inviteAccept': 'Terima',
   'settings.deskPet.inviteDecline': 'Tolak',
   'settings.deskPet.inviteWaiting': 'Undangan terkirim, menunggu jawaban…',

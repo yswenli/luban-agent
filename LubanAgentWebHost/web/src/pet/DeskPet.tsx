@@ -18,7 +18,23 @@ import {
   type PetSocialPoll,
 } from './socialClient';
 import { catAudio } from './engine/kuro/audio';
-import { loadSettings, saveSettings, SCALE_MAX, SCALE_MIN, type DeskPetSettings, type IdleMinutes, type PetEdge } from './storage';
+import {
+  DEFAULT_CAT_BREED,
+  DEFAULT_DOG_BREED,
+  type CatBreedId,
+  type DogBreedId,
+} from './engine/kuro/catSkins';
+import { pickVoice } from './voice';
+import {
+  loadSettings,
+  saveSettings,
+  SCALE_MAX,
+  SCALE_MIN,
+  type DeskPetSettings,
+  type IdleMinutes,
+  type PetEdge,
+  type PetSpecies,
+} from './storage';
 
 /** 双击窗口与位移阈值：两次 pointerup 间隔 ≤300ms 且位移 ≤6px 才算双击。 */
 const DOUBLE_TAP_MS = 300;
@@ -30,8 +46,10 @@ const LONG_PRESS_MS = 450;
 const STROKE_REPEAT_MS = 300;
 /** 滚轮抚摸节流。 */
 const WHEEL_STROKE_MS = 200;
-/** 社交状态轮询间隔；与「显示好友」的在场轮询同频，页面隐藏时跳过。 */
+/** 社交状态常规轮询间隔；空闲时与「显示好友」的在场轮询同频，页面隐藏时跳过。 */
 const SOCIAL_POLL_MS = 8000;
+/** 有邀请或配对时的轮询间隔：倒计时与配对收场需要在 1 秒内感知。 */
+const SOCIAL_POLL_ACTIVE_MS = 1000;
 /** 画布基准尺寸；`scale` 在此基础上缩放。 */
 const BASE_W = 260;
 const BASE_H = 300;
@@ -180,9 +198,24 @@ export interface DeskPetProps {
 export function DeskPet(props: DeskPetProps) {
   let canvasRef: HTMLCanvasElement | undefined;
   let hostRef: HTMLDivElement | undefined;
+  /** 访客完整模型的独立画布与引擎；只在配对中 inviter 一侧创建。 */
+  let guestCanvasRef: HTMLCanvasElement | undefined;
+  let guestEngine: PetEngine | null = null;
+  /** 访客会话令牌：每次 startVisit 递增，过期的 rAF/延迟回调一律作废。 */
+  let visitToken = 0;
+  /** startVisit 等待 DOM 挂载的 rAF 句柄；配对提前结束时必须取消，否则造孤儿引擎。 */
+  let visitRaf: number | null = null;
+  /** 访客淡出后销毁引擎的延迟句柄；角色回切时取消，避免隐藏新访客。 */
+  let visitExitTimer: number | null = null;
+  /** 当前访客对应的配对 id；同角色换伙伴时据此刷新模型。 */
+  let activePairId = '';
   let engine: PetEngine | null = null;
   let behavior: PetBehavior | null = null;
   let tickTimer: number | null = null;
+  /** 当前配对是否由我发起：true=我屏幕显示访客；false=我去做客（本体退场）。 */
+  let visitingRole: 'inviter' | 'invitee' | null = null;
+  /** 互动动作轮播定时器（访客与本体的 ball/hunt 交替）。 */
+  let interactionTimer: number | null = null;
   /** 当前贴边方向；非 null 时为永久挂边，只有拖离边缘才恢复。 */
   let peekEdge: PetEdge | null = null;
   /** 窗口是否在前台；失焦时与切标签页一样暂停渲染。 */
@@ -217,6 +250,10 @@ export function DeskPet(props: DeskPetProps) {
   const [docked, setDocked] = createSignal(false);
   /** 入退场叠加变换（缩放围绕底边中点）；`null` 表示常态。 */
   const [transition, setTransition] = createSignal<{ scale: number; dy: number; opacity?: number } | null>(null);
+  /** 访客完整模型是否显示在旁边（inviter 配对期间）。 */
+  const [guestVisible, setGuestVisible] = createSignal(false);
+  /** 我作为被邀请方做客中：本体退场隐藏，配对结束后回来。 */
+  const [awayVisiting, setAwayVisiting] = createSignal(false);
   const [entering, setEntering] = createSignal(false);
   const [exiting, setExiting] = createSignal(false);
   /** 右键菜单的视口坐标；`null` 表示关闭。 */
@@ -232,10 +269,14 @@ export function DeskPet(props: DeskPetProps) {
   /**
    * 本端已关闭（不想处理）的邀请发起人句柄。
    *
-   * 只做本地隐藏：服务端邀请仍可能有效，改 `invites()` 数据会被下一次轮询原样重建。
-   * 邀请真的消失后由 `syncSocial` 顺手清掉，避免同一个人再次邀请时被旧记录挡住。
+   * 关闭会同时通知服务端拒绝，服务端不再下发这条邀请；本地记录只用于请求往返期间
+   * 先把弹窗收起来。邀请真的消失后由 `syncSocial` 顺手清掉。
    */
   const [dismissedInviteHandles, setDismissedInviteHandles] = createSignal<string[]>([]);
+  /** 倒计时显示用的秒级时钟；由社交轮询每秒推进一次。 */
+  const [clockTick, setClockTick] = createSignal(Date.now());
+  /** 自己宠物的名字（服务端档案）；用于头顶名牌，空串表示未取名。 */
+  const [ownName, setOwnName] = createSignal('');
   /** 我发出的邀请状态：列表里显示「等待中 / 已被拒绝」。 */
   const [outgoing, setOutgoing] = createSignal<PetSocialOutgoing[]>([]);
   /** 进行中的「一起玩」配对；对方离线时后端不再下发。 */
@@ -658,9 +699,10 @@ export function DeskPet(props: DeskPetProps) {
     setMenu({ x, y });
   }
 
-  /** 执行右键菜单项；喂食/洗澡都属于「有过互动」，要把时间轴清零。 */
+  /** 执行右键菜单项；所有菜单动作都算有过互动，统一把时间轴清零。 */
   function runMenu(action: 'feed' | 'bath' | 'settings' | 'mute' | 'exit'): void {
     setMenu(null);
+    behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
     if (action === 'exit') {
       playExit(() => {
         persist({ visible: false });
@@ -690,7 +732,6 @@ export function DeskPet(props: DeskPetProps) {
       // 与 finishDrag 一致：躲藏时不显示同伴，出屏后要立刻请回来
       syncCompanion();
     }
-    behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
     if (action === 'feed') engine?.feed();
     else engine?.bath();
   }
@@ -708,23 +749,50 @@ export function DeskPet(props: DeskPetProps) {
     // 贴边躲藏期间不显示同伴：贴边即静默，不让访客在屏幕边缘冒出来
     if (peekEdge !== null) {
       engine.setFriend(false);
+      engine.setFriendName('');
       return;
     }
-    const companion = play ?? (props.settings.showFriends ? onlineFriends()[0] : undefined);
+    // 配对期间走完整模型编排（inviter 的访客画布 / invitee 的本体退场），
+    // 低模同伴不再显示，避免同一段关系出现两只访客
+    if (play) {
+      engine.setFriend(false);
+      engine.setFriendName('');
+      return;
+    }
+    const companion = props.settings.showFriends ? onlineFriends()[0] : undefined;
     if (!companion) {
       engine.setFriend(false);
+      engine.setFriendName('');
       return;
     }
     const { w } = size();
     const selfCenter = pos().x + w / 2;
     const side = selfCenter > window.innerWidth / 2 ? -1 : 1;
     engine.setFriend(true, side, companion.species === 'dog');
+    engine.setFriendName(companion.name);
   }
 
   /** 访友快照到达：只刷新列表，同伴渲染统一交给 `syncCompanion`（配对优先）。 */
   function applyFriends(friends: PetFriends): void {
     setOnlineFriends((prev) => mergeFriends(prev, friends.friends));
     syncCompanion();
+  }
+
+  /** 拉取自己的宠物名：填服务端缓存，同时更新头顶名牌。改名后由事件再次触发。 */
+  async function loadOwnName(): Promise<void> {
+    try {
+      const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
+      const name = mine?.name ?? '';
+      setOwnName(name);
+      engine?.setOwnName(name);
+    } catch {
+      /* 离线 / 未登录：名牌保持当前值 */
+    }
+  }
+
+  /** 设置页改名后重新拉名字，名牌即时跟上。 */
+  function onProfileChanged(): void {
+    void loadOwnName();
   }
 
   /**
@@ -742,6 +810,7 @@ export function DeskPet(props: DeskPetProps) {
       y: Math.round(pos().y),
       mood: behavior?.mood ?? 'idle',
       action: behavior?.action ?? 'sit',
+      breed: props.settings.species === 'dog' ? props.settings.dogBreed : props.settings.catBreed,
     }));
     friendship.subscribe((friends: PetFriends) => applyFriends(friends));
     friendship.start();
@@ -806,6 +875,154 @@ export function DeskPet(props: DeskPetProps) {
     return props.settings.species === 'dog' ? 'ball' : 'hunt';
   }
 
+  // ── 一起玩：完整模型访客与双端编排 ──
+  // inviter：对方宠物以完整模型出现在我屏幕旁，双方各播互动动作；
+  // invitee：我自己的宠物退场，配对结束后回来并叫一声。
+  // 生命周期完全由配对（plays 列表里有无我的 pairId）驱动，服务端 TTL 是唯一时钟。
+
+  /** 停掉互动动作轮播。 */
+  function stopInteraction(): void {
+    if (interactionTimer !== null) {
+      window.clearInterval(interactionTimer);
+      interactionTimer = null;
+    }
+  }
+
+  /** 互动轮播：本体与访客交替播玩闹动作，营造「一起玩」观感。 */
+  function startInteraction(): void {
+    stopInteraction();
+    let turn = 0;
+    interactionTimer = window.setInterval(() => {
+      if (document.hidden) return;
+      turn += 1;
+      if (turn % 2 === 1) {
+        engine?.play(playAction());
+      } else {
+        guestEngine?.play(playAction());
+      }
+    }, 2400);
+  }
+
+  /** inviter 侧：创建访客完整模型并播入场。画布由 guestVisible 信号挂载，需等 DOM 就绪。 */
+  function startVisit(play: PetSocialPlay): void {
+    // 取消上一轮挂起的入场/退场回调，避免旧会话把新画布藏掉或在卸载画布上造引擎
+    if (visitRaf !== null) cancelAnimationFrame(visitRaf);
+    if (visitExitTimer !== null) window.clearTimeout(visitExitTimer);
+    visitRaf = null;
+    visitExitTimer = null;
+    const token = ++visitToken;
+    activePairId = play.pairId;
+    // 已有引擎：仅换伙伴时更新外观与名字，不重建 WebGL 上下文
+    if (guestEngine) {
+      const species: PetSpecies = play.species === 'dog' ? 'dog' : 'cat';
+      const breed =
+        species === 'dog'
+          ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
+          : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
+      guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
+      guestEngine.setOwnName(play.name);
+      return;
+    }
+    setGuestVisible(true);
+    // <Show> 挂载 DOM 在本次同步渲染之后，下一帧才能拿到 guestCanvasRef；
+    // 回调里必须校验令牌与画布仍 connected——Solid 的 ref 变量在卸载后不会自动清空。
+    visitRaf = requestAnimationFrame(() => {
+      visitRaf = null;
+      if (token !== visitToken || visitingRole !== 'inviter') return;
+      const canvas = guestCanvasRef;
+      if (!canvas || !canvas.isConnected || guestEngine) return;
+      const species: PetSpecies = play.species === 'dog' ? 'dog' : 'cat';
+      guestEngine = new PetEngine(canvas, species, true);
+      const breed =
+        species === 'dog'
+          ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
+          : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
+      guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
+      guestEngine.setOwnName(play.name);
+      guestEngine.start();
+      // 访客入场：小→大淡入；不占用本体的 transition（两套独立画布）
+      const guestHost = canvas.parentElement;
+      if (guestHost && !prefersReducedMotion()) {
+        guestHost.style.transition = 'none';
+        guestHost.style.opacity = '0';
+        guestHost.style.transform = 'scale(0.7)';
+        requestAnimationFrame(() => {
+          if (token === visitToken) {
+            guestHost.style.transition = 'opacity 700ms ease, transform 700ms ease';
+            guestHost.style.opacity = '1';
+            guestHost.style.transform = 'scale(1)';
+          }
+        });
+      }
+      startInteraction();
+    });
+  }
+
+  /** inviter 侧：访客退场并销毁引擎。 */
+  function endVisit(): void {
+    // 作废挂起的入场回调：配对在下一帧前就结束时不能再造引擎
+    if (visitRaf !== null) {
+      cancelAnimationFrame(visitRaf);
+      visitRaf = null;
+    }
+    visitToken += 1;
+    stopInteraction();
+    activePairId = '';
+    if (!guestEngine) {
+      setGuestVisible(false);
+      return;
+    }
+    const leaving = guestEngine;
+    guestEngine = null;
+    const canvas = guestCanvasRef;
+    const guestHost = canvas?.parentElement;
+    const finish = () => {
+      visitExitTimer = null;
+      leaving.dispose();
+      // 只有没有新会话接管时才隐藏画布；否则会藏掉正在渲染的新访客
+      if (!guestEngine && visitingRole !== 'inviter') setGuestVisible(false);
+      if (guestHost) guestHost.style.transition = '';
+    };
+    if (guestHost && !prefersReducedMotion()) {
+      guestHost.style.transition = 'opacity 600ms ease, transform 600ms ease';
+      guestHost.style.opacity = '0';
+      guestHost.style.transform = 'scale(0.7)';
+      visitExitTimer = window.setTimeout(finish, 600);
+    } else {
+      finish();
+    }
+  }
+
+  /** invitee 侧：本体退场（做客），不通知 PetMount 卸载。 */
+  function startAway(): void {
+    if (awayVisiting()) return;
+    setAwayVisiting(true);
+    stopMotion();
+    setMenu(null);
+    const finish = () => setTransition({ scale: 0.45, dy: -120, opacity: 0 });
+    if (prefersReducedMotion()) {
+      finish();
+      return;
+    }
+    engine?.wakeIfAsleep();
+    engine?.setFacing(0);
+    engine?.play('walk');
+    engine?.setExitTurn(1);
+    finish();
+  }
+
+  /** invitee 侧：做客结束，本体回来并叫一声通知主人。 */
+  function endAway(): void {
+    if (!awayVisiting()) return;
+    setAwayVisiting(false);
+    setTransition(null);
+    engine?.setExitTurn(0);
+    engine?.setFacing(0);
+    engine?.setGait(0);
+    behavior?.recordActivity();
+    engine?.entranceGreet();
+  }
+
   /**
    * 立即玩一次（我的宠物播一次玩闹动作）。
    *
@@ -835,14 +1052,27 @@ export function DeskPet(props: DeskPetProps) {
     return true;
   }
 
-  /** 当前要展示的邀请：跳过本端已关闭的那几条，处理完自然轮到下一条。 */
+  /**
+   * 当前要展示的邀请：跳过本端已关闭的那几条，处理完自然轮到下一条。
+   * 到期时刻已过的条目直接不展示——服务端 TTL 作废不需要前端再发拒绝请求。
+   */
   const activeInvite = () =>
-    invites().find((invite) => !dismissedInviteHandles().includes(invite.fromHandle));
+    invites().find(
+      (invite) =>
+        !dismissedInviteHandles().includes(invite.fromHandle) &&
+        Date.parse(invite.expiresAt) > clockTick(),
+    );
+
+  /** 邀请剩余秒数（向上取整，最小 0）；按服务端绝对到期时刻算，刷新后续上。 */
+  function inviteSecondsLeft(invite: PetSocialInvite): number {
+    const left = Date.parse(invite.expiresAt) - clockTick();
+    return left > 0 ? Math.ceil(left / 1000) : 0;
+  }
 
   /**
    * 关闭邀请弹窗：记下发起人句柄（本地隐藏），同时当作「拒绝」告诉服务端。
    *
-   * 不发应答的话发起方要一直等到 30 秒 TTL 才看到结果，而这期间他那边一直显示
+   * 不发应答的话发起方要一直等到 60 秒 TTL 才看到结果，而这期间他那边一直显示
    * 「等待中」。请求不等待结果：本地已经收起来了，失败由下一轮轮询兜底。
    */
   function dismissInvite(fromHandle: string): void {
@@ -864,13 +1094,45 @@ export function DeskPet(props: DeskPetProps) {
    * 新配对（pairId 之前没出现过）自动玩一次，让收到邀请的一方不用再点一下；
    * 同一对只在首次出现时播，否则每轮轮询会重播一遍动作。
    */
+  /**
+   * 已叫过声的邀请：键含到期时刻，同一人过期后重新邀请（新 ExpiresAt）视为新邀请可再叫一次。
+   * 旧键由 syncSocial 每轮按当前 incoming 清掉。
+   */
+  const voicedInvites = new Set<string>();
+  const inviteVoiceKey = (invite: PetSocialInvite): string => `${invite.fromHandle}|${invite.expiresAt}`;
+
   function syncSocial(next: PetSocialPoll): void {
+    setClockTick(Date.now());
     // 没昵称的条目认不出是谁，直接丢掉
     const incoming = next.invites.filter((invite) => !!invite.name);
     const active = next.plays.filter((play) => !!play.name);
+
+    // 新邀请到达：按物种叫一声提醒主人（贴边静默，弹窗照常）；同一条只叫一次
+    for (const invite of incoming) {
+      const key = inviteVoiceKey(invite);
+      if (voicedInvites.has(key)) continue;
+      voicedInvites.add(key);
+      if (peekEdge !== null) continue;
+      const isDog = invite.species === 'dog';
+      const voice = pickVoice(isDog ? 'dog' : 'cat', 'happy');
+      if (voice) {
+        catAudio.playVoice(voice, { gain: 0.8, onFallback: isDog ? () => catAudio.playBark() : undefined });
+      }
+    }
+    const liveKeys = new Set(incoming.map(inviteVoiceKey));
+    for (const key of Array.from(voicedInvites)) {
+      if (!liveKeys.has(key)) voicedInvites.delete(key);
+    }
+
     setInvites(incoming);
     setOutgoing(next.outgoing);
     setPlays(active);
+
+    // 档位切换：邀请或配对在进行中时提速到秒级，空了退回常规间隔
+    const shouldBeActive = incoming.length > 0 || active.length > 0;
+    if (socialTimer !== null && shouldBeActive !== socialPollActive) {
+      scheduleSocialPolling(shouldBeActive);
+    }
     // 已关闭的邀请若已从服务端消失，清掉本地记录，避免同一个人再次邀请时被挡住
     setDismissedInviteHandles((prev) => {
       const kept = prev.filter((handle) => incoming.some((invite) => invite.fromHandle === handle));
@@ -918,20 +1180,33 @@ export function DeskPet(props: DeskPetProps) {
    * 与「显示好友」无关：关掉好友只停在场快照与同伴渲染，邀请与配对必须继续收，
    * 否则用户看不到别人发来的邀请。挂载即启动，卸载时清掉。
    */
-  function startSocialPolling(): void {
-    if (socialTimer !== null) return;
-    void pollSocialOnce();
+  /** 当前轮询档位；邀请/配对出现时切到秒级，消失后回到常规间隔。 */
+  let socialPollActive = false;
+
+  function scheduleSocialPolling(active: boolean): void {
+    if (socialTimer !== null) window.clearInterval(socialTimer);
+    socialPollActive = active;
+    const interval = active ? SOCIAL_POLL_ACTIVE_MS : SOCIAL_POLL_MS;
     socialTimer = window.setInterval(() => {
+      // 倒计时与页面可见性无关，每档都推进，避免请求失败时数字卡住
+      setClockTick(Date.now());
       // 页面隐藏时不清：这段时间本来就不轮询，清掉会把仍有效的状态误删
       if (!document.hidden) dropStaleSocial();
       void pollSocialOnce();
-    }, SOCIAL_POLL_MS);
+    }, interval);
+  }
+
+  function startSocialPolling(): void {
+    if (socialTimer !== null) return;
+    void pollSocialOnce();
+    scheduleSocialPolling(false);
   }
 
   function stopSocialPolling(): void {
     if (socialTimer === null) return;
     window.clearInterval(socialTimer);
     socialTimer = null;
+    socialPollActive = false;
   }
 
   /** 接受 / 拒绝当前展示的邀请。服务端判定失效（409）时本地立即移除，其它失败等轮询。 */
@@ -1029,16 +1304,48 @@ export function DeskPet(props: DeskPetProps) {
     // 社交状态（收到的邀请 / 我发出的邀请 / 进行中的配对）与访友开关无关，挂载即轮询
     startSocialPolling();
 
-    // 配对建立/消失/被本端关闭时让同伴立即到场/退场。
-    // 只跟踪 `activePlay()`：位置 `pos()` 每帧都在变，跟着它会把同伴站位重算成每帧一次。
+    // 配对建立/消失/被本端关闭时驱动完整编排。
+    // 只跟踪 `activePlay()`：位置 `pos()` 每帧都在变，跟着它会把站位重算成每帧一次。
     createEffect(() => {
       const play = activePlay();
-      untrack(() => syncCompanion(play));
+      untrack(() => {
+        const role = play?.role ?? null;
+        const pairId = play?.pairId ?? '';
+        // 贴边即静默：挂边期间不启动访客/做客编排，也不让低模同伴冒出来。
+        // 已有编排则收场（配对本身仍由服务端记着，解除贴边后下一轮会补上）。
+        if (peekEdge !== null && role === null) return;
+        if (peekEdge !== null && role !== null) {
+          if (visitingRole === 'inviter') endVisit();
+          else if (visitingRole === 'invitee') endAway();
+          visitingRole = null;
+          syncCompanion(undefined);
+          return;
+        }
+        if (role === visitingRole && pairId === activePairId) {
+          syncCompanion(play);
+          return;
+        }
+        // 同角色换伙伴：startVisit 内部会更新外观/名字，不走完整收场
+        if (role === 'inviter' && visitingRole === 'inviter' && pairId !== activePairId) {
+          if (play) startVisit(play);
+          syncCompanion(play);
+          return;
+        }
+        // 先收场旧角色
+        if (visitingRole === 'inviter') endVisit();
+        else if (visitingRole === 'invitee') endAway();
+        visitingRole = role;
+        // 再开场新角色
+        if (role === 'inviter' && play) startVisit(play);
+        else if (role === 'invitee') startAway();
+        syncCompanion(play);
+      });
     });
 
     // 宠物名字由服务端进程内缓存带给在场快照：宿主重启后，没打开过设置页的已取名宠物
-    // 在别人列表里会显示成未取名（不能邀请）。挂载时静默查一次自己的档案把缓存填上。
-    void get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false }).catch(() => {});
+    // 在别人列表里会显示成未取名（不能邀请）。挂载时查自己的档案：既填缓存，也用于头顶名牌。
+    void loadOwnName();
+    window.addEventListener('deskpet:profile-changed', onProfileChanged);
 
     // 首帧后再 start：等布局完成，resize 读到正确容器尺寸
     requestAnimationFrame(() => {
@@ -1100,6 +1407,8 @@ export function DeskPet(props: DeskPetProps) {
     const closeMenu = () => setMenu(null);
     const onMenuKey = (event: KeyboardEvent) => {
       if (event.key !== 'Escape') return;
+      // 菜单/社交面板开着时按 Esc 关闭也算一次主动交互
+      if (menu() || socialOpen()) behavior?.recordActivity();
       setMenu(null);
       setSocialOpen(false);
     };
@@ -1152,6 +1461,12 @@ export function DeskPet(props: DeskPetProps) {
       const relY = (event.clientY - rect.top) / Math.max(1, rect.height);
       const overCat = relX >= 0 && relX <= 1 && relY >= 0 && relY <= 1;
       engine.onWindowCursor(relX, relY, overCat);
+      // 悬停也算用户主动交互：指针落在身上即归零待机时间轴。
+      // 睡觉中不走这里——悬停不叫醒（唤醒留给点击/拖拽/抚摸），引擎与行为层的睡姿保持一致；
+      // 鼠标点击交互关闭时悬停同样不算交互。
+      if (overCat && props.settings.pointerInteract && behavior?.asleep !== true) {
+        behavior?.recordActivity();
+      }
     };
     window.addEventListener('pointermove', onWindowMove);
 
@@ -1175,6 +1490,7 @@ export function DeskPet(props: DeskPetProps) {
       window.removeEventListener('focus', onWindowFocus);
       window.removeEventListener('resize', onWindowResize);
       window.removeEventListener('pointerdown', closeMenu);
+      window.removeEventListener('deskpet:profile-changed', onProfileChanged);
       window.removeEventListener('keydown', onMenuKey);
       window.removeEventListener('keydown', onEscLayering, true);
       canvasRef?.removeEventListener('webglcontextlost', onContextLost, false);
@@ -1182,6 +1498,13 @@ export function DeskPet(props: DeskPetProps) {
       window.removeEventListener('pointermove', onWindowMove);
       hostRef?.removeEventListener('wheel', onWheel);
       if (tickTimer !== null) window.clearInterval(tickTimer);
+      stopInteraction();
+      // 作废挂起的访客入场/退场回调，否则卸载后仍会造引擎或写已卸载的 DOM
+      if (visitRaf !== null) cancelAnimationFrame(visitRaf);
+      if (visitExitTimer !== null) window.clearTimeout(visitExitTimer);
+      visitToken += 1;
+      guestEngine?.dispose();
+      guestEngine = null;
       if (singleTapTimer !== null) window.clearTimeout(singleTapTimer);
       stopPetting();
       if (motionRaf !== null) cancelAnimationFrame(motionRaf);
@@ -1306,11 +1629,14 @@ export function DeskPet(props: DeskPetProps) {
     strokeTimer = window.setInterval(() => {
       if (!stroking) return;
       engine?.petStroke();
+      // 持续抚摸也算持续交互：不断归零，摸多久待机时间轴都不推进
+      behavior?.recordActivity('happy');
     }, STROKE_REPEAT_MS * temperamentScale(props.settings.temperament));
   }
 
   /** 停止抚摸：清掉起播与续播定时器（幂等）。 */
   function stopPetting(): void {
+    const wasStroking = stroking;
     stroking = false;
     if (strokeTimer !== null) {
       window.clearInterval(strokeTimer);
@@ -1320,6 +1646,8 @@ export function DeskPet(props: DeskPetProps) {
       window.clearTimeout(longPressTimer);
       longPressTimer = null;
     }
+    // 抚摸结束是交互终点：时间轴从抬手这一刻重新起算（仅真摸过才归零）
+    if (wasStroking) behavior?.recordActivity('happy');
   }
 
   function onPointerDown(event: PointerEvent): void {
@@ -1410,6 +1738,8 @@ export function DeskPet(props: DeskPetProps) {
 
   /** 松手后判定是否贴边停靠。 */
   function finishDrag(): void {
+    // 拖放结束是一次完整交互的终点：待机时间轴从松手这一刻重新起算
+    behavior?.recordActivity();
     const current = pos();
     const { w } = size();
     // 关掉边缘停靠时松手就停在原地，不吸附也不进入躲藏
@@ -1572,6 +1902,28 @@ export function DeskPet(props: DeskPetProps) {
 
   const dims = () => size();
 
+  /**
+   * 访客站位：优先本体右侧；右侧放不下就放左侧。两侧都夹在视口内，
+   * 避免宠物停在右下角（默认位置）时访客整只跑到屏幕外。
+   */
+  function guestPlacement(): { left: number; top: number; width: number; height: number } {
+    const { w, h } = size();
+    const gw = Math.round(w * 0.86);
+    const gh = Math.round(h * 0.86);
+    const gap = 12;
+    const rightX = pos().x + w + gap;
+    const leftX = pos().x - gw - gap;
+    const roomRight = rightX + gw <= window.innerWidth - 8;
+    const roomLeft = leftX >= 8;
+    const x = roomRight ? rightX : roomLeft ? leftX : Math.max(8, window.innerWidth - gw - 8);
+    return {
+      left: Math.max(8, Math.min(window.innerWidth - gw - 8, x)),
+      top: Math.max(8, Math.min(window.innerHeight - gh - 8, pos().y + h - gh)),
+      width: gw,
+      height: gh,
+    };
+  }
+
   return (
     <>
       <div
@@ -1582,6 +1934,7 @@ export function DeskPet(props: DeskPetProps) {
           loaded: loaded(),
           entering: entering(),
           exiting: exiting(),
+          away: awayVisiting(),
         }}
         style={{
           width: `${dims().w}px`,
@@ -1603,6 +1956,20 @@ export function DeskPet(props: DeskPetProps) {
           </div>
         </Show>
       </div>
+      {/* 「一起玩」访客完整模型：inviter 一侧创建，独立画布与本体重叠错开站位 */}
+      <Show when={guestVisible()}>
+        <div
+          class="desk-pet-guest"
+          style={{
+            left: `${guestPlacement().left}px`,
+            top: `${guestPlacement().top}px`,
+            width: `${guestPlacement().width}px`,
+            height: `${guestPlacement().height}px`,
+          }}
+        >
+          <canvas ref={guestCanvasRef} class="desk-pet-canvas" />
+        </div>
+      </Show>
       <Show when={menu()}>
         {(m) => (
           <div
@@ -1738,6 +2105,9 @@ export function DeskPet(props: DeskPetProps) {
                 {t('settings.deskPet.inviteIncoming', { name: invite().name })}
                 {/* 同名/形近名无法只靠名字分辨，补充句柄前四位 */}
                 <span class="desk-pet-social-handle">#{invite().fromHandle.slice(0, 4)}</span>
+                <span class="desk-pet-invite-countdown">
+                  {t('settings.deskPet.inviteCountdown', { seconds: inviteSecondsLeft(invite()) })}
+                </span>
               </div>
               {/* 兜底出口：请求失败或挂起时也能把弹窗收起来，不挡住桌面 */}
               <button
