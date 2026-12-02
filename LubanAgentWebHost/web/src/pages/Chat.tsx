@@ -39,7 +39,7 @@ import {
   workspaceOpen,
   workspaceWidth,
 } from '../lib/workspacePanel';
-import type { ChatItem, PendingQuestionRequest, ToolCard, UserQuestionAnswer } from '../stores/chat';
+import type { AssistantBlock, ChatItem, PendingQuestionRequest, ToolCard, UserQuestionAnswer } from '../stores/chat';
 import { dropChat, getChat } from '../stores/chats';
 import { openFilePreview } from '../stores/filePreview';
 import {
@@ -103,6 +103,29 @@ const DANGEROUS_COMMAND_ACTIONS = new Set(['action:clearMessages']);
  */
 const QUESTION_TOOL_NAME = 'AskUserQuestion';
 
+/** 派发子代理的工具名（与框架 TaskToolGroup.ToolName 一致）。 */
+const SUBAGENT_TOOL_NAME = 'Task';
+
+/** 子任务面板的一行：标题/角色来自 Task 参数，耗时与状态来自工具卡。 */
+interface SubAgentRow {
+  tool: ToolCard;
+  title: string;
+  agentType: string;
+  prompt: string;
+  modelName: string;
+}
+
+/** 解析工具参数 JSON；不是合法对象时返回空对象，界面按「无参数」降级展示。 */
+function parseToolArguments(text: string): Record<string, unknown> {
+  if (!text) return {};
+  try {
+    const value = JSON.parse(text) as unknown;
+    return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
+  } catch {
+    return {};
+  }
+}
+
 /**
  * 档位刻度：预算档位按 K/M 展示（300K、600K、1M），与设计口径一致；
  * 实际用量仍用「万」（`formatTokenCompact`），两者语义不同不要混用。
@@ -144,8 +167,6 @@ export function ChatPage(props: { sessionId: string }) {
   const [optimizing, setOptimizing] = createSignal(false);
   /** 输入区待发送缩略图的页内放大：值为本地 blob 地址与文件名。 */
   const [thumbZoom, setThumbZoom] = createSignal<{ url: string; name: string } | null>(null);
-  /** 长耗时工具状态条的浮层定位；非空即展开详情。 */
-  const [toolMenu, setToolMenu] = createSignal<{ x: number; y: number } | null>(null);
   /** 长耗时工具计时基准：每秒推进，只在确有工具执行时启动（避免空闲耗电）。 */
   const [toolClock, setToolClock] = createSignal(Date.now());
   /** 待办面板是否展开；默认展开，收起后同页内保持用户选择。 */
@@ -185,8 +206,63 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** 超过 1 分钟仍未结束的工具：状态条标题按数量展示，浮层逐条列出。 */
   const longTools = createMemo(() =>
-    runningTools().filter((tool) => elapsedOf(tool) >= LONG_TOOL_MS),
+    // 子代理有自己的面板（含逐行计时与结束入口），不再挤进工具状态条
+    runningTools().filter((tool) => tool.name !== SUBAGENT_TOOL_NAME && elapsedOf(tool) >= LONG_TOOL_MS),
   );
+
+  /**
+   * 本轮派发的子代理（按派发顺序）。
+   *
+   * 标题取 Task 的 `description`（模型给的短标题），缺失时退到 prompt 首行；
+   * 角色取 `agentType`，仅用于展开后的说明——面板行按约定的信息密度只显示标题与耗时。
+   */
+  const subAgentRows = createMemo<SubAgentRow[]>(() => {
+    // 只取本轮：最后一条非历史的助手消息。历史消息与本轮之前的 Task 卡都是 `history`/已完成，
+    // 混进来会让底部的「N 个子智能体」把上一轮的也算上。
+    let blocks: AssistantBlock[] = [];
+    for (const item of chat.items()) {
+      if (item.kind === 'assistant' && !item.history) blocks = item.blocks;
+    }
+
+    const rows: SubAgentRow[] = [];
+    for (const block of blocks) {
+      if (block.kind !== 'tool' || block.tool.name !== SUBAGENT_TOOL_NAME) continue;
+      const args = parseToolArguments(block.tool.argumentsText);
+      const prompt = String(args.prompt ?? '');
+      const title =
+        String(args.description ?? '').trim() ||
+        truncate(prompt.split('\n').find((line) => line.trim().length > 0)?.trim() ?? '', 60) ||
+        t('chat.subAgentUntitled');
+      rows.push({
+        tool: block.tool,
+        title,
+        agentType: String(args.agentType ?? ''),
+        prompt,
+        modelName: String(args.modelName ?? ''),
+      });
+    }
+    return rows;
+  });
+
+  /** 全部结束后面板消失：只有仍有子代理在跑时才占位。 */
+  const subAgentsVisible = createMemo(() => subAgentRows().some((row) => row.tool.status === 'running'));
+
+  /** 面板列表默认展开；底部的计数行负责折叠/展开。 */
+  const [subAgentsOpen, setSubAgentsOpen] = createSignal(true);
+  /** 当前展开明细的子代理（Task 调用标识）；同一时刻只展开一行。 */
+  const [openSubAgent, setOpenSubAgent] = createSignal<string | null>(null);
+  /** 长耗时工具面板：同样默认展开，底部计数行折叠。 */
+  const [longToolsOpen, setLongToolsOpen] = createSignal(true);
+  /** 当前展开明细的长耗时工具；同一时刻只展开一行。 */
+  const [openLongTool, setOpenLongTool] = createSignal<string | null>(null);
+
+  /** 行点击：展开 / 收起该行明细。 */
+  const toggleSubAgent = (callId: string): void => {
+    setOpenSubAgent((current) => (current === callId ? null : callId));
+  };
+  const toggleLongTool = (callId: string): void => {
+    setOpenLongTool((current) => (current === callId ? null : callId));
+  };
 
   let toolTicker = 0;
   createEffect(() => {
@@ -1170,19 +1246,168 @@ export function ChatPage(props: { sessionId: string }) {
               <span>{t('chat.unassignedNotice')}</span>
             </div>
           </Show>
-          <Show when={longTools().length > 0}>
-            <button
-              class="composer-tool-status"
-              title={t('chat.longToolHint')}
-              onClick={(event) => {
-                const rect = event.currentTarget.getBoundingClientRect();
-                setToolClock(Date.now());
-                setToolMenu(menuAt(rect, { width: 460, height: 320, gap: 2, align: 'start' }));
-              }}
-            >
-              <span class="tool-status-dot" />
-              <span class="label">{t('chat.longToolCount', { count: longTools().length })}</span>
-            </button>
+          <Show when={subAgentsVisible() || longTools().length > 0}>
+            <div class="composer-float">
+              <Show when={subAgentsVisible()}>
+                <section class="task-panel">
+                  <Show when={subAgentsOpen()}>
+                    <div class="task-list">
+                      <For each={subAgentRows()}>
+                        {(row, index) => (
+                          <>
+                            <div
+                              class="task-row"
+                              classList={{
+                                even: index() % 2 === 1,
+                                expanded: openSubAgent() === row.tool.callId,
+                                failed: row.tool.status === 'failed' || row.tool.status === 'cancelled',
+                              }}
+                              role="button"
+                              tabIndex={0}
+                              aria-expanded={openSubAgent() === row.tool.callId}
+                              onClick={() => toggleSubAgent(row.tool.callId)}
+                              onKeyDown={(event) => {
+                                if (event.key !== 'Enter' && event.key !== ' ') return;
+                                event.preventDefault();
+                                toggleSubAgent(row.tool.callId);
+                              }}
+                            >
+                              <span class="task-dot" classList={{ running: row.tool.status === 'running' }} />
+                              <span class="task-title">{row.title}</span>
+                              <span class="task-time">
+                                {row.tool.status === 'running'
+                                  ? formatDuration(elapsedOf(row.tool))
+                                  : formatDuration(row.tool.durationMs)}
+                              </span>
+                              <Show when={row.tool.status === 'running'}>
+                                <button
+                                  class="task-close"
+                                  title={row.tool.stopRequested ? t('chat.toolStopping') : t('chat.subAgentStopHint')}
+                                  disabled={row.tool.stopRequested}
+                                  onClick={(event) => {
+                                    event.stopPropagation();
+                                    void chat.cancelTool(row.tool.callId);
+                                  }}
+                                >
+                                  <Icon name={row.tool.stopRequested ? 'stop' : 'close'} size={12} />
+                                </button>
+                              </Show>
+                            </div>
+                            <Show when={openSubAgent() === row.tool.callId}>
+                              <div class="task-detail">
+                                <Show
+                                  when={(chat.subAgentActivities()[row.tool.callId] ?? []).length > 0}
+                                  fallback={<div class="subagent-empty">{t('chat.subAgentNoActivity')}</div>}
+                                >
+                                  <div class="subagent-activity">
+                                    <For each={chat.subAgentActivities()[row.tool.callId] ?? []}>
+                                      {(activity) => (
+                                        <div class={`subagent-activity-item ${activity.kind.toLowerCase()}`}>
+                                          <Show when={activity.kind === 'ToolCall'}>
+                                            <span class="subagent-tool">
+                                              {activity.toolName || t('chat.toolCallFallback')}
+                                            </span>
+                                          </Show>
+                                          <span class="subagent-activity-text">{activity.content}</span>
+                                        </div>
+                                      )}
+                                    </For>
+                                  </div>
+                                </Show>
+                                <Show when={row.prompt}>
+                                  <div class="subagent-prompt">
+                                    <span class="section-label">{t('chat.subAgentTask')}</span>
+                                    <span>{truncate(row.prompt, 300)}</span>
+                                  </div>
+                                </Show>
+                                <Show when={row.agentType || row.modelName}>
+                                  <div class="subagent-meta">
+                                    {[row.agentType, row.modelName].filter(Boolean).join(' · ')}
+                                  </div>
+                                </Show>
+                              </div>
+                            </Show>
+                          </>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                  <button class="task-foot" onClick={() => setSubAgentsOpen((open) => !open)}>
+                    <Icon name={subAgentsOpen() ? 'chevron-down' : 'chevron-right'} size={13} />
+                    <span>{t('chat.subAgentsCount', { count: subAgentRows().length })}</span>
+                  </button>
+                </section>
+              </Show>
+
+              <Show when={longTools().length > 0}>
+                <section class="task-panel">
+                  <Show when={longToolsOpen()}>
+                    <div class="task-list">
+                      <For each={longTools()}>
+                        {(tool, index) => (
+                          <>
+                            <div
+                              class="task-row"
+                              classList={{ even: index() % 2 === 1, expanded: openLongTool() === tool.callId }}
+                              role="button"
+                              tabIndex={0}
+                              aria-expanded={openLongTool() === tool.callId}
+                              onClick={() => toggleLongTool(tool.callId)}
+                              onKeyDown={(event) => {
+                                if (event.key !== 'Enter' && event.key !== ' ') return;
+                                event.preventDefault();
+                                toggleLongTool(tool.callId);
+                              }}
+                            >
+                              <span class="task-dot running" />
+                              <span class="task-title">{tool.name}</span>
+                              <span class="task-time">{formatDuration(elapsedOf(tool))}</span>
+                            </div>
+                            <Show when={openLongTool() === tool.callId}>
+                              <div class="task-detail">
+                                <div class="tool-status-meta">
+                                  <span>
+                                    {t('chat.toolStartedAt')}{' '}
+                                    {tool.startedAt === undefined
+                                      ? '—'
+                                      : formatMessageTime(new Date(tool.startedAt).toISOString())}
+                                  </span>
+                                  <span>
+                                    {tool.pausedAt === undefined
+                                      ? t('chat.statusRunning')
+                                      : t('chat.toolWaitingConfirm')}
+                                  </span>
+                                  <Show when={tool.stopRequested}>
+                                    <span class="stopping">{t('chat.toolStopping')}</span>
+                                  </Show>
+                                </div>
+                                <pre class="tool-status-args">{tool.argumentsText || t('chat.noArguments')}</pre>
+                                <button
+                                  class="tool-status-stop"
+                                  disabled={tool.stopRequested}
+                                  onClick={() => void chat.cancelTool(tool.callId)}
+                                >
+                                  <Icon name="stop" size={13} />
+                                  {tool.stopRequested ? t('chat.toolStopping') : t('chat.stopTool')}
+                                </button>
+                              </div>
+                            </Show>
+                          </>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+                  <button
+                    class="task-foot"
+                    title={t('chat.longToolTitle', { count: longTools().length })}
+                    onClick={() => setLongToolsOpen((open) => !open)}
+                  >
+                    <Icon name={longToolsOpen() ? 'chevron-down' : 'chevron-right'} size={13} />
+                    <span>{t('chat.longToolCount', { count: longTools().length })}</span>
+                  </button>
+                </section>
+              </Show>
+            </div>
           </Show>
           <div
             class="composer"
@@ -1631,54 +1856,6 @@ export function ChatPage(props: { sessionId: string }) {
                 </button>
               )}
             </For>
-          </PopMenu>
-        )}
-      </Show>
-
-      <Show when={toolMenu()}>
-        {(menu) => (
-          <PopMenu
-            style={{ left: `${menu().x}px`, top: `${menu().y}px`, width: '460px', 'max-height': '60vh' }}
-            onClose={() => setToolMenu(null)}
-          >
-            <div class="tool-status-panel">
-              <div class="tool-status-title">
-                {t('chat.longToolTitle', { count: longTools().length })}
-              </div>
-              <For each={longTools()}>
-                {(tool) => (
-                  <div class="tool-status-item">
-                    <div class="tool-status-row">
-                      <span class="name" title={tool.name}>
-                        {tool.name}
-                      </span>
-                      <span class="clock">{formatDuration(elapsedOf(tool))}</span>
-                    </div>
-                    <div class="tool-status-meta">
-                      <span>
-                        {t('chat.toolStartedAt')}{' '}
-                        {tool.startedAt === undefined
-                          ? '—'
-                          : formatMessageTime(new Date(tool.startedAt).toISOString())}
-                      </span>
-                      <span>{tool.pausedAt === undefined ? t('chat.statusRunning') : t('chat.toolWaitingConfirm')}</span>
-                      <Show when={tool.stopRequested}>
-                        <span class="stopping">{t('chat.toolStopping')}</span>
-                      </Show>
-                    </div>
-                    <pre class="tool-status-args">{tool.argumentsText || t('chat.noArguments')}</pre>
-                    <button
-                      class="tool-status-stop"
-                      disabled={tool.stopRequested}
-                      onClick={() => void chat.cancelTool(tool.callId)}
-                    >
-                      <Icon name="stop" size={13} />
-                      {tool.stopRequested ? t('chat.toolStopping') : t('chat.stopTool')}
-                    </button>
-                  </div>
-                )}
-              </For>
-            </div>
           </PopMenu>
         )}
       </Show>

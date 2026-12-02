@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using LuBan.AIAgent.Orchestration.Models;
+
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -234,6 +236,16 @@ public static class WebAgentService
                     progressSink.Progress += OnProgress;
                 }
 
+                // Task 子代理活动：同样在工具调用内部执行；按派发它的工具调用标识归组，
+                // 逐条转成 subagent.activity 帧，前端据此在子任务行里展开明细
+                var subAgentSink = handle.Host.Services.GetService<HostSubAgentActivitySink>();
+                void OnSubAgentActivity(string callId, NodeActivityItem activity) => handle.Publish(
+                    AgentSseFrame.Create(AgentSseEventNames.SubAgentActivity, ToSubAgentActivityPayload(callId, activity)));
+                if (subAgentSink is not null)
+                {
+                    subAgentSink.Activity += OnSubAgentActivity;
+                }
+
                 // 自动命名在首条消息进入回合后异步完成：完成时本轮流仍开着就补一帧，
                 // 流已收尾时 Publish 自动丢弃（前端会在回合结束刷新会话列表时带出）
                 var titleNotifier = handle.Host.Services.GetService<SessionTitleNotifier>();
@@ -282,6 +294,11 @@ public static class WebAgentService
                     if (progressSink is not null)
                     {
                         progressSink.Progress -= OnProgress;
+                    }
+
+                    if (subAgentSink is not null)
+                    {
+                        subAgentSink.Activity -= OnSubAgentActivity;
                     }
 
                     if (titleNotifier is not null)
@@ -960,6 +977,25 @@ public static class WebAgentService
             .Where(a => !string.IsNullOrWhiteSpace(a))
             .Select(a => a.Trim())
             .ToList();
+
+    /// <summary>
+    /// 把框架的子代理活动条目转成传输载荷。
+    /// </summary>
+    /// <remarks>
+    /// 活动类型取枚举名而不是数值：与快照字段同一口径，前端无需维护枚举映射。
+    /// </remarks>
+    /// <param name="callId">派发该子代理的 Task 调用标识。</param>
+    /// <param name="activity">活动条目。</param>
+    /// <returns>传输载荷。</returns>
+    private static SubAgentActivityPayload ToSubAgentActivityPayload(string callId, NodeActivityItem activity) => new()
+    {
+        CallId = callId ?? "",
+        Kind = activity.Kind.ToString(),
+        Content = activity.Content,
+        ToolName = activity.ToolName,
+        ActivityCallId = activity.CallId,
+        At = new DateTimeOffset(activity.Timestamp).ToUnixTimeMilliseconds()
+    };
 
     private static ReasoningEffort? ParseEffort(string? text)
         => !string.IsNullOrWhiteSpace(text) && Enum.TryParse<ReasoningEffort>(text.Trim(), true, out var effort)

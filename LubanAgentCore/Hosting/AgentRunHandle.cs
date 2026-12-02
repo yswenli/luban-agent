@@ -97,6 +97,7 @@ public sealed class AgentRunHandle
     private readonly List<AgentRunPlanSnapshot> _plans = [];
     private readonly List<string> _progress = [];
     private readonly List<AgentRunNoticeSnapshot> _notices = [];
+    private readonly List<AgentRunSubAgentActivitySnapshot> _subAgentActivities = [];
 
     private int _seq;
     private int _attachmentsAdded;
@@ -424,6 +425,7 @@ public sealed class AgentRunHandle
             Segments = [.. _segments],
             Plans = [.. _plans],
             Progress = [.. _progress],
+            SubAgentActivities = [.. _subAgentActivities],
             AttachmentsAdded = _attachmentsAdded,
             AttachmentsSkipped = _attachmentsSkipped,
             Notices = [.. _notices],
@@ -554,6 +556,10 @@ public sealed class AgentRunHandle
                     break;
                 }
 
+                case AgentSseEventNames.SubAgentActivity:
+                    AppendSubAgentActivity(frame.Data);
+                    break;
+
                 case AgentSseEventNames.ToolConfirm:
                 {
                     var timeout = ReadInt(frame.Data, "timeoutSeconds") ?? 0;
@@ -624,6 +630,51 @@ public sealed class AgentRunHandle
         {
             _log($"快照累积失败：run={RunId} seq={seq} frame={frame.Name} {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 累积一条子代理活动。
+    /// </summary>
+    /// <remarks>
+    /// 连续的思考 / 正文增量并入上一条：内容全量保留，但避免逐 token 的条目把快照撑大。
+    /// 工具调用与工具结果逐条独立，顺序即子代理的执行顺序。
+    /// </remarks>
+    /// <param name="data">活动帧载荷 JSON。</param>
+    private void AppendSubAgentActivity(string data)
+    {
+        var callId = ReadString(data, "callId") ?? "";
+        var kind = ReadString(data, "kind") ?? "";
+        if (string.IsNullOrEmpty(kind))
+        {
+            return;
+        }
+
+        var content = ReadString(data, "content");
+        var at = ReadLong(data, "at") ?? NowMs();
+        var textual = kind == nameof(NodeActivityKind.Thinking) || kind == nameof(NodeActivityKind.Text);
+        if (textual && _subAgentActivities.Count > 0)
+        {
+            var last = _subAgentActivities[^1];
+            if (last.Kind == kind && string.Equals(last.CallId, callId, StringComparison.Ordinal))
+            {
+                _subAgentActivities[^1] = last with
+                {
+                    Content = (last.Content ?? "") + (content ?? ""),
+                    AtMs = at
+                };
+                return;
+            }
+        }
+
+        _subAgentActivities.Add(new AgentRunSubAgentActivitySnapshot
+        {
+            CallId = callId,
+            Kind = kind,
+            Content = content,
+            ToolName = ReadString(data, "toolName"),
+            ActivityCallId = ReadString(data, "activityCallId"),
+            AtMs = at
+        });
     }
 
     /// <summary>追加文本段落：与末段同类型时并入，否则新开一段，保证时间线顺序。</summary>

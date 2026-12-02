@@ -60,6 +60,9 @@ public static class AgentSseEventNames
     /// <summary>编排进度；载荷见 <see cref="OrchestrationProgressPayload"/>。</summary>
     public const string OrchestrationProgress = "orchestration.progress";
 
+    /// <summary>Task 子代理活动；载荷见 <see cref="SubAgentActivityPayload"/>。</summary>
+    public const string SubAgentActivity = "subagent.activity";
+
     /// <summary>LLM 调用自动重试；载荷 <c>{ category, label, attempt, maxAttempts, delayMs }</c>。</summary>
     public const string ApiRetry = "api.retry";
 

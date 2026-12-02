@@ -629,6 +629,55 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
+    public async Task 子代理活动进入快照并合并连续文本()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.SubAgentActivity, new
+            {
+                callId = "call-task",
+                kind = "Thinking",
+                content = "先看 ",
+                at = 1000L
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.SubAgentActivity, new
+            {
+                callId = "call-task",
+                kind = "Thinking",
+                content = "目录结构",
+                at = 1001L
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.SubAgentActivity, new
+            {
+                callId = "call-task",
+                kind = "ToolCall",
+                toolName = "Grep",
+                activityCallId = "inner-1",
+                content = "pattern=x",
+                at = 1002L
+            }));
+
+            // 重连/刷新后仍在跑的子代理要能看到已有活动：快照必须带上，且连续思考合并成一条
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            var snapshot = ReadSnapshot(attach);
+            Assert.AreEqual(2, snapshot.SubAgentActivities.Count);
+            Assert.AreEqual("call-task", snapshot.SubAgentActivities[0].CallId);
+            Assert.AreEqual("Thinking", snapshot.SubAgentActivities[0].Kind);
+            Assert.AreEqual("先看 目录结构", snapshot.SubAgentActivities[0].Content);
+            Assert.AreEqual("ToolCall", snapshot.SubAgentActivities[1].Kind);
+            Assert.AreEqual("Grep", snapshot.SubAgentActivities[1].ToolName);
+            Assert.AreEqual("inner-1", snapshot.SubAgentActivities[1].ActivityCallId);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task 环形缓冲滑窗()
     {
         var hub = NewHub(backlog: 16);

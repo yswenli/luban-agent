@@ -153,6 +153,11 @@ public static class Program
                 services.ReplaceScoped<IOrchestrationProgressSink>(
                     sp => sp.GetRequiredService<HostOrchestrationProgressSink>());
 
+                // Task 子代理活动出口：同上，按请求作用域隔离，转成 subagent.activity 帧
+                services.AddScoped<HostSubAgentActivitySink>();
+                services.ReplaceScoped<LuBan.AIAgent.Tools.SubAgent.ISubAgentActivitySink>(
+                    sp => sp.GetRequiredService<HostSubAgentActivitySink>());
+
                 // 取文件链接工具：模型拿到工作区文件后据此给出可点击的宿主绝对地址
                 services.AddScoped<ILuBanToolPlugin, WebFileLinkToolPlugin>();
 

@@ -162,6 +162,18 @@ export interface TodoEntry {
   activeForm?: string;
 }
 
+/** Task 子代理的一条活动（思考 / 正文 / 工具调用 / 工具结果）。 */
+export interface SubAgentActivityItem {
+  kind: 'Thinking' | 'Text' | 'ToolCall' | 'ToolResult';
+  content: string;
+  /** 工具名；仅工具调用有值。 */
+  toolName?: string;
+  /** 子代理内部工具调用标识；用于关联调用与结果。 */
+  activityCallId?: string;
+  /** 活动发生时刻（Unix 毫秒）。 */
+  at: number;
+}
+
 /** 排队中的待发消息：入队时快照文本、附件与当时的会话参数，之后切换模型不影响已排队内容。 */
 export interface QueuedMessage {
   id: string;
@@ -277,6 +289,47 @@ function addThinkingDuration(blocks: AssistantBlock[], durationMs: number | null
 
 /** 上下文压缩工具的对外工具名（AIFunction 暴露名，与框架 CompactContextToolGroup 一致）。 */
 const COMPACT_TOOL_NAME = 'CompactContextAsync';
+
+/**
+ * 追加一条子代理活动。
+ *
+ * 连续的思考 / 正文合并到上一条：内容全量保留，但不会因为逐 token 上报把列表拆成上千条。
+ * 工具调用与工具结果逐条独立，顺序即子代理的执行顺序。
+ */
+function appendSubAgentActivity(
+  map: Record<string, SubAgentActivityItem[]>,
+  callId: string,
+  item: SubAgentActivityItem,
+): Record<string, SubAgentActivityItem[]> {
+  const list = map[callId] ?? [];
+  const last = list[list.length - 1];
+  const textual = item.kind === 'Thinking' || item.kind === 'Text';
+  const next =
+    textual && last && last.kind === item.kind
+      ? [...list.slice(0, -1), { ...last, content: last.content + item.content, at: item.at }]
+      : [...list, item];
+  return { ...map, [callId]: next };
+}
+
+/**
+ * 找到当前在等作答的子代理。
+ *
+ * 提问帧不带工具调用标识，只能从活动流里找「最近一次 AskUserQuestion 调用、且其后没有结果」的那条，
+ * 它的归属就是发起提问的 Task 调用；没有则返回 null（不是子代理提问）。
+ */
+function findPendingQuestionOwner(map: Record<string, SubAgentActivityItem[]>): string | null {
+  for (const [owner, list] of Object.entries(map)) {
+    for (let i = list.length - 1; i >= 0; i -= 1) {
+      const item = list[i];
+      if (item.kind !== 'ToolCall' || item.toolName !== 'AskUserQuestion' || !item.activityCallId) continue;
+      const answered = list
+        .slice(i + 1)
+        .some((later) => later.kind === 'ToolResult' && later.activityCallId === item.activityCallId);
+      if (!answered) return owner;
+    }
+  }
+  return null;
+}
 
 /**
  * 归一化问题列表。
@@ -633,6 +686,16 @@ export function createChat(sessionId: string) {
   const [progress, setProgress] = createSignal<string[]>([]);
   /** TodoWrite 派生的待办清单（最近一次成功调用）；空数组不渲染面板。 */
   const [todos, setTodos] = createSignal<TodoEntry[]>([]);
+  /** Task 子代理活动：按派发它的 Task 工具调用标识归组。 */
+  const [subAgentActivities, setSubAgentActivities] = createSignal<Record<string, SubAgentActivityItem[]>>({});
+
+  /**
+   * 子代理内部工具调用 → 派发它的 Task 调用。
+   *
+   * 子代理内部的工具没有独立工具卡，确认/提问的等待时长要记到所属 Task 行上；
+   * 确认帧只带内部调用标识，靠这条映射找回归属。每轮开始与快照恢复时重建。
+   */
+  const subAgentToolOwner = new Map<string, string>();
 
   let controller: AbortController | null = null;
   /** 队列正在逐条发送：防止 finishStream 与本轮收尾重复起跑。 */
@@ -738,8 +801,10 @@ export function createChat(sessionId: string) {
   /** 结束等待确认的暂停计时：把本轮暂停时长记入 `pausedMs`。 */
   function resumeTool(callId: string | null | undefined): void {
     if (!callId) return;
+    // 子代理内部工具的等待记在派发它的 Task 行上，这里先把归属换回来
+    const target = subAgentToolOwner.get(callId) ?? callId;
     const now = Date.now();
-    markTool(callId, (tool) => {
+    markTool(target, (tool) => {
       if (tool.pausedAt === undefined) return;
       tool.pausedMs = (tool.pausedMs ?? 0) + Math.max(0, now - tool.pausedAt);
       tool.pausedAt = undefined;
@@ -902,7 +967,8 @@ export function createChat(sessionId: string) {
         // 等待人工确认不是执行时间：停表，确认返回成功后再续计
         if (callId) {
           const pausedAt = Date.now();
-          markTool(callId, (tool) => {
+          // 子代理内部的工具没有独立卡片：把等待记到派发它的 Task 行上
+          markTool(subAgentToolOwner.get(callId) ?? callId, (tool) => {
             tool.pausedAt = pausedAt;
           });
         }
@@ -924,6 +990,14 @@ export function createChat(sessionId: string) {
           expiresAt: Date.now() + timeoutSeconds * 1000,
           origin: (payload.origin as ToolConfirmOrigin | null | undefined) ?? null,
         });
+        // 子代理在等作答：同样不计入它的执行时长（找不到归属就不动）
+        const askedBy = findPendingQuestionOwner(subAgentActivities());
+        if (askedBy) {
+          const pausedAt = Date.now();
+          markTool(askedBy, (tool) => {
+            tool.pausedAt = pausedAt;
+          });
+        }
         notify('question');
         return false;
       }
@@ -950,6 +1024,30 @@ export function createChat(sessionId: string) {
       case 'orchestration.progress': {
         const text = String(payload.message ?? payload.text ?? '');
         if (text) setProgress((list) => [...list, text]);
+        return false;
+      }
+
+      case 'subagent.activity': {
+        const callId = String(payload.callId ?? '');
+        const kind = String(payload.kind ?? '') as SubAgentActivityItem['kind'];
+        if (!callId || !kind) return false;
+        const item: SubAgentActivityItem = {
+          kind,
+          content: String(payload.content ?? ''),
+          toolName: payload.toolName ? String(payload.toolName) : undefined,
+          activityCallId: payload.activityCallId ? String(payload.activityCallId) : undefined,
+          at: Number(payload.at ?? 0) || Date.now(),
+        };
+        setSubAgentActivities((map) => appendSubAgentActivity(map, callId, item));
+        if (item.activityCallId) {
+          if (item.kind === 'ToolCall') {
+            // 内部工具 → 所属子代理：确认/提问到达时据此把等待时间记到 Task 行上
+            subAgentToolOwner.set(item.activityCallId, callId);
+          } else if (item.kind === 'ToolResult') {
+            // 工具收尾即等待结束：确认/提问的暂停在这里续计（没有暂停时是空操作）
+            resumeTool(item.activityCallId);
+          }
+        }
         return false;
       }
 
@@ -1054,6 +1152,30 @@ export function createChat(sessionId: string) {
     const snapshotTodos = todosFromBlocks(bubble.blocks);
     if (snapshotTodos) setTodos(snapshotTodos);
 
+    // 子代理活动同样按快照恢复：刷新后仍在跑的子代理要能看到已有明细
+    const restoredActivities: Record<string, SubAgentActivityItem[]> = {};
+    // 归属映射同样从头重建：快照是服务端真值，旧的内部调用标识可能已失效
+    subAgentToolOwner.clear();
+    for (const entry of (Array.isArray(payload.subAgentActivities)
+      ? payload.subAgentActivities
+      : []) as Record<string, unknown>[]) {
+      const callId = String(entry.callId ?? '');
+      const kind = String(entry.kind ?? '') as SubAgentActivityItem['kind'];
+      if (!callId || !kind) continue;
+      const activityCallId = entry.activityCallId ? String(entry.activityCallId) : undefined;
+      (restoredActivities[callId] ??= []).push({
+        kind,
+        content: String(entry.content ?? ''),
+        toolName: entry.toolName ? String(entry.toolName) : undefined,
+        activityCallId,
+        at: Number(entry.atMs ?? 0) || 0,
+      });
+      if (kind === 'ToolCall' && activityCallId) {
+        subAgentToolOwner.set(activityCallId, callId);
+      }
+    }
+    setSubAgentActivities(restoredActivities);
+
     // 同页重连时断线前的提示已实时渲染过，跳过这段前缀只补新增部分
     const alreadyRendered = renderedNotices;
     const noticeKeyPrefix = `${String(payload.runId ?? '')}#`;
@@ -1090,8 +1212,10 @@ export function createChat(sessionId: string) {
       });
       // 刷新后仍在等确认：该次调用同样停表（已过去的等待时长无法回溯，只能从此处续算）
       if (pendingConfirm.callId) {
+        const callId = String(pendingConfirm.callId);
         const pausedAt = Date.now();
-        markTool(String(pendingConfirm.callId), (tool) => {
+        // 子代理内部的确认没有独立卡片：记到派发它的 Task 行上
+        markTool(subAgentToolOwner.get(callId) ?? callId, (tool) => {
           tool.pausedAt = pausedAt;
         });
       }
@@ -1119,6 +1243,14 @@ export function createChat(sessionId: string) {
           expiresAt,
           origin: (pendingQuestion.origin as ToolConfirmOrigin | null | undefined) ?? null,
         });
+        // 子代理在等作答：同样从它的执行时长里扣掉等待（按活动流找归属）
+        const askedBy = findPendingQuestionOwner(restoredActivities);
+        if (askedBy) {
+          const pausedAt = Date.now();
+          markTool(askedBy, (tool) => {
+            tool.pausedAt = pausedAt;
+          });
+        }
       }
     } else if (pendingQuestion === null) {
       // 同理：服务端已无此提问，本地保留的那条不能继续挂着
@@ -1515,6 +1647,9 @@ export function createChat(sessionId: string) {
     setPlans([]);
     setProgress([]);
     setTodos([]);
+    setSubAgentActivities({});
+    // 新一轮的内部调用标识从零开始，旧的归属不能留到下一轮
+    subAgentToolOwner.clear();
     setStreaming(true);
     setRunId(null);
     controller = new AbortController();
@@ -1965,6 +2100,7 @@ export function createChat(sessionId: string) {
     plans,
     progress,
     todos,
+    subAgentActivities,
     loadHistory,
     resume,
     send,

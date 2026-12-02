@@ -48,6 +48,9 @@ public sealed record AgentRunSnapshot
     /// <summary>编排进度文案。</summary>
     public List<string> Progress { get; init; } = [];
 
+    /// <summary>Task 子代理活动（按发生顺序追加，已合并连续同类的文本增量）。</summary>
+    public List<AgentRunSubAgentActivitySnapshot> SubAgentActivities { get; init; } = [];
+
     /// <summary>已加入的附件数。</summary>
     public int AttachmentsAdded { get; init; }
 
@@ -111,6 +114,28 @@ public sealed record AgentRunNoticeSnapshot
 
     /// <summary>载荷 JSON 原文。</summary>
     public string Data { get; init; } = "";
+}
+
+/// <summary>Task 子代理活动快照：按派发的工具调用归组，重连后据此恢复子任务面板。</summary>
+public sealed record AgentRunSubAgentActivitySnapshot
+{
+    /// <summary>派发该子代理的 Task 工具调用标识。</summary>
+    public string CallId { get; init; } = "";
+
+    /// <summary>活动类型，取值见 <c>NodeActivityKind</c>。</summary>
+    public string Kind { get; init; } = "";
+
+    /// <summary>活动文本；工具调用为参数摘要，工具结果为结果摘要。</summary>
+    public string? Content { get; init; }
+
+    /// <summary>工具名；仅工具调用有值。</summary>
+    public string? ToolName { get; init; }
+
+    /// <summary>子代理内部工具调用标识；用于关联调用与结果。</summary>
+    public string? ActivityCallId { get; init; }
+
+    /// <summary>活动发生时刻（Unix 毫秒）。</summary>
+    public long AtMs { get; init; }
 }
 
 /// <summary>有序段落快照：一段思考 / 正文累积文本，或一张工具卡。</summary>
