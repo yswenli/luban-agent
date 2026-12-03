@@ -117,6 +117,28 @@ public class SettingsProjectionUnitTest
     }
 
     [TestMethod]
+    public void ProjectKeepsDiskFileWhenMirrorFailedMarkerExists()
+    {
+        var store = new InMemorySettingStore();
+        store.SetGlobal(
+            SettingsProjector.SkillKey,
+            "{\"demo\":{\"SKILL.md\":{\"text\":\"# old\"}}}",
+            "admin");
+
+        var file = Path.Combine(_root, "skills", "demo", "SKILL.md");
+        Directory.CreateDirectory(Path.GetDirectoryName(file)!);
+        File.WriteAllText(file, "# new");
+
+        var failing = new FailingGlobalStore(store, SettingsProjector.SkillKey);
+        Assert.ThrowsExactly<InvalidOperationException>(() =>
+            SettingsProjector.MirrorGlobal(failing, SettingsProjector.SkillKey, _root, "admin"));
+
+        SettingsProjector.Project(store, _root);
+
+        Assert.AreEqual("# new", File.ReadAllText(file), "镜像失败后启动投影不得用旧库覆盖磁盘文件");
+    }
+
+    [TestMethod]
     public void ProjectSkipsPathTraversalEntries()
     {
         var store = new InMemorySettingStore();
@@ -128,5 +150,32 @@ public class SettingsProjectionUnitTest
         SettingsProjector.Project(store, _root);
 
         Assert.IsFalse(File.Exists(Path.Combine(_root, "skills", "evil.txt")));
+    }
+
+    /// <summary>指定键写库失败、其余键透传的测试替身。</summary>
+    private sealed class FailingGlobalStore : ISettingStore
+    {
+        private readonly ISettingStore _inner;
+        private readonly string _failKey;
+
+        public FailingGlobalStore(ISettingStore inner, string failKey)
+        {
+            _inner = inner;
+            _failKey = failKey;
+        }
+
+        public string? GetGlobal(string key) => _inner.GetGlobal(key);
+
+        public void SetGlobal(string key, string value, string updateUser)
+        {
+            if (key == _failKey) throw new InvalidOperationException("模拟写库失败");
+            _inner.SetGlobal(key, value, updateUser);
+        }
+
+        public string? GetUser(string userId, string key) => _inner.GetUser(userId, key);
+
+        public void SetUser(string userId, string key, string value) => _inner.SetUser(userId, key, value);
+
+        public IReadOnlyDictionary<string, string> GetAllUser(string userId) => _inner.GetAllUser(userId);
     }
 }

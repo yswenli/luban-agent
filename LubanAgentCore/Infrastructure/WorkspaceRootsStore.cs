@@ -95,12 +95,15 @@ public static class WorkspaceRootsStore
         lock (Sync)
         {
             AgentHome.EnsureRoot();
+
+            // 先写库（读取时的优先来源）：写库失败直接抛出，不落文件，
+            // 避免「文件已新、库仍旧」在下次 Load 被旧库值覆盖回去
+            SaveToSettings(normalized, updateUser);
+
             var temp = FilePath + ".tmp";
             var payload = new WorkspaceRootsFile { Roots = normalized.ToList() };
             File.WriteAllText(temp, JsonSerializer.Serialize(payload, WriteOptions));
             File.Move(temp, FilePath, overwrite: true);
-
-            TrySaveToSettings(normalized, updateUser);
         }
 
         return normalized;
@@ -137,19 +140,12 @@ public static class WorkspaceRootsStore
         }
     }
 
-    /// <summary>把根目录写入全局设置表；失败只记日志，文件投影仍然有效。</summary>
-    private static void TrySaveToSettings(IReadOnlyList<string> roots, string? updateUser)
+    /// <summary>把根目录写入全局设置表；失败直接抛出，由调用方回错误而不是静默分叉。</summary>
+    private static void SaveToSettings(IReadOnlyList<string> roots, string? updateUser)
     {
         if (_settings is null) return;
 
-        try
-        {
-            _settings.SetGlobal(SettingKey, JsonSerializer.Serialize(roots), updateUser ?? "system");
-        }
-        catch (Exception ex)
-        {
-            Logger.Error("写入工作区根目录设置失败", ex);
-        }
+        _settings.SetGlobal(SettingKey, JsonSerializer.Serialize(roots), updateUser ?? "system");
     }
 
     /// <summary>

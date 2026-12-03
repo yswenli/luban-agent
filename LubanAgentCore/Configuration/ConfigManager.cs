@@ -390,13 +390,15 @@ public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
             if (!string.IsNullOrEmpty(directory) && !Directory.Exists(directory))
                 Directory.CreateDirectory(directory);
 
+            // 先写用户设置表再落文件：库是读取时的优先来源，写库失败就不落文件，
+            // 避免「文件已新、库仍旧」在下次 Load 被旧库值静默覆盖回去
+            PersistSettings();
+
             // 原子落盘：先写临时文件再替换，避免进程中断/断电留下半截 JSON
             // （半截文件会在下次启动解析失败，若当时仍无条件落盘就会抹掉用户配置）
             var tempPath = _configPath + ".tmp";
             File.WriteAllText(tempPath, json);
             File.Move(tempPath, _configPath, overwrite: true);
-
-            PersistSettings();
         }
         catch (Exception ex)
         {
@@ -494,16 +496,10 @@ public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
         });
     }
 
+    /// <summary>写入单个用户设置键；失败直接抛出，由 <see cref="Save"/> 统一转成保存失败。</summary>
     private void TryPersistSetting<T>(string key, T value)
     {
-        try
-        {
-            _settings!.SetUser(_userId!, key, JsonSerializer.Serialize(value));
-        }
-        catch (Exception ex)
-        {
-            Logger.Error($"ConfigManager 写入用户设置 {key} 失败", ex);
-        }
+        _settings!.SetUser(_userId!, key, JsonSerializer.Serialize(value));
     }
 
     /// <summary>内置功能禁用清单的序列化载体。</summary>

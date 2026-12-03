@@ -157,7 +157,7 @@ Settings is an overlay above the current view; close it with ×, `Esc`, or a bac
 | **Rules** | Add file-based rules: action type / target glob, allow or deny, priority and enabled state, with an optional guidance body |
 | **MCP servers** | Add an MCP server, pick a transport such as stdio, fill in the launch command and arguments, and enable it per scope |
 | **Workspace** | View and authorize the current workspace's config directory, initialize AGENTS.md, and fill in the business scenario and capability list |
-| **Notifications** | Toggle the three sound cues — task complete, action needed, chat error — with a preview; preferences persist in the local browser |
+| **Notifications** | Toggle the three sound cues — task complete, action needed, chat error — with a preview; preferences sync per account (local cache for first paint) |
 | **Users** (admins only) | List every account with its last login time; reset a member's password and get a one-time new password (the built-in administrator and yourself are excluded — use the Account tab to change your own) |
 | **Invites** (admins only) | Generate one-time registration invite codes (1/3/7/14/30 days), inspect usage and who redeemed them, and revoke unused codes |
 | **Workspace roots** (admins only) | Maintain the machine-wide allowlist of absolute paths where new projects may be created (shared by every user); at least one entry must remain, and removing one does not affect already-registered workspaces |
@@ -420,7 +420,7 @@ You: Show me what directories are on drive D
 ...
 ```
 
-> **Security Note**: API Key input is hidden (password input mode); user configuration is automatically saved to `~/.luban-agent/users/<userId>/config.json` (`userId` comes from the `LUBAN_USER_ID` environment variable, defaulting to `yswenli`)
+> **Security Note**: API Key input is hidden (password input mode); user configuration is saved automatically. Under the web host, providers/models and other preferences go to the SQLite settings table and the database wins; `~/.luban-agent/users/<userId>/config.json` remains a file projection for the CLI/Codex (`userId` comes from the `LUBAN_USER_ID` environment variable, defaulting to `yswenli`)
 
 ---
 
@@ -759,9 +759,11 @@ The host binds its listening socket to `0.0.0.0` (SAEA.MVC exposes no bind-addre
 
 User configurations (Providers, custom Skills, rules, connector declarations, etc.) are automatically saved locally, shared by both clients, and loaded on restart. `userId` comes from the `LUBAN_USER_ID` environment variable and defaults to `yswenli`; the legacy single-user config at `~/.luban-agent/config.json` is copied to seed the first per-user configuration. Data that older versions wrote under `%LOCALAPPDATA%\LuBan\AIAgent` and `%LOCALAPPDATA%\luban-agent` (config, models, plugin state) is **not** moved automatically — merge it into `~/.luban-agent` manually when upgrading.
 
+> Under the web host, providers/models plus notification, desk-pet and data-cleanup preferences are stored in the SQLite settings tables and the database wins; `users/<userId>/config.json` remains a file projection for the CLI/Codex (file-only mode). If the corresponding key exists in the database, editing this file manually is overridden by the stored value — change it from the settings page instead.
+
 > Connectors (e.g. the Aliyun DevOps `yunxiao` connector) declare their **availability** in the `connectors` section of `config.json` (an undeclared connector counts as not installed); whether one is enabled in a given workspace is decided by `.luban-agent/connectors/<name>.json`. When an older install has no `connectors` section, a default declaration is seeded on first load.
 
-> The workspace-roots allowlist is **machine-wide** and lives in `~/.luban-agent/workspace-roots.json` (shared by every user of the web host, defaulting to just `~/.luban-agent`); administrators maintain it under "Settings → Workspace roots". It is read on every project creation, so a manual edit needs no host restart. It only constrains where new projects may be created and never affects already-registered workspaces.
+> The workspace-roots allowlist is **machine-wide** and stored under the SQLite global key `workspace.roots`, with `~/.luban-agent/workspace-roots.json` as a file projection (shared by every user of the web host, defaulting to just `~/.luban-agent`); administrators maintain it under "Settings → Workspace roots". Once the key exists in the database, manual file edits are overridden by it; the value is read on every project creation, so no host restart is needed. It only constrains where new projects may be created and never affects already-registered workspaces.
 
 > 📖 For complete configuration options, see each sub-project's README.
 

@@ -10,7 +10,7 @@
 namespace LubanAgentCore.Entities;
 
 /// <summary>
-/// 全局设置：一键一行，值为 JSON 文本。
+/// 全局设置：一个键一行，值为 JSON 文本。
 /// </summary>
 /// <remarks>
 /// 全局级设置（工作区根目录、全局技能/规则/MCP 快照等）统一落在这里，

@@ -164,20 +164,21 @@ public static class WebRuleService
         var store = services.GetService<ISettingStore>();
         if (store is null) return;
 
+        if (root is null)
+        {
+            // 全局：镜像失败必须让保存请求失败，Projector 已留标记避免启动时旧库覆盖新文件
+            SettingsProjector.MirrorGlobal(store, SettingsProjector.RuleKey, WebApi.UserId);
+            return;
+        }
+
         try
         {
-            if (root is null)
-            {
-                SettingsProjector.MirrorGlobal(store, SettingsProjector.RuleKey, WebApi.UserId);
-            }
-            else
-            {
-                SettingsProjector.MirrorWorkspace(store, SettingsProjector.RuleKey, root, scope!.Trim(), WebApi.UserId);
-            }
+            SettingsProjector.MirrorWorkspace(store, SettingsProjector.RuleKey, root, scope!.Trim(), WebApi.UserId);
         }
         catch (Exception ex)
         {
-            Logger.Warn($"镜像规则设置失败：{ex.Message}");
+            // 工作区：文件本身已是真源，镜像失败只影响服务端副本，下次读取会重试
+            Logger.Warn($"镜像工作区规则设置失败：{ex.Message}");
         }
     }
 

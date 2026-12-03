@@ -30,7 +30,8 @@ public sealed class SettingFileBlob
 /// 全局作用域：数据库为真源，<see cref="Project"/> 在启动时把库内容还原到目录；
 /// 工作区作用域：文件为真源，<see cref="MirrorWorkspace"/> 只把目录内容写成
 /// <c>&lt;键&gt;@&lt;workspaceId&gt;</c> 镜像，不反向覆盖文件。
-/// 两者都只写设置表，不做权限判断。
+/// 两个镜像方法只写设置表，<see cref="Project"/> 只写文件目录；它们都不做权限判断。
+/// 镜像失败时留下标记，<see cref="Project"/> 据此跳过对应键，避免用旧库覆盖较新的文件。
 /// </remarks>
 public static class SettingsProjector
 {
@@ -49,6 +50,9 @@ public static class SettingsProjector
 
     private static readonly UTF8Encoding StrictUtf8 = new(encoderShouldEmitUTF8Identifier: false, throwOnInvalidBytes: true);
 
+    /// <summary>镜像失败标记的文件名前缀；存在时对应键跳过启动投影。</summary>
+    private const string MirrorFailedPrefix = ".mirror-failed-";
+
     /// <summary>把设置表中的全局技能/规则/MCP 投影到默认全局目录。</summary>
     /// <param name="store">设置存储。</param>
     public static void Project(ISettingStore store) => Project(store, GlobalLubanAgentPath.Root);
@@ -63,13 +67,13 @@ public static class SettingsProjector
 
         lock (Sync)
         {
-            var skills = store.GetGlobal(SkillKey);
+            var skills = ReadForProject(store, root, SkillKey);
             if (!string.IsNullOrWhiteSpace(skills)) ProjectSkills(skills, Path.Combine(root, "skills"));
 
-            var rules = store.GetGlobal(RuleKey);
+            var rules = ReadForProject(store, root, RuleKey);
             if (!string.IsNullOrWhiteSpace(rules)) ProjectTextFiles(rules, Path.Combine(root, "rules"));
 
-            var mcps = store.GetGlobal(McpKey);
+            var mcps = ReadForProject(store, root, McpKey);
             if (!string.IsNullOrWhiteSpace(mcps)) ProjectTextFiles(mcps, Path.Combine(root, "mcps"));
         }
     }
@@ -92,7 +96,17 @@ public static class SettingsProjector
 
         lock (Sync)
         {
-            store.SetGlobal(key, Capture(key, root), updateUser);
+            try
+            {
+                store.SetGlobal(key, Capture(key, root), updateUser);
+                ClearMirrorFailure(root, key);
+            }
+            catch
+            {
+                // 文件已更新但库没写成：留标记让下次启动跳过投影，等重试成功再清掉
+                MarkMirrorFailure(root, key);
+                throw;
+            }
         }
     }
 
@@ -111,6 +125,46 @@ public static class SettingsProjector
         {
             // 工作区的技能/规则/MCP 目录固定在 <工作区>/.luban-agent 下
             store.SetGlobal($"{key}@{workspaceId}", Capture(key, Path.Combine(workspaceRoot, ".luban-agent")), updateUser);
+        }
+    }
+
+    /// <summary>读取投影用的库值；该键上次镜像失败时返回 null，保留磁盘上的较新文件。</summary>
+    private static string? ReadForProject(ISettingStore store, string root, string key)
+    {
+        if (File.Exists(MirrorFailurePath(root, key)))
+        {
+            Logger.Warn($"设置键 {key} 上次镜像失败，保留磁盘文件，跳过启动投影");
+            return null;
+        }
+
+        return store.GetGlobal(key);
+    }
+
+    private static string MirrorFailurePath(string root, string key)
+        => Path.Combine(root, MirrorFailedPrefix + key);
+
+    private static void MarkMirrorFailure(string root, string key)
+    {
+        try
+        {
+            File.WriteAllText(MirrorFailurePath(root, key), DateTimeOffset.Now.ToString("O"));
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"写入镜像失败标记失败：{key}", ex);
+        }
+    }
+
+    private static void ClearMirrorFailure(string root, string key)
+    {
+        try
+        {
+            var path = MirrorFailurePath(root, key);
+            if (File.Exists(path)) File.Delete(path);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"清理镜像失败标记失败：{key} ({ex.Message})");
         }
     }
 
