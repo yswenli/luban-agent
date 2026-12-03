@@ -125,6 +125,12 @@ public static class AgentHostBuilder
         // 会话删除/空闲卸载时终止该会话的 node 服务，避免进程与端口长期占用
         services.AddScoped<ISessionResourceCleanup, VisualCompanionSessionCleanup>();
 
+        // ── 桌宠互动信号：纯信号工具，不依赖任何宿主服务 ─────────────────
+        // 当 SystemPrompt 注入了桌宠档案（名字/种类/品种）时，LLM 会在
+        // 识别到用户对桌宠说话时调用此工具，intent 参数通过 SSE tool.started
+        // 帧透出给前端桌宠面板，不等待 tool.completed。
+        services.AddScoped<ILuBanToolPlugin, PetReactToolPlugin>();
+
         // ── 会话自动命名：三端共用的回合入口装饰器 ─────────────────────
         // 三端最终都经 IAgentHost.RunStreamingAsync 起一轮，故只在这里挂一次；
         // 远程客户端不经过本方法，不会重复触发。

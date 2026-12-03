@@ -100,7 +100,6 @@ const ja = {
   'settings.deskPet.idleWander': 'うろつき',
   'settings.deskPet.idleSleep': '睡眠',
   'settings.deskPet.minutes': '{count} 分',
-  'settings.deskPet.syncAgentMood': 'エージェントの気分に連動',
   'settings.deskPet.pointerInteract': 'クリック操作',
   'settings.deskPet.eyeTrack': '視線がカーソルを追う',
   'settings.deskPet.showFriends': 'フレンドを表示',

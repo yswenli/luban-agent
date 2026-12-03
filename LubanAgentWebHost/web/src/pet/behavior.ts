@@ -1,8 +1,31 @@
-import type { AgentSnapshot, PetAction, PetMood } from './agentBridge';
-import { moodFromSnapshot } from './agentBridge';
 import type { BehaviorRate, IdleMinutes } from './storage';
 import { DEFAULT_IDLE_MINUTES } from './storage';
 import type { PetSpecies } from './species';
+
+/** 情绪集。 */
+export type PetMood = 'idle' | 'focus' | 'happy' | 'angry' | 'bored' | 'curious' | 'cry';
+
+/** 动作标识；仅含首版已实现动作，二期动作在此追加即可。 */
+export type PetAction =
+  | 'sit'
+  | 'lie'
+  | 'walk'
+  | 'run'
+  | 'groom'
+  | 'scratch'
+  | 'yawn'
+  | 'sleep'
+  | 'hunt'
+  | 'eat'
+  | 'drink'
+  | 'travel'
+  | 'stretch'
+  | 'knead'
+  | 'bark'
+  | 'wag'
+  | 'sniff'
+  | 'ball'
+  | 'chew';
 
 /**
  * 无活动时间轴的阶段。
@@ -81,8 +104,6 @@ export interface BehaviorOptions {
   autoBehavior: boolean;
   /** 轮播频率。 */
   behaviorRate: BehaviorRate;
-  /** 是否跟随 Agent 事件切换情绪与动作。 */
-  syncAgentMood: boolean;
   /** 待机时间轴各阶段阈值（分钟）；设置页改动后实时生效。 */
   idleMinutes: IdleMinutes;
   /** 当前物种；决定待机动作池（狗不踩奶/不舔毛）。 */
@@ -92,8 +113,8 @@ export interface BehaviorOptions {
 /**
  * 桌宠行为状态机。
  *
- * 三路输入：Agent 事件（优先级最高）、无活动时间轴（次之）、自动轮播（最低）。
- * 交互事件（单击/双击/拖拽）由外壳直接调 `interact()`，优先级高于以上三路。
+ * 两路输入：无活动时间轴（次之）、自动轮播（最低）。
+ * 交互事件（单击/双击/拖拽）由外壳直接调 `interact()`，优先级高于以上两路。
  */
 export class PetBehavior {
   private readonly hooks: BehaviorHooks;
@@ -101,15 +122,18 @@ export class PetBehavior {
   private lastActivityAt = Date.now();
   private currentMood: PetMood = 'idle';
   private idleTier: IdleTier = 'active';
-  /** 睡觉中：Agent 事件只切情绪，不切动作，直到用户交互唤醒。 */
+  /** 睡觉中，直到用户交互唤醒。 */
   private sleeping = false;
   /** 当前动作的结束时刻（performance 无关，用 Date.now 便于与活动时间比较）。 */
   private actionUntil = 0;
   private curAction: PetAction = 'sit';
   private nextIdleActAt = 0;
   private readonly reroll: () => number;
-  /** 贴边躲藏期间挂起：不推时间轴、不轮播、不响应 Agent 事件。 */
+  /** 贴边躲藏期间挂起：不推时间轴、不轮播。 */
   private suspended = false;
+
+  /** 当前是否处于挂起状态（供 DeskPet 等外部读取）。 */
+  get isSuspended(): boolean { return this.suspended; }
 
   constructor(
     hooks: BehaviorHooks,
@@ -121,7 +145,6 @@ export class PetBehavior {
     this.options = {
       autoBehavior: options.autoBehavior ?? true,
       behaviorRate: options.behaviorRate ?? 'normal',
-      syncAgentMood: options.syncAgentMood ?? true,
       idleMinutes: options.idleMinutes ?? { ...DEFAULT_IDLE_MINUTES },
       species: options.species ?? 'cat',
     };
@@ -186,7 +209,7 @@ export class PetBehavior {
   /**
    * 贴边挂起 / 解除挂起。
    *
-   * 挂起期间时间轴、轮播与 Agent 事件都不再推进，贴边只露头时不播动作、不发声、
+   * 挂起期间时间轴与轮播都不再推进，贴边只露头时不播动作、不发声、
    * 不到点入睡；解除后从「活跃」重新计时，不会一出来就掉进睡觉档。
    * 姿态复位（收道具/站起/醒睡）由外壳在贴边瞬间调引擎完成，这里只管状态。
    */
@@ -251,31 +274,6 @@ export class PetBehavior {
   recordActivity(mood?: PetMood): void {
     this.restartIdleTimeline();
     if (mood) this.applyMood(mood);
-  }
-
-  /** Agent 事件到达。 */
-  onAgent(snapshot: AgentSnapshot): void {
-    // 贴边挂起：Agent 事件一律忽略，解除后由时间轴重新接管情绪与动作
-    if (this.suspended) return;
-    if (!this.options.syncAgentMood) return;
-    const eventMood = moodFromSnapshot(snapshot);
-    if (!eventMood) return;
-
-    // 有 Agent 活动即视为非闲置，重置时间轴。
-    // 睡觉中只更新时间戳而不动档位：改成 active 会让下一个 tick 误判为「刚离开睡觉」，
-    // 重放 triggerSleepDemo 并重掷睡姿，与下方「睡觉期间只切情绪」冲突。
-    if (snapshot.streaming || snapshot.awaitingConfirm || snapshot.awaitingQuestion) {
-      this.lastActivityAt = Date.now();
-      if (!this.sleeping) this.idleTier = 'active';
-    }
-
-    // 睡觉期间只切情绪，不切动作
-    this.applyMood(eventMood);
-    if (this.sleeping) return;
-
-    // 生气由引擎抱臂叫唤演示直接驱动；行为层再叠 scratch 会把刚触发的姿态冲掉
-    if (eventMood === 'angry') return;
-    if (eventMood === 'focus') this.playAction('sit', 0);
   }
 
   /**

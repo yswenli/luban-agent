@@ -1,4 +1,4 @@
-import type { PetMood } from './agentBridge';
+import type { PetMood } from './behavior';
 import type { CatHitZone, PeekEdge } from './engine/core/peekTypes';
 import { KuroCatEngine3D } from './engine/core/catEngine3d';
 import {

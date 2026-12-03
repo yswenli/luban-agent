@@ -8,6 +8,7 @@
 *****************************************************************************/
 
 using LuBan.AIAgent.Orchestration.Models;
+using LubanAgentCore.Agents;
 
 namespace LubanAgentWebHost.Services;
 
@@ -179,6 +180,7 @@ public static class WebAgentService
         // 以下校验必须全部在切换 Content-Type 之前完成：一旦开始写 SSE 就不能再改状态码
         var userId = WebApi.UserId;
         SessionResolution resolution;
+        WorkspaceDescriptor workspace;
         await using (var probe = WebApi.Runtime.CreateRequestScope(userId))
         {
             if (probe.GetService(typeof(IAgentHost)) is not IAgentHost)
@@ -200,7 +202,17 @@ public static class WebAgentService
             {
                 return WebApi.FailJson(409, SessionUnbound);
             }
+
+            workspace = await probe.GetRequiredService<IAgentWorkspaceResolver>()
+                .ResolveAsync(resolution.SessionId)
+                .ConfigureAwait(false);
         }
+
+        // 桌宠档案：GetMine 走静态仓储、自管连接，不依赖上面的 probe scope。
+        // LlmWiki 工作区不启用桌宠互动：其工具组白名单不含 pet，且专属人设不能被桌宠段落覆盖。
+        var pet = workspace.Type == WorkspaceTypes.LlmWiki
+            ? null
+            : await WebPetService.GetMine(userId).ConfigureAwait(false);
 
         // 起轮次：作用域、宿主实例与取消源都由轮次中心持有，连接只是它的一个订阅者
         AgentRunHandle run;
@@ -262,11 +274,22 @@ public static class WebAgentService
                     titleNotifier.Changed += OnTitleChanged;
                 }
 
+                // SystemPrompt：无桌宠档案时保持原状——null 让框架按工作区 Profile 决定人设，
+                // 不能用 NormalAgentProfile 顶替（LlmWiki 的专属人设与检索硬约束会被覆盖）。
+                // 有桌宠档案时，基线取前端覆盖或 Normal 默认（此分支已排除 LlmWiki 工作区），
+                // 追加后仍交给 BuildFullPrompt 处理工作区上下文、AGENTS.md 等框架层拼接。
+                string? systemPrompt = string.IsNullOrWhiteSpace(input.System) ? null : input.System;
+                if (pet is not null)
+                {
+                    systemPrompt = (systemPrompt ?? new NormalAgentProfile().SystemPrompt)
+                        + "\n\n" + PetPromptSection.Build(pet);
+                }
+
                 var request = new AgentRunRequest
                 {
                     Input = prompt,
                     SessionId = resolution.SessionId,
-                    SystemPrompt = string.IsNullOrWhiteSpace(input.System) ? null : input.System,
+                    SystemPrompt = systemPrompt,
                     Attachments = NormalizeAttachments(input.Attachments),
                     EnableTools = input.EnableTools,
                     ReasoningEffort = ParseEffort(input.ReasoningEffort)

@@ -72,7 +72,7 @@
 | 访友互动 | 与另一用户的宠物互动（舔毛、打闹等） |
 | 大小控件形态 | 0.1~5 无级滑块（默认 1.0），非离散档位 |
 | 音效默认状态 | 默认开启（非默认静音） |
-| 情绪↔事件映射 | 用户输入 / `streaming` → 专注；`confirmation` / `pendingQuestion` → 好奇；工具失败 → 愤怒；回合结束 → 开心 |
+| ~~情绪↔事件映射~~ | **已移除**：原桌宠响应 Agent `streaming` / `confirmation` / `tool.failed` / 回合结束事件切换情绪，这条链路价值重估后删除（前端 `agentBridge.ts` 及其依赖已全部移除） |
 | 情绪时间轴 | 3 分钟无活动 → 发呆（吃鱼 / 喝水二期到位后补入）；5 分钟无活动 → 无聊 / 打呵欠 / 睡觉；10 分钟以上无活动 → 原地徘徊（旅游 / 访友二期到位后补入） |
 | 头部鼠标交互 | 单击头 → 眯眼 / 开心 / 打呵欠；双击头 → 哭 / 生气 / 逃跑（逃跑 = 原地快跑几步后停下发抖再恢复）。头部不做独立的「按住摸头」，只保留单击 / 双击 |
 
@@ -83,8 +83,7 @@
 - 默认位置在视口右下角，距底边留 8px、距右边留 16px；拖拽后位置记住。
 - 头部不实现独立的「按住摸头」（用户已去掉），按下时长不参与判定，只保留单击 / 双击，缩短判定闭环。
 - 边缘停靠只处理左右两侧（沿用 `setPeekEdge('left' | 'right')`，`catEngine3d.ts:3184`），不做顶部 / 底部停靠。
-- 情绪与 Agent 事件的映射（用户已定）：用户输入 / `streaming()` 为真 → 专注；`confirmation()` 或 `pendingQuestion()` 非空 → 好奇；`ToolStatus === 'failed' | 'denied'` → 愤怒；流式回合正常结束 → 开心。信号出口在 `stores/chat.ts:411`（`streaming`）、`:413`（`confirmation`）、`:414`（`pendingQuestion`）、`:21`（`ToolStatus`）。
-- 无活动时间轴（用户已定）：3 分钟 → 发呆；5 分钟 → 无聊 / 打呵欠 / 睡觉；10 分钟以上 → 原地徘徊。「吃鱼 / 喝水 / 旅游 / 访友」属二期，动作落地后再补进对应档位（用户已定不提前到首版）；「无活动」取「无会话活动」（沿用本节原文口径，不含指针静默判定）。
+- 情绪时间轴（用户已定）：3 分钟 → 发呆；5 分钟 → 无聊 / 打呵欠 / 睡觉；10 分钟以上 → 原地徘徊。「吃鱼 / 喝水 / 旅游 / 访友」属二期，动作落地后再补进对应档位（用户已定不提前到首版）；「无活动」取「无会话活动」（沿用本节原文口径，不含指针静默判定）。**已不再从 Agent 事件（streaming / confirmation / toolFailed / roundDone）推进情绪——2026-12-02 移除。**
 - 「省电模式」的行为：**保持 `setFpsCap(30)`**（不能传 15——`:2427` 实现是 `this.fpsCap = cap === 30 ? 30 : cap === 60 ? 60 : 0`，15 会被折成 0 即**完全不限帧**，与意图相反）+ `setRenderScale(0.75)`（`:2715`，钳制 0.2~2.0，作用是拉远相机而非降分辨率）+ `setDprCap(1)`（`:2432`，像素比上限 1.5 → 1）。毛发是单层着色器，**没有可关闭的额外层**，省电只降帧率与像素比。开启后仍停止响应「走/跑」等持续位移动作（改为原地待机），避免长时间 GPU 占用。若确需 15 fps，须先改 `catEngine3d` 让 `fpsCap` 接受任意正数（属引擎改动，需另行确认）。
 - 音效默认开启（用户已定）。浏览器自动播放策略仍要求首次发声发生在用户手势之后：页面加载后先行解码但保持 `AudioContext` 挂起，首个真实手势（点击 / 按键）时 `resume()`，此后再按开关状态发声。
 - 桌宠 z-index 位于消息列表之上、浮层（设置 / 对话框）之下，保证不遮挡弹窗。
@@ -707,6 +706,20 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 - **同形异码仍是残余风险**：`FormKC` 只折全角，西里尔 `а` / 希腊 `ο` 与拉丁 `a` / `o` 这类视觉相同的名字仍能注册成两个；要彻底解决需引入 confusable 表，本轮不做。
 - **仍是单实例**：邀请与配对是进程内字典，多实例部署各实例互相不可见（与访友注册表同一前提）。
 - **只表现一位同伴**：配对存在时以配对对象为准，不再随机展示 `friends[0]`，避免同屏两人打架。
+
+## 10.9 宠物名字互动（PetReact）（2026-12-02）
+
+取代原「情绪 ↔ Agent 事件映射」（§6 已标注移除）。桌宠不再跟随 Agent 运行状态，改为识别**用户在对话中对宠物说话**这一意图。
+
+**链路**：
+
+1. `WebAgentService.ChatAsync` 起轮次前解析工作区（`IAgentWorkspaceResolver`）并查桌宠档案（`WebPetService.GetMine`，静态仓储自管连接）。**LlmWiki 工作区不启用**：其工具组白名单不含 `pet`，且专属人设不能被覆盖。
+2. 有档案时把「用户的桌宠」段落（名字 / 种类 / 品种 + intent 取值表）追加到 SystemPrompt——基线为前端 `input.System` 或 `NormalAgentProfile.SystemPrompt`；**无档案时传 `null`**，由框架按工作区 Profile 决定人设，不可用 Normal 顶替。
+3. LLM 判断用户在对宠物说话时调用 `PetReact(intent)` 工具（`LubanAgentCore/Tools/PetReact/`，纯信号：后端不做业务，只回收尾文本），参数经 SSE `tool.started` 帧的 `arguments` 透出。
+4. 前端 `DeskPet` 用 **`getChat(sessionId)` 会话池实例**监听 tool 块（不能用 `createChat`：那会另建不接 SSE 的空实例），按 `callId` 去重（`handledBySession`），只处理 `running` 状态。
+5. `petIntent.executeIntent` 把 13 种 intent（wake/come/sit/pet/feed/bath/praise/apologize/play/comfort/sleep/hello/name_me）映射到 `PetEngine` + `PetBehavior` 现有通道；气泡由 `petBubble.pushBubble` 入队，`pet.css` 的 `@keyframes desk-pet-bubble-life` 负责 3 秒淡入淡出，JS 只做过期移除。`sit` 不弹气泡。
+
+**已知边界**：`come` 不做视口位移（引擎步态通道不含位移，漫游需外壳配合），当前仅 `setEyeTrack` + 坐好；宠物改名经 `AgentBuildOverrides.Matches` 触发 Agent 重建，下一轮生效。
 
 ## 11. 风险与未决
 

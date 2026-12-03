@@ -3,10 +3,13 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show, untrack } fr
 import { t } from '../i18n';
 import { ApiError, get } from '../lib/api';
 import { openSettings } from '../lib/router';
+import { getChat } from '../stores/chats';
 import { PetBehavior } from './behavior';
+import type { PetAction, PetMood } from './behavior';
 import { PetEngine } from './engineAdapter';
-import { subscribeAgent, watchSession, type PetMood } from './agentBridge';
 import { PetFriendship, type PetFriend, type PetFriends } from './friendship';
+import { executeIntent, INTENT_META, parseIntent } from './petIntent';
+import { PetBubbles, clearBubbles, pushBubble } from './petBubble';
 import {
   inviteOnlinePet,
   pollSocial,
@@ -1261,7 +1264,6 @@ export function DeskPet(props: DeskPetProps) {
       {
         autoBehavior: props.settings.autoBehavior,
         behaviorRate: props.settings.behaviorRate,
-        syncAgentMood: props.settings.syncAgentMood,
         idleMinutes: idleMinutesOf(props.settings),
         species: props.settings.species,
       },
@@ -1488,6 +1490,7 @@ export function DeskPet(props: DeskPetProps) {
       window.removeEventListener('pointermove', onWindowMove);
       hostRef?.removeEventListener('wheel', onWheel);
       if (tickTimer !== null) window.clearInterval(tickTimer);
+      clearBubbles();
       stopInteraction();
       // 作废挂起的访客入场/退场回调，否则卸载后仍会造引擎或写已卸载的 DOM
       if (visitRaf !== null) cancelAnimationFrame(visitRaf);
@@ -1517,16 +1520,49 @@ export function DeskPet(props: DeskPetProps) {
     });
   });
 
-  // 会话切换：换订阅，避免一直监听旧会话
+  // PetReact 监听：会话池实例的 PetReact 工具调用 → 桌宠执行 + 气泡。
+  // 必须用 getChat（与对话页同一实例）：createChat 会另建不接 SSE 的空实例，监听不到任何帧。
+  // 池实例生命周期由 chats.ts 管理，这里只读、不 dispose。
+  // 每个 session 的 handled callId 单独跟踪，避免切换会话时跨会话脏记忆。
+  const handledBySession = new Map<string, Set<string>>();
+
   createEffect(() => {
-    const sessionId = props.sessionId;
-    if (!sessionId) return;
-    const stopWatch = watchSession(sessionId);
-    const stopAgent = subscribeAgent((snapshot) => behavior?.onAgent(snapshot));
-    onCleanup(() => {
-      stopAgent();
-      stopWatch();
-    });
+    const sid = props.sessionId;
+    if (!sid) return;
+    if (!engine || !behavior) return;
+
+    // 会话切换时清掉上一会话的记录（同一个 sessionId 内保持）
+    if (!handledBySession.has(sid)) handledBySession.set(sid, new Set());
+    const handled = handledBySession.get(sid)!;
+
+    const chat = getChat(sid);
+
+    // createEffect 本身响应 chat.items() 的任何变化
+    for (const item of chat.items()) {
+      if (item.kind !== 'assistant') continue;
+      for (const block of item.blocks) {
+        if (block.kind !== 'tool') continue;
+        const tool = block.tool;
+        if (tool.name !== 'PetReact') continue;
+        // 只处理 running 状态（tool.started 到达）；done 状态跳过避免重复
+        if (tool.status !== 'running') continue;
+        if (handled.has(tool.callId)) continue;
+        handled.add(tool.callId);
+
+        const intent = parseIntent(tool.argumentsText);
+        if (!intent) continue;
+
+        executeIntent(engine, behavior, intent, {
+          suspended: behavior.isSuspended,
+          openSettings,
+        });
+
+        const meta = INTENT_META[intent];
+        if (meta.bubbleEmoji) {
+          pushBubble(pos().x + 10, pos().y - 20, meta.bubbleEmoji, meta.bubbleText);
+        }
+      }
+    }
   });
 
   // 设置变化即时生效
@@ -1584,7 +1620,6 @@ export function DeskPet(props: DeskPetProps) {
     behavior?.updateOptions({
       autoBehavior: settings.autoBehavior,
       behaviorRate: settings.behaviorRate,
-      syncAgentMood: settings.syncAgentMood,
       idleMinutes: idleMinutesOf(settings),
       species: settings.species,
     });
@@ -1922,6 +1957,7 @@ export function DeskPet(props: DeskPetProps) {
 
   return (
     <>
+      <PetBubbles />
       <div
         ref={hostRef}
         class="desk-pet"

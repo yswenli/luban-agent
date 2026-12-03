@@ -100,7 +100,6 @@ const zhTW = {
   'settings.deskPet.idleWander': '走動',
   'settings.deskPet.idleSleep': '睡覺',
   'settings.deskPet.minutes': '{count} 分鐘',
-  'settings.deskPet.syncAgentMood': '情緒跟隨 Agent',
   'settings.deskPet.pointerInteract': '滑鼠點擊互動',
   'settings.deskPet.eyeTrack': '眼神跟隨滑鼠',
   'settings.deskPet.showFriends': '顯示好友',

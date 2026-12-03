@@ -618,15 +618,6 @@ export function DeskPetTab() {
         <label class="check-row">
           <input
             type="checkbox"
-            checked={settings().syncAgentMood}
-            onChange={(event) => update({ syncAgentMood: event.currentTarget.checked })}
-          />
-          <span>{t('settings.deskPet.syncAgentMood')}</span>
-        </label>
-
-        <label class="check-row">
-          <input
-            type="checkbox"
             checked={settings().pointerInteract}
             onChange={(event) => update({ pointerInteract: event.currentTarget.checked })}
           />

@@ -106,7 +106,6 @@ const es = {
   'settings.deskPet.idleWander': 'Deambular',
   'settings.deskPet.idleSleep': 'Dormir',
   'settings.deskPet.minutes': '{count} min',
-  'settings.deskPet.syncAgentMood': 'El ánimo sigue al agente',
   'settings.deskPet.pointerInteract': 'Interacción con clic',
   'settings.deskPet.eyeTrack': 'Los ojos siguen el cursor',
   'settings.deskPet.showFriends': 'Mostrar amigos',

@@ -106,7 +106,6 @@ const en = {
   'settings.deskPet.idleWander': 'Wander',
   'settings.deskPet.idleSleep': 'Sleep',
   'settings.deskPet.minutes': '{count} min',
-  'settings.deskPet.syncAgentMood': 'Mood follows agent',
   'settings.deskPet.pointerInteract': 'Click interaction',
   'settings.deskPet.eyeTrack': 'Eyes follow cursor',
   'settings.deskPet.showFriends': 'Show friends',

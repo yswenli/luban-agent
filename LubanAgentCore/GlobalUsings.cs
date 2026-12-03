@@ -61,6 +61,7 @@ global using LubanAgentCore.Services;
 global using LubanAgentCore.Services.Management;
 global using LubanAgentCore.Services.Management.Models;
 global using LubanAgentCore.Tools.VisualCompanion;
+global using LubanAgentCore.Tools.PetReact;
 
 global using Microsoft.Data.Sqlite;
 global using Microsoft.Extensions.AI;

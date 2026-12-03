@@ -100,7 +100,6 @@ const tr = {
   'settings.deskPet.idleWander': 'Gezinme',
   'settings.deskPet.idleSleep': 'Uyku',
   'settings.deskPet.minutes': '{count} dk',
-  'settings.deskPet.syncAgentMood': 'Ruh hali ajanı izler',
   'settings.deskPet.pointerInteract': 'Tıklama etkileşimi',
   'settings.deskPet.eyeTrack': 'Gözler imleci izler',
   'settings.deskPet.showFriends': 'Arkadaşları göster',

@@ -59,8 +59,6 @@ export interface DeskPetSettings {
   autoBehavior: boolean;
   /** 待机轮播频率。 */
   behaviorRate: BehaviorRate;
-  /** 是否跟随 Agent 事件切换情绪与动作。 */
-  syncAgentMood: boolean;
   /** 待机时间轴：发呆阈值（分钟）。 */
   idleDazeMinutes: number;
   /** 待机时间轴：无聊阈值（分钟）。 */
@@ -119,7 +117,6 @@ export const DEFAULT_SETTINGS: DeskPetSettings = {
   powerSave: false,
   autoBehavior: true,
   behaviorRate: 'normal',
-  syncAgentMood: true,
   idleDazeMinutes: DEFAULT_IDLE_MINUTES.daze,
   idleBoredMinutes: DEFAULT_IDLE_MINUTES.bored,
   idleWanderMinutes: DEFAULT_IDLE_MINUTES.wander,
@@ -254,7 +251,6 @@ export function loadSettings(): DeskPetSettings {
       // 行为与交互类开关默认开启，只有显式 false 才关闭
       autoBehavior: readBool(parsed.autoBehavior, DEFAULT_SETTINGS.autoBehavior),
       behaviorRate: readBehaviorRate(parsed.behaviorRate),
-      syncAgentMood: readBool(parsed.syncAgentMood, DEFAULT_SETTINGS.syncAgentMood),
       idleDazeMinutes: idle.daze,
       idleBoredMinutes: idle.bored,
       idleWanderMinutes: idle.wander,

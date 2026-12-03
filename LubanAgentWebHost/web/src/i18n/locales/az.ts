@@ -106,7 +106,6 @@ const az = {
   'settings.deskPet.idleWander': 'Gəzinti',
   'settings.deskPet.idleSleep': 'Yuxu',
   'settings.deskPet.minutes': '{count} dəq',
-  'settings.deskPet.syncAgentMood': 'Əhval agenti izləyir',
   'settings.deskPet.pointerInteract': 'Klik qarşılıqlılığı',
   'settings.deskPet.eyeTrack': 'Gözlər kursoru izləyir',
   'settings.deskPet.showFriends': 'Dostları göstər',

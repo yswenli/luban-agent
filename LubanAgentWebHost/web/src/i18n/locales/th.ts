@@ -100,7 +100,6 @@ const th = {
   'settings.deskPet.idleWander': 'เดินเล่น',
   'settings.deskPet.idleSleep': 'นอนหลับ',
   'settings.deskPet.minutes': '{count} นาที',
-  'settings.deskPet.syncAgentMood': 'อารมณ์ตามเอเจนต์',
   'settings.deskPet.pointerInteract': 'โต้ตอบด้วยคลิก',
   'settings.deskPet.eyeTrack': 'ดวงตาตามเคอร์เซอร์',
   'settings.deskPet.showFriends': 'แสดงเพื่อน',

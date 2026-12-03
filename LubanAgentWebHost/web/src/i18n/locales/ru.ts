@@ -106,7 +106,6 @@ const ru = {
   'settings.deskPet.idleWander': 'Прогулка',
   'settings.deskPet.idleSleep': 'Сон',
   'settings.deskPet.minutes': '{count} мин',
-  'settings.deskPet.syncAgentMood': 'Настроение следует за агентом',
   'settings.deskPet.pointerInteract': 'Реакция на клик',
   'settings.deskPet.eyeTrack': 'Взгляд следует за курсором',
   'settings.deskPet.showFriends': 'Показывать друзей',

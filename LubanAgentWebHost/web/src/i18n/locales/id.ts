@@ -100,7 +100,6 @@ const id = {
   'settings.deskPet.idleWander': 'Berkeliaran',
   'settings.deskPet.idleSleep': 'Tidur',
   'settings.deskPet.minutes': '{count} menit',
-  'settings.deskPet.syncAgentMood': 'Suasana mengikuti agen',
   'settings.deskPet.pointerInteract': 'Interaksi klik',
   'settings.deskPet.eyeTrack': 'Mata mengikuti kursor',
   'settings.deskPet.showFriends': 'Tampilkan teman',

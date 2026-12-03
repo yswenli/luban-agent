@@ -100,7 +100,6 @@ const ko = {
   'settings.deskPet.idleWander': '배회',
   'settings.deskPet.idleSleep': '잠',
   'settings.deskPet.minutes': '{count}분',
-  'settings.deskPet.syncAgentMood': '에이전트 기분 연동',
   'settings.deskPet.pointerInteract': '클릭 상호작용',
   'settings.deskPet.eyeTrack': '시선이 커서를 따라감',
   'settings.deskPet.showFriends': '친구 표시',

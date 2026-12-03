@@ -106,7 +106,6 @@ const zhCN = {
   'settings.deskPet.idleWander': '走动',
   'settings.deskPet.idleSleep': '睡觉',
   'settings.deskPet.minutes': '{count} 分钟',
-  'settings.deskPet.syncAgentMood': '情绪跟随 Agent',
   'settings.deskPet.pointerInteract': '鼠标点击交互',
   'settings.deskPet.eyeTrack': '眼神跟随鼠标',
   'settings.deskPet.showFriends': '显示好友',

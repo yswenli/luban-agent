@@ -100,7 +100,6 @@ const pl = {
   'settings.deskPet.idleWander': 'Wędrówka',
   'settings.deskPet.idleSleep': 'Sen',
   'settings.deskPet.minutes': '{count} min',
-  'settings.deskPet.syncAgentMood': 'Nastrój podąża za agentem',
   'settings.deskPet.pointerInteract': 'Interakcja kliknięciem',
   'settings.deskPet.eyeTrack': 'Oczy śledzą kursor',
   'settings.deskPet.showFriends': 'Pokaż znajomych',
