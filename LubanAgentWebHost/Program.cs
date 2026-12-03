@@ -112,6 +112,16 @@ public static class Program
             var settingStore = new SqliteSettingStore();
             WorkspaceRootsStore.Initialize(settingStore);
 
+            // 旧数据导入设置表：键已存在即跳过，重复启动不会覆盖用户改过的值
+            try
+            {
+                SettingsMigrator.Migrate(settingStore, AgentHome.Root);
+            }
+            catch (Exception ex)
+            {
+                Report($"设置迁移失败（按既有文件继续启动）：{ex.Message}");
+            }
+
             // 全局技能/规则/MCP：库为真源，启动时还原到 ~/.luban-agent 下的文件供框架读取；
             // 投影失败只记日志，不阻断 Agent 构建
             try
