@@ -32,7 +32,9 @@
 .desk-pet.entering,
 .desk-pet.exiting,
 /* 做客中本体已退场隐藏，不接收指针 */
-.desk-pet.away {
+.desk-pet.away,
+/* 双宠互动期间取消主人对宠物的点击/抚摸/拖拽/右键，避免打断编排 */
+.desk-pet.paired {
   pointer-events: none;
 }
 
@@ -414,8 +416,11 @@
   backdrop-filter: blur(8px);
   color: rgba(255, 255, 255, 0.92);
   font-size: 13px;
-  line-height: 1.4;
-  white-space: nowrap;
+  line-height: 1.45;
+  /* 提醒文案比意图气泡长：允许换行，宽度跟随内容并夹在视口内 */
+  max-width: min(280px, 70vw);
+  white-space: normal;
+  text-align: center;
   pointer-events: none;
   transform: translate(-50%, -100%);
   animation: desk-pet-bubble-life 3s ease-in-out forwards;
