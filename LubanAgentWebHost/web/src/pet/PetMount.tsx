@@ -1,6 +1,7 @@
 import { createSignal, lazy, onCleanup, onMount, Show, Suspense } from 'solid-js';
 
 import { get } from '../lib/api';
+import { applyPetName } from './petProfile';
 import { hydrateDeskPetSettingsFromServer, loadSettings, saveSettings, type DeskPetSettings } from './storage';
 
 /**
@@ -43,7 +44,10 @@ export function PetMount(props: { sessionId: string | null }) {
     try {
       const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
       if (disposed) return;
-      const has = !!mine?.name;
+      const name = mine?.name ?? '';
+      // 同步给聊天页：输入「宠物名，动作」需要同一个名字
+      applyPetName(name);
+      const has = name.length > 0;
       setHasPet(has);
       if (has) {
         if (settings().visible) setMounted(true);

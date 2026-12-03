@@ -25,7 +25,9 @@ export type PetAction =
   | 'wag'
   | 'sniff'
   | 'ball'
-  | 'chew';
+  | 'chew'
+  | 'sing'
+  | 'dance';
 
 /**
  * 无活动时间轴的阶段。
@@ -89,6 +91,8 @@ const ACTION_DURATION_MS: Partial<Record<PetAction, number>> = {
   bark: 1_400,
   wag: 2_600,
   sniff: 2_800,
+  sing: 5_200,
+  dance: 5_600,
 };
 
 export interface BehaviorHooks {

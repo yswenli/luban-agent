@@ -251,6 +251,12 @@ export class PetEngine {
         // 啃骨头：猫狗通用，狗不再借鱼道具
         this.engine.triggerChewDemo();
         return;
+      case 'sing':
+        this.engine.triggerSingDemo();
+        return;
+      case 'dance':
+        this.engine.triggerDanceDemo();
+        return;
       case 'stretch':
         this.engine.triggerStretchDemo();
         return;
@@ -260,7 +266,9 @@ export class PetEngine {
         else this.engine.triggerKneadDemo();
         return;
       case 'bark':
-        this.engine.triggerBarkDemo();
+        // 狗吠叫；猫没有吠叫通道，用招呼演示的喵叫 + 竖尾回应「叫一声」
+        if (dog) this.engine.triggerBarkDemo();
+        else this.engine.triggerGreetDemo(1.6);
         return;
       case 'wag':
         this.engine.triggerWagDemo();

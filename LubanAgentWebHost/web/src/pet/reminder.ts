@@ -16,7 +16,10 @@ export type ReminderId =
   | 'bath'
   | 'invite'
   | 'dock'
-  | 'settings';
+  | 'settings'
+  | 'sing'
+  | 'dance'
+  | 'command';
 
 /** 决定哪些场景当前可用的开关集合。 */
 export interface ReminderContext {
@@ -55,6 +58,9 @@ export const REMINDER_TEXT_KEY: Record<ReminderId, MessageKey> = {
   invite: 'settings.deskPet.reminder.invite',
   dock: 'settings.deskPet.reminder.dock',
   settings: 'settings.deskPet.reminder.settings',
+  sing: 'settings.deskPet.reminder.sing',
+  dance: 'settings.deskPet.reminder.dance',
+  command: 'settings.deskPet.reminder.command',
 };
 
 /** 全部提醒场景；覆盖右键、抚摸、点击、聊天、邀请、贴边与设置。 */
@@ -69,6 +75,10 @@ export const REMINDER_SCENES: readonly ReminderScene[] = [
   // 锁定位置时拖拽被禁用，贴边提示不成立
   { id: 'dock', emoji: '📌', weight: 1.5, available: (ctx) => ctx.edgeDock && !ctx.lockPosition },
   { id: 'settings', emoji: '⚙️', weight: 1, available: () => true },
+  // 名字指令类提示：必须先取名，用户才能按「名字，动作」触发
+  { id: 'sing', emoji: '🎤', weight: 2, available: (ctx) => ctx.hasName },
+  { id: 'dance', emoji: '💃', weight: 2, available: (ctx) => ctx.hasName },
+  { id: 'command', emoji: '🐾', weight: 1.5, available: (ctx) => ctx.hasName },
 ];
 
 /**

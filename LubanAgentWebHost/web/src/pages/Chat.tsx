@@ -68,6 +68,8 @@ import {
   workspaceName,
 } from '../stores/app';
 import { t } from '../i18n';
+import { parsePetCommand } from '../pet/command';
+import { ensurePetName, petName } from '../pet/petProfile';
 
 /** 思考档位显示名；未知枚举名原样显示，避免新档位被吞掉。 */
 function effortLabel(value: string): string {
@@ -472,6 +474,7 @@ export function ChatPage(props: { sessionId: string }) {
 
   onMount(() => {
     void loadCommands();
+    void ensurePetName();
     void (async () => {
       // 整表覆盖必须先在快照重建之前完成
       await chat.loadHistory();
@@ -861,6 +864,28 @@ export function ChatPage(props: { sessionId: string }) {
     if (chat.pending().some((item) => item.status === 'uploading')) {
       showToast(t('chat.attachmentsUploading'), 'info');
       return;
+    }
+
+    // 「宠物名，动作」本地指令：桌宠接受后只驱动宠物，不发送给模型；
+    // 桌宠未挂载/配对/退场中不接受，则继续按普通消息发送，避免输入被吞。
+    const command = parsePetCommand(text, petName());
+    if (command) {
+      let accepted = false;
+      window.dispatchEvent(
+        new CustomEvent('deskpet:command', {
+          detail: {
+            intent: command,
+            accept: () => {
+              accepted = true;
+            },
+          },
+        }),
+      );
+      if (accepted) {
+        composerApi?.clear();
+        closeMention();
+        return;
+      }
     }
 
     rememberComposerInput(text);

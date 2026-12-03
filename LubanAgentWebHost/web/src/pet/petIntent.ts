@@ -1,10 +1,16 @@
 import type { PetBehavior } from './behavior';
 import type { PetEngine } from './engineAdapter';
 
-/** 桌宠可识别的交互意图，与后端 PetIntent.cs 保持一致。 */
+/**
+ * 桌宠可识别的交互意图。
+ *
+ * 前 13 个与后端 PetIntent.cs 一致，可由 PetReact 工具下发；
+ * 后 5 个（run/walk/bark/sing/dance）只由本机输入框指令产生，不参与工具参数校验。
+ */
 export type PetIntent =
   | 'wake' | 'come' | 'sit' | 'pet' | 'feed' | 'bath'
-  | 'praise' | 'apologize' | 'play' | 'comfort' | 'sleep' | 'hello' | 'name_me';
+  | 'praise' | 'apologize' | 'play' | 'comfort' | 'sleep' | 'hello' | 'name_me'
+  | 'run' | 'walk' | 'bark' | 'sing' | 'dance';
 
 /** 意图元数据：气泡配置（emoji + 可选文字）；emoji 为空串表示该意图不弹气泡。 */
 export interface PetIntentMeta {
@@ -27,9 +33,20 @@ export const INTENT_META: Record<PetIntent, PetIntentMeta> = {
   sleep:      { bubbleEmoji: '💤' },
   hello:      { bubbleEmoji: '👋', bubbleText: '喵～' },
   name_me:    { bubbleEmoji: '🐾', bubbleText: '给我起个名？' },
+  // 跑/走会移动，气泡留在原地反而突兀，所以不弹
+  run:        { bubbleEmoji: '' },
+  walk:       { bubbleEmoji: '' },
+  bark:       { bubbleEmoji: '🔊' },
+  sing:       { bubbleEmoji: '🎤' },
+  dance:      { bubbleEmoji: '💃' },
 };
 
-const ALL_INTENTS: ReadonlySet<string> = new Set([
+/** 输入框「跑起来 / 走起来」的演出时长：到点自动回坐并停下，避免无界漫游。 */
+const RUN_COMMAND_MS = 8_000;
+const WALK_COMMAND_MS = 10_000;
+
+/** 服务端 PetReact 工具可下发的意图：与后端 PetIntent.cs 的 13 个白名单保持一致。 */
+const TOOL_INTENTS: ReadonlySet<string> = new Set([
   'wake','come','sit','pet','feed','bath','praise',
   'apologize','play','comfort','sleep','hello','name_me',
 ]);
@@ -37,10 +54,10 @@ const ALL_INTENTS: ReadonlySet<string> = new Set([
 function validateIntent(value: unknown): PetIntent | null {
   if (typeof value !== 'string') return null;
   const lower = value.trim().toLowerCase();
-  return ALL_INTENTS.has(lower) ? (lower as PetIntent) : null;
+  return TOOL_INTENTS.has(lower) ? (lower as PetIntent) : null;
 }
 
-/** 反序列化 PetReact tool 的 arguments，非法值返回 null。 */
+/** 反序列化 PetReact tool 的 arguments，非法值返回 null；只认后端下发的 13 个意图。 */
 export function parseIntent(raw: unknown): PetIntent | null {
   if (!raw) return null;
   if (typeof raw === 'string') {
@@ -76,7 +93,7 @@ export function executeIntent(
   if (!engine || !behavior) return;
 
   // 贴边挂起时：跳过漫游类/位移类动作，只保留静音通道
-  if (ctx.suspended && (intent === 'come' || intent === 'play')) {
+  if (ctx.suspended && (intent === 'come' || intent === 'play' || intent === 'run' || intent === 'walk')) {
     engine.mood('curious');
     return;
   }
@@ -149,6 +166,29 @@ export function executeIntent(
     case 'name_me':
       ctx.openSettings('desk-pet');
       engine.mood('curious');
+      break;
+
+    case 'run':
+      // 走/跑的容器位移由行为层 hook 启动（setRoam）；给指令一个有限时长，
+      // 到点由行为层自动回坐并停下，避免无界漫游
+      behavior.interactTransient('run', RUN_COMMAND_MS, 'happy');
+      break;
+
+    case 'walk':
+      behavior.interactTransient('walk', WALK_COMMAND_MS, 'happy');
+      break;
+
+    case 'bark':
+      engine.play('bark');
+      behavior.recordActivity('curious');
+      break;
+
+    case 'sing':
+      behavior.interactTransient('sing', 5200, 'happy');
+      break;
+
+    case 'dance':
+      behavior.interactTransient('dance', 5600, 'happy');
       break;
   }
 }

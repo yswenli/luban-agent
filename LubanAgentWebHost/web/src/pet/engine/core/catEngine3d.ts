@@ -90,7 +90,7 @@ interface PawTrack3D {
 
 interface Fx3D {
   sprite: THREE.Sprite;
-  kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble';
+  kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble' | 'note';
   vel: THREE.Vector3;
   t0: number;
   dur: number;
@@ -99,7 +99,20 @@ interface Fx3D {
 }
 
 interface IdleAct3D {
-  kind: 'tilt' | 'ear' | 'slowBlink' | 'look' | 'tail' | 'doze' | 'yawn' | 'stretch' | 'groom' | 'knead' | 'scratch';
+  kind:
+    | 'tilt'
+    | 'ear'
+    | 'slowBlink'
+    | 'look'
+    | 'tail'
+    | 'doze'
+    | 'yawn'
+    | 'stretch'
+    | 'groom'
+    | 'knead'
+    | 'scratch'
+    | 'sing'
+    | 'dance';
   t0: number;
   dur: number;
   side: -1 | 1;
@@ -205,7 +218,7 @@ function disposeNameplateTexture(name: string, scoped = false): void {
 }
 
 function getFxTexture(
-  kind: 'z' | 'anger' | 'bang' | 'dust' | 'heart' | 'sparkle' | 'sneeze' | 'sweat' | 'clash' | 'dizzyStar' | 'bubble',
+  kind: 'z' | 'anger' | 'bang' | 'dust' | 'heart' | 'sparkle' | 'sneeze' | 'sweat' | 'clash' | 'dizzyStar' | 'bubble' | 'note',
 ): THREE.CanvasTexture {
   const key = `fx:${kind}`;
   const hit = spriteTexCache.get(key);
@@ -225,6 +238,16 @@ function getFxTexture(
     g.strokeText('Z', 64, 68);
     g.fillStyle = '#f8f8f2';
     g.fillText('Z', 64, 68);
+  } else if (kind === 'note') {
+    g.font = '800 92px "Segoe UI", system-ui, sans-serif';
+    g.textAlign = 'center';
+    g.textBaseline = 'middle';
+    g.lineJoin = 'round';
+    g.lineWidth = 14;
+    g.strokeStyle = '#15161c';
+    g.strokeText('♪', 64, 66);
+    g.fillStyle = '#ffd76a';
+    g.fillText('♪', 64, 66);
   } else if (kind === 'anger') {
     g.lineCap = 'round';
     const drawArcs = () => {
@@ -391,8 +414,7 @@ function getNameplateTexture(name: string, scoped = false): { tex: THREE.CanvasT
   const measure = document.createElement('canvas').getContext('2d')!;
   measure.font = font;
   const textWidth = Math.ceil(measure.measureText(name).width);
-  const padX = 34;
-  const padY = 20;
+  const padX = 22;
   const width = THREE.MathUtils.ceilPowerOfTwo(textWidth + padX * 2);
   const height = 128;
   const c = document.createElement('canvas');
@@ -401,15 +423,20 @@ function getNameplateTexture(name: string, scoped = false): { tex: THREE.CanvasT
   const g = c.getContext('2d')!;
   const cx = width / 2;
   const cy = height / 2;
-  const radius = 30;
-  // 胶囊底：深色半透明，压住毛色，白字才有对比
-  g.fillStyle = 'rgba(18, 20, 28, 0.72)';
+  const radius = 28;
+  // 胶囊底比画布矮一圈：可见框更小，文字大小不变
+  const capsuleH = 82;
+  const top = (height - capsuleH) / 2;
+  const bottom = top + capsuleH;
+  const halfW = width / 2;
+  // 浅灰半透明胶囊底：更轻、更透，白字黑描边仍保证可读
+  g.fillStyle = 'rgba(96, 104, 122, 0.40)';
   g.beginPath();
-  g.moveTo(cx - width / 2 + radius, cy - height / 2);
-  g.arcTo(cx + width / 2, cy - height / 2, cx + width / 2, cy + height / 2, radius);
-  g.arcTo(cx + width / 2, cy + height / 2, cx - width / 2, cy + height / 2, radius);
-  g.arcTo(cx - width / 2, cy + height / 2, cx - width / 2, cy - height / 2, radius);
-  g.arcTo(cx - width / 2, cy - height / 2, cx + width / 2, cy - height / 2, radius);
+  g.moveTo(cx - halfW + radius, top);
+  g.arcTo(cx + halfW, top, cx + halfW, bottom, radius);
+  g.arcTo(cx + halfW, bottom, cx - halfW, bottom, radius);
+  g.arcTo(cx - halfW, bottom, cx - halfW, top, radius);
+  g.arcTo(cx - halfW, top, cx + halfW, top, radius);
   g.closePath();
   g.fill();
   // 白字 + 深色描边，双层保证任何背景下都可读
@@ -1190,6 +1217,14 @@ export class KuroCatEngine3D {
   private dozeNod = 0;
   private dozeJoltFired = false;
   private yawnAmt = 0;
+  /** 唱歌：张嘴包络（只作用于嘴部，不叠加打呵欠的躯干姿态）。 */
+  private singAmt = 0;
+  /** 跳舞：包络与节拍相位。 */
+  private danceAmt = 0;
+  private dancePhase = 0;
+  /** 唱歌当前音符序号与跳舞节拍计数，用于避免逐帧重复触发。 */
+  private singNoteIndex = 0;
+  private danceBeat = -1;
   private stretchAmt = 0;
   private groomAmt = 0;
   private groomLickAmt = 0;
@@ -3321,6 +3356,10 @@ export class KuroCatEngine3D {
     this.chinUntil = -100;
     this.chinAmt = 0;
     this.squintAmt = 0;
+    this.singAmt = 0;
+    this.danceAmt = 0;
+    this.singNoteIndex = 0;
+    this.danceBeat = -1;
     this.dozeLidClose = 0;
     this.tailYowlStartAt = -100;
     this.tailYowlAmt = 0;
@@ -3386,6 +3425,21 @@ export class KuroCatEngine3D {
 
   public triggerKneadDemo(): void {
     this.startIdleVignette('knead', 4.0);
+  }
+
+  /** 唱歌：张嘴随节拍开合、头顶飘音符，并播变调喵/汪；访客实例由 sfx 静音。 */
+  public triggerSingDemo(durSec = 5.2): void {
+    if (this.privacyMode) return;
+    this.singNoteIndex = 0;
+    this.startIdleVignette('sing', durSec);
+  }
+
+  /** 跳舞：四拍循环的左右摆身 + 弹跳 + 摇头 + sparkle，不发声。 */
+  public triggerDanceDemo(durSec = 5.6): void {
+    if (this.privacyMode) return;
+    this.dancePhase = 0;
+    this.danceBeat = -1;
+    this.startIdleVignette('dance', durSec);
   }
 
   /** 狗坐姿：后腿坐下、前腿撑地（0 = 四足站立）。 */
@@ -5798,7 +5852,7 @@ export class KuroCatEngine3D {
   }
 
   private spawnFx(
-    kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble',
+    kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble' | 'note',
     pos: THREE.Vector3,
     vel: THREE.Vector3,
     size: number,
@@ -5991,7 +6045,7 @@ export class KuroCatEngine3D {
       this.petting ||
       // 正在迈步时不能判入睡，否则会出现「边走边睡」
       this.gait.amt > 0.001 ||
-      (this.idleAct !== null && ['doze', 'yawn', 'stretch', 'groom', 'knead'].includes(this.idleAct.kind));
+      (this.idleAct !== null && ['doze', 'yawn', 'stretch', 'groom', 'knead', 'sing', 'dance'].includes(this.idleAct.kind));
     // 待机节奏交给行为层时，引擎不再按自己的秒数入睡
     if (
       this.idlePacingEnabled &&
@@ -6133,6 +6187,8 @@ export class KuroCatEngine3D {
             groom: 3.4,
             knead: 3.8,
             scratch: 3.8,
+            sing: 5.2,
+            dance: 5.6,
           };
           this.dozeJoltFired = false;
           this.groomSparkleFired = false;
@@ -6160,6 +6216,8 @@ export class KuroCatEngine3D {
     let targetScratch = 0;
     let targetScratchL = 0;
     let targetScratchR = 0;
+    let targetSing = 0;
+    let targetDance = 0;
     let groomPitch = 0;
     let groomRoll = 0;
     let dozeRoll = 0;
@@ -6233,6 +6291,46 @@ export class KuroCatEngine3D {
         if (act.side < 0) targetScratchR = env;
         else targetScratchL = env;
       }
+    } else if (act && act.kind === 'sing') {
+      // 张嘴随节拍开合；每次过阈值生成一个音符并按变调音高唱一声
+      const pulse = 0.5 + 0.5 * Math.sin((t - act.t0) * 8.0);
+      targetSing = actEnv * (0.28 + 0.62 * pulse);
+      const noteTimes = [0.08, 0.28, 0.48, 0.68, 0.86];
+      if (this.singNoteIndex < noteTimes.length && actU >= noteTimes[this.singNoteIndex]) {
+        this.singNoteIndex += 1;
+        this.headMount.updateMatrixWorld(false);
+        const side = this.singNoteIndex % 2 === 0 ? -1 : 1;
+        const notePos = this.tmpFxPos
+          .set(side * 0.30, 1.12 + Math.random() * 0.12, 0.16)
+          .applyMatrix4(this.headMount.matrixWorld)
+          .clone();
+        this.spawnFx('note', notePos, new THREE.Vector3(side * 0.05, 0.30, 0), 0.18, 1.5);
+        const rate = 0.86 + this.singNoteIndex * 0.055;
+        const voice = pickVoice(this.species, 'happy') ?? (this.species === 'dog' ? 'dog-happy-bark1' : 'cat-happy-mew');
+        this.sfx(() =>
+          catAudio.playVoice(voice, {
+            gain: 0.26,
+            rate,
+            onFallback: this.species === 'dog' ? () => catAudio.playBark() : undefined,
+          }),
+        );
+      }
+    } else if (act && act.kind === 'dance') {
+      // 四拍循环：左右摆身 + 弹跳，每拍在身体外侧冒一颗 sparkle
+      targetDance = actEnv;
+      this.dancePhase += dt * 5.2;
+      const beat = Math.floor(this.dancePhase / Math.PI);
+      if (beat !== this.danceBeat) {
+        this.danceBeat = beat;
+        const side = beat % 2 === 0 ? -1 : 1;
+        this.spawnFx(
+          'sparkle',
+          new THREE.Vector3(this.homePos.x + side * 0.55, this.homePos.y + 0.95, this.homePos.z + 0.30),
+          new THREE.Vector3(side * 0.12, 0.30, 0.02),
+          0.16 + Math.random() * 0.06,
+          0.8,
+        );
+      }
     }
 
     // 泡泡浴眯眼：并入打盹眼皮通道，不直接调 triggerDozeDemo（会与待机打盹互相覆盖）
@@ -6247,6 +6345,8 @@ export class KuroCatEngine3D {
     this.groomEarPressR += (targetEarPressR - this.groomEarPressR) * approach(16, dt);
     this.kneadAmt += (targetKnead - this.kneadAmt) * approach(9, dt);
     this.scratchAmt += (targetScratch - this.scratchAmt) * approach(10, dt);
+    this.singAmt += (targetSing - this.singAmt) * approach(16, dt);
+    this.danceAmt += (targetDance - this.danceAmt) * approach(10, dt);
     this.scratchAmtL += (targetScratchL - this.scratchAmtL) * approach(14, dt);
     this.scratchAmtR += (targetScratchR - this.scratchAmtR) * approach(14, dt);
 
@@ -6256,48 +6356,52 @@ export class KuroCatEngine3D {
     let targetFeedChew = 0;
     let targetCamPush = 0;
     let targetCamLift = 0;
-    if (this.feedItem !== 'none' && t < this.feedUntil + 1.6) {
+    if (this.feedItem !== 'none') {
       const fd = this.feedUntil - this.feedPhase;
       const since = t - this.feedPhase;
-      const u = fd > 0.001 ? clamp(since / fd, 0, 1) : 1;
-      // 前 12% 低头靠近，后 14% 抬头；中间保持俯身舔食
-      targetFeed = smoothstep(0.0, 0.12, u) * (1 - smoothstep(0.86, 1.0, u));
-      if (u > 0.14 && u < 0.84) {
-        targetFeedLick = 1;
-      }
-      if (u >= 0.35 && u <= 0.75) {
-        targetFeedChew = 1;
-      }
-      if (this.feedItem === 'fish') {
-        targetCamPush = -0.08 * smoothstep(0, 0.12, u) * (1 - smoothstep(0.86, 1, u));
-        if (this.feedFishMesh) {
-          // 叼起：鱼随头抬 0.15 再落回碟面（不做挂头骨骼）
-          const lift = smoothstep(0.12, 0.18, u) * (1 - smoothstep(0.26, 0.36, u));
-          this.feedFishMesh.position.y = FISH_REST_Y + lift * 0.15 * PROP_SCALE;
+      if (since <= fd + 1.6) {
+        const u = fd > 0.001 ? clamp(since / fd, 0, 1) : 1;
+        // 前 12% 低头靠近，后 14% 抬头；中间保持俯身舔食
+        targetFeed = smoothstep(0.0, 0.12, u) * (1 - smoothstep(0.86, 1.0, u));
+        if (u > 0.14 && u < 0.84) {
+          targetFeedLick = 1;
         }
-      }
-      if (this.feedItem === 'can') {
-        targetCamLift = 5 * smoothstep(0.12, 0.20, u) * (1 - smoothstep(0.86, 1, u));
-        this.updateCanLid(u);
-        this.spawnCanSparkle(t, u);
-      }
-      this.camPush += (targetCamPush - this.camPush) * approach(8, dt);
-      this.camLift += (targetCamLift - this.camLift) * approach(8, dt);
-      if (since > fd) {
-        // 超出时长：淡出收起道具
-        targetFeed = Math.max(0, 1 - (since - fd) / 1.6);
-        targetFeedLick = 0;
-        targetFeedChew = 0;
-        if (!this.feedFinishedFx) {
-          this.feedFinishedFx = true;
-          this.onFeedFinished();
+        if (u >= 0.35 && u <= 0.75) {
+          targetFeedChew = 1;
         }
-        if (since > fd + 1.6) {
-          this.feedItem = 'none';
-          this.camPush = 0;
-          this.camLift = 0;
-          if (this.feedGroup) this.feedGroup.visible = false;
+        if (this.feedItem === 'fish') {
+          targetCamPush = -0.08 * smoothstep(0, 0.12, u) * (1 - smoothstep(0.86, 1, u));
+          if (this.feedFishMesh) {
+            // 叼起：鱼随头抬 0.15 再落回碟面（不做挂头骨骼）
+            const lift = smoothstep(0.12, 0.18, u) * (1 - smoothstep(0.26, 0.36, u));
+            this.feedFishMesh.position.y = FISH_REST_Y + lift * 0.15 * PROP_SCALE;
+          }
         }
+        if (this.feedItem === 'can') {
+          targetCamLift = 5 * smoothstep(0.12, 0.20, u) * (1 - smoothstep(0.86, 1, u));
+          this.updateCanLid(u);
+          this.spawnCanSparkle(t, u);
+        }
+        this.camPush += (targetCamPush - this.camPush) * approach(8, dt);
+        this.camLift += (targetCamLift - this.camLift) * approach(8, dt);
+        if (since > fd) {
+          // 超出时长：淡出收起道具
+          targetFeed = Math.max(0, 1 - (since - fd) / 1.6);
+          targetFeedLick = 0;
+          targetFeedChew = 0;
+          if (!this.feedFinishedFx) {
+            this.feedFinishedFx = true;
+            this.onFeedFinished();
+          }
+        }
+      } else {
+        // 淡出窗口已过：收起道具。收尾原先写在上面的分支里，
+        // 但进入条件 t < feedUntil + 1.6 与这里的 since > fd + 1.6 互斥，永远进不来，
+        // 鱼/罐头/骨头/水碗会一直留在面前。
+        this.feedItem = 'none';
+        this.camPush = 0;
+        this.camLift = 0;
+        if (this.feedGroup) this.feedGroup.visible = false;
       }
     }
     this.feedAmt += (targetFeed - this.feedAmt) * approach(7, dt);
@@ -6431,6 +6535,11 @@ export class KuroCatEngine3D {
     if (GAIT_W > 0.001) {
       this.bend.x += Math.sin(gaitPhase) * 0.050 * GAIT_W;
       this.bend.squash += Math.sin(gaitPhase * 2) * 0.030 * GAIT_W;
+    }
+    // 跳舞：原地左右摆身 + 弹跳（不依赖容器位移）
+    if (this.danceAmt > 0.001) {
+      this.bend.x += Math.sin(this.dancePhase) * 0.11 * this.danceAmt;
+      this.bend.squash += (0.02 + 0.05 * Math.abs(Math.sin(this.dancePhase * 2))) * this.danceAmt;
     }
     // 躺卧：压低躯干、腹部外扩，配合下方根节点旋转
     if (prone > 0.001) {
@@ -6660,6 +6769,15 @@ export class KuroCatEngine3D {
         targetPitch += 0.04 * this.scratchAmt;
         targetRoll += Math.sin(this.scratchPhase * 0.5) * 0.05 * this.scratchAmt;
       }
+      if (act.kind === 'sing') {
+        targetPitch -= this.singAmt * 0.08;
+        targetRoll += Math.sin((t - act.t0) * 8.0) * 0.10 * this.singAmt;
+      }
+      if (act.kind === 'dance') {
+        targetPitch += Math.sin(this.dancePhase * 2) * 0.04 * this.danceAmt;
+        targetRoll += Math.sin(this.dancePhase) * 0.16 * this.danceAmt;
+        targetYaw += Math.sin(this.dancePhase * 0.5) * 0.10 * this.danceAmt;
+      }
     }
     // 旅游姿态：叼着行李箱，头微低、身体略前倾。
     if (this.travelAmt > 0.001) {
@@ -6744,10 +6862,10 @@ export class KuroCatEngine3D {
 
     // Sync 3D yawn & angry "老吴~" feline "ω"-lipped yowl mouth (wide open on "老", pursing into rounded "O" on "吴~").
     // Note: tailYowlAmt NEVER closes the eyes so angry V-eyes stay fierce & wide open.
-    const mouthOpen = Math.max(this.yawnAmt, this.tailYowlAmt);
+    const mouthOpen = Math.max(this.yawnAmt, this.tailYowlAmt, this.singAmt);
     if (mouthOpen > 0.04) {
       const y = Math.min(1, mouthOpen);
-      const isYowl = this.tailYowlAmt > this.yawnAmt;
+      const isYowl = this.tailYowlAmt > Math.max(this.yawnAmt, this.singAmt);
       if (isYowl) {
         this.yawnGroup.visible = false;
         this.yowlGroup.visible = true;
@@ -7706,6 +7824,12 @@ export class KuroCatEngine3D {
         const sc = fx.size * (0.65 + 0.45 * pop) * (1 - u * 0.15);
         fx.sprite.scale.set(sc, sc, 1);
         fx.sprite.material.opacity = pop * (1 - smoothstep(0.66, 1, u));
+      } else if (fx.kind === 'note') {
+        fx.sprite.position.x = fx.baseX + Math.sin(u * Math.PI * 3.2) * 0.10;
+        const pop = smoothstep(0, 0.15, u);
+        const sc = fx.size * (0.7 + 0.4 * pop);
+        fx.sprite.scale.set(sc, sc, 1);
+        fx.sprite.material.opacity = pop * (1 - smoothstep(0.6, 1, u));
       } else if (fx.kind === 'sparkle') {
         const pop = Math.sin(u * Math.PI);
         const sc = fx.size * (0.45 + 0.75 * pop);

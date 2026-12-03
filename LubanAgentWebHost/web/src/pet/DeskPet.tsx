@@ -9,7 +9,9 @@ import type { PetAction, PetMood } from './behavior';
 import { PetEngine } from './engineAdapter';
 import { PetFriendship, type PetFriend, type PetFriends } from './friendship';
 import { executeIntent, INTENT_META, parseIntent } from './petIntent';
+import type { PetIntent } from './petIntent';
 import { PetBubbles, clearBubbles, pushBubble } from './petBubble';
+import { applyPetName } from './petProfile';
 import { pickReminder, REMINDER_TEXT_KEY, type ReminderId } from './reminder';
 import {
   inviteOnlinePet,
@@ -92,12 +94,12 @@ const DUO_SYNC_ACTIONS: PetAction[] = ['stretch', 'scratch'];
 /**
  * 右键菜单尺寸（用于视口夹取，与 pet.css 的排版一致）。
  *
- * 高 = 6 项 × (13px × 1.2 + 14px 内边距) + 分隔线 9px + 容器内边距与边框 10px；
+ * 高 = 8 项 × (13px × 1.2 + 14px 内边距) + 分隔线 9px + 容器内边距与边框 10px；
  * 宽 = `.desk-pet-menu` 的 min-width 加上内边距，再给长语种文案留余量
  * （土耳其语「Çevrimiçi evcil hayvanlar」这类长条目在 168px 下会被截断）。
  */
 const MENU_W = 190;
-const MENU_H = 200;
+const MENU_H = 260;
 
 /** 社交轮询连续失败超过这个时长（距最近一次成功），清掉本端乐观态，避免残留条永久悬挂。 */
 const SOCIAL_STALE_MS = 45_000;
@@ -245,8 +247,14 @@ export function DeskPet(props: DeskPetProps) {
   let duoTurn = 0;
   /** 当前访客物种；动作池按访客自己的物种取（狗的 hunt 会变成吠叫）。 */
   let guestSpecies: PetSpecies = 'cat';
+  /** 用户明确要求走/跑：本次行为 hook 临时绕过省电模式的位移降级。 */
+  let allowMotionCommand = false;
   /** 当前贴边方向；非 null 时为永久挂边，只有拖离边缘才恢复。 */
   let peekEdge: PetEdge | null = null;
+  /** 配对临时退出贴边的方向；配对收场后据此贴回原边缘。 */
+  let peekRestoreEdge: PetEdge | null = null;
+  /** 指令演出期间的回贴定时器：非移动类动作演完才回贴，期间屏蔽配对收场的回贴。 */
+  let commandPeekTimer: number | null = null;
   /** 窗口是否在前台；失焦时与切标签页一样暂停渲染。 */
   let windowFocused = true;
   /** 已下发的皮肤键（物种|品种）；只在真正变化时重建皮肤，避免拖滑块时反复重算几何。 */
@@ -753,7 +761,7 @@ export function DeskPet(props: DeskPetProps) {
   }
 
   /** 执行右键菜单项；所有菜单动作都算有过互动，统一把时间轴清零。 */
-  function runMenu(action: 'feed' | 'bath' | 'settings' | 'mute' | 'exit'): void {
+  function runMenu(action: 'feed' | 'bath' | 'sing' | 'dance' | 'settings' | 'mute' | 'exit'): void {
     setMenu(null);
     behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
     if (action === 'exit') {
@@ -784,7 +792,11 @@ export function DeskPet(props: DeskPetProps) {
       behavior?.setSuspended(false);
     }
     if (action === 'feed') engine?.feed();
-    else engine?.bath();
+    else if (action === 'bath') engine?.bath();
+    else {
+      // 走行为层：演出结束由 actionUntil 自动回坐，避免 dog 站起后不回坐 / 被待机时间轴截断
+      behavior?.interactTransient(action, action === 'sing' ? 5_200 : 5_600, 'happy');
+    }
   }
 
 
@@ -800,6 +812,8 @@ export function DeskPet(props: DeskPetProps) {
       const name = mine?.name ?? '';
       setOwnName(name);
       engine?.setOwnName(name);
+      // 聊天页的「宠物名，动作」指令共用同一个名字
+      applyPetName(name);
     } catch {
       /* 离线 / 未登录：名牌保持当前值 */
     }
@@ -1005,6 +1019,47 @@ export function DeskPet(props: DeskPetProps) {
     }
   }
 
+  /**
+   * 配对开场前退出贴边躲藏，记下原边缘。
+   *
+   * 只改运行态、不动持久化的 edge：那是主人的长期选择，刷新后仍按它贴边。
+   * 配对收场由 `restorePeekAfterPlay` 贴回同一侧。
+   */
+  function leavePeekForPlay(): void {
+    if (peekEdge === null) return;
+    peekRestoreEdge = peekEdge;
+    peekEdge = null;
+    setDocked(false);
+    engine?.setPeekEdge('none');
+    behavior?.setSuspended(false);
+  }
+
+  /**
+   * 配对结束后回到原边缘。
+   *
+   * 新配对已接上时保留待恢复状态，等下一场也收场；退场/隐藏中直接放弃，
+   * 重新显示时会按持久化的 edge 恢复贴边。
+   */
+  function restorePeekAfterPlay(): void {
+    const edge = peekRestoreEdge;
+    if (edge === null) return;
+    // 指令演出在途：等它的回贴定时器收尾，避免把正在表演的宠物藏回边缘
+    if (commandPeekTimer !== null) return;
+    if (activePlay()) return;
+    peekRestoreEdge = null;
+    // 期间被手动拖离 / 关掉边缘停靠：用户操作优先，不再自动贴回
+    if (peekEdge !== null || props.settings.edge !== edge) return;
+    if (exitStarted || !props.settings.visible || !props.settings.edgeDock) return;
+    const { w } = size();
+    const next = { x: edge === 'left' ? 0 : Math.max(0, window.innerWidth - w), y: pos().y };
+    setPos(next);
+    peekEdge = edge;
+    setDocked(true);
+    engine?.setPeekEdge(edge);
+    engine?.resetIdlePose();
+    behavior?.setSuspended(true);
+  }
+
   /** inviter 侧：创建访客完整模型并播入场。画布由 guestSession 信号挂载，需等 DOM 就绪。 */
   function startVisit(play: PetSocialPlay): void {
     // 隐藏/切皮肤退场中不再造访客，等下一轮轮询补上
@@ -1101,6 +1156,7 @@ export function DeskPet(props: DeskPetProps) {
     if (!guestEngine) {
       disposeLeavingGuest();
       setGuestSession(null);
+      restorePeekAfterPlay();
       return;
     }
     leavingGuest = guestEngine;
@@ -1119,6 +1175,8 @@ export function DeskPet(props: DeskPetProps) {
         guestHost.style.transition = '';
         guestHost.style.transform = '';
       }
+      // 访客已走完：若本场配对是退出贴边后开的，回到原边缘
+      restorePeekAfterPlay();
     };
     if (guestHost && !prefersReducedMotion()) {
       guestHost.style.transition = 'opacity 1200ms ease, transform 1200ms ease';
@@ -1173,7 +1231,8 @@ export function DeskPet(props: DeskPetProps) {
     if (options?.instant) return;
     engine?.start();
     behavior?.setSuspended(false);
-    playEntrance();
+    // 回场动画结束后再贴回原边缘：边走回边躲进边缘会看着像半路消失
+    playEntrance(() => restorePeekAfterPlay());
   }
 
   /**
@@ -1374,7 +1433,7 @@ export function DeskPet(props: DeskPetProps) {
         x,
         y,
         scene.emoji,
-        t(REMINDER_TEXT_KEY[scene.id], scene.id === 'nameFeed' ? { name: ownName() } : undefined),
+        t(REMINDER_TEXT_KEY[scene.id], { name: ownName() }),
         { ttlMs: 4500 },
       );
     }
@@ -1417,8 +1476,8 @@ export function DeskPet(props: DeskPetProps) {
         play: (action) => {
           // 退场途中不再接受行为层的动作切换，避免把退场的迈步姿态冲掉
           if (exitStarted) return;
-          // 省电模式：位移类动作改为原地待机，避免长时间 GPU 占用
-          if (props.settings.powerSave && (action === 'walk' || action === 'run' || action === 'travel')) {
+          // 省电模式：自动行为里的位移类动作改为原地待机；用户明确指令走/跑时放行
+          if (!allowMotionCommand && props.settings.powerSave && (action === 'walk' || action === 'run' || action === 'travel')) {
             stopMotion();
             engine?.play('sit');
             return;
@@ -1447,6 +1506,59 @@ export function DeskPet(props: DeskPetProps) {
         species: props.settings.species,
       },
     );
+
+    // 「宠物名，动作」输入框指令：聊天页派发，桌宠接受后才清空输入；配对/退场中拒绝，消息按普通聊天发送
+    const onPetCommand = (event: Event) => {
+      const detail = (event as CustomEvent<{ intent: PetIntent; accept: () => void }>).detail;
+      const petEngine = engine;
+      const petBehavior = behavior;
+      if (!detail?.intent || !petEngine || !petBehavior) return;
+      if (exitStarted || pairScene()) return;
+      detail.accept();
+      // 贴边时临时解除躲藏，保证动作可见；非移动类动作结束后回贴原边缘
+      leavePeekForPlay();
+      // 用户明确要求走/跑：放行本次位移，不被省电模式的自动降级拦下
+      if (detail.intent === 'run' || detail.intent === 'walk') allowMotionCommand = true;
+      try {
+        executeIntent(petEngine, petBehavior, detail.intent, {
+          suspended: petBehavior.isSuspended,
+          openSettings,
+        });
+      } finally {
+        allowMotionCommand = false;
+      }
+      const meta = INTENT_META[detail.intent];
+      if (meta.bubbleEmoji) {
+        pushBubble(pos().x + 10, pos().y - 20, meta.bubbleEmoji, meta.bubbleText);
+      }
+      // 清掉上一场指令的回贴定时器：本次演出期间同样要屏蔽配对收场的回贴
+      if (commandPeekTimer !== null) window.clearTimeout(commandPeekTimer);
+      commandPeekTimer = null;
+      if (detail.intent === 'run' || detail.intent === 'walk') {
+        // 跑/走会移动本体，结束后不强行拉回屏幕边缘
+        peekRestoreEdge = null;
+      } else {
+        // 演出够长再回贴：喂食/洗澡约 6.5s，唱/跳/玩约 5.5s，其余短动作 4s
+        const restoreDelay =
+          detail.intent === 'feed' || detail.intent === 'bath'
+            ? 6_800
+            : detail.intent === 'sing' || detail.intent === 'dance' || detail.intent === 'play'
+              ? 5_800
+              : 4_000;
+        commandPeekTimer = window.setTimeout(() => {
+          commandPeekTimer = null;
+          restorePeekAfterPlay();
+        }, restoreDelay);
+      }
+    };
+    window.addEventListener('deskpet:command', onPetCommand);
+    onCleanup(() => {
+      window.removeEventListener('deskpet:command', onPetCommand);
+      if (commandPeekTimer !== null) {
+        window.clearTimeout(commandPeekTimer);
+        commandPeekTimer = null;
+      }
+    });
 
     catAudio.setEnabled(props.settings.sound);
     catAudio.setMasterVolume(props.settings.volume);
@@ -1486,16 +1598,20 @@ export function DeskPet(props: DeskPetProps) {
         // 隐藏/切皮肤退场中：不再开启新访客，等下一轮轮询补上；
         // 但做客离场允许继续清理，否则配对在 1.2s 退场动画内结束时要等下一轮轮询才回场。
         if (exitStarted && !awayVisiting()) return;
-        // 贴边即静默：挂边期间不启动访客/做客编排。
+        // 贴边即静默：没有配对时，挂边期间不启动访客/做客编排；
         // 已有编排则收场（配对本身仍由服务端记着，解除贴边后下一轮会补上）。
-        // 贴边即静默：无论有无配对，都要收场已有编排，否则配对在贴边期间结束时
+        // 无论有无配对，都要收场已有编排，否则配对在贴边期间结束时
         // 访客引擎/做客态会永久残留（peekEdge 不是信号，拖离边缘不会重跑本 effect）。
         if (peekEdge !== null) {
-          if (visitingRole === 'inviter') endVisit();
-          else if (visitingRole === 'invitee') endAway({ instant: true });
-          visitingRole = null;
-          activePairId = '';
-          return;
+          if (!play) {
+            if (visitingRole === 'inviter') endVisit();
+            else if (visitingRole === 'invitee') endAway({ instant: true });
+            visitingRole = null;
+            activePairId = '';
+            return;
+          }
+          // 邀请成功 / 被接受：先退出贴边，让两只同屏演出；收场后贴回原边缘
+          leavePeekForPlay();
         }
         if (role === visitingRole && pairId === activePairId) {
           return;
@@ -2236,6 +2352,12 @@ export function DeskPet(props: DeskPetProps) {
             <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('bath')}>
               {t('settings.deskPet.menu.bath')}
             </button>
+            <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('sing')}>
+              {t('settings.deskPet.menu.sing')}
+            </button>
+            <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('dance')}>
+              {t('settings.deskPet.menu.dance')}
+            </button>
             <div class="desk-pet-menu-sep" role="separator" />
             <button type="button" class="desk-pet-menu-item" role="menuitem" onClick={() => runMenu('settings')}>
               {t('settings.deskPet.menu.settings')}
@@ -2408,7 +2530,7 @@ export function DeskPet(props: DeskPetProps) {
                 void stopPlay().catch(() => {});
               }}
             >
-              {t('common.close')}
+              {t('settings.deskPet.endPlay')}
             </button>
           </div>
         )}
