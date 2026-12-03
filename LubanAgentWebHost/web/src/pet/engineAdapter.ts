@@ -12,6 +12,7 @@ import {
   type DogBreedId,
 } from './engine/core/catSkins';
 import { SPECIES_SKIN, type PetSpecies } from './storage';
+import type { PetVoiceEmotion } from './voice';
 
 /** 情绪对应的引擎动作序列；`null` 表示该情绪不主动触发动作，只切表情。 */
 const MOOD_ACTION: Record<PetMood, (() => void) | null> = {
@@ -437,6 +438,16 @@ export class PetEngine {
   /** 入场落座后的招呼：猫喵叫 + 竖尾；狗坐着叫两声 + 摇尾。 */
   entranceGreet(): void {
     this.engine.triggerGreetDemo();
+  }
+
+  /** 当前物种；外壳按物种选择动作或音效时使用。 */
+  get petSpecies(): PetSpecies {
+    return this.species;
+  }
+
+  /** 播一声情绪叫声；访客实例与隐私模式由引擎静音。 */
+  voice(emotion: PetVoiceEmotion, gain = 0.4): void {
+    this.engine.playMoodVoice(emotion, gain);
   }
 
   /** 退场招呼：只按物种叫一声（猫喵 / 狗旺），不走位、不改姿态。 */

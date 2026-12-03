@@ -5,12 +5,14 @@ import type { PetEngine } from './engineAdapter';
  * 桌宠可识别的交互意图。
  *
  * 前 13 个与后端 PetIntent.cs 一致，可由 PetReact 工具下发；
- * 后 5 个（run/walk/bark/sing/dance）只由本机输入框指令产生，不参与工具参数校验。
+ * 后 10 个（run/walk/bark/sing/dance/exit/hide/show/stop/mute）只由本机输入框指令产生，
+ * 不参与工具参数校验。
  */
 export type PetIntent =
   | 'wake' | 'come' | 'sit' | 'pet' | 'feed' | 'bath'
   | 'praise' | 'apologize' | 'play' | 'comfort' | 'sleep' | 'hello' | 'name_me'
-  | 'run' | 'walk' | 'bark' | 'sing' | 'dance';
+  | 'run' | 'walk' | 'bark' | 'sing' | 'dance'
+  | 'exit' | 'hide' | 'show' | 'stop' | 'mute';
 
 /** 意图元数据：气泡配置（emoji + 可选文字）；emoji 为空串表示该意图不弹气泡。 */
 export interface PetIntentMeta {
@@ -39,6 +41,12 @@ export const INTENT_META: Record<PetIntent, PetIntentMeta> = {
   bark:       { bubbleEmoji: '🔊' },
   sing:       { bubbleEmoji: '🎤' },
   dance:      { bubbleEmoji: '💃' },
+  // 退出/躲藏由外壳直接执行，气泡会跟着退场或被边缘裁掉，所以不弹
+  exit:       { bubbleEmoji: '' },
+  hide:       { bubbleEmoji: '' },
+  show:       { bubbleEmoji: '👋', bubbleText: '我出来啦' },
+  stop:       { bubbleEmoji: '✋', bubbleText: '好，停下' },
+  mute:       { bubbleEmoji: '🤫', bubbleText: '安静啦' },
 };
 
 /** 前端可驱动的全部意图；用于校验本地解析接口的返回值。 */
@@ -109,6 +117,7 @@ export function executeIntent(
   switch (intent) {
     case 'wake':
       engine.wakeIfAsleep();
+      engine.voice('happy', 0.3);
       behavior.recordActivity('curious');
       break;
 
@@ -116,17 +125,21 @@ export function executeIntent(
       // 引擎的步态通道不含视口位移，漫游需外壳配合；当前先以眼神跟随 + 坐好表达响应。
       engine.setEyeTrack(true);
       engine.play('sit');
+      engine.voice('happy', 0.3);
       behavior.interact('sit', 'curious');
       break;
 
     case 'sit':
       engine.play('sit');
+      engine.voice('happy', 0.25);
       behavior.interact('sit', 'idle');
       break;
 
     case 'pet':
       engine.petStroke();
-      behavior.interactTransient('groom', 3400, 'happy');
+      // 狗在 petStroke 里已经摇尾 + 短吠，再走 groom 会重复一次；猫用舔毛动作收尾
+      if (engine.petSpecies === 'dog') behavior.recordActivity('happy');
+      else behavior.interactTransient('groom', 3400, 'happy');
       break;
 
     case 'feed':
@@ -140,13 +153,14 @@ export function executeIntent(
       break;
 
     case 'praise':
+      // mood('happy') 已按物种分派：猫咪叫、狗摇尾短吠，不再额外 play('wag') 造成重复叫声
       engine.mood('happy');
-      engine.play('wag');
       behavior.recordActivity('happy');
       break;
 
     case 'apologize':
       engine.mood('curious');
+      engine.voice('scared', 0.3);
       behavior.recordActivity('curious');
       if (ctx.suspended) behavior.setSuspended(false);
       break;
@@ -157,8 +171,9 @@ export function executeIntent(
       break;
 
     case 'comfort':
+      // petStroke 已按物种发声：猫呼噜、狗摇尾短吠；不再叠 mood('happy') 造成二次叫声
       engine.petStroke();
-      engine.mood('happy');
+      behavior.recordActivity('happy');
       break;
 
     case 'sleep':
@@ -197,6 +212,14 @@ export function executeIntent(
 
     case 'dance':
       behavior.interactTransient('dance', 5600, 'happy');
+      break;
+
+    case 'exit':
+    case 'hide':
+    case 'show':
+    case 'stop':
+    case 'mute':
+      // 环境类指令依赖外壳状态（退场/贴边/音效），由 DeskPet.onPetCommand 单独处理
       break;
   }
 }

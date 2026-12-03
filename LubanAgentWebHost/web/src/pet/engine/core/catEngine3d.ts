@@ -10,7 +10,7 @@ import {
 import type { CatHitZone, PeekEdge } from './peekTypes';
 import type { PetInteractionEvent, PetTapZone } from './tapTypes';
 import { catAudio, sampleTailYowlMouth } from './audio';
-import { loopVoice, pickVoice, sfxName } from '../../voice';
+import { loopVoice, pickVoice, sfxName, type PetVoiceEmotion } from '../../voice';
 import {
   FurShaderSystem,
   resolveFurPalette3D,
@@ -3311,6 +3311,23 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   }
 
+  /**
+   * 外壳指令用：播一声情绪叫声。
+   *
+   * 走 `this.sfx`，访客实例（quiet）静音；隐私模式不发声。
+   * 录音缺失时狗回落到合成吠叫，猫保持静音。
+   */
+  public playMoodVoice(emotion: PetVoiceEmotion, gain = 0.4): void {
+    if (this.privacyMode) return;
+    const voice = pickVoice(this.species, emotion);
+    if (!voice) return;
+    this.sfx(() => catAudio.playVoice(voice, {
+      gain,
+      rate: 0.97 + Math.random() * 0.06,
+      onFallback: this.species === 'dog' ? () => catAudio.playBark() : undefined,
+    }));
+  }
+
   public triggerHappyDemo(durSec = 2.6): void {
     if (this.privacyMode) return;
     this.wake('gentle');
@@ -3447,11 +3464,12 @@ export class KuroCatEngine3D {
     this.startIdleVignette('sing', durSec);
   }
 
-  /** 跳舞：四拍循环的左右摆身 + 弹跳 + 摇头 + sparkle，不发声。 */
+  /** 跳舞：四拍循环的左右摆身 + 弹跳 + 摇头 + sparkle，起手叫一声。 */
   public triggerDanceDemo(durSec = 5.6): void {
     if (this.privacyMode) return;
     this.dancePhase = 0;
     this.danceBeat = -1;
+    this.playMoodVoice('happy', 0.3);
     this.startIdleVignette('dance', durSec);
   }
 
@@ -3646,6 +3664,7 @@ export class KuroCatEngine3D {
    * 洗澡：水盆擦洗 / 泡泡浴。
    *
    * 道具在 `ensureBathProps` 里惰性构建；这里只负责选风格、摆姿势与计时。
+   * 猫保持坐姿进盆（前爪搭沿由 updatePaw 的洗澡分支处理），不能走 prone 仰躺通道。
    * 不传 `style` 时按上一次轮换，首次为水盆。
    */
   public triggerBathDemo(style?: 'basin' | 'bubble', durSec?: number): void {
@@ -3654,6 +3673,8 @@ export class KuroCatEngine3D {
     const kind = style ?? this.nextBathStyle();
     const duration = durSec ?? (kind === 'bubble' ? 6.5 : 6.0);
 
+    // 进澡盆先抗议一声：猫生气吼、狗委屈呜，和后面的泼水/毛巾声区分开
+    this.playMoodVoice(this.species === 'dog' ? 'scared' : 'angry', 0.25);
     this.resetStageProps();
     this.wake('gentle');
     this.wakeAt = -100;
@@ -3666,7 +3687,8 @@ export class KuroCatEngine3D {
     this.bathKind = kind;
     this.ensureBathProps(kind);
     if (this.species === 'dog') this.setDogSit(0.35);
-    else this.setProne(0.55);
+    // 猫保持坐姿进盆：prone 是「仰躺露肚」通道（偏航 π + 后仰），会把四肢拧成不对称姿态
+    else this.setProne(0);
     if (this.species !== 'dog') {
       this.sfx(() => catAudio.setPurrIntensity(0.6, 'normal'));
       this.bathPurrActive = true;
@@ -3948,8 +3970,10 @@ export class KuroCatEngine3D {
     this.startHunt('mouse', durSec);
   }
 
-  /** 抓球：双色皮球在身前弹跳滚动，猫追着拍击。 */
+  /** 抓球：双色皮球在身前弹跳滚动，猫追着拍击；起手叫一声。 */
   public triggerBallDemo(durSec = 5.4): void {
+    if (this.privacyMode) return;
+    this.playMoodVoice('happy', 0.3);
     this.startHunt('ball', durSec);
   }
 
@@ -4224,6 +4248,8 @@ export class KuroCatEngine3D {
     if (this.privacyMode) return;
     // 狗不吃鱼：所有走鱼道具的喂食（菜单/吃鱼动作）统一换成骨头
     if (this.species === 'dog' && item === 'fish') item = 'bone';
+    // 开吃先叫一声：猫轻喵、狗短吠；录音缺失时狗回落合成吠叫
+    this.playMoodVoice('happy', 0.25);
     this.wake('gentle');
     this.wakeAt = -100;
     this.isCross = false;
@@ -4496,7 +4522,7 @@ export class KuroCatEngine3D {
     this.exitTurnTarget = clamp(amt, 0, 1);
   }
 
-  /** 躺卧：0 = 坐姿，1 = 完全伏卧（身体压低、前肢前伸、头前探贴地）。 */
+  /** 仰躺：0 = 坐姿，1 = 完全仰躺（露肚；躯干偏航 180° 并后仰）。 */
   public setProne(amt: number): void {
     this.proneAmt = clamp(amt, 0, 1);
   }
@@ -7268,6 +7294,14 @@ export class KuroCatEngine3D {
         !activeForPrivacy && !activeForScruff && !activeForPeek && this.kneadAmt > 0.10;
       const activeForHunt =
         !activeForPrivacy && !activeForScruff && !activeForPeek && this.huntAmt > 0.10;
+      // 洗澡：盆升起后前爪对称搭在盆沿（bathAmt 门限避开盆体从下方升起的过渡段）
+      const activeForBath =
+        !activeForPrivacy &&
+        !activeForScruff &&
+        !activeForPeek &&
+        this.species !== 'dog' &&
+        this.bathUntil > t &&
+        this.bathAmt > 0.70;
 
       const wantTuck =
         !activeForPrivacy &&
@@ -7276,7 +7310,8 @@ export class KuroCatEngine3D {
         !activeForGroom &&
         !activeForStretch &&
         !activeForKnead &&
-        !activeForHunt
+        !activeForHunt &&
+        !activeForBath
           ? 1
           : 0;
       paw.tuckWeight += (wantTuck - paw.tuckWeight) * approach(wantTuck ? 6.5 : 20, dt);
@@ -7333,6 +7368,16 @@ export class KuroCatEngine3D {
         const pawInset = 0.055;
         this.tmpV1.set(pawEdgeX + peekInwardDir * pawInset, pawY, pawZ);
         paw.pos.copy(paw.spring.step(this.tmpV1, dt));
+        paw.last.copy(paw.pos);
+        return;
+      }
+
+      if (activeForBath) {
+        // 盆沿半径 0.90、沿面高 0.22；左右各取正前方约 23° 的沿点，爪心略高于沿面
+        const bob = Math.sin(t * 2.2 + paw.side * 0.7) * 0.004;
+        this.tmpPawLocal.set(paw.side * 0.34, 0.30 + bob, 0.86);
+        const rimHome = this.attachLocal(this.tmpPawLocal, this.tmpV1);
+        paw.pos.copy(paw.spring.step(rimHome, dt));
         paw.last.copy(paw.pos);
         return;
       }

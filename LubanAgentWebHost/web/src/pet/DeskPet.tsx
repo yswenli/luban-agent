@@ -778,15 +778,20 @@ export function DeskPet(props: DeskPetProps) {
     setMenu({ x, y });
   }
 
+  /** 退出桌宠：播退场后落盘隐藏并通知外壳卸载；右键菜单与输入框指令共用。 */
+  function exitPet(): void {
+    playExit(() => {
+      persist({ visible: false });
+      props.onExited?.();
+    }, false);
+  }
+
   /** 执行右键菜单项；所有菜单动作都算有过互动，统一把时间轴清零。 */
   function runMenu(action: 'feed' | 'bath' | 'sing' | 'dance' | 'settings' | 'mute' | 'exit'): void {
     setMenu(null);
     behavior?.recordActivity(action === 'feed' ? 'happy' : undefined);
     if (action === 'exit') {
-      playExit(() => {
-        persist({ visible: false });
-        props.onExited?.();
-      }, false);
+      exitPet();
       return;
     }
     if (action === 'settings') {
@@ -1076,6 +1081,90 @@ export function DeskPet(props: DeskPetProps) {
     engine?.setPeekEdge(edge);
     engine?.resetIdlePose();
     behavior?.setSuspended(true);
+  }
+
+  /**
+   * 指令躲藏：贴到最近的屏幕边缘并持久化 edge。
+   *
+   * 与拖拽吸附同一套动作；已经贴边时保持原状。边缘停靠被关闭时，
+   * 设置变更 effect 会立即解除躲藏（与拖拽行为一致）。
+   */
+  function hideToEdge(): void {
+    if (peekEdge !== null) return;
+    stopMotion();
+    engine?.voice('scared', 0.25);
+    if (commandPeekTimer !== null) {
+      window.clearTimeout(commandPeekTimer);
+      commandPeekTimer = null;
+    }
+    peekRestoreEdge = null;
+
+    const { w } = size();
+    const current = pos();
+    const edge: PetEdge = current.x + w / 2 <= window.innerWidth / 2 ? 'left' : 'right';
+    const next = { x: edge === 'left' ? 0 : Math.max(0, window.innerWidth - w), y: current.y };
+    setPos(next);
+    peekEdge = edge;
+    setDocked(true);
+    engine?.setPeekEdge(edge);
+    engine?.resetIdlePose();
+    behavior?.setSuspended(true);
+    // 躲藏指令是显式要求，边缘停靠若被关掉则一并打开，否则设置 effect 会立刻解除躲藏
+    persist({ x: next.x, y: next.y, edge, edgeDock: true });
+  }
+
+  /**
+   * 指令出来：解除贴边并往屏幕内挪一点，持久化 edge=none。
+   *
+   * 也处理「临时探头」状态：取消待回贴定时器，避免刚出来又被藏回去。
+   */
+  function showFromEdge(): void {
+    engine?.voice('happy', 0.3);
+    if (commandPeekTimer !== null) {
+      window.clearTimeout(commandPeekTimer);
+      commandPeekTimer = null;
+    }
+    peekRestoreEdge = null;
+
+    if (peekEdge === null) {
+      // 没有贴边或只是临时探头：保持当前位置，坐下回应，并确保刷新后不再贴边
+      persist({ edge: 'none' });
+      engine?.play('sit');
+      behavior?.interact('sit', 'curious');
+      return;
+    }
+
+    const edge = peekEdge;
+    peekEdge = null;
+    setDocked(false);
+    engine?.setPeekEdge('none');
+    behavior?.setSuspended(false);
+
+    const { w } = size();
+    const current = pos();
+    const margin = EDGE_SNAP_PX + 24;
+    const nextX = edge === 'left'
+      ? Math.max(0, Math.min(window.innerWidth - w, margin))
+      : Math.max(0, window.innerWidth - w - margin);
+    const next = { x: nextX, y: current.y };
+    setPos(next);
+    persist({ x: next.x, y: next.y, edge: 'none' });
+  }
+
+  /** 指令停止：停掉跑/走并坐下；已经贴边挂起时本来就静止，不解除躲藏。 */
+  function stopPetMotion(): void {
+    if (peekEdge !== null) return;
+    stopMotion();
+    engine?.voice('happy', 0.25);
+    engine?.play('sit');
+    behavior?.interact('sit', 'idle');
+  }
+
+  /** 指令安静：关闭音效并落盘，与右键静音一致。 */
+  function mutePet(): void {
+    if (!props.settings.sound) return;
+    catAudio.setEnabled(false);
+    persist({ sound: false });
   }
 
   /** inviter 侧：创建访客完整模型并播入场。画布由 guestSession 信号挂载，需等 DOM 就绪。 */
@@ -1544,6 +1633,14 @@ export function DeskPet(props: DeskPetProps) {
       },
     );
 
+    /** 按意图元数据弹一个短气泡；空 emoji 表示该意图不弹。 */
+    const pushIntentBubble = (intent: PetIntent): void => {
+      const meta = INTENT_META[intent];
+      if (meta.bubbleEmoji) {
+        pushBubble(pos().x + 10, pos().y - 20, meta.bubbleEmoji, meta.bubbleText);
+      }
+    };
+
     // 「宠物名，动作」输入框指令：聊天页派发，桌宠接受后才清空输入；配对/退场中拒绝，消息按普通聊天发送
     const onPetCommand = (event: Event) => {
       const detail = (event as CustomEvent<{ intent: PetIntent; accept: () => void }>).detail;
@@ -1557,6 +1654,32 @@ export function DeskPet(props: DeskPetProps) {
         cancelEntrance();
         setTransition(null);
       }
+
+      // 环境类指令自己管理贴边/退场/音效，不走「临时解除贴边 + 定时回贴」
+      if (detail.intent === 'exit') {
+        exitPet();
+        return;
+      }
+      if (detail.intent === 'hide') {
+        hideToEdge();
+        return;
+      }
+      if (detail.intent === 'show') {
+        showFromEdge();
+        pushIntentBubble(detail.intent);
+        return;
+      }
+      if (detail.intent === 'stop') {
+        stopPetMotion();
+        if (peekEdge === null) pushIntentBubble(detail.intent);
+        return;
+      }
+      if (detail.intent === 'mute') {
+        mutePet();
+        if (peekEdge === null) pushIntentBubble(detail.intent);
+        return;
+      }
+
       // 贴边时临时解除躲藏，保证动作可见；非移动类动作结束后回贴原边缘
       leavePeekForPlay();
       // 用户明确要求走/跑：放行本次位移，不被省电模式的自动降级拦下
@@ -1569,10 +1692,7 @@ export function DeskPet(props: DeskPetProps) {
       } finally {
         allowMotionCommand = false;
       }
-      const meta = INTENT_META[detail.intent];
-      if (meta.bubbleEmoji) {
-        pushBubble(pos().x + 10, pos().y - 20, meta.bubbleEmoji, meta.bubbleText);
-      }
+      pushIntentBubble(detail.intent);
       // 清掉上一场指令的回贴定时器：本次演出期间同样要屏蔽配对收场的回贴
       if (commandPeekTimer !== null) window.clearTimeout(commandPeekTimer);
       commandPeekTimer = null;

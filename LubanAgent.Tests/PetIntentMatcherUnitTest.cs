@@ -101,6 +101,34 @@ public class PetIntentMatcherUnitTest
         Assert.IsNull(match.Intent);
     }
 
+    [TestMethod]
+    public async Task MatchAsync_ReturnsNewLocalIntents()
+    {
+        var matcher = CreateMatcher(ExtendedMap);
+        var cases = new (string Text, string Intent)[]
+        {
+            ("退下", "exit"),
+            ("滚", "exit"),
+            ("躲起来", "hide"),
+            ("别烦我", "hide"),
+            ("回去", "exit"),
+            ("回家", "exit"),
+            ("出来", "show"),
+            ("回来", "show"),
+            ("停下", "stop"),
+            ("别唱了", "stop"),
+            ("安静", "mute"),
+            ("别叫了", "mute"),
+        };
+
+        foreach (var (text, expected) in cases)
+        {
+            var match = await matcher.MatchAsync(text);
+            Assert.IsTrue(match.Available, text);
+            Assert.AreEqual(expected, match.Intent, $"{text} (score={match.Score:F3})");
+        }
+    }
+
     private static PetIntentMatcher CreateMatcher(
         Func<string, float[]> map,
         float minScore = 0.5f,
@@ -111,7 +139,7 @@ public class PetIntentMatcherUnitTest
     /// <summary>种子与查询都按关键词映射到固定向量，用于验证判定顺序。</summary>
     private static float[] DefaultMap(string text)
     {
-        // 停止类说法先归到负样本方向，避免与正向动作共用同一个向量
+        // 停止/否定类说法归到第三维，避免与唱/跑共用向量；新增环境意图由 ExtendedMap 单独验证
         if (text.Contains('别') || text.Contains('停') || text.Contains("不要")
             || text.Contains("stop", StringComparison.OrdinalIgnoreCase)
             || text.Contains("don't", StringComparison.OrdinalIgnoreCase))
@@ -123,6 +151,50 @@ public class PetIntentMatcherUnitTest
         if (text.Contains("天气") || text.Contains("代码"))
             return [0f, 0f, 1f];
         return [0.9f, 0.1f, 0f];
+    }
+
+    /// <summary>新增环境类意图各占一维，避免与已有动作共用向量。</summary>
+    private static float[] ExtendedMap(string text)
+    {
+        // 负样本优先：含「关闭」但不是宠物指令的普通说法不能被当成 exit 种子
+        if (text.Contains("关闭窗口") || text.Contains("关闭页面")
+            || text.Contains("关闭标签页") || text.Contains("关闭浏览器"))
+            return [0.9f, 0.1f, 0f, 0f, 0f];
+        if (text.Contains("退") || text.Contains("滚") || text.Contains("关闭")
+            || text.Contains("走开") || text.Contains("一边去") || text.Contains("消失")
+            || text.Contains("回去") || text.Contains("回家")
+            || text.Contains("exit", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("quit", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("leave", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("get out", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("go away", StringComparison.OrdinalIgnoreCase))
+            return [1f, 0f, 0f, 0f, 0f];
+        if (text.Contains("别出来") || text.Contains("不要出来") || text.Contains("别现身")
+            || text.Contains("don't come out", StringComparison.OrdinalIgnoreCase))
+            return [0f, 1f, 0f, 0f, 0f];
+        if (text.Contains("躲起来") || text.Contains("藏") || text.Contains("烦")
+            || text.Contains("hidden", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("hide", StringComparison.OrdinalIgnoreCase))
+            return [0f, 1f, 0f, 0f, 0f];
+        if (text.Contains("出来") || text.Contains("回来") || text.Contains("别躲") || text.Contains("现身")
+            || text.Contains("come out", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("come back", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("show", StringComparison.OrdinalIgnoreCase))
+            return [0f, 0f, 1f, 0f, 0f];
+        if (text.Contains("停") || text.Contains("站住") || text.Contains("别跑")
+            || text.Contains("别唱") || text.Contains("别跳") || text.Contains("别动")
+            || text.Contains("stop", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("stay", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("don't sing", StringComparison.OrdinalIgnoreCase))
+            return [0f, 0f, 0f, 1f, 0f];
+        if (text.Contains("安静") || text.Contains("别叫") || text.Contains("闭嘴")
+            || text.Contains("别吵") || text.Contains("小声")
+            || text.Contains("quiet", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("mute", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("shut up", StringComparison.OrdinalIgnoreCase)
+            || text.Contains("don't bark", StringComparison.OrdinalIgnoreCase))
+            return [0f, 0f, 0f, 0f, 1f];
+        return [0.9f, 0.1f, 0f, 0f, 0f];
     }
 
     private sealed class FakeEmbeddingGenerator(Func<string, float[]> map)

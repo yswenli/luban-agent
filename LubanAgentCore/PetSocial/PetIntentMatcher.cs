@@ -136,17 +136,41 @@ public sealed class PetIntentMatcher
             "跳舞", "跳个舞", "跳支舞", "跳一下", "跳",
             "dance",
         ],
+        ["exit"] =
+        [
+            "退下", "滚", "滚开", "退出", "关闭", "消失", "走开", "一边去", "回去", "回家",
+            "exit", "quit", "leave", "get out", "go away",
+        ],
+        ["hide"] =
+        [
+            "躲起来", "藏起来", "别烦我", "别烦", "烦", "烦死了", "别搞来搞去",
+            "别出来", "不要出来", "别现身", "躲一下", "藏一下",
+            "hide", "go hide", "stay hidden", "don't come out",
+        ],
+        ["show"] =
+        [
+            "出来", "回来", "别躲了", "现身",
+            "come out", "come back", "show",
+        ],
+        ["stop"] =
+        [
+            "停下", "停下来", "别跑了", "不要跑", "别走了", "不要走", "站住", "别动了", "别唱了", "别跳了", "停",
+            "stop", "stop running", "stay", "don't go", "don't sing",
+        ],
+        ["mute"] =
+        [
+            "安静", "别叫了", "闭嘴", "别吵", "小声点",
+            "quiet", "be quiet", "shut up", "mute", "don't bark",
+        ],
     };
 
     /// <summary>非指令负样本：宠物名之后是很普通的聊天时，不应该被套成动作。</summary>
     private static readonly string[] NegativeSeeds =
     [
         "今天天气怎么样", "帮我写代码", "这个 bug 怎么修", "帮我分析一下日志", "现在几点了",
-        "打开设置", "总结一下这段文字",
-        // 「停止类」说法当前没有对应意图，避免被误判成相反动作
-        "别跑了", "停下来", "不要跑", "别叫了", "别唱了", "别跳了",
+        "打开设置", "总结一下这段文字", "关闭窗口", "关闭页面", "关闭标签页", "关闭浏览器",
         "what is the weather today", "help me write code", "how do I fix this bug", "open settings",
-        "stop running", "stop", "don't sing", "don't bark",
+        "close window", "close tab", "close browser",
     ];
 
     private readonly IEmbeddingGenerator<string, Embedding<float>>? _embedder;
