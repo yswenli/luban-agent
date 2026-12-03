@@ -8,6 +8,8 @@
 *****************************************************************************/
 namespace LubanAgentWebHost;
 
+using LubanAgentCore.Infrastructure.Settings;
+
 /// <summary>
 /// 程序入口。
 /// </summary>
@@ -106,6 +108,10 @@ public static class Program
                 Report(message);
             }
 
+            // 设置存储：全局/用户设置入库；工作区根目录以库为真源、文件为投影
+            var settingStore = new SqliteSettingStore();
+            WorkspaceRootsStore.Initialize(settingStore);
+
             Report("③ 准备嵌入模型...");
             var (embedder, modelManager) = await RetrievalBootstrap
                 .PrepareAsync(configuration, Report, shutdown.Token)
@@ -114,6 +120,7 @@ public static class Program
             Report("④ 构建服务容器...");
             var host = AgentHostBuilder.Build(configuration, embedder, modelManager, services =>
             {
+                services.AddSingleton<ISettingStore>(settingStore);
                 // C28：可写凭据存储覆盖框架默认只读实现（ConfigurationCredentialStore.SetAsync 抛 NotSupportedException）；
                 // 云效设置服务供 YunxiaoController 的工作台服务使用。
                 services.AddSingleton<LubanAgentCore.Security.CredentialStore>();

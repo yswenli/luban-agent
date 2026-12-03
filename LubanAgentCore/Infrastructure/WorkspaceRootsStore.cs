@@ -9,8 +9,10 @@
 
 namespace LubanAgentCore.Infrastructure;
 
+using LubanAgentCore.Infrastructure.Settings;
+
 /// <summary>
-/// 工作区根目录白名单（<c>~/.luban-agent/workspace-roots.json</c>）。
+/// 工作区根目录白名单（全局设置键 <c>workspace.roots</c>，文件 <c>~/.luban-agent/workspace-roots.json</c> 为投影）。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -28,7 +30,12 @@ public static class WorkspaceRootsStore
     /// <summary>配置文件名。</summary>
     public const string FileName = "workspace-roots.json";
 
+    /// <summary>全局设置键。</summary>
+    public const string SettingKey = "workspace.roots";
+
     private static readonly object Sync = new();
+
+    private static ISettingStore? _settings;
 
     private static readonly JsonSerializerOptions WriteOptions = new()
     {
@@ -51,24 +58,37 @@ public static class WorkspaceRootsStore
     public static string DefaultRoot => AgentHome.Root;
 
     /// <summary>
-    /// 读取根目录列表；文件缺失或无法解析时返回默认根目录。
+    /// 注入设置存储（Web 宿主启动时调用；远程客户端不调用，此时只读写文件）。
+    /// </summary>
+    /// <param name="settings">设置存储；null 表示退回纯文件模式。</param>
+    public static void Initialize(ISettingStore? settings)
+    {
+        lock (Sync)
+        {
+            _settings = settings;
+        }
+    }
+
+    /// <summary>
+    /// 读取根目录列表：库内有值优先；否则读文件；都没有时返回默认根目录。
     /// </summary>
     /// <returns>规范化后的根目录列表（至少一项）。</returns>
     public static IReadOnlyList<string> Load()
     {
         lock (Sync)
         {
-            return LoadCore();
+            return LoadFromSettings() ?? LoadCore();
         }
     }
 
     /// <summary>
-    /// 保存根目录列表（覆盖写入，原子替换）。
+    /// 保存根目录列表：写库（真源）并同步写文件（投影），原子替换。
     /// </summary>
     /// <param name="roots">根目录；空白项忽略，至少保留一项。</param>
+    /// <param name="updateUser">更新人（写入全局设置表）。</param>
     /// <returns>实际写入的规范化列表。</returns>
     /// <exception cref="ArgumentException">某个值不是绝对路径、指向文件，或列表为空。</exception>
-    public static IReadOnlyList<string> Save(IEnumerable<string> roots)
+    public static IReadOnlyList<string> Save(IEnumerable<string> roots, string? updateUser = null)
     {
         var normalized = NormalizeForSave(roots);
 
@@ -79,9 +99,57 @@ public static class WorkspaceRootsStore
             var payload = new WorkspaceRootsFile { Roots = normalized.ToList() };
             File.WriteAllText(temp, JsonSerializer.Serialize(payload, WriteOptions));
             File.Move(temp, FilePath, overwrite: true);
+
+            TrySaveToSettings(normalized, updateUser);
         }
 
         return normalized;
+    }
+
+    /// <summary>从全局设置表读取根目录；无值或非法时返回 <c>null</c>。</summary>
+    private static IReadOnlyList<string>? LoadFromSettings()
+    {
+        if (_settings is null) return null;
+
+        string? raw;
+        try
+        {
+            raw = _settings.GetGlobal(SettingKey);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("读取工作区根目录设置失败，回落配置文件", ex);
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+
+        try
+        {
+            var roots = JsonSerializer.Deserialize<List<string>>(raw, ReadOptions);
+            var list = NormalizeForRead(roots);
+            return list.Count > 0 ? list : null;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn("解析工作区根目录设置失败，回落配置文件", ex);
+            return null;
+        }
+    }
+
+    /// <summary>把根目录写入全局设置表；失败只记日志，文件投影仍然有效。</summary>
+    private static void TrySaveToSettings(IReadOnlyList<string> roots, string? updateUser)
+    {
+        if (_settings is null) return;
+
+        try
+        {
+            _settings.SetGlobal(SettingKey, JsonSerializer.Serialize(roots), updateUser ?? "system");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("写入工作区根目录设置失败", ex);
+        }
     }
 
     /// <summary>

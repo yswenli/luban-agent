@@ -268,9 +268,9 @@ public static class WebWorkspaceService
     /// <returns>实际写入的根目录。</returns>
     public static Task<ActionResult> SaveRootsAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
-        if (await EnsureAdminAsync().ConfigureAwait(false) is { } denied)
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
         {
-            return denied;
+            return WebApi.FailJson(403, "需要管理员权限");
         }
 
         if (!WebApi.TryReadPayload<WorkspaceRootsRequest>(payload, out var request) || request is null)
@@ -280,7 +280,7 @@ public static class WebWorkspaceService
 
         try
         {
-            var saved = WorkspaceRootsStore.Save(request.Roots);
+            var saved = WorkspaceRootsStore.Save(request.Roots, WebApi.UserId);
             return WebApi.OkJson(new { roots = saved });
         }
         catch (ArgumentException ex)
@@ -288,24 +288,6 @@ public static class WebWorkspaceService
             return WebApi.FailJson(400, ex.Message);
         }
     });
-
-    /// <summary>工作区根目录配置仅管理员可改；宿主固定令牌视为管理员。</summary>
-    /// <returns>拒绝响应；有权限返回 null。</returns>
-    private static async Task<ActionResult?> EnsureAdminAsync()
-    {
-        if (WebApi.IsBearerRequest)
-        {
-            return null;
-        }
-
-        if (WebApi.CurrentClaims is not { } claims
-            || await WebApi.Runtime.Auth.ValidateAsync(claims).ConfigureAwait(false) is not { IsAdmin: true })
-        {
-            return WebApi.FailJson(403, "需要管理员权限");
-        }
-
-        return null;
-    }
 
     /// <summary>
     /// 创建工作区（S2d §13.2 起升级为 <b>ensure 幂等语义</b>：存在即复用，不重复建）。
@@ -756,20 +738,7 @@ public static class WebWorkspaceService
 
     /// <summary>当前请求是否为管理员（宿主固定令牌视为管理员）。</summary>
     /// <returns>管理员返回 true。</returns>
-    private static async Task<bool> IsAdminAsync()
-    {
-        if (WebApi.IsBearerRequest)
-        {
-            return true;
-        }
-
-        if (WebApi.CurrentClaims is not { } claims)
-        {
-            return false;
-        }
-
-        return await WebApi.Runtime.Auth.ValidateAsync(claims).ConfigureAwait(false) is { IsAdmin: true };
-    }
+    private static Task<bool> IsAdminAsync() => WebApi.RequireAdminAsync();
 
     /// <summary>用户标识 → 展示名（管理员凭据视图用；查不到时回落用户标识）。</summary>
     /// <returns>展示名映射。</returns>
