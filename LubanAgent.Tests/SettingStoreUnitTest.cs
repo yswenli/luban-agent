@@ -69,4 +69,9 @@ internal sealed class InMemorySettingBackend : ISettingBackend
 
     public void UpsertUser(string userId, string key, string value)
         => _users[(userId, key)] = value;
+
+    public IReadOnlyDictionary<string, string> GetAllUser(string userId)
+        => _users
+            .Where(kv => kv.Key.UserId == userId)
+            .ToDictionary(kv => kv.Key.Key, kv => kv.Value, StringComparer.Ordinal);
 }

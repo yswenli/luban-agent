@@ -67,6 +67,13 @@ public sealed class SqliteSettingStore : ISettingStore
             _backend.UpsertUser(userId, key, value);
         }
     }
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, string> GetAllUser(string userId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(userId);
+        return _backend.GetAllUser(userId);
+    }
 }
 
 /// <summary>
@@ -92,4 +99,11 @@ public sealed class SqlSugarSettingBackend : ISettingBackend
     /// <inheritdoc />
     public void UpsertUser(string userId, string key, string value)
         => _users.UpsertAsync(userId, key, value).GetAwaiter().GetResult();
+
+    /// <inheritdoc />
+    public IReadOnlyDictionary<string, string> GetAllUser(string userId)
+        => _users.ListByUserAsync(userId)
+            .GetAwaiter()
+            .GetResult()
+            .ToDictionary(s => s.SettingKey, s => s.Value, StringComparer.Ordinal);
 }

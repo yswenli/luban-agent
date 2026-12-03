@@ -149,6 +149,21 @@ public sealed record RuleSaveRequest
     public string Content { get; init; } = string.Empty;
 }
 
+/// <summary>用户级设置项。</summary>
+/// <param name="Key">设置键。</param>
+/// <param name="Value">设置值（JSON 文本）。</param>
+public sealed record UserSettingItemDto(string Key, string Value);
+
+/// <summary>保存用户级设置。</summary>
+public sealed record UserSettingSaveRequest
+{
+    /// <summary>设置键。</summary>
+    public string Key { get; init; } = string.Empty;
+
+    /// <summary>设置值（JSON 文本）。</summary>
+    public string Value { get; init; } = string.Empty;
+}
+
 /// <summary>MCP 配置文件内容。</summary>
 /// <param name="Name">服务名（文件名）。</param>
 /// <param name="Description">描述。</param>

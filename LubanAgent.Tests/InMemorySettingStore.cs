@@ -51,4 +51,14 @@ internal sealed class InMemorySettingStore : ISettingStore
             _users[(userId, key)] = value;
         }
     }
+
+    public IReadOnlyDictionary<string, string> GetAllUser(string userId)
+    {
+        lock (_sync)
+        {
+            return _users
+                .Where(kv => kv.Key.UserId == userId)
+                .ToDictionary(kv => kv.Key.Key, kv => kv.Value, StringComparer.Ordinal);
+        }
+    }
 }

@@ -40,6 +40,11 @@ public interface ISettingStore
     /// <param name="key">设置键。</param>
     /// <param name="value">设置值（JSON 文本）。</param>
     void SetUser(string userId, string key, string value);
+
+    /// <summary>读取某个用户的全部设置。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <returns>设置键与值的映射；无记录时为空字典。</returns>
+    IReadOnlyDictionary<string, string> GetAllUser(string userId);
 }
 
 /// <summary>
@@ -58,4 +63,7 @@ public interface ISettingBackend
 
     /// <summary>新增或覆盖用户设置。</summary>
     void UpsertUser(string userId, string key, string value);
+
+    /// <summary>读取用户全部设置。</summary>
+    IReadOnlyDictionary<string, string> GetAllUser(string userId);
 }

@@ -118,6 +118,18 @@ export const settingsApi = {
   selectModel: (providerId: string, modelId: string): Promise<void> =>
     post<void>('/provider/select', { providerId, modelId }),
 
+  /* ── 用户级设置（通知 / 桌宠 / 数据清理等偏好） ── */
+  getUserSettings: async (): Promise<Record<string, string>> => {
+    const response = await get<{ items: { key: string; value: string }[] }>('/setting/user/all');
+    const result: Record<string, string> = {};
+    for (const item of response?.items ?? []) {
+      result[item.key] = item.value;
+    }
+    return result;
+  },
+  saveUserSetting: (key: string, value: string): Promise<{ key: string }> =>
+    post<{ key: string }>('/setting/user/save', { key, value }),
+
   /* ── 工作区 ── */
   listWorkspaces: async (): Promise<Workspace[]> => (await get<Workspace[]>('/workspace/list')) ?? [],
   authorizeWorkspace: (workspaceId: string): Promise<Workspace> =>
