@@ -9,6 +9,10 @@
 
 namespace LubanAgentWebHost.Services;
 
+using LubanAgentCore.Infrastructure.Settings;
+
+using Microsoft.Extensions.DependencyInjection;
+
 /// <summary>
 /// MCP 设置业务。
 /// </summary>
@@ -32,6 +36,10 @@ public static class WebMcpService
         }
 
         var ids = requestScope.GetRequiredService<IMcpManagementService>().ListFileIds(root);
+
+        // 工作区作用域：文件为真源，读取后顺带刷新设置表镜像
+        if (root is not null) Mirror(requestScope, scope, root);
+
         return WebApi.OkJson(new { items = ids });
     });
 
@@ -83,6 +91,11 @@ public static class WebMcpService
             return error;
         }
 
+        if (root is null && !await WebApi.RequireAdminAsync())
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         var name = input.Name.Trim();
         var transport = string.IsNullOrWhiteSpace(input.Transport) ? "stdio" : input.Transport.Trim().ToLowerInvariant();
         var target = input.Target.Trim();
@@ -105,6 +118,9 @@ public static class WebMcpService
                 Environment = previous?.Environment ?? new Dictionary<string, string>(),
             },
             root);
+
+        Mirror(requestScope, input.Scope, root);
+
         return WebApi.OkJson(new SettingsKeyResult(name));
     });
 
@@ -132,11 +148,42 @@ public static class WebMcpService
             return error;
         }
 
+        if (root is null && !await WebApi.RequireAdminAsync())
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         await requestScope.GetRequiredService<IMcpManagementService>()
             .DeleteAsync(input.Key.Trim(), ManagedOrigin.File, root)
             .ConfigureAwait(false);
+
+        Mirror(requestScope, input.Scope, root);
+
         return WebApi.OkJson();
     });
+
+    /// <summary>全局作用域写文件后把目录内容镜像到设置表（工作区只写 <c>@&lt;id&gt;</c> 镜像）。</summary>
+    private static void Mirror(IServiceProvider services, string? scope, string? root)
+    {
+        var store = services.GetService<ISettingStore>();
+        if (store is null) return;
+
+        try
+        {
+            if (root is null)
+            {
+                SettingsProjector.MirrorGlobal(store, SettingsProjector.McpKey, WebApi.UserId);
+            }
+            else
+            {
+                SettingsProjector.MirrorWorkspace(store, SettingsProjector.McpKey, root, scope!.Trim(), WebApi.UserId);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"镜像 MCP 设置失败：{ex.Message}");
+        }
+    }
 
     private static McpFileDto ToDto(McpServerConfig config)
     {

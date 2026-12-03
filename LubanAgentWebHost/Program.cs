@@ -112,6 +112,17 @@ public static class Program
             var settingStore = new SqliteSettingStore();
             WorkspaceRootsStore.Initialize(settingStore);
 
+            // 全局技能/规则/MCP：库为真源，启动时还原到 ~/.luban-agent 下的文件供框架读取；
+            // 投影失败只记日志，不阻断 Agent 构建
+            try
+            {
+                SettingsProjector.Project(settingStore);
+            }
+            catch (Exception ex)
+            {
+                Report($"设置投影失败（按已有文件继续启动）：{ex.Message}");
+            }
+
             Report("③ 准备嵌入模型...");
             var (embedder, modelManager) = await RetrievalBootstrap
                 .PrepareAsync(configuration, Report, shutdown.Token)
