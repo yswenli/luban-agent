@@ -84,28 +84,43 @@ public sealed class IterationTestService
             return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(400, "已选「手工输入」但正文为空");
 
         PrdSyncResult? sync = null;
+        List<PrdRequirementItem> requirements = [];
         if (sources.Any(s => s is "needs" or "prd" or "tasks"))
         {
             var synced = await _sync
-                .SyncAsync(new PrdSyncRequest(request.ProjectId.Trim(), request.SprintId), cancellationToken)
+                .SyncAsync(
+                    new PrdSyncRequest(request.ProjectId.Trim(), request.SprintId),
+                    cancellationToken,
+                    includeTasks: sources.Contains("tasks"))
                 .ConfigureAwait(false);
             if (!synced.Ok)
                 return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(synced.Code, synced.Message ?? "读取云效需求失败");
 
             sync = synced.Data!;
+            requirements = sync.Requirements;
 
             if (request.RequirementKeys is { Count: > 0 })
             {
                 var keys = request.RequirementKeys
                     .Where(k => !string.IsNullOrWhiteSpace(k))
                     .ToHashSet(StringComparer.OrdinalIgnoreCase);
-                sync.Requirements = sync.Requirements
+                requirements = requirements
                     .Where(r => r.SerialNumber is not null && keys.Contains(r.SerialNumber))
                     .ToList();
             }
         }
 
-        var prompt = BuildPrompt(sources, sync, request.ManualContent);
+        // 过滤后的需求通过独立载体装配提示词，避免修改同步结果（缓存副本可能被复用）
+        var promptSync = sync is null
+            ? null
+            : new PrdSyncResult
+            {
+                Requirements = requirements,
+                Tasks = sync.Tasks,
+                Attachments = sync.Attachments
+            };
+
+        var prompt = BuildPrompt(sources, promptSync, request.ManualContent);
         if (string.IsNullOrWhiteSpace(prompt))
             return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(400, "所选来源没有可用的内容");
 
@@ -167,7 +182,11 @@ public sealed class IterationTestService
         var (merged, mergedCount) = MergeDuplicates(cases);
         var warnings = new List<string>();
         if (sync is not null)
+        {
             warnings.AddRange(sync.Warnings);
+            if (sources.Contains("tasks") && sync.Tasks.Count == 0)
+                warnings.Add("未从云效同步到迭代任务，任务来源已跳过");
+        }
         if (mergedCount > 0)
             warnings.Add($"已合并 {mergedCount} 条重复用例（保留全部来源）");
 
@@ -175,7 +194,7 @@ public sealed class IterationTestService
         {
             Cases = merged,
             MergedCount = mergedCount,
-            SourceRequirementCount = sync?.Requirements.Count ?? 0,
+            SourceRequirementCount = requirements.Count,
             Warnings = warnings
         });
     }
@@ -415,48 +434,84 @@ public sealed class IterationTestService
     {
         var builder = new StringBuilder();
 
-        if (sources.Contains("needs") && sync is not null)
+        var includeNeeds = sources.Contains("needs");
+        var includePrd = sources.Contains("prd");
+        var includeRequirements = (includeNeeds || includePrd) && sync is not null;
+        List<PrdTaskItem> taskItems = sources.Contains("tasks") && sync is not null ? sync.Tasks : [];
+        var includeTasks = taskItems.Count > 0;
+        var includeManual = sources.Contains("manual") && !string.IsNullOrWhiteSpace(manualContent);
+
+        var sectionCount = 0;
+        if (includeRequirements)
+            sectionCount++;
+        if (includeTasks)
+            sectionCount++;
+        if (includeManual)
+            sectionCount++;
+
+        // 各来源先按均分预算装配，保证截断前每类来源至少保留一条完整内容
+        var sectionBudget = sectionCount == 0 ? MaxPromptChars : Math.Max(MaxPromptChars / sectionCount, 2_000);
+
+        if (includeRequirements)
         {
-            builder.AppendLine("【来源：云效需求（标题 + 描述 + 验收）】");
-            foreach (var item in sync.Requirements)
+            builder.AppendLine(includeNeeds && includePrd
+                ? "【来源：云效需求（标题 + 描述 + 验收 + 附件）】"
+                : includeNeeds
+                    ? "【来源：云效需求（标题 + 描述 + 验收）】"
+                    : "【来源：PRD 正文片段】");
+
+            var sectionStart = builder.Length;
+            foreach (var item in sync!.Requirements)
             {
+                // 只选「PRD 正文」时跳过无描述需求；同时选中时按需求只装配一次
+                if (!includeNeeds && string.IsNullOrWhiteSpace(item.Description))
+                    continue;
+                if (string.IsNullOrWhiteSpace(item.Title) && string.IsNullOrWhiteSpace(item.Description))
+                    continue;
+
                 builder.AppendLine($"- {item.SerialNumber} {item.Title}");
                 if (!string.IsNullOrWhiteSpace(item.Description))
                     builder.AppendLine($"  描述：{Truncate(item.Description!, 1000)}");
-                if (!string.IsNullOrWhiteSpace(item.Acceptance))
+                if (includeNeeds && !string.IsNullOrWhiteSpace(item.Acceptance))
                     builder.AppendLine($"  验收：{Truncate(item.Acceptance!, 500)}");
-                if (builder.Length >= MaxPromptChars)
+
+                var fileNames = sync.Attachments
+                    .Where(a => a.WorkitemId == item.WorkitemId && !string.IsNullOrWhiteSpace(a.FileName))
+                    .Select(a => a.FileName!)
+                    .Distinct()
+                    .ToList();
+                if (fileNames.Count > 0)
+                    builder.AppendLine($"  附件：{string.Join("、", fileNames)}");
+
+                // 首条必完整输出，达到本节预算后再停止追加
+                if (builder.Length - sectionStart >= sectionBudget)
                     break;
             }
             builder.AppendLine();
         }
 
-        if (sources.Contains("prd") && sync is not null)
-        {
-            builder.AppendLine("【来源：PRD 正文片段】");
-            foreach (var item in sync.Requirements)
-            {
-                if (string.IsNullOrWhiteSpace(item.Description))
-                    continue;
-                builder.AppendLine($"- {item.Title}：{Truncate(item.Description!, 800)}");
-                if (builder.Length >= MaxPromptChars)
-                    break;
-            }
-            builder.AppendLine();
-        }
-
-        if (sources.Contains("tasks") && sync is not null)
+        if (includeTasks)
         {
             builder.AppendLine("【来源：迭代任务】");
-            foreach (var item in sync.Requirements.Take(200))
-                builder.AppendLine($"- {item.Title}");
+
+            var sectionStart = builder.Length;
+            foreach (var item in taskItems)
+            {
+                var title = string.IsNullOrWhiteSpace(item.SerialNumber)
+                    ? item.Title
+                    : $"{item.SerialNumber} {item.Title}";
+                builder.AppendLine($"- {title}");
+
+                if (builder.Length - sectionStart >= sectionBudget)
+                    break;
+            }
             builder.AppendLine();
         }
 
-        if (sources.Contains("manual") && !string.IsNullOrWhiteSpace(manualContent))
+        if (includeManual)
         {
             builder.AppendLine("【来源：手工输入】");
-            builder.AppendLine(Truncate(manualContent.Trim(), MaxPromptChars / 2));
+            builder.AppendLine(Truncate(manualContent!.Trim(), sectionBudget));
             builder.AppendLine();
         }
 

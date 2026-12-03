@@ -43,6 +43,24 @@ public sealed class PrdRequirementItem
 }
 
 /// <summary>
+/// 同步得到的迭代任务（仅列表字段，不补详情与附件）。
+/// </summary>
+public sealed class PrdTaskItem
+{
+    /// <summary>工作项 ID。</summary>
+    public string WorkitemId { get; set; } = string.Empty;
+
+    /// <summary>任务编号（如 <c>DSDD-123</c>）。</summary>
+    public string? SerialNumber { get; set; }
+
+    /// <summary>标题。</summary>
+    public string Title { get; set; } = string.Empty;
+
+    /// <summary>状态名称（可选）。</summary>
+    public string? Status { get; set; }
+}
+
+/// <summary>
 /// 同步得到的需求附件（仅元数据）。
 /// </summary>
 public sealed class PrdAttachmentItem
@@ -89,6 +107,9 @@ public sealed class PrdSyncResult
     /// <summary>需求清单。</summary>
     public List<PrdRequirementItem> Requirements { get; set; } = [];
 
+    /// <summary>迭代任务清单（仅在请求带 <c>includeTasks</c> 时填充，只含列表字段）。</summary>
+    public List<PrdTaskItem> Tasks { get; set; } = [];
+
     /// <summary>附件清单（仅元数据）。</summary>
     public List<PrdAttachmentItem> Attachments { get; set; } = [];
 
@@ -97,6 +118,46 @@ public sealed class PrdSyncResult
 
     /// <summary>同步时间。</summary>
     public DateTimeOffset SyncedAt { get; set; } = DateTimeOffset.Now;
+
+    /// <summary>
+    /// 深拷贝，供缓存命中时返回副本，避免调用方修改污染缓存。
+    /// </summary>
+    /// <returns>与当前对象值相同、集合互不共享的新实例。</returns>
+    public PrdSyncResult Clone() => new()
+    {
+        ProjectId = ProjectId,
+        ProjectName = ProjectName,
+        Status = Status,
+        Message = Message,
+        Requirements = Requirements.Select(x => new PrdRequirementItem
+        {
+            WorkitemId = x.WorkitemId,
+            SerialNumber = x.SerialNumber,
+            Title = x.Title,
+            Description = x.Description,
+            Acceptance = x.Acceptance,
+            Source = x.Source
+        }).ToList(),
+        Tasks = Tasks.Select(x => new PrdTaskItem
+        {
+            WorkitemId = x.WorkitemId,
+            SerialNumber = x.SerialNumber,
+            Title = x.Title,
+            Status = x.Status
+        }).ToList(),
+        Attachments = Attachments.Select(x => new PrdAttachmentItem
+        {
+            WorkitemId = x.WorkitemId,
+            WorkitemTitle = x.WorkitemTitle,
+            FileId = x.FileId,
+            FileName = x.FileName,
+            Suffix = x.Suffix,
+            Size = x.Size,
+            Url = x.Url
+        }).ToList(),
+        Warnings = [.. Warnings],
+        SyncedAt = SyncedAt
+    };
 }
 
 /// <summary>

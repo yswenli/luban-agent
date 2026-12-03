@@ -668,6 +668,21 @@ function isImageAttachment(policy: AttachmentPolicy | undefined, file: File): bo
   return file.type.startsWith('image/');
 }
 
+/** 单次合帧允许累积的最大字符数：攒满即立刻冲刷，控制单次气泡更新的渲染体量。 */
+const DELTA_FLUSH_LIMIT = 8192;
+
+type DeltaKind = 'thinking' | 'text';
+
+/** 合帧缓冲里的一段增量：连续同类型增量合并成一段。 */
+interface DeltaEntry {
+  kind: DeltaKind;
+  delta: string;
+  /** 本段首个增量的帧时刻；思考段用作起点，正文用不到。 */
+  at: number;
+  /** 本段最后一个增量的帧时刻；思考段用作终点，正文用作收口时刻。 */
+  endAt: number;
+}
+
 /** 单个会话的对话状态；实例由 `stores/chats.ts` 的会话池长期持有，只有销毁会话时才中止在途流。 */
 export function createChat(sessionId: string) {
   const [items, setItems] = createSignal<ChatItem[]>([]);
@@ -716,6 +731,19 @@ export function createChat(sessionId: string) {
   let roundErrored = false;
 
   /**
+   * 文本合帧缓冲。
+   *
+   * 流式期间 `text.delta` / `think.delta` 每秒可达上百帧，逐帧更新气泡会反复重建
+   * blocks 并触发整段 Markdown 重渲染；这里把增量攒到下一个渲染帧，合并成一次
+   * updateAssistant。上限 DELTA_FLUSH_LIMIT 字符：攒满立即冲刷，避免单次渲染过重。
+   * 冲刷时机见 flushDeltas 的调用点（非文本帧、收尾、销毁、快照重建前）。
+   */
+  let deltaBuffer: { id: string; entries: DeltaEntry[]; chars: number } | null = null;
+  /** 已排队的合帧回调；`deltaByTimeout` 区分 rAF 与 setTimeout 的取消方式。 */
+  let deltaFrame: number | null = null;
+  let deltaByTimeout = false;
+
+  /**
    * 拉取历史消息。
    *
    * 默认只在首次进入时执行：会话实例常驻，切回对话页不能把进行中的流式内容覆盖掉；
@@ -752,30 +780,116 @@ export function createChat(sessionId: string) {
     }
   }
 
+  /**
+   * 更新指定 assistant 气泡。
+   *
+   * 只浅拷贝气泡与 blocks 数组，并额外拷贝可能被就地追加 / 改写的末块（思考 / 正文）；
+   * 其余块——尤其是工具卡——保持引用，避免每一帧都深拷贝整条时间线。
+   * 需要改工具卡时由 updateTool / markTool 单独复制那一张卡，保持下游按引用更新。
+   * 新数组 / 新对象仍通过信号整体替换，保持不可变更新的语义。
+   */
   function updateAssistant(id: string, mutate: (item: Extract<ChatItem, { kind: 'assistant' }>) => void): void {
     setItems((list) =>
       list.map((item) => {
         if (item.kind !== 'assistant' || item.id !== id) return item;
-        const copy = {
-          ...item,
-          blocks: item.blocks.map((block) =>
-            block.kind === 'tool' ? { kind: 'tool' as const, tool: { ...block.tool } } : { ...block },
-          ),
-        };
+        const blocks = item.blocks.slice();
+        const lastIndex = blocks.length - 1;
+        const last = blocks[lastIndex];
+        if (last?.kind === 'thinking') blocks[lastIndex] = { ...last };
+        else if (last?.kind === 'text') blocks[lastIndex] = { ...last };
+        const copy = { ...item, blocks };
         mutate(copy);
         return copy;
       }),
     );
   }
 
-  function updateTool(id: string, callId: string, mutate: (tool: ToolCard) => void): void {
-    updateAssistant(id, (item) => {
-      const block = item.blocks.find(
-        (entry): entry is Extract<AssistantBlock, { kind: 'tool' }> =>
-          entry.kind === 'tool' && entry.tool.callId === callId,
-      );
-      if (block) mutate(block.tool);
+  /** 取消尚未执行的合帧回调。 */
+  function cancelDeltaFrame(): void {
+    if (deltaFrame === null) return;
+    if (deltaByTimeout) window.clearTimeout(deltaFrame);
+    else window.cancelAnimationFrame(deltaFrame);
+    deltaFrame = null;
+  }
+
+  /** 把合帧缓冲一次性写回气泡；没有待处理增量时是空操作。 */
+  function flushDeltas(): void {
+    cancelDeltaFrame();
+    const pending = deltaBuffer;
+    deltaBuffer = null;
+    if (!pending || pending.entries.length === 0) return;
+
+    updateAssistant(pending.id, (item) => {
+      for (const entry of pending.entries) {
+        if (entry.kind === 'thinking') {
+          appendTextBlock(item.blocks, 'thinking', entry.delta);
+          const block = item.blocks[item.blocks.length - 1];
+          if (block && block.kind === 'thinking') {
+            if (!block.startedAt) block.startedAt = entry.at;
+            block.endedAt = entry.endAt;
+          }
+          continue;
+        }
+        // 正文出现即思考区间结束，与后端「连续同类型」口径一致；用本段首个增量的时刻收口
+        closeThinking(item.blocks, entry.at);
+        appendTextBlock(item.blocks, 'text', entry.delta);
+      }
     });
+  }
+
+  /** 排队一次合帧：优先 requestAnimationFrame，环境不支持时退回 16ms 定时器。 */
+  function scheduleDeltaFrame(): void {
+    if (deltaFrame !== null) return;
+    if (typeof requestAnimationFrame === 'function') {
+      deltaByTimeout = false;
+      deltaFrame = requestAnimationFrame(() => {
+        deltaFrame = null;
+        flushDeltas();
+      });
+      return;
+    }
+    deltaByTimeout = true;
+    deltaFrame = window.setTimeout(() => {
+      deltaFrame = null;
+      flushDeltas();
+    }, 16);
+  }
+
+  /** 把一帧增量写入缓冲；同类型相邻增量合并，攒满上限时立即冲刷。 */
+  function bufferDelta(id: string, kind: DeltaKind, delta: string, at: number): void {
+    if (!delta) return;
+    // 气泡切换（续流重建 / 新一轮）：先把上一气泡的残留写回，避免增量错位
+    if (deltaBuffer && deltaBuffer.id !== id) flushDeltas();
+    if (!deltaBuffer) deltaBuffer = { id, entries: [], chars: 0 };
+
+    const entries = deltaBuffer.entries;
+    const last = entries[entries.length - 1];
+    if (last && last.kind === kind) {
+      last.delta += delta;
+      last.endAt = at;
+    } else {
+      entries.push({ kind, delta, at, endAt: at });
+    }
+    deltaBuffer.chars += delta.length;
+    if (deltaBuffer.chars >= DELTA_FLUSH_LIMIT) flushDeltas();
+    else scheduleDeltaFrame();
+  }
+
+  function updateTool(id: string, callId: string, mutate: (tool: ToolCard) => void): void {
+    setItems((list) =>
+      list.map((item) => {
+        if (item.kind !== 'assistant' || item.id !== id) return item;
+        const index = item.blocks.findIndex((entry) => entry.kind === 'tool' && entry.tool.callId === callId);
+        const block = index >= 0 ? item.blocks[index] : undefined;
+        if (!block || block.kind !== 'tool') return item;
+        // 只复制被改的那张卡：新引用让下游列表更新该行，其余块保持引用
+        const tool = { ...block.tool };
+        mutate(tool);
+        const blocks = item.blocks.slice();
+        blocks[index] = { kind: 'tool', tool };
+        return { ...item, blocks };
+      }),
+    );
   }
 
   /** 按调用标识改工具卡片（不关心它在哪个助手气泡里）；找不到时什么也不做。 */
@@ -846,6 +960,8 @@ export function createChat(sessionId: string) {
 
   /** 应用一帧到指定 assistant 气泡；返回 true 表示本轮已结束（done）。 */
   function applyFrame(assistantId: string, event: string, data: unknown, noticeKey?: string): boolean {
+    // 非文本帧（工具、提示、收尾等）与正文有先后语义：先冲刷合帧缓冲，保证段落边界不错位
+    if (event !== 'think.delta' && event !== 'text.delta') flushDeltas();
     const payload = (data ?? {}) as Record<string, unknown>;
     switch (event) {
       case 'session':
@@ -853,25 +969,12 @@ export function createChat(sessionId: string) {
         return false;
 
       case 'think.delta': {
-        const at = frameAt(payload.at);
-        updateAssistant(assistantId, (item) => {
-          appendTextBlock(item.blocks, 'thinking', String(payload.delta ?? ''));
-          const block = item.blocks[item.blocks.length - 1];
-          if (block && block.kind === 'thinking') {
-            if (!block.startedAt) block.startedAt = at;
-            block.endedAt = at;
-          }
-        });
+        bufferDelta(assistantId, 'thinking', String(payload.delta ?? ''), frameAt(payload.at));
         return false;
       }
 
       case 'text.delta': {
-        const at = frameAt(payload.at);
-        updateAssistant(assistantId, (item) => {
-          // 正文出现即思考区间结束，与后端「连续同类型」口径一致
-          closeThinking(item.blocks, at);
-          appendTextBlock(item.blocks, 'text', String(payload.delta ?? ''));
-        });
+        bufferDelta(assistantId, 'text', String(payload.delta ?? ''), frameAt(payload.at));
         return false;
       }
 
@@ -1097,6 +1200,8 @@ export function createChat(sessionId: string) {
 
   /** 用 run.snapshot 重建整条 assistant 气泡（仅页面刷新、内存为空时）。 */
   function restoreFromSnapshot(assistantId: string, payload: Record<string, unknown>): void {
+    // 快照会整体替换气泡内容：先冲刷缓冲，避免待写增量在重建后重复追加一遍
+    flushDeltas();
     const tools = Array.isArray(payload.tools)
       ? (payload.tools as Record<string, unknown>[]).map(snapshotTool)
       : [];
@@ -1276,6 +1381,9 @@ export function createChat(sessionId: string) {
     // 这条流已被新流接替（切前台重连 / 续流重建）：它迟到的收尾不能再动气泡与全局状态，
     // 否则会把新流刚恢复的 streaming 标记、controller 一起清掉
     if (stream !== undefined && controller !== stream) return;
+
+    // 收尾前先把合帧缓冲写回，否则末尾一段正文会随气泡落定而丢失
+    flushDeltas();
 
     if (assistantId) {
       updateAssistant(assistantId, (item) => {
@@ -2075,7 +2183,27 @@ export function createChat(sessionId: string) {
   document.addEventListener('visibilitychange', onVisibilityChange);
   window.addEventListener('online', reconnect);
 
+  /**
+   * 是否仍有未完成回合或等待用户的交互（只读，供会话池按 LRU 淘汰时判断）。
+   *
+   * 覆盖：流式回合、断线续流的过渡期、队列逐条发送中、等待工具确认、等待问题作答、已添加但未发送的附件。
+   * 仍在排队或待发送的输入也算——实例被销毁会让用户已发出的消息或待发附件凭空消失。
+   */
+  function isBusy(): boolean {
+    return (
+      streaming() ||
+      recovering ||
+      draining ||
+      confirmation() !== null ||
+      pendingQuestion() !== null ||
+      queue().length > 0 ||
+      pending().length > 0
+    );
+  }
+
   function dispose(): void {
+    // 销毁前写回最后一批增量，避免残留缓冲随实例一起丢掉
+    flushDeltas();
     disposed = true;
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('online', reconnect);
@@ -2115,6 +2243,10 @@ export function createChat(sessionId: string) {
     removePending,
     removeQueued,
     retryQueued,
+    /** 冲刷文本合帧缓冲（切换会话 / 卸载视图前由调用方显式落盘时使用）。 */
+    flush: flushDeltas,
+    /** 是否有进行中的回合或待处理交互；会话池据此跳过淘汰。 */
+    isBusy,
     dispose,
   };
 }

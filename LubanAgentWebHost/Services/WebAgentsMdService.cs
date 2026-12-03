@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Agents;
+
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -105,7 +107,9 @@ public static class WebAgentsMdService
             Tools = NormalizeList(input.Tools),
             OutputMode = string.IsNullOrWhiteSpace(input.OutputMode) ? "full" : input.OutputMode.Trim(),
             Description = string.IsNullOrWhiteSpace(input.Description) ? null : input.Description.Trim(),
-            ExistingContent = existing
+            ExistingContent = existing,
+            // Profile 会把工作区 AGENTS.md 全文注入系统提示词时，用户提示词不再重复携带旧全文，保证同一文件只注入一次
+            IncludeExistingContent = !ProfileInjectsWorkspaceAgentsMd(scope, workspace)
         };
 
         string prompt;
@@ -293,6 +297,32 @@ public static class WebAgentsMdService
             .Select(value => value.Trim())
             .ToList();
         return items.Count == 0 ? null : items;
+    }
+
+    /// <summary>判断当前工作区的 Profile 构建系统提示词时是否会把工作区 AGENTS.md 全文注入。</summary>
+    /// <remarks>
+    /// <c>LoadWorkspaceAgentsMd</c> 是 AgentProfileBase 的 protected 属性，<see cref="IAgentProfile"/> 未暴露，
+    /// 因此按容器里的 <see cref="IAgentProfileResolver"/> 解析出的具体 Profile 类型判断。
+    /// 解析失败或遇到未知 Profile 类型时返回 false，让调用方保守保留旧全文（宁可重复，不丢上下文）。
+    /// </remarks>
+    private static bool ProfileInjectsWorkspaceAgentsMd(DiContainer services, WorkspaceInfo workspace)
+    {
+        try
+        {
+            if (services.GetService(typeof(IAgentProfileResolver)) is not IAgentProfileResolver resolver)
+            {
+                return false;
+            }
+
+            var descriptor = new WorkspaceDescriptor(
+                workspace.WorkspaceId, workspace.Name, workspace.RootPath, workspace.Type);
+            // 普通工作区 Profile 会加载工作区 AGENTS.md；LLM Wiki 等未开启的 Profile 不会
+            return resolver.Resolve(descriptor) is NormalAgentProfile;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     /// <summary>删除临时会话；失败不影响已完成的落盘。</summary>

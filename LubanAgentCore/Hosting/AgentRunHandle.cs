@@ -99,11 +99,27 @@ public sealed class AgentRunHandle
     private readonly List<AgentRunNoticeSnapshot> _notices = [];
     private readonly List<AgentRunSubAgentActivitySnapshot> _subAgentActivities = [];
 
+    /// <summary>
+    /// 正在追加的文本（思考/正文）段落缓冲：单一权威缓冲，流式阶段只追加，
+    /// 在段落结束、快照读取或回合完成时才物化回 <see cref="_segments"/>。
+    /// 段落只会并入末条，所以一个 builder 足以覆盖整个流式过程。
+    /// </summary>
+    private StringBuilder? _segmentTextBuilder;
+    private int _segmentTextIndex = -1;
+
+    /// <summary>正在追加的子代理活动文本缓冲；口径同 <see cref="_segmentTextBuilder"/>。</summary>
+    private StringBuilder? _subAgentActivityBuilder;
+    private int _subAgentActivityIndex = -1;
+
     private int _seq;
     private int _attachmentsAdded;
     private int _attachmentsSkipped;
-    private string _text = "";
-    private string _thinking = "";
+
+    /// <summary>正文单一权威缓冲：流式阶段只追加，读取快照时才 <c>ToString()</c> 物化一次。</summary>
+    private readonly StringBuilder _text = new();
+
+    /// <summary>思考单一权威缓冲：流式阶段只追加，读取快照时才 <c>ToString()</c> 物化一次。</summary>
+    private readonly StringBuilder _thinking = new();
     private AgentRunConfirmationSnapshot? _pendingConfirmation;
     private AgentRunQuestionSnapshot? _pendingQuestion;
 
@@ -361,6 +377,9 @@ public sealed class AgentRunHandle
         lock (_gate)
         {
             CloseThinkingSegment();
+            // 回合完成：把仍在活动缓冲里的末段/末条活动物化，避免收尾后残留在 builder 里
+            CloseActiveTextSegment();
+            CloseActiveSubAgentActivity();
             _stage = stage;
             writers = _subscribers.Select(x => x.Writer).ToList();
             _subscribers.Clear();
@@ -419,13 +438,13 @@ public sealed class AgentRunHandle
             SessionId = SessionId,
             StartedAt = StartedAt,
             Seq = _seq,
-            Text = _text,
-            Thinking = _thinking,
+            Text = _text.ToString(),
+            Thinking = _thinking.ToString(),
             Tools = [.. _segments.Where(x => x.Tool != null).Select(x => x.Tool!)],
-            Segments = [.. _segments],
+            Segments = BuildSegmentsSnapshot(),
             Plans = [.. _plans],
             Progress = [.. _progress],
-            SubAgentActivities = [.. _subAgentActivities],
+            SubAgentActivities = BuildSubAgentActivitiesSnapshot(),
             AttachmentsAdded = _attachmentsAdded,
             AttachmentsSkipped = _attachmentsSkipped,
             Notices = [.. _notices],
@@ -454,7 +473,7 @@ public sealed class AgentRunHandle
                     // 正文出现即思考区间结束：与段落「连续同类型」口径一致
                     CloseThinkingSegment();
                     var delta = ReadString(frame.Data, "delta") ?? "";
-                    _text += delta;
+                    _text.Append(delta);
                     AppendTextSegment(AgentRunSegmentSnapshot.TextKind, delta);
                     break;
                 }
@@ -469,7 +488,7 @@ public sealed class AgentRunHandle
 
                     _thinkingLastAtMs = at;
                     var delta = ReadString(frame.Data, "delta") ?? "";
-                    _thinking += delta;
+                    _thinking.Append(delta);
                     // 新开的思考段带上区间起点，重连后才能接着算完整耗时
                     if (AppendTextSegment(AgentRunSegmentSnapshot.ThinkingKind, delta))
                     {
@@ -481,6 +500,8 @@ public sealed class AgentRunHandle
                 case AgentSseEventNames.ToolStarted:
                 {
                     CloseThinkingSegment();
+                    // 工具卡前先落定正在追加的文本段：随后时间线会改动（追加/移除），旧段不能再靠活动缓冲回填
+                    CloseActiveTextSegment();
                     var callId = ReadString(frame.Data, "callId") ?? "";
                     var at = ReadLong(frame.Data, "at") ?? NowMs();
                     // 同一调用重试：移除旧段落，保持画面里只有最新一次
@@ -657,15 +678,24 @@ public sealed class AgentRunHandle
             var last = _subAgentActivities[^1];
             if (last.Kind == kind && string.Equals(last.CallId, callId, StringComparison.Ordinal))
             {
-                _subAgentActivities[^1] = last with
+                // 首次并入才建缓冲：只有 null 内容的条目保持原样，不被改写成空串
+                var builder = _subAgentActivityBuilder;
+                if (builder is null || _subAgentActivityIndex != _subAgentActivities.Count - 1)
                 {
-                    Content = (last.Content ?? "") + (content ?? ""),
-                    AtMs = at
-                };
+                    CloseActiveSubAgentActivity();
+                    builder = new StringBuilder(last.Content ?? "");
+                    _subAgentActivityBuilder = builder;
+                    _subAgentActivityIndex = _subAgentActivities.Count - 1;
+                }
+
+                builder.Append(content ?? "");
+                _subAgentActivities[^1] = last with { AtMs = at };
                 return;
             }
         }
 
+        // 新条目不再并入末条：先把上一条缓冲物化，避免其文本丢失
+        CloseActiveSubAgentActivity();
         _subAgentActivities.Add(new AgentRunSubAgentActivitySnapshot
         {
             CallId = callId,
@@ -679,6 +709,7 @@ public sealed class AgentRunHandle
 
     /// <summary>追加文本段落：与末段同类型时并入，否则新开一段，保证时间线顺序。</summary>
     /// <returns>是否新开了一段（false 表示并入末段）。</returns>
+    /// <remarks>并入只写活动缓冲；段落文本在关闭段落或读取快照时才物化，避免逐帧重拼整串。</remarks>
     private bool AppendTextSegment(string kind, string delta)
     {
         if (string.IsNullOrEmpty(delta))
@@ -688,13 +719,92 @@ public sealed class AgentRunHandle
 
         if (_segments.Count > 0 && _segments[^1].Kind == kind && _segments[^1].Tool is null)
         {
-            var last = _segments[^1];
-            _segments[^1] = last with { Text = last.Text + delta };
+            // 缓冲丢失（如工具重试移除了中间段落）时从末段已有文本续接，保持并入口径不变
+            var builder = _segmentTextBuilder;
+            if (builder is null || _segmentTextIndex != _segments.Count - 1)
+            {
+                builder = new StringBuilder(_segments[^1].Text);
+                _segmentTextBuilder = builder;
+                _segmentTextIndex = _segments.Count - 1;
+            }
+
+            builder.Append(delta);
             return false;
         }
 
-        _segments.Add(new AgentRunSegmentSnapshot { Kind = kind, Text = delta });
+        // 新开段落：先把上一段缓冲物化；本段文本暂存在缓冲里，段内 Text 留空
+        CloseActiveTextSegment();
+        _segments.Add(new AgentRunSegmentSnapshot { Kind = kind, Text = "" });
+        _segmentTextBuilder = new StringBuilder(delta);
+        _segmentTextIndex = _segments.Count - 1;
         return true;
+    }
+
+    /// <summary>把正在追加的文本段落物化回时间线；幂等。</summary>
+    private void CloseActiveTextSegment()
+    {
+        var builder = _segmentTextBuilder;
+        if (builder is null)
+        {
+            return;
+        }
+
+        var index = _segmentTextIndex;
+        if (index >= 0 && index < _segments.Count)
+        {
+            _segments[index] = _segments[index] with { Text = builder.ToString() };
+        }
+
+        _segmentTextBuilder = null;
+        _segmentTextIndex = -1;
+    }
+
+    /// <summary>把正在追加的子代理活动文本物化回快照列表；幂等。</summary>
+    private void CloseActiveSubAgentActivity()
+    {
+        var builder = _subAgentActivityBuilder;
+        if (builder is null)
+        {
+            return;
+        }
+
+        var index = _subAgentActivityIndex;
+        if (index >= 0 && index < _subAgentActivities.Count)
+        {
+            _subAgentActivities[index] = _subAgentActivities[index] with
+            {
+                Content = builder.ToString()
+            };
+        }
+
+        _subAgentActivityBuilder = null;
+        _subAgentActivityIndex = -1;
+    }
+
+    /// <summary>构建段落快照：活动缓冲在副本上物化，不改动权威数据。</summary>
+    private List<AgentRunSegmentSnapshot> BuildSegmentsSnapshot()
+    {
+        var list = new List<AgentRunSegmentSnapshot>(_segments);
+        var index = _segmentTextIndex;
+        if (_segmentTextBuilder is { } builder && index >= 0 && index < list.Count)
+        {
+            list[index] = list[index] with { Text = builder.ToString() };
+        }
+
+        return list;
+    }
+
+    /// <summary>构建子代理活动快照：活动缓冲在副本上物化，不改动权威数据。</summary>
+    private List<AgentRunSubAgentActivitySnapshot> BuildSubAgentActivitiesSnapshot()
+    {
+        var list = new List<AgentRunSubAgentActivitySnapshot>(_subAgentActivities);
+        var index = _subAgentActivityIndex;
+        if (_subAgentActivityBuilder is { } builder && index >= 0 && index < list.Count)
+        {
+            list[index] = list[index] with { Content = builder.ToString() };
+        }
+
+        return list;
     }
 
     /// <summary>落定进行中的思考区间：把耗时写到时间线末尾的思考段上。</summary>

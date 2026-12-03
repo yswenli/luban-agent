@@ -18,10 +18,37 @@ namespace LubanAgentWebHost.Hosting;
 /// </remarks>
 public sealed class AgentWebRuntime : IAsyncDisposable
 {
+    /// <summary>条目空闲淘汰阈值。</summary>
+    private const long IdleTimeoutMs = 4 * 60 * 60 * 1000;
+
+    /// <summary>每 N 次访问顺带扫一遍，避免每次全表扫描。</summary>
+    private const int SweepInterval = 64;
+
     private readonly AgentHostServices _host;
-    private readonly ConcurrentDictionary<string, Lazy<Task>> _userPreparation = new(StringComparer.Ordinal);
-    private readonly ConcurrentDictionary<string, SemaphoreSlim> _sessionCreationGates = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, PreparationEntry> _userPreparation = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, GateEntry> _sessionCreationGates = new(StringComparer.Ordinal);
     private readonly CancellationTokenSource _shutdown = new();
+    private int _accessCount;
+
+    /// <summary>按用户的初始化任务条目：延迟任务 + 最后访问时刻。</summary>
+    private sealed class PreparationEntry
+    {
+        /// <summary>该用户的初始化任务（每个用户只执行一次）。</summary>
+        public required Lazy<Task> Preparation { get; init; }
+
+        /// <summary>最后访问时刻（<see cref="Environment.TickCount64"/> 毫秒），仅用于惰性淘汰。</summary>
+        public long LastAccessMs;
+    }
+
+    /// <summary>按用户的会话补建闸门条目。</summary>
+    private sealed class GateEntry
+    {
+        /// <summary>该用户专属的信号量。</summary>
+        public required SemaphoreSlim Gate { get; init; }
+
+        /// <summary>最后访问时刻（<see cref="Environment.TickCount64"/> 毫秒），仅用于惰性淘汰。</summary>
+        public long LastAccessMs;
+    }
 
     private AgentWebRuntime(AgentHostServices host, WebHostSettings settings)
     {
@@ -75,9 +102,17 @@ public sealed class AgentWebRuntime : IAsyncDisposable
     /// 闸门保证同一用户同一时刻只有一个请求在「查最近 + 补建」区间内执行。
     /// </remarks>
     /// <param name="userId">用户标识。</param>
-    /// <returns>该用户专属的信号量（进程内复用，不释放）。</returns>
+    /// <returns>该用户专属的信号量（进程内复用，惰性淘汰前不释放）。</returns>
     public SemaphoreSlim GetSessionCreationGate(string userId)
-        => _sessionCreationGates.GetOrAdd(userId, _ => new SemaphoreSlim(1, 1));
+    {
+        var entry = _sessionCreationGates.GetOrAdd(userId, _ => new GateEntry { Gate = new SemaphoreSlim(1, 1) });
+
+        // 访问即刷新：淘汰只看这个时间戳
+        Volatile.Write(ref entry.LastAccessMs, Environment.TickCount64);
+        SweepIdleEntries();
+
+        return entry.Gate;
+    }
 
     /// <summary>创建并登记运行时。</summary>
     /// <param name="host">已构建的宿主服务。</param>
@@ -113,20 +148,107 @@ public sealed class AgentWebRuntime : IAsyncDisposable
     /// <returns>初始化任务。</returns>
     public async Task EnsureUserReadyAsync(string userId)
     {
-        var lazy = _userPreparation.GetOrAdd(
-            userId, key => new Lazy<Task>(() => PrepareUserAsync(key), LazyThreadSafetyMode.ExecutionAndPublication));
+        var entry = _userPreparation.GetOrAdd(
+            userId,
+            key => new PreparationEntry
+            {
+                Preparation = new Lazy<Task>(() => PrepareUserAsync(key), LazyThreadSafetyMode.ExecutionAndPublication)
+            });
+
+        // 访问即刷新：淘汰只看这个时间戳
+        Volatile.Write(ref entry.LastAccessMs, Environment.TickCount64);
+        SweepIdleEntries();
 
         try
         {
-            await lazy.Value.ConfigureAwait(false);
+            await entry.Preparation.Value.ConfigureAwait(false);
         }
         catch
         {
             // 初始化失败不缓存：否则该用户后续请求（含健康检查）会永久 503，只能重启进程
-            _userPreparation.TryRemove(new KeyValuePair<string, Lazy<Task>>(userId, lazy));
+            _userPreparation.TryRemove(new KeyValuePair<string, PreparationEntry>(userId, entry));
             throw;
         }
     }
+
+    /// <summary>移除指定用户的运行时条目（账号删除时调用）。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <returns>至少移除一项时返回 <c>true</c>。</returns>
+    public bool RemoveUser(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return false;
+        }
+
+        var key = userId.Trim();
+        var removed = false;
+
+        // 会话补建闸门不在这里移除：请求可能已取到闸门但尚未 WaitAsync，立即移除会让
+        // 新请求拿到新闸门，与旧请求并发进入「查最近 + 补建」建出重复会话。
+        // 闸门本身只占一个信号量，交给 4 小时空闲的惰性淘汰回收。
+
+        if (_userPreparation.TryGetValue(key, out var entry))
+        {
+            // 正在执行的准备任务不移除：拿掉字典引用会让它的失败态无人清理，
+            // 等它结束后由惰性淘汰按空闲超时回收。
+            if (IsPreparationSettled(entry.Preparation))
+            {
+                removed |= _userPreparation.TryRemove(new KeyValuePair<string, PreparationEntry>(key, entry));
+            }
+        }
+
+        return removed;
+    }
+
+    /// <summary>
+    /// 惰性清理空闲超过阈值的条目：每 N 次访问顺带扫一遍，避免后台定时器。
+    /// </summary>
+    private void SweepIdleEntries()
+    {
+        if (Interlocked.Increment(ref _accessCount) % SweepInterval != 0)
+        {
+            return;
+        }
+
+        var now = Environment.TickCount64;
+
+        foreach (var pair in _userPreparation)
+        {
+            // 进行中的准备任务不移除，只清理已结束（含失败/取消）或尚未启动的条目
+            if (!IsPreparationSettled(pair.Value.Preparation))
+            {
+                continue;
+            }
+
+            if (now - Volatile.Read(ref pair.Value.LastAccessMs) < IdleTimeoutMs)
+            {
+                continue;
+            }
+
+            _userPreparation.TryRemove(new KeyValuePair<string, PreparationEntry>(pair.Key, pair.Value));
+        }
+
+        foreach (var pair in _sessionCreationGates)
+        {
+            // CurrentCount 为 0 说明闸门被持有，有请求正在「查最近 + 补建」，不能移除
+            if (pair.Value.Gate.CurrentCount == 0)
+            {
+                continue;
+            }
+
+            if (now - Volatile.Read(ref pair.Value.LastAccessMs) < IdleTimeoutMs)
+            {
+                continue;
+            }
+
+            _sessionCreationGates.TryRemove(new KeyValuePair<string, GateEntry>(pair.Key, pair.Value));
+        }
+    }
+
+    /// <summary>初始化任务是否已结束；尚未启动的任务同样可以安全淘汰。</summary>
+    private static bool IsPreparationSettled(Lazy<Task> preparation)
+        => !preparation.IsValueCreated || preparation.Value.IsCompleted;
 
     private async Task PrepareUserAsync(string userId)
     {

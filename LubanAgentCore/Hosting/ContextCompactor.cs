@@ -30,6 +30,24 @@ public sealed class ContextCompactor
     /// <summary>预算未知时摘要输入的上限估算：按常见最小窗口（8k）的一半留出余量。</summary>
     private const int DefaultSummarizeCap = 4000;
 
+    /// <summary>历史重放附件的最近 user 轮次数：1 表示最近一轮（轮次从 1 开始计数）。</summary>
+    private const int ReplayAttachmentTurns = 1;
+
+    /// <summary>最近一轮图片合计大小上限：20MB，超出后降级为占位。</summary>
+    private const long ReplayImageByteLimit = 20L * 1024 * 1024;
+
+    /// <summary>图片按多模态重放时的估算 token（模型按张计的固定开销）。</summary>
+    private const int ImageReplayTokens = 1200;
+
+    /// <summary>图片降级为占位文本时的估算 token。</summary>
+    private const int ImagePlaceholderTokens = 16;
+
+    /// <summary>文本附件按正文长度估算的下限 token。</summary>
+    private const int TextAttachmentMinTokens = 8;
+
+    /// <summary>附件 JSON 无法按真实回放口径解析时的保守占位。</summary>
+    private const int AttachmentFallbackTokens = 32;
+
     private readonly ISessionManager _sessions;
     private readonly ICompactionChatClientFactory _chatClients;
     private readonly CompactionOptions _compaction;
@@ -49,7 +67,7 @@ public sealed class ContextCompactor
     }
 
     /// <summary>
-    /// 估算当前上下文 token：活跃消息正文 + 附件占位 + 本轮输入。
+    /// 估算当前上下文 token：活跃消息正文 + 附件重放开销 + 本轮输入。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="incoming">本轮输入文本（可为 null）。</param>
@@ -58,7 +76,7 @@ public sealed class ContextCompactor
     public async Task<int> EstimateTokensAsync(string sessionId, string? incoming, CancellationToken ct = default)
     {
         var active = await _sessions.GetActiveMessagesAsync(sessionId).ConfigureAwait(false);
-        return active.Sum(EstimateMessageTokens) + EstimateTokens(incoming);
+        return EstimateMessagesTokens(active) + EstimateTokens(incoming);
     }
 
     /// <summary>
@@ -79,20 +97,31 @@ public sealed class ContextCompactor
         var summaries = active.Where(m => m.Role == "summary").OrderByDescending(m => m.Id).ToList();
         var messages = active.Where(m => m.Role != "summary").ToList();
 
-        var before = active.Sum(EstimateMessageTokens) + EstimateTokens(incoming);
+        var before = EstimateMessagesTokens(active) + EstimateTokens(incoming);
 
-        // 保留窗口按 token 从尾部累加：条数与真实长度无关，长会话会被条数撑爆、短会话又留不够。
-        // 上限再压到可用预算的一半，给系统提示、工具定义与模型回复留出空间；
+        // 保留窗口按 token 与条数双上限收敛：token 上限按真实长度算，条数上限避免长会话被条数撑爆，
+        // 同时防止保留过多消息后立刻被框架再压缩一次。两个上限同时生效，任一先到即停。
+        // token 上限再压到可用预算的一半，给系统提示、工具定义与模型回复留出空间；
         // 阈值未知（模型窗口未登记）时按「压缩前的一半」收敛，保证仍然实际减半。
         var keepTokens = _compaction.KeepTokens;
         keepTokens = Math.Min(keepTokens, Math.Max(1, (budget is > 0 ? budget.Value : before) / 2));
         keepTokens = Math.Max(1, keepTokens);
+        var keepMessages = Math.Max(1, _compaction.KeepMessages);
 
+        // 每条消息的附件开销依赖它在 user 轮次中的位置（只有最近一轮图片真正重放），
+        // 先一次性算好，保证保留窗口与压缩前估算口径一致。
+        var messageTokens = EstimatePerMessageTokens(messages);
         var keepFrom = messages.Count;
         var keptTokens = 0;
         while (keepFrom > 0)
         {
-            var tokens = EstimateMessageTokens(messages[keepFrom - 1]);
+            var keptCount = messages.Count - keepFrom;
+            if (keptCount >= keepMessages)
+            {
+                break;
+            }
+
+            var tokens = messageTokens[keepFrom - 1];
             var newest = keepFrom == messages.Count;
             var overLimit = keptTokens + tokens > keepTokens;
 
@@ -128,22 +157,42 @@ public sealed class ContextCompactor
             var windowCap = Math.Max(200, (int)((long)summarizerWindow * summarizePercent / 100));
             summarizeCap = Math.Min(summarizeCap, windowCap);
         }
+        // 旧摘要会随后被归档，压缩时必须把它前置进摘要输入，否则新摘要只覆盖本轮归档正文，
+        // 之前轮次的事实会随旧摘要一起丢失。旧摘要仍按归档处理，不重复保留在上下文里。
+        // 历史上可能残留多条活跃摘要，全部并入，避免只继承最新一条。
+        var summarySeedText = string.Join(
+            "\n\n",
+            summaries.Select(s => s.Content).Where(c => !string.IsNullOrWhiteSpace(c)));
+        var hasSummarySeed = summarySeedText.Length > 0;
         var history = new List<ChatMessage>();
         var summarizeTokens = 0;
+        if (hasSummarySeed)
+        {
+            // 用 User 角色而不是 System：摘要器会把 System 消息原样前置保留、不交给摘要模型，
+            // 只有普通消息才会被归约进新摘要。
+            // 种子最多占摘要预算的一半：否则旧摘要过长时，归档循环仍会至少补一条，合计超出模型窗口。
+            var seed = $"[已有对话摘要] {TruncateForSummary(summarySeedText, Math.Max(200, summarizeCap / 2))}";
+            history.Add(new ChatMessage(ChatRole.User, seed));
+            summarizeTokens += EstimateTokens(seed);
+        }
+
+        // 归档消息从新到旧累加、保持时间正序插入；至少喂入一条，保证摘要输入不为空。
+        var archivedHistory = new List<ChatMessage>();
         for (var i = archived.Count - 1; i >= 0; i--)
         {
             var message = archived[i];
             var text = TruncateForSummary(message.Content, Math.Max(200, summarizeCap / 2));
             var tokens = EstimateTokens(text);
-            if (history.Count > 0 && summarizeTokens + tokens > summarizeCap)
+            if (archivedHistory.Count > 0 && summarizeTokens + tokens > summarizeCap)
             {
                 break;
             }
 
-            history.Insert(0, new ChatMessage(MapRole(message.Role), text));
+            archivedHistory.Insert(0, new ChatMessage(MapRole(message.Role), text));
             summarizeTokens += tokens;
         }
 
+        history.AddRange(archivedHistory);
         history.Add(new ChatMessage(ChatRole.User, SummarizeSentinel));
 
 #pragma warning disable MEAI001 // SummarizingChatReducer 属实验性 API，框架自动压缩同样使用
@@ -152,8 +201,8 @@ public sealed class ContextCompactor
 #pragma warning restore MEAI001
 
         // 约定：targetCount=1 时输出恰为「摘要 + 末尾哨兵」两条，且摘要固定为 assistant 角色。
-        // 条数或角色不符说明摘要器没有真正归约（例如历史里混入 system 消息时会被单独前置保留），
-        // 此时首条不是摘要，直接放弃压缩，不能用一条正文冒充摘要写库。
+        // 旧摘要以 User 消息参与归约，不改变输出形状。
+        // 条数或角色不符说明摘要器没有真正归约，直接放弃压缩，不能用一条正文冒充摘要写库。
         if (reduced.Count != 2 || reduced[0].Role != ChatRole.Assistant)
         {
             return null;
@@ -224,10 +273,195 @@ public sealed class ContextCompactor
         if (!string.IsNullOrWhiteSpace(message.Attachments))
         {
             // 附件正文不在库里，只按一条占位文本估算，避免整体估成 0
-            tokens += 32;
+            tokens += AttachmentFallbackTokens;
         }
 
         return tokens;
+    }
+
+    /// <summary>按真实历史重放口径估算一组消息（时间正序）的 token 合计。</summary>
+    /// <remarks>
+    /// 从最新往旧扫描累计 user 轮次：只有最近一轮的图片重放为多模态内容，
+    /// 更早的图片按占位计；文本附件始终按快照正文长度计，不按轮次降级。
+    /// </remarks>
+    /// <param name="messages">时间正序的消息集合。</param>
+    /// <returns>估算 token 数。</returns>
+    private static int EstimateMessagesTokens(IEnumerable<SessionMessage>? messages)
+    {
+        if (messages is null)
+        {
+            return 0;
+        }
+
+        var list = messages as IReadOnlyList<SessionMessage> ?? messages.ToList();
+        var total = 0;
+        foreach (var tokens in EstimatePerMessageTokens(list))
+        {
+            total += tokens;
+        }
+
+        return total;
+    }
+
+    /// <summary>逐条估算 token，返回与入参下标一一对应的数组。</summary>
+    /// <param name="messages">时间正序的消息集合。</param>
+    /// <returns>逐条 token 估算。</returns>
+    private static int[] EstimatePerMessageTokens(IReadOnlyList<SessionMessage> messages)
+    {
+        var result = new int[messages.Count];
+        var userTurnsFromEnd = 0;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            var message = messages[i];
+            if (message is null)
+            {
+                continue;
+            }
+
+            var isUser = message.Role == "user";
+            if (isUser)
+            {
+                userTurnsFromEnd++;
+            }
+
+            result[i] = EstimateMessageTokensForReplay(message, isUser, userTurnsFromEnd);
+        }
+
+        return result;
+    }
+
+    /// <summary>估算单条消息按历史重放后的 token：正文 + 附件实际开销。</summary>
+    /// <param name="message">会话消息。</param>
+    /// <param name="isUser">是否为 user 消息（只有 user 附件会被重放）。</param>
+    /// <param name="userTurnsFromEnd">该消息在 user 轮次中的位置（1 为最新一轮）。</param>
+    /// <returns>估算 token 数。</returns>
+    private static int EstimateMessageTokensForReplay(SessionMessage message, bool isUser, int userTurnsFromEnd)
+    {
+        var tokens = EstimateTokens(message.Content);
+        if (!isUser || string.IsNullOrWhiteSpace(message.Attachments))
+        {
+            return tokens;
+        }
+
+        return tokens + EstimateAttachmentTokens(message.Attachments, userTurnsFromEnd);
+    }
+
+    /// <summary>估算附件开销：图片按重放轮次与合计大小分级，文本按快照长度计。</summary>
+    /// <remarks>
+    /// 直接解析存库的附件 JSON，不引用框架内部附件类型；
+    /// 解析失败或关键字段缺失时退回一条占位文本的保守估算。
+    /// </remarks>
+    /// <param name="attachmentsJson">附件元数据 JSON 数组。</param>
+    /// <param name="userTurnsFromEnd">所属消息在 user 轮次中的位置（1 为最新一轮）。</param>
+    /// <returns>估算 token 数。</returns>
+    private static int EstimateAttachmentTokens(string attachmentsJson, int userTurnsFromEnd)
+    {
+        try
+        {
+            using var document = JsonDocument.Parse(attachmentsJson);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return AttachmentFallbackTokens;
+            }
+
+            var imageSizes = new List<long>();
+            var textPayloads = new List<string>();
+            foreach (var element in document.RootElement.EnumerateArray())
+            {
+                if (element.ValueKind != JsonValueKind.Object
+                    || !TryGetString(element, "Kind", out var kind))
+                {
+                    return AttachmentFallbackTokens;
+                }
+
+                if (string.Equals(kind, "Image", StringComparison.OrdinalIgnoreCase))
+                {
+                    if (!TryGetInt64(element, "FileSize", out var fileSize))
+                    {
+                        return AttachmentFallbackTokens;
+                    }
+
+                    imageSizes.Add(fileSize);
+                }
+                else if (string.Equals(kind, "TextFile", StringComparison.OrdinalIgnoreCase))
+                {
+                    // 文本回放用快照正文，长度即真实上下文开销；缺失即视为不可解析
+                    if (!TryGetString(element, "TextPayload", out var payload))
+                    {
+                        return AttachmentFallbackTokens;
+                    }
+
+                    textPayloads.Add(payload);
+                }
+                else
+                {
+                    return AttachmentFallbackTokens;
+                }
+            }
+
+            // 只有最近一轮且合计不超过 20MB 的图片才按多模态内容重放，否则降级为占位文本
+            var replayImages = userTurnsFromEnd <= ReplayAttachmentTurns
+                && imageSizes.Sum() <= ReplayImageByteLimit;
+            var tokens = imageSizes.Count * (replayImages ? ImageReplayTokens : ImagePlaceholderTokens);
+            foreach (var payload in textPayloads)
+            {
+                // 与正文同一口径：中日韩按字、其余按 4 字符 1 token；文本一律按快照长度估算，不随轮次降级
+                tokens += Math.Max(TextAttachmentMinTokens, EstimateTokens(payload));
+            }
+
+            return tokens;
+        }
+        catch (JsonException)
+        {
+            return AttachmentFallbackTokens;
+        }
+    }
+
+    /// <summary>读取 JSON 字符串字段；属性名不区分大小写。</summary>
+    private static bool TryGetString(JsonElement element, string name, out string value)
+    {
+        if (element.TryGetProperty(name, out var property) && property.ValueKind == JsonValueKind.String)
+        {
+            value = property.GetString() ?? string.Empty;
+            return true;
+        }
+
+        foreach (var candidate in element.EnumerateObject())
+        {
+            if (string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)
+                && candidate.Value.ValueKind == JsonValueKind.String)
+            {
+                value = candidate.Value.GetString() ?? string.Empty;
+                return true;
+            }
+        }
+
+        value = string.Empty;
+        return false;
+    }
+
+    /// <summary>读取 JSON 整数字段；属性名不区分大小写。</summary>
+    private static bool TryGetInt64(JsonElement element, string name, out long value)
+    {
+        if (element.TryGetProperty(name, out var property)
+            && property.ValueKind == JsonValueKind.Number
+            && property.TryGetInt64(out value))
+        {
+            return true;
+        }
+
+        foreach (var candidate in element.EnumerateObject())
+        {
+            if (string.Equals(candidate.Name, name, StringComparison.OrdinalIgnoreCase)
+                && candidate.Value.ValueKind == JsonValueKind.Number
+                && candidate.Value.TryGetInt64(out value))
+            {
+                return true;
+            }
+        }
+
+        value = 0;
+        return false;
     }
 
     private static bool IsCjk(char ch)

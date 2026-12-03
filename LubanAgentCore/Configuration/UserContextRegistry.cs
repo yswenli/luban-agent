@@ -53,12 +53,29 @@ public sealed class UserBucket
 /// </summary>
 public sealed class UserContextRegistry
 {
+    /// <summary>桶的空闲淘汰阈值。</summary>
+    private const long IdleTimeoutMs = 4 * 60 * 60 * 1000;
+
+    /// <summary>每 N 次访问顺带扫一遍，避免每次全表扫描。</summary>
+    private const int SweepInterval = 64;
+
     private readonly DiContainer _root;
-    private readonly ConcurrentDictionary<string, Lazy<UserBucket>> _buckets = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, BucketEntry> _buckets = new(StringComparer.Ordinal);
+    private int _accessCount;
 
     /// <summary>创建用户状态注册表。</summary>
     /// <param name="root">根级容器（用于解析身份无关的仓储/内置目录等单例）。</param>
     public UserContextRegistry(DiContainer root) => _root = root;
+
+    /// <summary>桶条目：延迟构造的状态桶 + 最后访问时刻。</summary>
+    private sealed class BucketEntry
+    {
+        /// <summary>已构造（或待构造）的用户状态桶。</summary>
+        public required Lazy<UserBucket> Bucket { get; init; }
+
+        /// <summary>最后访问时刻（<see cref="Environment.TickCount64"/> 毫秒），仅用于惰性淘汰。</summary>
+        public long LastAccessMs;
+    }
 
     /// <summary>
     /// 会话管理器工厂；为 null 时按本进程数据库构造。
@@ -78,11 +95,59 @@ public sealed class UserContextRegistry
     /// <summary>取（或创建）指定用户的状态桶；用户为空时使用本地默认用户。</summary>
     public UserBucket GetOrCreate(string? userId)
     {
-        var key = string.IsNullOrWhiteSpace(userId) ? LocalUserDefaults.DefaultUserId : userId.Trim();
-        return _buckets
-            .GetOrAdd(key, k => new Lazy<UserBucket>(() => Build(k), LazyThreadSafetyMode.ExecutionAndPublication))
-            .Value;
+        var key = ResolveKey(userId);
+        var entry = _buckets.GetOrAdd(
+            key,
+            k => new BucketEntry
+            {
+                Bucket = new Lazy<UserBucket>(() => Build(k), LazyThreadSafetyMode.ExecutionAndPublication)
+            });
+
+        // 访问即刷新：淘汰只看这个时间戳，不追踪桶内各成员的细粒度使用
+        Volatile.Write(ref entry.LastAccessMs, Environment.TickCount64);
+
+        var bucket = entry.Bucket.Value;
+
+        // 惰性淘汰，避免后台定时器：每 N 次访问顺带扫一遍，不每次全表扫描
+        if (Interlocked.Increment(ref _accessCount) % SweepInterval == 0)
+        {
+            EvictIdleBuckets();
+        }
+
+        return bucket;
     }
+
+    /// <summary>移除指定用户的进程级状态桶（账号删除时调用）。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <returns>确有移除时返回 <c>true</c>。</returns>
+    public bool Remove(string userId)
+    {
+        if (string.IsNullOrWhiteSpace(userId))
+        {
+            return false;
+        }
+
+        return _buckets.TryRemove(userId.Trim(), out _);
+    }
+
+    /// <summary>清理空闲超过阈值的桶；按「键 + 条目」精确移除，避免误伤扫描期间被重新访问的同一用户。</summary>
+    private void EvictIdleBuckets()
+    {
+        var now = Environment.TickCount64;
+        foreach (var pair in _buckets)
+        {
+            if (now - Volatile.Read(ref pair.Value.LastAccessMs) < IdleTimeoutMs)
+            {
+                continue;
+            }
+
+            _buckets.TryRemove(new KeyValuePair<string, BucketEntry>(pair.Key, pair.Value));
+        }
+    }
+
+    /// <summary>用户标识归一化：空值落到本地默认用户。</summary>
+    private static string ResolveKey(string? userId)
+        => string.IsNullOrWhiteSpace(userId) ? LocalUserDefaults.DefaultUserId : userId.Trim();
 
     private UserBucket Build(string userId)
     {

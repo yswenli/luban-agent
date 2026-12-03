@@ -306,7 +306,8 @@ public static class WebYunxiaoService
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var service = scope.GetRequiredService<PrdSyncService>();
 
-        var result = await service.SyncAsync(input, CancellationToken.None).ConfigureAwait(false);
+        // 页面手动点「同步」必须拿最新数据：跳过 3 分钟快照缓存
+        var result = await service.SyncAsync(input, CancellationToken.None, forceRefresh: true).ConfigureAwait(false);
         return ToResult(result);
     });
 

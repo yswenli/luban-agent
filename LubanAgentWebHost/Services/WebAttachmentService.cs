@@ -31,6 +31,13 @@ public static class WebAttachmentService
     /// <returns>已落盘与被拒文件清单。</returns>
     public static Task<ActionResult> UploadAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
+        // 先按长度挡，再解码：控制器已把请求体整体绑定成 UTF-16 字符串，
+        // 此时按字符串长度粗判就能挡下明显超限的请求，不必再反序列化出对象图与 Base64 子串。
+        if (WebAttachmentLimits.IsPayloadOversized(payload))
+        {
+            return WebApi.FailJson(400, WebAttachmentLimits.OverRequestLimitReason());
+        }
+
         if (!WebApi.TryReadPayload<AttachmentUploadRequest>(payload, out var input) || input is null)
         {
             return WebApi.FailJson(400, "请求体不是合法的 JSON");

@@ -45,6 +45,34 @@ public static class WebAttachmentLimits
     public const long MaxRequestUploadBytes = 25L * 1024 * 1024;
 
     /// <summary>
+    /// JSON 包装在 Base64 之外占用的字符余量。
+    /// </summary>
+    /// <remarks>
+    /// 覆盖 <c>sessionId</c>、<c>files</c>、<c>fileName</c>、<c>contentBase64</c> 等字段名、引号与分隔符；
+    /// Base64 字符表不含需要 JSON 转义的字符，真正的额外开销很小，1MB 足够且不会误杀恰好 25MB 的合法请求。
+    /// </remarks>
+    public const long PayloadOverheadChars = 1L * 1024 * 1024;
+
+    /// <summary>
+    /// 请求体字符串长度的粗判上限（字符）。
+    /// </summary>
+    /// <remarks>
+    /// Base64 字符数约为解码字节数的 4/3；<c>payload</c> 是 UTF-16 字符串，Base64 又是 ASCII，
+    /// 因此「字符数」可直接与「解码字节数 × 4/3」比较。加上 JSON 结构余量后，仅用于在反序列化之前
+    /// 挡下明显超限的请求，精确总量仍由 <see cref="EstimateDecodedBytes"/> 逐文件统计后判定。
+    /// </remarks>
+    public static long MaxPayloadChars => MaxRequestUploadBytes * 4 / 3 + PayloadOverheadChars;
+
+    /// <summary>
+    /// 按请求体字符串长度粗判是否超过单次上传总量上限。
+    /// </summary>
+    /// <remarks>先按长度挡，再解码：命中时直接拒绝，避免继续反序列化与解码。</remarks>
+    /// <param name="payload">包装后的请求 JSON。</param>
+    /// <returns>明显超限返回 <c>true</c>。</returns>
+    public static bool IsPayloadOversized(string? payload)
+        => payload is { Length: > 0 } && payload.Length > MaxPayloadChars;
+
+    /// <summary>
     /// 前端可选的图片扩展名（与 <c>MediaTypeUtil.ImageExtensions</c> 同源）。
     /// </summary>
     public static IReadOnlyList<string> ImageExtensions { get; } =

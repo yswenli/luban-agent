@@ -15,8 +15,163 @@ namespace LubanAgentWebHost.Services;
 public static class WebWorkspaceService
 {
     /// <summary>git 克隆目标的进程内互斥（按归一化路径），避免并发克隆同一目录时互相删改。</summary>
-    /// <remarks>条目数量与创建过的目标路径同阶，不做回收。</remarks>
-    private static readonly ConcurrentDictionary<string, SemaphoreSlim> CloneGates = new(StringComparer.Ordinal);
+    /// <remarks>
+    /// 条目按目标路径创建，惰性淘汰：空闲超过 4 小时或条目数超过 256 时清理，
+    /// 只清理没有进行中克隆的条目（由进行中计数识别），避免把正在克隆的路径清掉导致并发克隆。
+    /// </remarks>
+    private static readonly ConcurrentDictionary<string, CloneGateEntry> CloneGates = new(StringComparer.Ordinal);
+
+    /// <summary>克隆闸门空闲淘汰阈值（4 小时）。</summary>
+    private const long CloneGateIdleMs = 4 * 60 * 60 * 1000;
+
+    /// <summary>克隆闸门条目上限。</summary>
+    private const int CloneGateMaxCount = 256;
+
+    /// <summary>每 N 次取闸门顺带扫一遍，避免每次全表扫描。</summary>
+    private const int CloneGateSweepInterval = 64;
+
+    private static int _cloneGateAccessCount;
+
+    /// <summary>单个克隆目标的闸门条目：信号量 + 进行中计数 + 最后访问时刻。</summary>
+    private sealed class CloneGateEntry
+    {
+        private long _lastAccessMs = Environment.TickCount64;
+        private int _active;
+
+        /// <summary>该目标路径的互斥信号量。</summary>
+        public SemaphoreSlim Gate { get; } = new(1, 1);
+
+        /// <summary>最后访问时刻（<see cref="Environment.TickCount64"/> 毫秒）。</summary>
+        public long LastAccessMs => Volatile.Read(ref _lastAccessMs);
+
+        /// <summary>尝试登记一个进行中的克隆；条目处于淘汰中时返回 <c>false</c>。</summary>
+        /// <returns>登记成功返回 true。</returns>
+        public bool TryEnter()
+        {
+            while (true)
+            {
+                var active = Volatile.Read(ref _active);
+                if (active < 0)
+                {
+                    return false;
+                }
+
+                if (Interlocked.CompareExchange(ref _active, active + 1, active) == active)
+                {
+                    Volatile.Write(ref _lastAccessMs, Environment.TickCount64);
+                    return true;
+                }
+            }
+        }
+
+        /// <summary>注销一个进行中的克隆。</summary>
+        public void Exit() => Interlocked.Decrement(ref _active);
+
+        /// <summary>
+        /// 尝试标记为空闲可淘汰：仅在没有进行中的克隆、且空闲超时时成功；
+        /// 成功后条目进入淘汰态，新的进入请求会改取新条目。
+        /// </summary>
+        /// <param name="now">当前时刻（毫秒）。</param>
+        /// <param name="ignoreIdle">条目数超限时忽略空闲阈值，优先淘汰最久未访问的条目。</param>
+        /// <returns>可以移除时返回 true。</returns>
+        public bool TryBeginEvict(long now, bool ignoreIdle = false)
+        {
+            if (Interlocked.CompareExchange(ref _active, -1, 0) != 0)
+            {
+                return false;
+            }
+
+            if (!ignoreIdle && now - LastAccessMs < CloneGateIdleMs)
+            {
+                Volatile.Write(ref _active, 0);
+                return false;
+            }
+
+            return true;
+        }
+
+        /// <summary>移除该条目的尝试失败时回滚淘汰标记。</summary>
+        public void CancelEvict() => Volatile.Write(ref _active, 0);
+    }
+
+    /// <summary>
+    /// 取目标路径的克隆闸门并登记为进行中；调用方用完必须释放信号量并调用 <see cref="CloneGateEntry.Exit"/>。
+    /// </summary>
+    /// <param name="rootPath">克隆目标根目录。</param>
+    /// <returns>已登记的闸门条目。</returns>
+    private static CloneGateEntry AcquireCloneGate(string rootPath)
+    {
+        MaybeSweepCloneGates();
+
+        var key = WorkspaceIdGenerator.Normalize(rootPath);
+        while (true)
+        {
+            var entry = CloneGates.GetOrAdd(key, _ => new CloneGateEntry());
+            if (!entry.TryEnter())
+            {
+                // 条目正被淘汰，重新取（GetOrAdd 会创建新条目）；让出一次时间片，避免极端情况下忙等
+                Thread.Yield();
+                continue;
+            }
+
+            // 淘汰竞态下条目可能已被替换：确认取到的仍是字典中的当前条目
+            if (CloneGates.TryGetValue(key, out var current) && ReferenceEquals(current, entry))
+            {
+                return entry;
+            }
+
+            entry.Exit();
+        }
+    }
+
+    /// <summary>
+    /// 惰性淘汰克隆闸门：每 N 次取闸门扫一遍，或条目数超过上限时立即扫；
+    /// 只淘汰没有进行中克隆的条目，避免清掉正在克隆的路径。
+    /// </summary>
+    private static void MaybeSweepCloneGates()
+    {
+        if (CloneGates.Count <= CloneGateMaxCount
+            && Interlocked.Increment(ref _cloneGateAccessCount) % CloneGateSweepInterval != 0)
+        {
+            return;
+        }
+
+        var now = Environment.TickCount64;
+
+        // 先按空闲超时清理
+        foreach (var pair in CloneGates)
+        {
+            if (!pair.Value.TryBeginEvict(now))
+            {
+                continue;
+            }
+
+            if (!CloneGates.TryRemove(new KeyValuePair<string, CloneGateEntry>(pair.Key, pair.Value)))
+            {
+                pair.Value.CancelEvict();
+            }
+        }
+
+        if (CloneGates.Count <= CloneGateMaxCount)
+        {
+            return;
+        }
+
+        // 仍然超限：按最后访问时间从旧到新淘汰，只处理没有进行中克隆的条目
+        var overflow = CloneGates.Count - CloneGateMaxCount;
+        foreach (var pair in CloneGates.OrderBy(p => p.Value.LastAccessMs).Take(overflow).ToList())
+        {
+            if (!pair.Value.TryBeginEvict(now, ignoreIdle: true))
+            {
+                continue;
+            }
+
+            if (!CloneGates.TryRemove(new KeyValuePair<string, CloneGateEntry>(pair.Key, pair.Value)))
+            {
+                pair.Value.CancelEvict();
+            }
+        }
+    }
 
     /// <summary>当前用户的工作区列表。</summary>
     /// <returns>工作区列表。</returns>
@@ -357,12 +512,13 @@ public static class WebWorkspaceService
         {
             // 同一目标串行化：两个请求同时看到「空目录」会互相覆盖，
             // 后失败的一方还会把先成功的一方刚克隆出来的仓库删掉。
-            var gate = CloneGates.GetOrAdd(
-                WorkspaceIdGenerator.Normalize(rootPath),
-                _ => new SemaphoreSlim(1, 1));
-            await gate.WaitAsync().ConfigureAwait(false);
+            var cloneGate = AcquireCloneGate(rootPath);
+            var gateAcquired = false;
             try
             {
+                // 等待闸门也放在 try 内：取消/异常时也必须执行 Exit，否则进行中计数永久泄漏、条目无法淘汰
+                await cloneGate.Gate.WaitAsync().ConfigureAwait(false);
+                gateAcquired = true;
                 var state = InspectGitTarget(rootPath);
                 switch (state)
                 {
@@ -416,7 +572,8 @@ public static class WebWorkspaceService
             }
             finally
             {
-                gate.Release();
+                if (gateAcquired) cloneGate.Gate.Release();
+                cloneGate.Exit();
             }
         }
 

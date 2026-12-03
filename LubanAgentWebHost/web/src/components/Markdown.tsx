@@ -14,6 +14,14 @@ import { locale, t } from '../i18n';
 export function Markdown(props: { text: string; workspaceId?: string }) {
   let host!: HTMLDivElement;
 
+  // 上次渲染的输入与产物：流式高频刷新时大量帧的 text 未变，
+  // 命中缓存即可跳过 marked.parse + DOMPurify + innerHTML 重建 + querySelectorAll
+  let lastText = '';
+  let lastHtml = '';
+  let lastWorkspaceId: string | undefined;
+  let lastLocale = '';
+  let hasRendered = false;
+
   onMount(() => {
     const onClick = (event: MouseEvent) => {
       // 只接管普通左键：带修饰键或中键仍按 href 新标签页打开
@@ -34,9 +42,24 @@ export function Markdown(props: { text: string; workspaceId?: string }) {
 
   createEffect(() => {
     // 语言切换后重刷按钮与链接提示文案；正文来自用户内容，不随语言变化
-    locale();
+    const currentLocale = locale();
     const workspaceId = props.workspaceId;
-    host.innerHTML = renderMarkdown(props.text);
+    const text = props.text;
+
+    // 输入完全没变：直接跳过，避免重复解析同一段 Markdown
+    if (hasRendered && text === lastText && workspaceId === lastWorkspaceId && currentLocale === lastLocale) {
+      return;
+    }
+
+    // text 未变、只是语言 / 工作区变了：复用上次 HTML，省掉 marked.parse 与 DOMPurify
+    const html = hasRendered && text === lastText ? lastHtml : renderMarkdown(text);
+    lastText = text;
+    lastHtml = html;
+    lastWorkspaceId = workspaceId;
+    lastLocale = currentLocale;
+    hasRendered = true;
+
+    host.innerHTML = html;
     if (workspaceId) rewriteWorkspaceFileLinks(host, workspaceId);
 
     host.querySelectorAll('pre').forEach((pre) => {

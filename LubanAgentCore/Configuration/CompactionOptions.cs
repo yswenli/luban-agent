@@ -34,6 +34,15 @@ public sealed class CompactionOptions
     public int KeepTokens { get; set; } = 15_000;
 
     /// <summary>
+    /// 压缩后保留的最近原文消息条数上限。默认 20，与 <see cref="KeepTokens"/> 同时生效、先到者为准。
+    /// </summary>
+    /// <remarks>
+    /// 只按 token 保留时长会话仍可能留下过多消息，触发框架按条数的二次压缩；
+    /// 条数上限把保留窗口一并收住，同时仍保证至少保留最新一条。
+    /// </remarks>
+    public int KeepMessages { get; set; } = 20;
+
+    /// <summary>
     /// 摘要输入可占预算的比例（%）。默认 80，给系统提示与摘要输出留出余量。
     /// </summary>
     public int SummarizePercent { get; set; } = 80;

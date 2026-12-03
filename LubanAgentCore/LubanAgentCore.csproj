@@ -8,10 +8,10 @@
 	<ItemGroup>
 		<!-- 框架包走 nexus3 私有源，版本人工控制。
 		     这四个包必须同版本（避免「新 AIAgent + 旧 Common」混装）。 -->
-		<PackageReference Include="LuBan.AIAgent" Version="2026.12.2.1" />
-		<PackageReference Include="LuBan.Common" Version="2026.12.2.1" />
-		<PackageReference Include="LuBan.Logging" Version="2026.12.2.1" />
-		<PackageReference Include="LuBan.Orm" Version="2026.12.2.1" />
+		<PackageReference Include="LuBan.AIAgent" Version="2026.12.3.1" />
+		<PackageReference Include="LuBan.Common" Version="2026.12.3.1" />
+		<PackageReference Include="LuBan.Logging" Version="2026.12.3.1" />
+		<PackageReference Include="LuBan.Orm" Version="2026.12.3.1" />
 		<!-- 产品侧厂商连接器（云效）已并入本程序集（Connectors/AliyunDevOps/），不再独立成程序集；
 		     宿主仍显式注册（AgentHostBuilder → AddAliyunDevOpsConnector），ALC 回落语义不变。 -->
 		<!-- Microsoft.Extensions.DependencyInjection / Options / Configuration / AI

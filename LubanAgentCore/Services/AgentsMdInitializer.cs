@@ -56,6 +56,13 @@ public sealed record AgentsMdOptions
     /// 工作区已存在的 AGENTS.md 全文，用于让模型合并更新
     /// </summary>
     public string? ExistingContent { get; init; }
+
+    /// <summary>
+    /// 是否把 <see cref="ExistingContent"/> 写入 Skill 输入，默认 true。
+    /// 当宿主的 Profile 会把同一份工作区 AGENTS.md 全文注入系统提示词时，应设为 false，
+    /// 保证同一文件只注入一次。
+    /// </summary>
+    public bool IncludeExistingContent { get; init; } = true;
 }
 
 /// <summary>
@@ -334,7 +341,7 @@ public class AgentsMdInitializer : IAgentsMdInitializer
         if (!string.IsNullOrWhiteSpace(options.Description))
             sb.AppendLine($"description: {options.Description.Trim()}");
 
-        if (!string.IsNullOrWhiteSpace(options.ExistingContent))
+        if (options.IncludeExistingContent && !string.IsNullOrWhiteSpace(options.ExistingContent))
         {
             sb.AppendLine("existing_agents_md: |");
             foreach (var line in options.ExistingContent.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n'))

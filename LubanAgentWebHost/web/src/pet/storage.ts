@@ -114,7 +114,8 @@ export const DEFAULT_SETTINGS: DeskPetSettings = {
   scale: 1,
   sound: true,
   volume: 1,
-  powerSave: false,
+  // 默认省电：失焦 / 页面隐藏时停渲染，避免桌宠长期占用 GPU
+  powerSave: true,
   autoBehavior: true,
   behaviorRate: 'normal',
   idleDazeMinutes: DEFAULT_IDLE_MINUTES.daze,
@@ -247,7 +248,8 @@ export function loadSettings(): DeskPetSettings {
       // 音效默认开启：只有显式存了 false 才关闭
       sound: parsed.sound !== false,
       volume: readVolume(parsed.volume),
-      powerSave: parsed.powerSave === true,
+      // 未存过就沿用默认（开启）；只有显式存了 false 才关闭，保留用户的主动选择
+      powerSave: readBool(parsed.powerSave, DEFAULT_SETTINGS.powerSave),
       // 行为与交互类开关默认开启，只有显式 false 才关闭
       autoBehavior: readBool(parsed.autoBehavior, DEFAULT_SETTINGS.autoBehavior),
       behaviorRate: readBehaviorRate(parsed.behaviorRate),
