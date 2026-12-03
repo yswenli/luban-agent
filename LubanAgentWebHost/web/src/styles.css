@@ -1116,9 +1116,6 @@ body.is-sorting .side-sessions {
   display: flex;
   flex-direction: column;
   padding: 0 22px 0 12px;
-  /* 外壳满宽后仍留一个可读列宽：与对话正文同宽并居中，再宽只增两侧留白（插件页共用此类） */
-  max-width: 1120px;
-  margin-inline: auto;
 }
 
 /* 项目详情页头：徽标 + 名称/根路径 + 会话数 + 刷新/新建 */
@@ -1341,6 +1338,7 @@ body.is-sorting .side-sessions {
   gap: 12px;
   width: 100%;
   height: 42px;
+  cursor: pointer;
   padding: 0 9px;
   border-radius: 9px;
   text-align: left;
