@@ -3601,7 +3601,7 @@ export class KuroCatEngine3D {
     if (this.species === 'dog') this.setDogSit(0.35);
     else this.setProne(0.55);
     if (this.species !== 'dog') {
-      catAudio.setPurrIntensity(0.6, 'normal');
+      this.sfx(() => catAudio.setPurrIntensity(0.6, 'normal'));
       this.bathPurrActive = true;
     }
 
@@ -3714,7 +3714,7 @@ export class KuroCatEngine3D {
     if (this.bathSponge) this.bathSponge.visible = false;
     if (this.bathTowel) this.bathTowel.visible = false;
     if (this.bathPurrActive) {
-      catAudio.setPurrIntensity(0);
+      this.sfx(() => catAudio.setPurrIntensity(0));
       this.bathPurrActive = false;
     }
     this.setProne(0);
@@ -3735,7 +3735,7 @@ export class KuroCatEngine3D {
         this.sfx(() => catAudio.playYawn(this.species === 'dog' ? 'dog' : 'cat'));
       }
       if (this.bathPurrActive) {
-        catAudio.setPurrIntensity(0);
+        this.sfx(() => catAudio.setPurrIntensity(0));
         this.bathPurrActive = false;
       }
       if (this.bathGroup) this.bathGroup.visible = false;
@@ -4147,7 +4147,7 @@ export class KuroCatEngine3D {
     this.camLift = 0;
     this.camShake = 0;
     if (this.feedPurrActive) {
-      catAudio.setPurrIntensity(0);
+      this.sfx(() => catAudio.setPurrIntensity(0));
       this.feedPurrActive = false;
     }
     this.resetBathStage();
@@ -4184,7 +4184,7 @@ export class KuroCatEngine3D {
     this.feedChewAmt = 0;
     this.feedFinishedFx = false;
     if (this.feedStageActive && this.species !== 'dog') {
-      catAudio.setPurrIntensity(0.5, 'normal');
+      this.sfx(() => catAudio.setPurrIntensity(0.5, 'normal'));
       this.feedPurrActive = true;
     }
     this.feedUntil = this.elapsed + durSec;
@@ -4196,7 +4196,7 @@ export class KuroCatEngine3D {
   /** 喂食收尾：释放呼噜、舔爪/摇尾、嘴边 sparkle。 */
   private onFeedFinished(): void {
     if (this.feedPurrActive) {
-      catAudio.setPurrIntensity(0);
+      this.sfx(() => catAudio.setPurrIntensity(0));
       this.feedPurrActive = false;
     }
     // 只有右键菜单的喂食才播放收尾氛围；待机吃/喝/啃保持原样
@@ -4481,7 +4481,8 @@ export class KuroCatEngine3D {
   public setSpecies(species: 'cat' | 'dog'): void {
     // 同步到音频层：物理 / 拟声音效按物种取各自录音（猫默认一致，狗在此切换）。
     // 放在早退判断之前，保证初始化时一定下发一次。
-    catAudio.setSpecies(species);
+    // 访客实例不切全局音色，避免影响本体的呼噜合成
+    if (!this.quiet) catAudio.setSpecies(species);
     if (this.species === species) return;
     this.species = species;
     // 犬面罩/眉点由着色器按物种切换；切回猫必须归零，否则猫脸上会留两块白斑
@@ -6919,7 +6920,7 @@ export class KuroCatEngine3D {
       this.gait.amt < 0.02;
     if (this.quiet) {
       // 访客实例不碰全局持续声槽：连 0 都不写（写 0 也会停掉本体的呼噜）。
-      // 一次性互动叫声走 playVoice，不受此分支影响。
+      // 一次性叫声与拟音已由 this.sfx 在调用点跳过。
     } else if (this.privacyMode || scruffWanted || dizzyActive || this.peekEdge !== 'none') {
       // 贴边躲藏同样静音：空闲呼噜/喘气与睡眠鼾声都停，只闻其声不见其形会显得诡异
       catAudio.setPurrIntensity(0);

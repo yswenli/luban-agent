@@ -266,12 +266,13 @@ Operate through natural language—zero learning curve:
 
 ### 🐾 Desk Pet (Web Workbench)
 - **Full 3D pet**: 5 cat and 5 dog breeds with independent fur colors and rim lighting; walking, running, hunting, feeding, bathing, sleeping and other motions; recorded sounds take priority and fall back to synthesized audio when a clip is missing
-- **Autonomous behavior**: an idle timeline advances from dazing to boredom, wandering and sleep; sleep is terminal and needs user interaction to wake; moods and actions can follow Agent events
+- **Autonomous behavior**: an idle timeline advances from dazing to boredom, wandering and sleep; sleep is terminal and needs user interaction to wake; pet actions can be driven by PetReact intents when the pet's name is mentioned in chat
 - **Interaction**: zone-specific single/double-click reactions, long-press and wheel petting, tail pranks, drag shake and landing sounds; eyes follow the cursor
+- **Interaction reminders**: while normally displayed, a random tip bubble appears above the pet every 30–60 seconds (feeding, chatting by name, petting, zone-specific taps, bathing, inviting a friend, edge docking, settings); suppressed while docked, paired, asleep, in dialogs or moving, and filtered by the interaction, friends, edge-docking and position-lock toggles
 - **Edge docking**: dragging to a screen edge docks and silences the pet; it re-anchors when the viewport resizes instead of staying at the old edge
 - **Nameplate**: nicknames above both your pet and visitors, with dark outline and backing for legibility on light or dark fur; hidden with the pet when docked
 - **Online friends**: visible across users on the same host, with position and appearance reported every 8 seconds; invite other pets from the online list
-- **Play together**: invites last 60 seconds with a countdown, and unanswered unexpired invites survive a page refresh. On acceptance the inviter's screen shows the other pet as a **full 3D model**, both play in turns for about a minute, then the scene tears down automatically; the invitee's pet leaves and returns with a vocal greeting when the session ends
+- **Play together**: invites last 60 seconds with a countdown, and unanswered unexpired invites survive a page refresh. On acceptance the inviter's screen shows the other pet as a **full 3D model** with its nameplate; the two take turns leading playful actions (a synchronized beat and a heart/note bubble every third turn), then the scene tears down after about a minute. The visitor is always silent and the owner cannot interrupt the scene; the invitee's pet leaves and returns with the same exit/entrance animation as showing or hiding the pet
 - **Offline & power saving**: silent degradation when signed out or the host is unavailable; power saving is on by default, stopping rendering on window blur and pausing rendering plus heartbeat while the page is hidden (users who explicitly turned it off keep their setting)
 - **Settings**: the Desk Pet tab in Settings manages species, breed, scale, volume, FPS cap, idle thresholds, interaction switches and edge docking; changes apply immediately
 

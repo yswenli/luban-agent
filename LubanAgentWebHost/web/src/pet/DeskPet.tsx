@@ -73,9 +73,9 @@ const GLIDE_MS = 260;
 const ENTRANCE_MS = 1600;
 /** 退场：缩远到消失的时长（毫秒）。 */
 const EXIT_MS = 1200;
-/** 双宠互动的单轮间隔与抖动（毫秒）；每 3 轮来一次同步时刻。 */
-const DUO_TURN_MS = 7000;
-const DUO_TURN_JITTER_MS = 1600;
+/** 双宠互动的单轮间隔与抖动（毫秒）：6–8 秒一轮；每 3 轮来一次同步时刻。 */
+const DUO_TURN_MS = 6000;
+const DUO_TURN_JITTER_MS = 2000;
 const DUO_SYNC_EVERY = 3;
 /**
  * 双宠动作池：只放无一次性音效的动作。
@@ -1007,6 +1007,8 @@ export function DeskPet(props: DeskPetProps) {
 
   /** inviter 侧：创建访客完整模型并播入场。画布由 guestSession 信号挂载，需等 DOM 就绪。 */
   function startVisit(play: PetSocialPlay): void {
+    // 隐藏/切皮肤退场中不再造访客，等下一轮轮询补上
+    if (exitStarted) return;
     // 取消上一轮挂起的入场/退场回调
     if (visitRaf !== null) cancelAnimationFrame(visitRaf);
     if (visitExitTimer !== null) window.clearTimeout(visitExitTimer);
@@ -1025,8 +1027,8 @@ export function DeskPet(props: DeskPetProps) {
           ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
           : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
       guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
-      // 访客只展示完整模型，不再自带名牌，避免与本体名牌在贴边时叠在一起
-      guestEngine.setOwnName('');
+      // 访客头顶显示对方宠物名，便于区分两只；换伙伴时同步刷新
+      guestEngine.setOwnName(play.name);
       startDuo(play);
       return;
     }
@@ -1046,8 +1048,8 @@ export function DeskPet(props: DeskPetProps) {
           ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
           : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
       guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
-      // 访客只展示完整模型，不再自带名牌，避免与本体名牌在贴边时叠在一起
-      guestEngine.setOwnName('');
+      // 访客头顶显示对方宠物名，便于区分两只
+      guestEngine.setOwnName(play.name);
       guestEngine.start();
       // 访客入场：与显示开关同一套「从远到近走近」的观感（小→大 + 步态），不占用本体 transition
       const guestHost = canvas.parentElement;
@@ -1079,7 +1081,7 @@ export function DeskPet(props: DeskPetProps) {
     });
   }
 
-  /** inviter 侧：访客退场并销毁引擎；本体恢复待机时间轴。 */
+  /** inviter 侧：访客退场并销毁引擎；非贴边时恢复本体待机时间轴。 */
   function endVisit(): void {
     // 作废挂起的入场回调：配对在下一帧前就结束时不能再造引擎
     if (visitRaf !== null) {
@@ -1136,11 +1138,15 @@ export function DeskPet(props: DeskPetProps) {
    */
   function startAway(): void {
     if (awayVisiting() || exiting() || exitStarted) return;
+    // 占用退场锁：离场动画期间配对结束/隐藏桌宠时，endAway 会先取消这套 rAF
+    exitStarted = true;
     cancelEntrance();
     setAwayVisiting(true);
     // 动画期间就挂起行为层：否则 tick 会在 1.2s 的走开过程里切动作
     behavior?.setSuspended(true);
     runExitTransition(() => {
+      // 减少动态效果时 runExitTransition 不写 opacity，这里统一把本体藏起来
+      setTransition({ scale: 0.45, dy: -120, opacity: 0 });
       engine?.stop();
     }, true);
   }
@@ -1153,6 +1159,13 @@ export function DeskPet(props: DeskPetProps) {
   function endAway(options?: { instant?: boolean }): void {
     if (!awayVisiting()) return;
     setAwayVisiting(false);
+    // 配对可能在 1.2s 离场动画结束前就结束：取消残留 rAF，否则退场 onDone 会在回场后停掉引擎
+    if (exitRaf !== null) {
+      cancelAnimationFrame(exitRaf);
+      exitRaf = null;
+    }
+    exitStarted = false;
+    setExiting(false);
     setTransition(null);
     engine?.setExitTurn(0);
     engine?.setFacing(0);
@@ -1318,11 +1331,13 @@ export function DeskPet(props: DeskPetProps) {
     socialPollActive = false;
   }
 
-  /** 提醒是否适合出现：正常显示、非贴边/配对/睡眠/入退场/弹窗。 */
+  /** 提醒是否适合出现：正常显示、非贴边/配对/睡眠/入退场/移动/弹窗。 */
   function reminderReady(): boolean {
     if (document.hidden || !windowFocused) return false;
     if (peekEdge !== null || awayVisiting() || pairScene()) return false;
     if (entranceActive || exitStarted || dragging()) return false;
+    // 走/跑/旅游或缩放回位中：气泡坐标是静态的，先不弹，避免留在原地
+    if (motion !== null || glideRaf !== null) return false;
     if (menu() || socialOpen() || activeInvite()) return false;
     if (behavior?.asleep || behavior?.tier === 'sleep') return false;
     return true;
@@ -1342,6 +1357,7 @@ export function DeskPet(props: DeskPetProps) {
         touchPet: props.settings.touchPet,
         showFriends: props.settings.showFriends,
         edgeDock: props.settings.edgeDock,
+        lockPosition: props.settings.lockPosition,
         hasName: ownName().trim().length > 0,
       },
       Math.random,
@@ -1467,6 +1483,9 @@ export function DeskPet(props: DeskPetProps) {
       untrack(() => {
         const role = play?.role ?? null;
         const pairId = play?.pairId ?? '';
+        // 隐藏/切皮肤退场中：不再开启新访客，等下一轮轮询补上；
+        // 但做客离场允许继续清理，否则配对在 1.2s 退场动画内结束时要等下一轮轮询才回场。
+        if (exitStarted && !awayVisiting()) return;
         // 贴边即静默：挂边期间不启动访客/做客编排。
         // 已有编排则收场（配对本身仍由服务端记着，解除贴边后下一轮会补上）。
         // 贴边即静默：无论有无配对，都要收场已有编排，否则配对在贴边期间结束时
@@ -1475,6 +1494,7 @@ export function DeskPet(props: DeskPetProps) {
           if (visitingRole === 'inviter') endVisit();
           else if (visitingRole === 'invitee') endAway({ instant: true });
           visitingRole = null;
+          activePairId = '';
           return;
         }
         if (role === visitingRole && pairId === activePairId) {
@@ -1489,6 +1509,8 @@ export function DeskPet(props: DeskPetProps) {
         if (visitingRole === 'inviter') endVisit();
         else if (visitingRole === 'invitee') endAway();
         visitingRole = role;
+        // 两种角色都要记住当前配对：invitee 不经过 startVisit，漏了会让轮询每轮重放收场/开场
+        activePairId = pairId;
         // 再开场新角色
         if (role === 'inviter' && play) startVisit(play);
         else if (role === 'invitee') startAway();
@@ -1784,10 +1806,12 @@ export function DeskPet(props: DeskPetProps) {
             swap();
             // 退场调过头（setExitTurn(1)），再入场前复位，否则会背对镜头走回来
             engine?.setExitTurn(0);
-            // 配对中换皮：入场完成后重新挂起行为并重启双宠编排
+            // 配对中换皮：入场完成后重新挂起行为并重启双宠编排；配对已结束则收场访客
             playEntrance(() => {
+              if (visitingRole !== 'inviter') return;
               const current = activePlay();
-              if (visitingRole === 'inviter' && current) startDuo(current);
+              if (current) startDuo(current);
+              else endVisit();
             });
           }, true),
         );
@@ -1899,6 +1923,8 @@ export function DeskPet(props: DeskPetProps) {
 
   function onPointerMove(event: PointerEvent): void {
     if (!hostRef || !hostRef.hasPointerCapture(event.pointerId)) return;
+    // 配对开始瞬间可能仍有上一秒按下的拖拽：不再移动本体，抬手时只做清理
+    if (pairScene()) return;
     const dx = event.clientX - dragStartX;
     const dy = event.clientY - dragStartY;
     // 一旦移动超出阈值就取消长按抚摸，避免「一边拖一边摸」
@@ -1938,6 +1964,8 @@ export function DeskPet(props: DeskPetProps) {
     if (moved) {
       setDragging(false);
       engine?.setDragging(false);
+      // 配对期间抬手：只清理拖拽态，不落位、不改行为挂起
+      if (pairScene()) return;
       // 松手落地：开启拖拽手感才有抖毛/甩水，猫同时播落地音
       if (props.settings.dragPhysics) {
         engine?.shake();
@@ -1955,6 +1983,8 @@ export function DeskPet(props: DeskPetProps) {
 
   /** 松手后判定是否贴边停靠。 */
   function finishDrag(): void {
+    // 配对期间不允许改落位/解除行为挂起
+    if (pairScene()) return;
     // 拖放结束是一次完整交互的终点：待机时间轴从松手这一刻重新起算
     behavior?.recordActivity();
     const current = pos();

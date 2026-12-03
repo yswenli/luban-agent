@@ -28,6 +28,8 @@ export interface ReminderContext {
   showFriends: boolean;
   /** 边缘停靠。 */
   edgeDock: boolean;
+  /** 锁定位置：拖拽被禁用，不能提示贴边。 */
+  lockPosition: boolean;
   /** 是否已取名（可提示「输入名字喂食」）。 */
   hasName: boolean;
 }
@@ -57,13 +59,15 @@ export const REMINDER_TEXT_KEY: Record<ReminderId, MessageKey> = {
 
 /** 全部提醒场景；覆盖右键、抚摸、点击、聊天、邀请、贴边与设置。 */
 export const REMINDER_SCENES: readonly ReminderScene[] = [
-  { id: 'feed', emoji: '🍖', weight: 3, available: () => true },
+  // 右键菜单类提示依赖「鼠标点击交互」：关掉后菜单打不开，不能再提示右键
+  { id: 'feed', emoji: '🍖', weight: 3, available: (ctx) => ctx.pointerInteract },
   { id: 'nameFeed', emoji: '🐾', weight: 2, available: (ctx) => ctx.hasName },
   { id: 'pet', emoji: '🤍', weight: 2, available: (ctx) => ctx.pointerInteract && ctx.touchPet },
   { id: 'tap', emoji: '👆', weight: 2, available: (ctx) => ctx.pointerInteract },
-  { id: 'bath', emoji: '🛁', weight: 2, available: () => true },
-  { id: 'invite', emoji: '🐕', weight: 1.5, available: (ctx) => ctx.showFriends },
-  { id: 'dock', emoji: '📌', weight: 1.5, available: (ctx) => ctx.edgeDock },
+  { id: 'bath', emoji: '🛁', weight: 2, available: (ctx) => ctx.pointerInteract },
+  { id: 'invite', emoji: '🐕', weight: 1.5, available: (ctx) => ctx.pointerInteract && ctx.showFriends },
+  // 锁定位置时拖拽被禁用，贴边提示不成立
+  { id: 'dock', emoji: '📌', weight: 1.5, available: (ctx) => ctx.edgeDock && !ctx.lockPosition },
   { id: 'settings', emoji: '⚙️', weight: 1, available: () => true },
 ];
 
