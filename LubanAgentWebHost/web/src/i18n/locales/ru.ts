@@ -28,6 +28,9 @@ const ru = {
   'settings.scopeWorkspace': 'Область: {name}',
   'settings.scopeNone': 'Область: рабочая область не выбрана',
   'settings.globalOption': '★ Глобальная',
+  'settings.group.global': 'Глобальные',
+  'settings.group.mine': 'Мои',
+  'settings.globalReadOnlyHint': 'Глобальные настройки может изменять только администратор (только чтение).',
   'settings.noWorkspace':
     'Рабочих областей пока нет: сначала создайте или импортируйте область на главной странице в разделе «Проекты».',
   'settings.noProviders':

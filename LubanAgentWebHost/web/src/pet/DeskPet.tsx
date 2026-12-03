@@ -593,6 +593,16 @@ export function DeskPet(props: DeskPetProps) {
     glideRaf = requestAnimationFrame(step);
   }
 
+  /** 取消进行中的入场动画；做客、退场、切皮肤前都要先调用，避免两套 rAF 抢同一份过渡。 */
+  function cancelEntrance(): void {
+    entranceActive = false;
+    if (entranceRaf !== null) {
+      cancelAnimationFrame(entranceRaf);
+      entranceRaf = null;
+    }
+    setEntering(false);
+  }
+
   /**
    * 入场：从远处（小）纵向走到近处（大），落座后按物种打招呼。
    *
@@ -601,6 +611,7 @@ export function DeskPet(props: DeskPetProps) {
    */
   function playEntrance(): void {
     if (!engine) return;
+    cancelEntrance();
     // 已贴边躲藏：不复位坐姿、不打招呼、不推时间轴——位置本来就在屏幕外，
     // 挂起状态由挂载时的 resetIdlePose + setSuspended(true) 保住
     if (peekEdge !== null) {
@@ -655,11 +666,8 @@ export function DeskPet(props: DeskPetProps) {
     engine?.entranceGreet();
   }
 
-  /** 退场：从近到远缩小淡出，播完执行 `onDone`（隐藏=落盘+卸载；切物种=换皮+入场）。
-   *  `resetOnDone`：切物种/再入场需复位 `exitStarted`；隐藏场景保持锁定到卸载，避免与设置 effect 重入。 */
-  function playExit(onDone: () => void, resetOnDone = true): void {
-    if (exitStarted) return;
-    exitStarted = true;
+  /** 退场动画主体：显示开关与「做客离场」共用，调用方负责各自的守卫与状态。 */
+  function runExitTransition(onDone: () => void, resetOnDone: boolean): void {
     setMenu(null);
     stopMotion();
     engine?.wakeIfAsleep();
@@ -696,6 +704,15 @@ export function DeskPet(props: DeskPetProps) {
       finish();
     };
     exitRaf = requestAnimationFrame(step);
+  }
+
+  /** 退场：从近到远缩小淡出，播完执行 `onDone`（隐藏=落盘+卸载；切物种=换皮+入场）。
+   *  `resetOnDone`：切物种/再入场需复位 `exitStarted`；隐藏场景保持锁定到卸载，避免与设置 effect 重入。 */
+  function playExit(onDone: () => void, resetOnDone = true): void {
+    if (exitStarted) return;
+    exitStarted = true;
+    cancelEntrance();
+    runExitTransition(onDone, resetOnDone);
   }
 
   /** 右键菜单：仅在允许鼠标点击交互时打开，坐标夹进视口。 */
@@ -980,41 +997,38 @@ export function DeskPet(props: DeskPetProps) {
     }
   }
 
-  /** invitee 侧：本体退场（做客），不通知 PetMount 卸载。 */
+  /**
+   * invitee 侧：本体离场（去做客）。
+   *
+   * 复用「显示桌宠」开关的完整退场动画（调头走开、缩小上移、淡出），
+   * 不再瞬移到隐藏态；动画结束后暂停行为时间轴并停渲染，避免隐身期间继续动作/发声。
+   */
   function startAway(): void {
-    if (awayVisiting()) return;
+    if (awayVisiting() || exiting() || exitStarted) return;
+    cancelEntrance();
     setAwayVisiting(true);
-    stopMotion();
-    // 入场动画逐帧写 transition，必须在做客前停掉，否则它会把做客隐藏覆盖掉
-    entranceActive = false;
-    if (entranceRaf !== null) {
-      cancelAnimationFrame(entranceRaf);
-      entranceRaf = null;
-    }
-    setEntering(false);
-    setMenu(null);
-    const finish = () => setTransition({ scale: 0.45, dy: -120, opacity: 0 });
-    if (prefersReducedMotion()) {
-      finish();
-      return;
-    }
-    engine?.wakeIfAsleep();
-    engine?.setFacing(0);
-    engine?.play('walk');
-    engine?.setExitTurn(1);
-    finish();
+    runExitTransition(() => {
+      behavior?.setSuspended(true);
+      engine?.stop();
+    }, true);
   }
 
-  /** invitee 侧：做客结束，本体回来并叫一声通知主人。 */
-  function endAway(): void {
+  /**
+   * invitee 侧：做客结束，按「显示桌宠」同一套入场动画回来。
+   *
+   * `instant`：隐藏桌宠 / 贴边收场时使用，不播回场动画（交由后续 playExit 或保持挂起）。
+   */
+  function endAway(options?: { instant?: boolean }): void {
     if (!awayVisiting()) return;
     setAwayVisiting(false);
     setTransition(null);
     engine?.setExitTurn(0);
     engine?.setFacing(0);
     engine?.setGait(0);
-    behavior?.recordActivity();
-    engine?.entranceGreet();
+    if (options?.instant) return;
+    engine?.start();
+    behavior?.setSuspended(false);
+    playEntrance();
   }
 
   /**
@@ -1310,7 +1324,7 @@ export function DeskPet(props: DeskPetProps) {
         // 访客引擎/做客态会永久残留（peekEdge 不是信号，拖离边缘不会重跑本 effect）。
         if (peekEdge !== null) {
           if (visitingRole === 'inviter') endVisit();
-          else if (visitingRole === 'invitee') endAway();
+          else if (visitingRole === 'invitee') endAway({ instant: true });
           visitingRole = null;
           return;
         }
@@ -1586,7 +1600,7 @@ export function DeskPet(props: DeskPetProps) {
     if (settings.visible !== lastVisible) {
       lastVisible = settings.visible;
       // 做客中本体处于隐藏 transition，先恢复常态再做退场，避免 opacity 被拉回 1 闪一下
-      if (!settings.visible && awayVisiting()) endAway();
+      if (!settings.visible && awayVisiting()) endAway({ instant: true });
       if (!settings.visible) {
         untrack(() =>
           playExit(() => {

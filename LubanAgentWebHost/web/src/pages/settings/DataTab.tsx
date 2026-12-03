@@ -76,9 +76,54 @@ export function DataTab() {
     }
   };
 
+  /** 统计范围与清理选项按用户持久化到服务端。 */
+  const persistCleanupOptions = () => {
+    void settingsApi
+      .saveUserSetting(
+        'data.cleanupOptions',
+        JSON.stringify({
+          statsDays: Number(days()) || 0,
+          keepDays: Number(keepDays()) || 0,
+          includeTempFiles: optTemp(),
+          includeOrphanUploads: optOrphan(),
+          includeReferencedUploads: optReferenced(),
+        }),
+      )
+      .catch(() => {
+        /* 离线或未登录：本次选择仍然生效 */
+      });
+  };
+
   onMount(() => {
-    void load();
-    void loadCache();
+    void settingsApi
+      .getUserSettings()
+      .then((all) => {
+        const raw = all['data.cleanupOptions'];
+        if (!raw) return;
+        try {
+          const parsed = JSON.parse(raw) as Partial<{
+            statsDays: number;
+            keepDays: number;
+            includeTempFiles: boolean;
+            includeOrphanUploads: boolean;
+            includeReferencedUploads: boolean;
+          }>;
+          if (typeof parsed.statsDays === 'number') setDays(String(parsed.statsDays));
+          if (typeof parsed.keepDays === 'number') setKeepDays(String(parsed.keepDays));
+          if (typeof parsed.includeTempFiles === 'boolean') setOptTemp(parsed.includeTempFiles);
+          if (typeof parsed.includeOrphanUploads === 'boolean') setOptOrphan(parsed.includeOrphanUploads);
+          if (typeof parsed.includeReferencedUploads === 'boolean') setOptReferenced(parsed.includeReferencedUploads);
+        } catch {
+          /* 坏值忽略，沿用默认 */
+        }
+      })
+      .catch(() => {
+        /* 离线或未登录：沿用默认 */
+      })
+      .finally(() => {
+        void load();
+        void loadCache();
+      });
   });
 
   const clear = async () => {
@@ -230,6 +275,7 @@ export function DataTab() {
           value={days()}
           onChange={(event) => {
             setDays(event.currentTarget.value);
+            persistCleanupOptions();
             void load();
           }}
         >
@@ -301,6 +347,7 @@ export function DataTab() {
           value={keepDays()}
           onChange={(event) => {
             setKeepDays(event.currentTarget.value);
+            persistCleanupOptions();
             void loadCache();
           }}
         >
@@ -404,7 +451,10 @@ export function DataTab() {
             <input
               type="checkbox"
               checked={optTemp()}
-              onChange={(event) => setOptTemp(event.currentTarget.checked)}
+              onChange={(event) => {
+                setOptTemp(event.currentTarget.checked);
+                persistCleanupOptions();
+              }}
             />
             <span class="cache-option-label">{t('cache.optTemp')}</span>
             <span class="cache-option-size">{formatBytes(cachePartBytes('temp'))}</span>
@@ -413,7 +463,10 @@ export function DataTab() {
             <input
               type="checkbox"
               checked={optOrphan()}
-              onChange={(event) => setOptOrphan(event.currentTarget.checked)}
+              onChange={(event) => {
+                setOptOrphan(event.currentTarget.checked);
+                persistCleanupOptions();
+              }}
             />
             <span class="cache-option-label">{t('cache.optOrphan')}</span>
             <span class="cache-option-size">{formatBytes(cachePartBytes('orphan'))}</span>
@@ -422,7 +475,10 @@ export function DataTab() {
             <input
               type="checkbox"
               checked={optReferenced()}
-              onChange={(event) => setOptReferenced(event.currentTarget.checked)}
+              onChange={(event) => {
+                setOptReferenced(event.currentTarget.checked);
+                persistCleanupOptions();
+              }}
             />
             <span class="cache-option-label">{t('cache.optReferenced')}</span>
             <span class="cache-option-size">{formatBytes(cachePartBytes('referenced'))}</span>

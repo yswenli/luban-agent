@@ -972,11 +972,18 @@ export class KuroCatEngine3D {
   private chromaKeyBg: string | null = null;
   private embedded = false;
   /**
-   * 安静模式：访客完整实例使用，停掉每帧的持续声（呼噜/鼾声/喘气），
-   * 避免与本体引擎争用 catAudio 的单一循环声槽；一次性互动叫声仍保留。
+   * 安静模式：访客完整实例使用。
+   *
+   * 一次性叫声与拟声音效全部跳过（访客是别人家的宠物，不该在主人屏幕上叫），
+   * 每帧的持续声（呼噜/鼾声/喘气）也停掉，避免与本体引擎争用 catAudio 的单一循环声槽；
    * 该实例销毁时也不清全局 sprite 纹理缓存（本体可能仍在引用）。
    */
   private quiet = false;
+
+  /** 一次性音效统一入口：访客实例（quiet）直接跳过。 */
+  private sfx(play: () => void): void {
+    if (!this.quiet) play();
+  }
   private renderScale = 1.0;
   private bend = { x: 0, z: 0, squash: 0, bellySwell: 0 };
   private headRot = { pitch: -0.04, yaw: 0, roll: 0 };
@@ -3244,7 +3251,7 @@ export class KuroCatEngine3D {
     this.sCross.kick(2.6);
     this.sEars.kick(-1.8);
     // 生气锁臂时猫会哈气；尾戳发火已经放了长嚎，由调用方关闭这一层
-    if (withHiss && this.species !== 'dog') catAudio.playHiss();
+    if (withHiss && this.species !== 'dog') this.sfx(() => catAudio.playHiss());
     this.wakeRendering();
   }
 
@@ -3280,19 +3287,19 @@ export class KuroCatEngine3D {
     this.petUntil = Math.max(this.petUntil, this.elapsed + durSec);
     this.sSquash.kick(0.32);
     if (this.species !== 'dog') {
-      catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
+      this.sfx(() => catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
         gain: 0.4,
         rate: 0.96 + Math.random() * 0.1,
-      });
+      }));
     } else {
       // 狗没有呼噜：摸头用极轻短吠回应，随后由摇尾通道接上轻喘。
       // 先开 0.55 秒的吠叫窗口，让喘气把开头让给叫声，避免两层叠在一起。
       this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.55);
       this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
-      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
         gain: 0.25,
         rate: 1.04 + Math.random() * 0.05,
-      });
+      }));
     }
     this.wakeRendering();
   }
@@ -3357,7 +3364,7 @@ export class KuroCatEngine3D {
     this.kneadPhase = 0;
     this.idleAct = { kind, t0: this.elapsed, dur: durSec, side };
     this.nextIdleAct = this.elapsed + durSec + 3.6 + Math.random() * 4.0;
-    if (kind === 'yawn') catAudio.playYawn(this.species);
+    if (kind === 'yawn') this.sfx(() => catAudio.playYawn(this.species));
     this.wakeRendering();
   }
 
@@ -3398,11 +3405,11 @@ export class KuroCatEngine3D {
     this.dogSitTarget = 0;
     this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + durSec);
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
-    catAudio.playVoice(pickVoice('dog', 'angry') ?? 'dog-angry-growl', {
+    this.sfx(() => catAudio.playVoice(pickVoice('dog', 'angry') ?? 'dog-angry-growl', {
       gain: 0.6,
       rate: 0.95 + Math.random() * 0.1,
       onFallback: () => catAudio.playBark(),
-    });
+    }));
     this.wakeRendering();
   }
 
@@ -3417,10 +3424,10 @@ export class KuroCatEngine3D {
     // 先开吠叫窗口再摇尾：否则喘气与开头那声短吠重叠，听上去像边叫边喘
     this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.55);
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
-    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+    this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
       gain: 0.5,
       onFallback: () => catAudio.playBark(),
-    });
+    }));
     this.wakeRendering();
   }
 
@@ -3447,18 +3454,18 @@ export class KuroCatEngine3D {
       // 坐姿不动，只开叫与摇尾两个窗口
       this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.9);
       this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
-      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
         gain: 0.45,
         onFallback: () => catAudio.playBark(),
-      });
+      }));
     } else {
       this.petting = true;
       this.petUntil = Math.max(this.petUntil, this.elapsed + durSec);
       this.sSquash.kick(0.32);
-      catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
+      this.sfx(() => catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
         gain: 0.4,
         rate: 0.96 + Math.random() * 0.1,
-      });
+      }));
       this.triggerTailRaise(durSec);
     }
     this.wakeRendering();
@@ -3467,15 +3474,15 @@ export class KuroCatEngine3D {
   /** 退场招呼：只按物种播一声（猫喵 / 狗旺），不改姿态；退场走去时叫一声。 */
   public exitGreet(): void {
     if (this.species === 'dog') {
-      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
         gain: 0.42,
         onFallback: () => catAudio.playBark(),
-      });
+      }));
     } else {
-      catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
+      this.sfx(() => catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
         gain: 0.38,
         rate: 0.98 + Math.random() * 0.06,
-      });
+      }));
     }
   }
 
@@ -3489,10 +3496,10 @@ export class KuroCatEngine3D {
     this.dogSitTarget = 0;
     this.dogSniffUntil = Math.max(this.dogSniffUntil, this.elapsed + durSec);
     // 单击下巴发声：dog/ 目录随机一条犬吠（与摇尾/翻肚/追尾同口径）
-    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+    this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
       gain: 0.5,
       onFallback: () => catAudio.playBark(),
-    });
+    }));
     this.wakeRendering();
   }
 
@@ -3513,10 +3520,10 @@ export class KuroCatEngine3D {
     this.dogBellyUpUntil = Math.max(this.dogBellyUpUntil, this.elapsed + durSec);
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
     // 单击肚子发声：dog/ 目录随机一条犬吠
-    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+    this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
       gain: 0.5,
       onFallback: () => catAudio.playBark(),
-    });
+    }));
     this.wakeRendering();
   }
 
@@ -3548,10 +3555,10 @@ export class KuroCatEngine3D {
     this.dogChaseStart = this.elapsed;
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + this.dogChaseDur);
     // 单击尾巴发声：dog/ 目录随机一条犬吠
-    catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+    this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
       gain: 0.5,
       onFallback: () => catAudio.playBark(),
-    });
+    }));
     this.wakeRendering();
   }
 
@@ -3725,7 +3732,7 @@ export class KuroCatEngine3D {
     if (u >= 1) {
       if (!this.bathEndSound) {
         this.bathEndSound = true;
-        catAudio.playYawn(this.species === 'dog' ? 'dog' : 'cat');
+        this.sfx(() => catAudio.playYawn(this.species === 'dog' ? 'dog' : 'cat'));
       }
       if (this.bathPurrActive) {
         catAudio.setPurrIntensity(0);
@@ -3786,7 +3793,7 @@ export class KuroCatEngine3D {
     if (this.bathKind === 'basin' && u >= 0.22 && u < 0.55) {
       if (!this.bathWaterSound) {
         this.bathWaterSound = true;
-        catAudio.playSoftLand(0.5, this.species);
+        this.sfx(() => catAudio.playSoftLand(0.5, this.species));
       }
       if (!this.lowFx && this.bathSponge) {
         const sub = (u - 0.22) / 0.33;
@@ -3825,7 +3832,7 @@ export class KuroCatEngine3D {
     if (this.bathKind === 'basin' && u >= 0.70 && u < 0.88 && !this.lowFx) {
       if (!this.bathTowelSound) {
         this.bathTowelSound = true;
-        catAudio.playTailFlick(false, undefined, 0.4, this.species);
+        this.sfx(() => catAudio.playTailFlick(false, undefined, 0.4, this.species));
       }
       if (this.bathTowel) {
         const sub = (u - 0.70) / 0.18;
@@ -4195,7 +4202,7 @@ export class KuroCatEngine3D {
     // 只有右键菜单的喂食才播放收尾氛围；待机吃/喝/啃保持原样
     if (!this.feedStageActive) return;
     if (this.species === 'dog') {
-      catAudio.playSoftLand(0.45, this.species);
+      this.sfx(() => catAudio.playSoftLand(0.45, this.species));
       this.triggerWagDemo(1.2);
     } else {
       this.triggerGroomDemo();
@@ -4230,12 +4237,12 @@ export class KuroCatEngine3D {
       // 与猫脸 boop（cat-boop-sneeze）共用合成体的旧行为在此拆开。
       const popName = sfxName(this.species, 'can-pop');
       if (popName) {
-        catAudio.playVoice(popName, {
+        this.sfx(() => catAudio.playVoice(popName, {
           gain: 0.5,
           onFallback: () => catAudio.playBoopSneezeSynth(0.5),
-        });
+        }));
       } else {
-        catAudio.playBoopSneezeSynth(0.5);
+        this.sfx(() => catAudio.playBoopSneezeSynth(0.5));
       }
     }
     lid.visible = open < 1;
@@ -4954,7 +4961,7 @@ export class KuroCatEngine3D {
         this.sPeek.kick(1.4);
       } else {
         this.sSquash.kick(0.95);
-        catAudio.playSoftLand(1, this.species);
+        this.sfx(() => catAudio.playSoftLand(1, this.species));
       }
       this.wakeRendering();
     } else if (hadPreview) {
@@ -4990,12 +4997,12 @@ export class KuroCatEngine3D {
     this.sScruff.kick(2.6);
     this.sScruffSwing.kick(4.2);
     if (this.species === 'dog') {
-      catAudio.playVoice('dog-scared-whine', { gain: 0.45 });
+      this.sfx(() => catAudio.playVoice('dog-scared-whine', { gain: 0.45 }));
     } else {
-      catAudio.playVoice('cat-scared-mew', {
+      this.sfx(() => catAudio.playVoice('cat-scared-mew', {
         gain: 0.45,
         rate: 0.95 + Math.random() * 0.1,
-      });
+      }));
     }
     this.wakeRendering();
   }
@@ -5144,7 +5151,7 @@ export class KuroCatEngine3D {
     this.sEars.kick(-1.5);
     if (this.elapsed - this.lastDizzySfxAt > 2.4) {
       this.lastDizzySfxAt = this.elapsed;
-      catAudio.playDizzy(this.species);
+      this.sfx(() => catAudio.playDizzy(this.species));
     }
     this.wakeRendering();
   }
@@ -5154,7 +5161,7 @@ export class KuroCatEngine3D {
       this.dizzyUntil = Math.max(this.dizzyUntil, this.elapsed + 2.8);
     }
     this.sSquash.kick(1.45);
-    catAudio.playSoftLand(1, this.species);
+    this.sfx(() => catAudio.playSoftLand(1, this.species));
     for (const side of [-1, 1] as const) {
       this.spawnFx(
         'dust',
@@ -5200,12 +5207,12 @@ export class KuroCatEngine3D {
     this.sEars.kick(1.8);
     // 狗的鼻头 boop 发犬吠（dog/ 目录随机一条）；猫保留合成小猫喷嚏
     if (this.species === 'dog') {
-      catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
+      this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
         gain: 0.5,
         onFallback: () => catAudio.playBark(),
-      });
+      }));
     } else {
-      catAudio.playBoopSneeze();
+      this.sfx(() => catAudio.playBoopSneeze());
     }
     this.wakeRendering();
   }
@@ -5255,17 +5262,17 @@ export class KuroCatEngine3D {
         // 狗不播猫的「老吴~」：动作走犬吠演示，低吼由 triggerBarkDemo 自己发出
         this.triggerBarkDemo(1.6);
       } else {
-        catAudio.playTailFlick(true, () => {
+        this.sfx(() => catAudio.playTailFlick(true, () => {
           this.tailYowlStartAt = this.elapsed;
           this.wakeRendering();
-        });
+        }));
         this.triggerCrossDemo(false);
       }
     } else if (this.species === 'dog') {
       // 狗被戳尾巴：轻呜一声
-      catAudio.playVoice('dog-scared-whine', { gain: 0.35, rate: 1.15 });
+      this.sfx(() => catAudio.playVoice('dog-scared-whine', { gain: 0.35, rate: 1.15 }));
     } else {
-      catAudio.playTailFlick(false, undefined, 1, this.species);
+      this.sfx(() => catAudio.playTailFlick(false, undefined, 1, this.species));
     }
     this.wakeRendering();
   }
@@ -6131,7 +6138,7 @@ export class KuroCatEngine3D {
           this.kneadPhase = 0;
           this.idleAct = { kind, t0: t, dur: durMap[kind], side: Math.random() < 0.5 ? -1 : 1 };
           this.nextIdleAct = t + durMap[kind] + 3.2 + Math.random() * 4.2;
-          if (kind === 'yawn') catAudio.playYawn(this.species);
+          if (kind === 'yawn') this.sfx(() => catAudio.playYawn(this.species));
         }
       }
     }

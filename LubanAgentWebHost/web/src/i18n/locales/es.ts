@@ -28,6 +28,9 @@ const es = {
   'settings.scopeWorkspace': 'Ámbito: {name}',
   'settings.scopeNone': 'Ámbito: ningún espacio de trabajo seleccionado',
   'settings.globalOption': '★ Global',
+  'settings.group.global': 'Global',
+  'settings.group.mine': 'Mis ajustes',
+  'settings.globalReadOnlyHint': 'Solo los administradores pueden modificar la configuración global (solo lectura).',
   'settings.noWorkspace':
     'Aún no hay espacios de trabajo disponibles: cree o importe uno en «Proyectos» de la página de inicio.',
   'settings.noProviders':

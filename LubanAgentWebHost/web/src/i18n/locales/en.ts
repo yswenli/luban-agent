@@ -28,11 +28,14 @@ const en = {
   'settings.scopeWorkspace': 'Scope: {name}',
   'settings.scopeNone': 'Scope: no workspace selected',
   'settings.globalOption': '★ Global',
+  'settings.group.global': 'Global',
+  'settings.group.mine': 'Personal',
+  'settings.globalReadOnlyHint': 'Global settings can only be changed by administrators (read-only).',
   'settings.noWorkspace':
     'No workspaces yet: create or import a workspace under "Projects" on the home page first.',
   'settings.noProviders':
     'No model cache on first load; after saving a provider, click Refresh on the Models tab to fetch them.',
-  'settings.subtitleNotify': 'Saved locally in this browser (not synced with your account)',
+  'settings.subtitleNotify': 'Saved per account (local cache used for first paint)',
   'settings.subtitleAccount':
     'Only a password hash is stored; changing it signs out other devices immediately',
   'settings.subtitleUsers':

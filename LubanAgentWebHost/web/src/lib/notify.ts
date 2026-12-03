@@ -1,10 +1,12 @@
 import { createSignal } from 'solid-js';
 
+import { settingsApi } from './settings';
+
 /**
  * 页面内提示音：一轮跑完 / 需要你点一下 / 对话级错误。
  *
- * 声音用 Web Audio 现场合成，不引音频文件；三个开关只存本机 localStorage
- * （纯浏览器偏好，不参与服务端配置，不同设备各自一份）。
+ * 声音用 Web Audio 现场合成，不引音频文件；三个开关以服务端 `notify.kinds` 为准，
+ * localStorage 只作首屏缓存（离线或接口失败时沿用）。
  */
 export type NotifyKind = 'done' | 'question' | 'error';
 
@@ -39,11 +41,60 @@ export function notifyEnabled(kind: NotifyKind): boolean {
 
 export function setNotifyEnabled(kind: NotifyKind, enabled: boolean): void {
   setters[kind](enabled);
+  writeCache(kind, enabled);
+  void persistNotify();
+}
+
+function writeCache(kind: NotifyKind, enabled: boolean): void {
   try {
     window.localStorage.setItem(STORAGE_PREFIX + kind, enabled ? '1' : '0');
   } catch {
     /* 隐私模式或配额满：本次仍然生效，只是刷新后回到上次可用值 */
   }
+}
+
+/** 把三个开关写成服务端用户设置；失败静默，本机缓存仍生效。 */
+async function persistNotify(): Promise<void> {
+  try {
+    await settingsApi.saveUserSetting(
+      'notify.kinds',
+      JSON.stringify({ done: doneEnabled(), question: questionEnabled(), error: errorEnabled() }),
+    );
+  } catch {
+    /* 离线或未登录：下次修改再同步 */
+  }
+}
+
+let hydratePromise: Promise<void> | null = null;
+
+/**
+ * 登录后从服务端拉一次提示音开关，覆盖本机缓存与内存信号。
+ *
+ * 服务端没有该键时，把当前本机值上传一次，完成旧数据迁移。
+ */
+export function hydrateNotifyFromServer(): Promise<void> {
+  hydratePromise ??= (async () => {
+    try {
+      const all = await settingsApi.getUserSettings();
+      const raw = all['notify.kinds'];
+      if (!raw) {
+        await persistNotify();
+        return;
+      }
+
+      const parsed = JSON.parse(raw) as Partial<Record<NotifyKind, boolean>>;
+      for (const kind of Object.keys(flags) as NotifyKind[]) {
+        const value = parsed[kind];
+        if (typeof value !== 'boolean') continue;
+        setters[kind](value);
+        writeCache(kind, value);
+      }
+    } catch {
+      /* 离线或未登录：沿用本机缓存 */
+    }
+  })();
+
+  return hydratePromise;
 }
 
 /** 一个音：`at` 相对起点秒数；`overtones` 是叠加的泛音（倍数 + 相对音量）。 */

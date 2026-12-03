@@ -28,6 +28,9 @@ const az = {
   'settings.scopeWorkspace': 'Əhatə: {name}',
   'settings.scopeNone': 'Əhatə: iş sahəsi seçilməyib',
   'settings.globalOption': '★ Qlobal',
+  'settings.group.global': 'Qlobal',
+  'settings.group.mine': 'Mənim',
+  'settings.globalReadOnlyHint': 'Qlobal parametrləri yalnız administrator dəyişə bilər (yalnız oxuma).',
   'settings.noWorkspace':
     'Hələ iş sahəsi yoxdur: əvvəlcə ana səhifədəki «Layihələr» bölməsində yenisini yaradın və ya import edin.',
   'settings.noProviders':

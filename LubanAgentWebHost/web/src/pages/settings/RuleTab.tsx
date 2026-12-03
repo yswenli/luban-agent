@@ -1,5 +1,6 @@
 import { createEffect, createSignal, Show } from 'solid-js';
 
+import { Icon } from '../../components/Icons';
 import { resetAgent, settingsApi } from '../../lib/settings';
 import type { RuleFile } from '../../lib/types';
 import { showToast } from '../../stores/app';
@@ -19,7 +20,9 @@ const empty = (): RuleFile => ({
 });
 
 /** 规则页：文件型条目（`rules/<id>.json`）。 */
-export function RuleTab(props: { scope: string }) {
+export function RuleTab(props: { scope: string; readOnly?: boolean }) {
+  /** 非管理员在全局作用域下只读：不提供新建/保存/删除。 */
+  const readOnly = () => props.readOnly === true;
   const [items, setItems] = createSignal<string[]>([]);
   const [active, setActive] = createSignal<string | null>(null);
   const [form, setForm] = createSignal<RuleFile>(empty());
@@ -116,7 +119,7 @@ export function RuleTab(props: { scope: string }) {
       items={items()}
       activeKey={active()}
       emptyText={t('rule.empty')}
-      createLabel={t('common.new')}
+      createLabel={readOnly() ? undefined : t('common.new')}
       busy={busy()}
       onSelect={(key) => void open(key)}
       onCreate={() => {
@@ -124,6 +127,12 @@ export function RuleTab(props: { scope: string }) {
         setForm(empty());
       }}
     >
+      <Show when={readOnly()}>
+        <div class="notice warn">
+          <Icon name="alert" size={16} />
+          <span>{t('settings.globalReadOnlyHint')}</span>
+        </div>
+      </Show>
       <div class="field-grid">
         <TextField label="Id" value={form().id} hint={t('mcp.nameHint')} onInput={(v) => patch('id', v)} />
         <TextField label={t('common.name')} value={form().name} onInput={(v) => patch('name', v)} />
@@ -158,10 +167,12 @@ export function RuleTab(props: { scope: string }) {
         />
       </div>
       <FormActions>
-        <button class="btn primary" onClick={() => void save()} disabled={busy()}>
-          {t('common.save')}
-        </button>
-        <Show when={active()}>
+        <Show when={!readOnly()}>
+          <button class="btn primary" onClick={() => void save()} disabled={busy()}>
+            {t('common.save')}
+          </button>
+        </Show>
+        <Show when={!readOnly() && active()}>
           <button class="btn danger" onClick={() => void remove()} disabled={busy()}>
             {t('common.delete')}
           </button>

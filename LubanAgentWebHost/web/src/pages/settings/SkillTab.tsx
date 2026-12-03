@@ -1,5 +1,6 @@
 import { createEffect, createSignal, Show } from 'solid-js';
 
+import { Icon } from '../../components/Icons';
 import { resetAgent, settingsApi } from '../../lib/settings';
 import type { SkillFile, SkillSummary } from '../../lib/types';
 import { showToast } from '../../stores/app';
@@ -54,7 +55,9 @@ function fileToBase64(file: File): Promise<string> {
  * 与桌面端一致，不列内置与 config 自定义技能，也不提供启停；保存后按需重建 Agent。
  * 左侧按分类分组，主文本是 frontmatter 的 name，次要小字是目录名。
  */
-export function SkillTab(props: { scope: string }) {
+export function SkillTab(props: { scope: string; readOnly?: boolean }) {
+  /** 非管理员在全局作用域下只读：不提供新建/导入/保存/删除。 */
+  const readOnly = () => props.readOnly === true;
   const [items, setItems] = createSignal<SkillSummary[]>([]);
   const [active, setActive] = createSignal<string | null>(null);
   const [form, setForm] = createSignal<SkillFile>(empty());
@@ -190,24 +193,26 @@ export function SkillTab(props: { scope: string }) {
       entries={groupByCategory(items())}
       activeKey={active()}
       emptyText={t('skill.empty')}
-      createLabel={t('common.new')}
+      createLabel={readOnly() ? undefined : t('common.new')}
       headActions={
-        <>
-          <button class="btn ghost" onClick={() => fileInput?.click()} disabled={busy()}>
-            {t('skill.importZip')}
-          </button>
-          <input
-            ref={(el) => (fileInput = el)}
-            type="file"
-            accept=".zip,application/zip"
-            style={{ display: 'none' }}
-            onChange={(event) => {
-              const file = event.currentTarget.files?.[0];
-              event.currentTarget.value = '';
-              if (file) void importZip(file);
-            }}
-          />
-        </>
+        readOnly() ? undefined : (
+          <>
+            <button class="btn ghost" onClick={() => fileInput?.click()} disabled={busy()}>
+              {t('skill.importZip')}
+            </button>
+            <input
+              ref={(el) => (fileInput = el)}
+              type="file"
+              accept=".zip,application/zip"
+              style={{ display: 'none' }}
+              onChange={(event) => {
+                const file = event.currentTarget.files?.[0];
+                event.currentTarget.value = '';
+                if (file) void importZip(file);
+              }}
+            />
+          </>
+        )
       }
       busy={busy()}
       onSelect={(key) => void open(key)}
@@ -216,6 +221,12 @@ export function SkillTab(props: { scope: string }) {
         setForm(empty());
       }}
     >
+      <Show when={readOnly()}>
+        <div class="notice warn">
+          <Icon name="alert" size={16} />
+          <span>{t('settings.globalReadOnlyHint')}</span>
+        </div>
+      </Show>
       <div class="field-grid">
         <TextField
           label={t('common.name')}
@@ -243,10 +254,12 @@ export function SkillTab(props: { scope: string }) {
         />
       </div>
       <FormActions>
-        <button class="btn primary" onClick={() => void save()} disabled={busy()}>
-          {t('common.save')}
-        </button>
-        <Show when={active()}>
+        <Show when={!readOnly()}>
+          <button class="btn primary" onClick={() => void save()} disabled={busy()}>
+            {t('common.save')}
+          </button>
+        </Show>
+        <Show when={!readOnly() && active()}>
           <button class="btn danger" onClick={() => void remove()} disabled={busy()}>
             {t('common.delete')}
           </button>

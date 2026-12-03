@@ -7,6 +7,7 @@ import {
   IDLE_MAX,
   IDLE_MIN,
   IDLE_STEP,
+  hydrateDeskPetSettingsFromServer,
   loadSettings,
   normalizeIdleMinutes,
   saveSettings,
@@ -87,6 +88,11 @@ const IDLE_STAGES: Array<{
  */
 export function DeskPetTab() {
   const [settings, setSettings] = createSignal<DeskPetSettings>(loadSettings());
+
+  // 服务端偏好优先：打开页签后再拉一次，覆盖本机缓存（跨设备同步）
+  onMount(() => {
+    void hydrateDeskPetSettingsFromServer().then(() => setSettings(loadSettings()));
+  });
 
   // 名字只存服务端（档案按登录用户归属），这里只做本地草稿与提交状态
   const [petName, setPetName] = createSignal('');

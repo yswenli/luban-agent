@@ -1,5 +1,7 @@
+import { onMount } from 'solid-js';
+
 import { Icon } from '../../components/Icons';
-import { notifyEnabled, previewNotify, setNotifyEnabled, type NotifyKind } from '../../lib/notify';
+import { hydrateNotifyFromServer, notifyEnabled, previewNotify, setNotifyEnabled, type NotifyKind } from '../../lib/notify';
 import { CheckField } from './Shared';
 import { t } from '../../i18n';
 
@@ -43,10 +45,14 @@ function NotifyRow(props: { kind: NotifyKind }) {
 /**
  * 通知页：页面内提示音的三个开关。
  *
- * 偏好只落在本机 localStorage（见 `lib/notify.ts`），不同设备各自一份；
+ * 偏好以服务端 `notify.kinds` 为准（见 `lib/notify.ts`），localStorage 只作首屏缓存；
  * 试听走同一条合成路径且不受开关影响，关掉之后也能先听再决定要不要开。
  */
 export function NotifyTab() {
+  onMount(() => {
+    void hydrateNotifyFromServer();
+  });
+
   return (
     <div class="settings-form">
       <div class="settings-form-head">

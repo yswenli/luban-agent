@@ -31,26 +31,33 @@ interface TabDef {
   requiresWorkspace?: boolean;
   /** 仅管理员可见（用户与邀请码管理）；非管理员连入口都不显示。 */
   adminOnly?: boolean;
+  /** 导航分组：全局（管理员可写）与我的（本人可写）。 */
+  group: 'global' | 'mine';
 }
 
-// 导航顺序即用户使用频率顺序：账号在最前（登录后第一件事通常是认人/改密），
-// 用户治理紧随其后（管理员新增/重置账号都从这里进），Git 凭据与邀请码随后，
-// 供应商与模型再后，文件型配置（技能/规则/MCP）继续，通知与桌宠居中，数据清理收尾。
+/** 导航分组顺序与标题。 */
+const groups: { id: 'global' | 'mine'; labelKey: MessageKey }[] = [
+  { id: 'global', labelKey: 'settings.group.global' },
+  { id: 'mine', labelKey: 'settings.group.mine' },
+];
+
+// 导航分两组：全局组（用户治理、邀请码、工作区根目录、技能/规则/MCP）在前，
+// 「我的」组（账号、凭据、供应商与模型、工作区、通知、桌宠、数据）在后。
 const tabs: TabDef[] = [
-  { id: 'account', labelKey: 'settings.tab.account', icon: 'user', scoped: false },
-  { id: 'users', labelKey: 'settings.tab.users', icon: 'shield', scoped: false, adminOnly: true },
-  { id: 'git-credentials', labelKey: 'settings.tab.gitCredentials', icon: 'git', scoped: false },
-  { id: 'invites', labelKey: 'settings.tab.invites', icon: 'key', scoped: false, adminOnly: true },
-  { id: 'roots', labelKey: 'settings.tab.roots', icon: 'folder', scoped: false, adminOnly: true },
-  { id: 'provider', labelKey: 'settings.tab.provider', icon: 'folder', scoped: false },
-  { id: 'model', labelKey: 'settings.tab.model', icon: 'brain', scoped: false },
-  { id: 'skill', labelKey: 'settings.tab.skill', icon: 'spark', scoped: true },
-  { id: 'rule', labelKey: 'settings.tab.rule', icon: 'shield', scoped: true },
-  { id: 'mcp', labelKey: 'settings.tab.mcp', icon: 'terminal', scoped: true },
-  { id: 'workspace', labelKey: 'settings.tab.workspace', icon: 'file', scoped: false, requiresWorkspace: true },
-  { id: 'notify', labelKey: 'settings.tab.notify', icon: 'bell', scoped: false },
-  { id: 'desk-pet', labelKey: 'settings.tab.deskPet', icon: 'pet', scoped: false },
-  { id: 'data', labelKey: 'settings.tab.data', icon: 'grid', scoped: false },
+  { id: 'users', labelKey: 'settings.tab.users', icon: 'shield', scoped: false, adminOnly: true, group: 'global' },
+  { id: 'invites', labelKey: 'settings.tab.invites', icon: 'key', scoped: false, adminOnly: true, group: 'global' },
+  { id: 'roots', labelKey: 'settings.tab.roots', icon: 'folder', scoped: false, adminOnly: true, group: 'global' },
+  { id: 'skill', labelKey: 'settings.tab.skill', icon: 'spark', scoped: true, group: 'global' },
+  { id: 'rule', labelKey: 'settings.tab.rule', icon: 'shield', scoped: true, group: 'global' },
+  { id: 'mcp', labelKey: 'settings.tab.mcp', icon: 'terminal', scoped: true, group: 'global' },
+  { id: 'account', labelKey: 'settings.tab.account', icon: 'user', scoped: false, group: 'mine' },
+  { id: 'git-credentials', labelKey: 'settings.tab.gitCredentials', icon: 'git', scoped: false, group: 'mine' },
+  { id: 'provider', labelKey: 'settings.tab.provider', icon: 'folder', scoped: false, group: 'mine' },
+  { id: 'model', labelKey: 'settings.tab.model', icon: 'brain', scoped: false, group: 'mine' },
+  { id: 'workspace', labelKey: 'settings.tab.workspace', icon: 'file', scoped: false, requiresWorkspace: true, group: 'mine' },
+  { id: 'notify', labelKey: 'settings.tab.notify', icon: 'bell', scoped: false, group: 'mine' },
+  { id: 'desk-pet', labelKey: 'settings.tab.deskPet', icon: 'pet', scoped: false, group: 'mine' },
+  { id: 'data', labelKey: 'settings.tab.data', icon: 'grid', scoped: false, group: 'mine' },
 ];
 
 /**
@@ -124,6 +131,9 @@ export function SettingsOverlay(props: { tab: string; onClose: () => void }) {
     return hasGlobal() ? [{ value: 'global', label: t('settings.globalOption') }, ...list] : list;
   };
 
+  /** 非管理员落在全局作用域时只读：隐藏保存/新建/删除，顶部给出提示。 */
+  const globalReadOnly = () => !(currentUser()?.isAdmin ?? false) && scopeValue() === 'global';
+
   /** 需要工作区却一个都没有：给出提示，不渲染表单。无作用域的全局页签不受此限。 */
   const needWorkspace = () => showScope() && scopeValue() === '';
 
@@ -185,12 +195,19 @@ export function SettingsOverlay(props: { tab: string; onClose: () => void }) {
                 style={{ height: '34px', 'padding-left': '36px' }}
               />
             </div>
-            <For each={visibleTabs()}>
-              {(tab) => (
-                <a class="nav-item" classList={{ active: tab.id === activeTab().id }} href={`#/settings/${tab.id}`}>
-                  <Icon name={tab.icon} size={16} />
-                  {t(tab.labelKey)}
-                </a>
+            <For each={groups}>
+              {(group) => (
+                <Show when={visibleTabs().some((tab) => tab.group === group.id)}>
+                  <div class="settings-group">{t(group.labelKey)}</div>
+                  <For each={visibleTabs().filter((tab) => tab.group === group.id)}>
+                    {(tab) => (
+                      <a class="nav-item" classList={{ active: tab.id === activeTab().id }} href={`#/settings/${tab.id}`}>
+                        <Icon name={tab.icon} size={16} />
+                        {t(tab.labelKey)}
+                      </a>
+                    )}
+                  </For>
+                </Show>
               )}
             </For>
           </div>
@@ -214,13 +231,13 @@ export function SettingsOverlay(props: { tab: string; onClose: () => void }) {
             >
               <Switch>
                 <Match when={activeTab().id === 'skill'}>
-                  <SkillTab scope={scopeValue()} />
+                  <SkillTab scope={scopeValue()} readOnly={globalReadOnly()} />
                 </Match>
                 <Match when={activeTab().id === 'rule'}>
-                  <RuleTab scope={scopeValue()} />
+                  <RuleTab scope={scopeValue()} readOnly={globalReadOnly()} />
                 </Match>
                 <Match when={activeTab().id === 'mcp'}>
-                  <McpTab scope={scopeValue()} />
+                  <McpTab scope={scopeValue()} readOnly={globalReadOnly()} />
                 </Match>
                 <Match when={activeTab().id === 'provider'}>
                   <ProviderTab />

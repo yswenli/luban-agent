@@ -1,3 +1,5 @@
+import { settingsApi } from '../lib/settings';
+
 import type { PetSpecies } from './species';
 
 export type { PetSpecies } from './species';
@@ -278,11 +280,58 @@ export function loadSettings(): DeskPetSettings {
   }
 }
 
-/** 写偏好；隐私模式或配额满时静默失败，本次会话仍生效。 */
+let persistTimer: number | null = null;
+
+/** 写偏好；隐私模式或配额满时静默失败，本次会话仍生效。服务端同步做防抖。 */
 export function saveSettings(settings: DeskPetSettings): void {
+  writeLocal(settings);
+  schedulePersist(settings);
+}
+
+function writeLocal(settings: DeskPetSettings): void {
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(settings));
   } catch {
     /* 忽略：本次仍然生效，只是刷新后回到上次可用值 */
   }
+}
+
+/** 拖动/贴边会高频写设置：合并到一次请求，避免每帧都打服务端。 */
+function schedulePersist(settings: DeskPetSettings): void {
+  if (typeof window === 'undefined') return;
+  if (persistTimer !== null) window.clearTimeout(persistTimer);
+  persistTimer = window.setTimeout(() => {
+    persistTimer = null;
+    void settingsApi.saveUserSetting('pet.settings', JSON.stringify(settings)).catch(() => {
+      /* 离线或未登录：本机缓存仍生效，下次修改再同步 */
+    });
+  }, 1500);
+}
+
+let hydratePromise: Promise<void> | null = null;
+
+/**
+ * 登录后从服务端拉一次桌宠偏好，写入本机缓存（字段校验仍由 `loadSettings` 负责）。
+ *
+ * 服务端没有该键时，把当前本机设置上传一次，完成旧数据迁移。
+ */
+export function hydrateDeskPetSettingsFromServer(): Promise<void> {
+  hydratePromise ??= (async () => {
+    try {
+      const all = await settingsApi.getUserSettings();
+      const raw = all['pet.settings'];
+      if (!raw) {
+        void settingsApi.saveUserSetting('pet.settings', JSON.stringify(loadSettings())).catch(() => {
+          /* 迁移失败不影响本机使用 */
+        });
+        return;
+      }
+
+      window.localStorage.setItem(STORAGE_KEY, raw);
+    } catch {
+      /* 离线或未登录：沿用本机缓存 */
+    }
+  })();
+
+  return hydratePromise;
 }

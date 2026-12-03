@@ -1,7 +1,7 @@
 import { createSignal, lazy, onCleanup, onMount, Show, Suspense } from 'solid-js';
 
 import { get } from '../lib/api';
-import { loadSettings, saveSettings, type DeskPetSettings } from './storage';
+import { hydrateDeskPetSettingsFromServer, loadSettings, saveSettings, type DeskPetSettings } from './storage';
 
 /**
  * 桌宠组件懒加载：three.js 与 KuroCat 引擎体积较大（实测首屏 chunk 约 2.1MB），
@@ -62,7 +62,12 @@ export function PetMount(props: { sessionId: string | null }) {
   }
 
   onMount(() => {
-    void checkProfile();
+    // 服务端偏好优先：拉到后覆盖本机缓存并刷新内存设置，再决定是否显示
+    void hydrateDeskPetSettingsFromServer().finally(() => {
+      if (disposed) return;
+      setSettings(loadSettings());
+      void checkProfile();
+    });
 
     const onChange = (event: Event) => {
       const detail = (event as CustomEvent<DeskPetSettings>).detail;
