@@ -16,14 +16,31 @@
 
 namespace LubanAgentCore.Configuration;
 
+using LubanAgentCore.Infrastructure.Settings;
+
 /// <summary>
 /// 应用配置管理器，负责配置文件的加载与保存，并提供 Provider、Skill、规则、MCP 服务器及模型等配置项的读写操作
 /// </summary>
 public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
 {
+    /// <summary>用户设置键：供应商列表。</summary>
+    private const string SettingProviderList = "provider.list";
+    /// <summary>用户设置键：当前选中模型。</summary>
+    private const string SettingProviderSelected = "provider.selected";
+    /// <summary>用户设置键：模型能力档案。</summary>
+    private const string SettingModelProfiles = "model.profiles";
+    /// <summary>用户设置键：模型多模态能力登记。</summary>
+    private const string SettingModelCapabilities = "model.capabilities";
+    /// <summary>用户设置键：默认生成参数。</summary>
+    private const string SettingModelDefaults = "model.defaults";
+    /// <summary>用户设置键：内置功能禁用清单。</summary>
+    private const string SettingDisabledBuiltin = "config.disabled_builtin";
+
     private readonly string _configPath;
     private AppConfig _config = new();
     private readonly ProviderService? _providerService;
+    private readonly ISettingStore? _settings;
+    private readonly string? _userId;
 
     List<ProviderConfigData> IAppConfigReader.Providers =>
         _config.Providers.Select(p => new ProviderConfigData
@@ -98,10 +115,18 @@ public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
     /// </summary>
     /// <param name="configPath">配置文件路径</param>
     /// <param name="providerService">Provider 门面（可为 null，此时模型列表使用本地回退缓存）</param>
-    public ConfigManager(string configPath, ProviderService? providerService = null)
+    /// <param name="settings">用户设置存储（可为 null，此时仅使用 config.json）</param>
+    /// <param name="userId">用户标识（设置存储的隔离键；为 null 时不读写设置存储）</param>
+    public ConfigManager(
+        string configPath,
+        ProviderService? providerService = null,
+        ISettingStore? settings = null,
+        string? userId = null)
     {
         _configPath = configPath ?? throw new ArgumentNullException(nameof(configPath));
         _providerService = providerService;
+        _settings = settings;
+        _userId = userId;
     }
 
     /// <summary>
@@ -158,6 +183,9 @@ public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
             _config = new AppConfig();
             canPersist = false;
         }
+
+        // 用户设置表优先：库内有值即覆盖文件值（供应商/模型），connectors/integrations 仍由文件承载
+        ApplySettingsOverrides();
 
         if (!canPersist)
             return;
@@ -367,12 +395,123 @@ public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
             var tempPath = _configPath + ".tmp";
             File.WriteAllText(tempPath, json);
             File.Move(tempPath, _configPath, overwrite: true);
+
+            PersistSettings();
         }
         catch (Exception ex)
         {
             Logger.Error("ConfigManager.Save 保存配置失败", ex, _configPath);
             throw new InvalidOperationException($"保存配置失败: {ex.Message}", ex);
         }
+    }
+
+    /// <summary>
+    /// 用用户设置表的值覆盖文件中的供应商/模型配置（库优先）。
+    /// </summary>
+    private void ApplySettingsOverrides()
+    {
+        if (_settings is null || string.IsNullOrEmpty(_userId)) return;
+
+        var providers = ReadUserSetting<List<ProviderConfig>>(SettingProviderList);
+        if (providers is not null)
+        {
+            foreach (var p in providers)
+            {
+                if (!string.IsNullOrEmpty(p.Name))
+                    p.Name = p.Name.Trim().ToLowerInvariant();
+            }
+            _config.Providers = providers;
+        }
+
+        var selected = ReadUserSetting<string>(SettingProviderSelected);
+        if (!string.IsNullOrEmpty(selected))
+        {
+            var colonIdx = selected.IndexOf(':');
+            _config.SelectedModel = colonIdx > 0
+                ? selected[..colonIdx].Trim().ToLowerInvariant() + selected[colonIdx..]
+                : selected;
+        }
+
+        _config.ModelProfiles = ReadUserSetting<Dictionary<string, ModelProfile>>(SettingModelProfiles) ?? _config.ModelProfiles;
+        _config.ModelCapabilities = ReadUserSetting<Dictionary<string, bool>>(SettingModelCapabilities) ?? _config.ModelCapabilities;
+        _config.Defaults = ReadUserSetting<GenerationDefaults>(SettingModelDefaults) ?? _config.Defaults;
+
+        var disabled = ReadUserSetting<DisabledBuiltinSettings>(SettingDisabledBuiltin);
+        if (disabled is not null)
+        {
+            _config.DisabledBuiltinSkills = disabled.Skills;
+            _config.DisabledBuiltinRules = disabled.Rules;
+            _config.DisabledBuiltinMcpClients = disabled.Mcps;
+        }
+    }
+
+    /// <summary>
+    /// 读取并反序列化用户设置键；不存在或解析失败时返回 <c>null</c>。
+    /// </summary>
+    private T? ReadUserSetting<T>(string key) where T : class
+    {
+        string? raw;
+        try
+        {
+            raw = _settings!.GetUser(_userId!, key);
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"ConfigManager 读取用户设置 {key} 失败", ex);
+            return null;
+        }
+
+        if (string.IsNullOrWhiteSpace(raw)) return null;
+
+        try
+        {
+            return JsonSerializer.Deserialize<T>(raw);
+        }
+        catch (JsonException ex)
+        {
+            Logger.Warn($"ConfigManager 解析用户设置 {key} 失败，忽略该键: {ex.Message}");
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 把内存中的供应商/模型配置回写用户设置表；单键失败只记日志，不影响文件已保存的结果。
+    /// </summary>
+    private void PersistSettings()
+    {
+        if (_settings is null || string.IsNullOrEmpty(_userId)) return;
+
+        TryPersistSetting(SettingProviderList, _config.Providers);
+        TryPersistSetting(SettingProviderSelected, _config.SelectedModel);
+        TryPersistSetting(SettingModelProfiles, _config.ModelProfiles);
+        TryPersistSetting(SettingModelCapabilities, _config.ModelCapabilities);
+        TryPersistSetting(SettingModelDefaults, _config.Defaults);
+        TryPersistSetting(SettingDisabledBuiltin, new DisabledBuiltinSettings
+        {
+            Skills = _config.DisabledBuiltinSkills,
+            Rules = _config.DisabledBuiltinRules,
+            Mcps = _config.DisabledBuiltinMcpClients,
+        });
+    }
+
+    private void TryPersistSetting<T>(string key, T value)
+    {
+        try
+        {
+            _settings!.SetUser(_userId!, key, JsonSerializer.Serialize(value));
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"ConfigManager 写入用户设置 {key} 失败", ex);
+        }
+    }
+
+    /// <summary>内置功能禁用清单的序列化载体。</summary>
+    private sealed class DisabledBuiltinSettings
+    {
+        public List<string> Skills { get; set; } = new();
+        public List<string> Rules { get; set; } = new();
+        public List<string> Mcps { get; set; } = new();
     }
 
     /// <summary>

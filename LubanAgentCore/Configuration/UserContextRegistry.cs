@@ -16,6 +16,8 @@
 
 namespace LubanAgentCore.Configuration;
 
+using LubanAgentCore.Infrastructure.Settings;
+
 /// <summary>单个用户的进程级共享状态桶（跨该用户所有会话 scope 共享）。</summary>
 public sealed class UserBucket
 {
@@ -155,7 +157,11 @@ public sealed class UserContextRegistry
         var providerCache = new ProviderCache();
         var providerService = new ProviderService(providerCache);
 
-        var config = new ConfigManager(ConfigManager.GetDefaultConfigPath(userId), providerService);
+        var config = new ConfigManager(
+            ConfigManager.GetDefaultConfigPath(userId),
+            providerService,
+            _root.GetService<ISettingStore>(),
+            userId);
         config.Load();
 
         var capabilityCache = new ModelCapabilityCache();
