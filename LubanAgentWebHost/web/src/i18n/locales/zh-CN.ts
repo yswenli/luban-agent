@@ -581,6 +581,7 @@ const zhCN = {
   'invite.creator': '创建者',
   'invite.usedBy': '使用者',
   'invite.copyCode': '复制邀请码',
+  'invite.copyLink': '复制邀请链接',
   'invite.revoke': '作废',
 
   // ── 供应商（pages/settings/ProviderTab.tsx） ─────────────────────────────

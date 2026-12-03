@@ -576,6 +576,7 @@ const pl = {
   'invite.creator': 'Twórca',
   'invite.usedBy': 'Użyty przez',
   'invite.copyCode': 'Kopiuj kod zaproszenia',
+  'invite.copyLink': 'Kopiuj link z zaproszeniem',
   'invite.revoke': 'Unieważnij',
 
   // ── Dostawcy (pages/settings/ProviderTab.tsx) ───────────────────────────

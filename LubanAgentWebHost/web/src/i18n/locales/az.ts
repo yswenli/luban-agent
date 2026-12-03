@@ -613,6 +613,7 @@ const az = {
   'invite.creator': 'Yaradan',
   'invite.usedBy': 'İstifadə edən',
   'invite.copyCode': 'Dəvət kodunu kopyala',
+  'invite.copyLink': 'Dəvət linkini kopyala',
   'invite.revoke': 'Ləğv et',
 
   // ── Provayderlər (pages/settings/ProviderTab.tsx) ────────────────────────

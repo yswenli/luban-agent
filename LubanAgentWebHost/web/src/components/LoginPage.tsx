@@ -6,6 +6,15 @@ import { Icon } from './Icons';
 import { LocaleMenu } from './LocaleMenu';
 import { authStatus, login, register } from '../stores/auth';
 
+/** 邀请链接携带的邀请码（`?invite=XXX`）；缺失或解析失败返回空串。 */
+function readInviteParam(): string {
+  try {
+    return (new URLSearchParams(window.location.search).get('invite') ?? '').trim().toUpperCase();
+  } catch {
+    return '';
+  }
+}
+
 /**
  * 登录 / 注册整页。
  *
@@ -13,15 +22,20 @@ import { authStatus, login, register } from '../stores/auth';
  * 登录成功由宿主写 Cookie，随后整页重载重新走一遍状态查询与 bootstrap。
  */
 export function LoginPage(props: { notice?: string | null }) {
-  const [mode, setMode] = createSignal<'login' | 'register'>('login');
+  const linkedInvite = readInviteParam();
+  const allowRegistration = () => authStatus()?.allowRegistration ?? false;
+
+  // 邀请链接带码且服务端允许注册：直接落到注册页并回填邀请码
+  const [mode, setMode] = createSignal<'login' | 'register'>(
+    linkedInvite && allowRegistration() ? 'register' : 'login',
+  );
   const [userName, setUserName] = createSignal('');
   const [password, setPassword] = createSignal('');
   const [displayName, setDisplayName] = createSignal('');
-  const [inviteCode, setInviteCode] = createSignal('');
+  const [inviteCode, setInviteCode] = createSignal(linkedInvite);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
-  const allowRegistration = () => authStatus()?.allowRegistration ?? false;
   const initialized = () => authStatus()?.initialized ?? true;
 
   const switchMode = (next: 'login' | 'register') => {

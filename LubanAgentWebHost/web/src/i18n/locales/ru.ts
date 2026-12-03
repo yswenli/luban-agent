@@ -614,6 +614,7 @@ const ru = {
   'invite.creator': 'Создатель',
   'invite.usedBy': 'Использовал',
   'invite.copyCode': 'Копировать код приглашения',
+  'invite.copyLink': 'Копировать ссылку-приглашение',
   'invite.revoke': 'Аннулировать',
 
   // ── Провайдеры (pages/settings/ProviderTab.tsx) ─────────────────────────

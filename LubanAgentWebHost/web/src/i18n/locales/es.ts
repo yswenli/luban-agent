@@ -624,6 +624,7 @@ const es = {
   'invite.creator': 'Creador',
   'invite.usedBy': 'Usado por',
   'invite.copyCode': 'Copiar código de invitación',
+  'invite.copyLink': 'Copiar enlace de invitación',
   'invite.revoke': 'Anular',
 
   // ── Proveedores (pages/settings/ProviderTab.tsx) ────────────────────────

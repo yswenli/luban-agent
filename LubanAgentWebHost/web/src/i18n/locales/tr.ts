@@ -575,6 +575,7 @@ const tr = {
   'invite.creator': 'Oluşturan',
   'invite.usedBy': 'Kullanan',
   'invite.copyCode': 'Davet kodunu kopyala',
+  'invite.copyLink': 'Davet bağlantısını kopyala',
   'invite.revoke': 'İptal et',
 
   // ── Sağlayıcılar (pages/settings/ProviderTab.tsx) ───────────────────────

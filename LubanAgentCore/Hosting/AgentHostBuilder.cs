@@ -169,35 +169,35 @@ public static class AgentHostBuilder
 
         // ── user scope：身份与用户级服务 ──────────────────────────────
         services.AddScoped<UserContextState>();
-        services.AddScoped<LuBan.AIAgent.Abstractions.IUserContext>(sp =>
+        services.AddScoped<IUserContext>(sp =>
             new UserContext(sp.GetRequiredService<UserContextState>()));
         services.AddScoped<IAgentReloadTrigger, SessionRuntimeReloadTrigger>();
 
-        services.AddScoped<Microsoft.Extensions.AI.IChatClient>(sp =>
+        services.AddScoped<IChatClient>(sp =>
         {
             var cm = sp.GetRequiredService<ConfigManager>();
             var opts = sp.GetRequiredService<IOptions<LuBanAgentOptions>>().Value;
-            return LuBan.AIAgent.Errors.ChatClientResilience.Wrap(
+            return ChatClientResilience.Wrap(
                 new RequestDumpChatClient(cm.CreateChatClient()), opts);
         });
 
         // 按用户隔离的 shared state：Scoped 门面转发到 UserContextRegistry 的 per-user 桶
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).Config);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).Config);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).ProviderCache);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).ProviderCache);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).ProviderService);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).ProviderService);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).ModelCapabilityCache);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).ModelCapabilityCache);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).ModelCapabilityService);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).ModelCapabilityService);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).ProviderRouter);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).ProviderRouter);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).SessionManager);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).SessionManager);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
-            .GetOrCreate(sp.GetRequiredService<LuBan.AIAgent.Abstractions.IUserContext>().UserId).WorkspaceManager);
+            .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).WorkspaceManager);
         services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>());
         // 连接器声明写入器：产品实现覆盖框架默认（TryAddScoped），统一「写入 → 失效 → 通知」链路
         services.AddScoped<IConnectorConfigWriter>(sp => sp.GetRequiredService<ConfigManager>());
@@ -237,12 +237,12 @@ public static class AgentHostBuilder
 
         if (embedder != null)
         {
-            services.AddSingleton<Microsoft.Extensions.AI.IEmbeddingGenerator<string, Microsoft.Extensions.AI.Embedding<float>>>(
+            services.AddSingleton<IEmbeddingGenerator<string, Embedding<float>>>(
                 new SerializingEmbeddingGenerator(embedder));
             services.AddScoped<IVectorStore, SqliteVectorStore>();
             services.AddScoped<IRetrievalService>(sp => new RetrievalService(
                 sp.GetRequiredService<IVectorStore>(),
-                sp.GetRequiredService<Microsoft.Extensions.AI.IEmbeddingGenerator<string, Microsoft.Extensions.AI.Embedding<float>>>(),
+                sp.GetRequiredService<IEmbeddingGenerator<string, Microsoft.Extensions.AI.Embedding<float>>>(),
                 sp.GetRequiredService<IOptions<LuBanAgentOptions>>()));
             services.AddScoped<IWikiContext, WorkspaceWikiContext>();
             services.AddScoped<IWikiService>(sp => new WikiService(

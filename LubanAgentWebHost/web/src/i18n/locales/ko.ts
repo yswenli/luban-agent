@@ -570,6 +570,7 @@ const ko = {
   'invite.creator': '생성자',
   'invite.usedBy': '사용자',
   'invite.copyCode': '초대 코드 복사',
+  'invite.copyLink': '초대 링크 복사',
   'invite.revoke': '무효화',
 
   // ── 공급자(pages/settings/ProviderTab.tsx) ──────────────────────────────

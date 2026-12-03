@@ -574,6 +574,7 @@ const zhTW = {
   'invite.creator': '建立者',
   'invite.usedBy': '使用者',
   'invite.copyCode': '複製邀請碼',
+  'invite.copyLink': '複製邀請連結',
   'invite.revoke': '作廢',
 
   // ── 供應商（pages/settings/ProviderTab.tsx） ─────────────────────────────

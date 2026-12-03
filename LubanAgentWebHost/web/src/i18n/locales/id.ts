@@ -576,6 +576,7 @@ const id = {
   'invite.creator': 'Pembuat',
   'invite.usedBy': 'Pengguna',
   'invite.copyCode': 'Salin kode undangan',
+  'invite.copyLink': 'Salin tautan undangan',
   'invite.revoke': 'Batalkan',
 
   // ── Penyedia (pages/settings/ProviderTab.tsx) ──────────────────────────

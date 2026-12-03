@@ -575,6 +575,7 @@ const ja = {
   'invite.creator': '作成者',
   'invite.usedBy': '使用者',
   'invite.copyCode': '招待コードをコピー',
+  'invite.copyLink': '招待リンクをコピー',
   'invite.revoke': '無効化',
 
   // ── プロバイダー（pages/settings/ProviderTab.tsx） ───────────────────────

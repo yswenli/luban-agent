@@ -612,6 +612,7 @@ const en = {
   'invite.creator': 'Creator',
   'invite.usedBy': 'Used by',
   'invite.copyCode': 'Copy invitation code',
+  'invite.copyLink': 'Copy invitation link',
   'invite.revoke': 'Revoke',
 
   // ── Providers (pages/settings/ProviderTab.tsx) ──────────────────────────

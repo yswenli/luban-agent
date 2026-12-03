@@ -117,6 +117,10 @@ export function InviteTab() {
     }
   };
 
+  /** 邀请链接：域名/IP 与端口取当前页面，邀请码放查询参数，注册页读取后自动回填。 */
+  const inviteLink = (code: string): string =>
+    `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
+
   const copy = async (text: string): Promise<void> => {
     try {
       await navigator.clipboard.writeText(text);
@@ -196,6 +200,9 @@ export function InviteTab() {
             <FormActions>
               <button class="btn" onClick={() => void copy(invite().code)}>
                 {t('invite.copyCode')}
+              </button>
+              <button class="btn" onClick={() => void copy(inviteLink(invite().code))}>
+                {t('invite.copyLink')}
               </button>
               <Show when={!invite().usedBy && !invite().expired}>
                 <button class="btn danger" onClick={() => void revoke()} disabled={busy()}>

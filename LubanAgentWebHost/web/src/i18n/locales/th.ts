@@ -559,6 +559,7 @@ const th = {
   'invite.creator': 'ผู้สร้าง',
   'invite.usedBy': 'ผู้ใช้',
   'invite.copyCode': 'คัดลอกรหัสเชิญ',
+  'invite.copyLink': 'คัดลอกลิงก์เชิญ',
   'invite.revoke': 'ยกเลิก',
 
   // ── ผู้ให้บริการ (pages/settings/ProviderTab.tsx) ──────────────────────────────
