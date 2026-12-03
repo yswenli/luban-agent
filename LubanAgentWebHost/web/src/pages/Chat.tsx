@@ -1419,6 +1419,15 @@ export function ChatPage(props: { sessionId: string }) {
             onDragLeave={() => setDragging(false)}
             onDrop={onDrop}
           >
+            <button
+              class="composer-optimize"
+              title={t('chat.optimizeTitle')}
+              disabled={!input().trim() || optimizing() || chat.streaming() || unassigned()}
+              onClick={() => void optimizeInput()}
+            >
+              <Icon name="sparkles" size={17} />
+            </button>
+
             <Show when={chat.pending().length > 0}>
               <div class="composer-pending">
                 <For each={chat.pending()}>
@@ -1645,15 +1654,6 @@ export function ChatPage(props: { sessionId: string }) {
               </Show>
 
               <div class="spacer" />
-
-              <button
-                class="optimize-btn"
-                title={t('chat.optimizeTitle')}
-                disabled={!input().trim() || optimizing() || chat.streaming() || unassigned()}
-                onClick={() => void optimizeInput()}
-              >
-                <Icon name="wand" size={16} />
-              </button>
 
               <button
                 class="send-btn"

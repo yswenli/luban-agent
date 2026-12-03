@@ -8,6 +8,7 @@ import { ToastStack } from './components/ToastStack';
 import { TopBar } from './components/TopBar';
 import { t } from './i18n';
 import { get } from './lib/api';
+import { hydrateNotifyFromServer } from './lib/notify';
 import { closePlugins, closeSettings, lastView, useRoute } from './lib/router';
 import { PetMount } from './pet/PetMount';
 import { ChatPage } from './pages/Chat';
@@ -40,8 +41,11 @@ export function App() {
     setAuthReady(false);
     const status = await loadAuthStatus();
     setAuthReady(true);
-    if (status?.user) void loadBootstrap();
-    else markBootSkipped();
+    if (status?.user) {
+      // 通知开关按账号同步：登录后立刻拉一次，不能等到用户打开设置页
+      void hydrateNotifyFromServer();
+      void loadBootstrap();
+    } else markBootSkipped();
   }
 
   onMount(() => {
