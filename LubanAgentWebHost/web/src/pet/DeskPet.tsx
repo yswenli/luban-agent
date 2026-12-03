@@ -239,8 +239,14 @@ export function DeskPet(props: DeskPetProps) {
   let engine: PetEngine | null = null;
   let behavior: PetBehavior | null = null;
   let tickTimer: number | null = null;
-  /** 当前配对是否由我发起：true=我屏幕显示访客；false=我去做客（本体退场）。 */
-  let visitingRole: 'inviter' | 'invitee' | null = null;
+  /**
+   * 当前配对角色（响应式）。
+   *
+   * 必须用信号：`pairScene()` 既控制 `.paired` 交互锁，也用于右键/点击门禁。
+   * 普通变量在配对结束清空时不会触发 `classList` 重算，`pointer-events: none`
+   * 会一直留在宠物身上，只能刷新页面恢复。
+   */
+  const [visitingRole, setVisitingRole] = createSignal<'inviter' | 'invitee' | null>(null);
   /** 双宠轮播：每轮主演切换；`duoWatchTimer` 负责观看方回坐。 */
   let duoTimer: number | null = null;
   let duoWatchTimer: number | null = null;
@@ -924,7 +930,7 @@ export function DeskPet(props: DeskPetProps) {
   function startDuo(play: PetSocialPlay): void {
     stopDuo();
     const guest = guestEngine;
-    if (!guest || visitingRole !== 'inviter') return;
+    if (!guest || visitingRole() !== 'inviter') return;
     if (entranceActive) {
       cancelEntrance();
       setTransition(null);
@@ -953,7 +959,7 @@ export function DeskPet(props: DeskPetProps) {
 
   /** 本轮编排；返回 false 表示场景已结束，不再续排。 */
   function duoStep(): boolean {
-    if (visitingRole !== 'inviter' || !guestEngine || peekEdge !== null) return false;
+    if (visitingRole() !== 'inviter' || !guestEngine || peekEdge !== null) return false;
     if (document.hidden) return true;
     duoTurn += 1;
     const guest = guestEngine;
@@ -964,7 +970,7 @@ export function DeskPet(props: DeskPetProps) {
       if (duoWatchTimer !== null) window.clearTimeout(duoWatchTimer);
       duoWatchTimer = window.setTimeout(() => {
         duoWatchTimer = null;
-        if (visitingRole !== 'inviter') return;
+        if (visitingRole() !== 'inviter') return;
         watcher.play('sit');
       }, 1500);
     };
@@ -995,7 +1001,7 @@ export function DeskPet(props: DeskPetProps) {
 
   /** 「一起玩」按钮：立刻来一次双宠小节目，并把自动轮播重新排队。 */
   function duoShowTime(): void {
-    if (visitingRole !== 'inviter' || !guestEngine) return;
+    if (visitingRole() !== 'inviter' || !guestEngine) return;
     const side = guestSide();
     engine?.setFacing(side);
     guestEngine.setFacing(side === 1 ? -1 : 1);
@@ -1094,7 +1100,7 @@ export function DeskPet(props: DeskPetProps) {
     // 回调里校验令牌与画布仍 connected——Solid 的 ref 变量在卸载后不会自动清空。
     visitRaf = requestAnimationFrame(() => {
       visitRaf = null;
-      if (token !== visitToken || visitingRole !== 'inviter') return;
+      if (token !== visitToken || visitingRole() !== 'inviter') return;
       const canvas = guestCanvasRef;
       if (!canvas || !canvas.isConnected || guestEngine) return;
       guestEngine = new PetEngine(canvas, species, true);
@@ -1129,7 +1135,7 @@ export function DeskPet(props: DeskPetProps) {
       }
       // 等入场过渡结束再起编排
       window.setTimeout(() => {
-        if (token !== visitToken || visitingRole !== 'inviter') return;
+        if (token !== visitToken || visitingRole() !== 'inviter') return;
         const current = activePlay();
         if (current) startDuo(current);
       }, reduced ? 0 : 1000);
@@ -1170,7 +1176,7 @@ export function DeskPet(props: DeskPetProps) {
       leavingGuest?.stop();
       disposeLeavingGuest();
       // 只有没有新会话接管时才卸载画布；keyed Show 的 session 由 startVisit 改写
-      if (!guestEngine && visitingRole !== 'inviter') setGuestSession(null);
+      if (!guestEngine && visitingRole() !== 'inviter') setGuestSession(null);
       if (guestHost) {
         guestHost.style.transition = '';
         guestHost.style.transform = '';
@@ -1267,7 +1273,7 @@ export function DeskPet(props: DeskPetProps) {
   const activePlay = () => plays().find((play) => play.pairId !== dismissedPairId());
 
   /** 配对场景进行中：本端有访客，或本体正在做客（两种角色都要锁住主人对宠物的互动）。 */
-  const pairScene = () => visitingRole !== null || activePlay() !== undefined;
+  const pairScene = () => visitingRole() !== null || activePlay() !== undefined;
 
   /** 某位好友的邀请状态；没有则返回 null（列表里显示邀请按钮）。 */
   function outgoingState(handle: string): PetSocialOutgoing['state'] | null {
@@ -1552,6 +1558,7 @@ export function DeskPet(props: DeskPetProps) {
       }
     };
     window.addEventListener('deskpet:command', onPetCommand);
+
     onCleanup(() => {
       window.removeEventListener('deskpet:command', onPetCommand);
       if (commandPeekTimer !== null) {
@@ -1604,27 +1611,27 @@ export function DeskPet(props: DeskPetProps) {
         // 访客引擎/做客态会永久残留（peekEdge 不是信号，拖离边缘不会重跑本 effect）。
         if (peekEdge !== null) {
           if (!play) {
-            if (visitingRole === 'inviter') endVisit();
-            else if (visitingRole === 'invitee') endAway({ instant: true });
-            visitingRole = null;
+            if (visitingRole() === 'inviter') endVisit();
+            else if (visitingRole() === 'invitee') endAway({ instant: true });
+            setVisitingRole(null);
             activePairId = '';
             return;
           }
           // 邀请成功 / 被接受：先退出贴边，让两只同屏演出；收场后贴回原边缘
           leavePeekForPlay();
         }
-        if (role === visitingRole && pairId === activePairId) {
+        if (role === visitingRole() && pairId === activePairId) {
           return;
         }
         // 同角色换伙伴：startVisit 内部会更新外观/名字，不走完整收场
-        if (role === 'inviter' && visitingRole === 'inviter' && pairId !== activePairId) {
+        if (role === 'inviter' && visitingRole() === 'inviter' && pairId !== activePairId) {
           if (play) startVisit(play);
           return;
         }
         // 先收场旧角色
-        if (visitingRole === 'inviter') endVisit();
-        else if (visitingRole === 'invitee') endAway();
-        visitingRole = role;
+        if (visitingRole() === 'inviter') endVisit();
+        else if (visitingRole() === 'invitee') endAway();
+        setVisitingRole(role);
         // 两种角色都要记住当前配对：invitee 不经过 startVisit，漏了会让轮询每轮重放收场/开场
         activePairId = pairId;
         // 再开场新角色
@@ -1897,7 +1904,7 @@ export function DeskPet(props: DeskPetProps) {
       // 做客中本体处于隐藏 transition，先恢复常态再做退场，避免 opacity 被拉回 1 闪一下
       if (!settings.visible && awayVisiting()) endAway({ instant: true });
       // 访客先按退场动画离开，避免隐藏本体后对方宠物孤零零留在屏幕上
-      if (!settings.visible && visitingRole === 'inviter') endVisit();
+      if (!settings.visible && visitingRole() === 'inviter') endVisit();
       if (!settings.visible) {
         untrack(() =>
           playExit(() => {
@@ -1924,7 +1931,7 @@ export function DeskPet(props: DeskPetProps) {
             engine?.setExitTurn(0);
             // 配对中换皮：入场完成后重新挂起行为并重启双宠编排；配对已结束则收场访客
             playEntrance(() => {
-              if (visitingRole !== 'inviter') return;
+              if (visitingRole() !== 'inviter') return;
               const current = activePlay();
               if (current) startDuo(current);
               else endVisit();
@@ -1932,7 +1939,7 @@ export function DeskPet(props: DeskPetProps) {
           }, true),
         );
         // 退场期间停掉双宠轮播，避免它与退场/入场动画抢动作
-        if (visitingRole === 'inviter') stopDuo();
+        if (visitingRole() === 'inviter') stopDuo();
       } else {
         swap();
       }
