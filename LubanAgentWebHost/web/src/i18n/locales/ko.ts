@@ -735,6 +735,7 @@ const ko = {
   'chat.skillsLoadFailed': '스킬 목록을 불러오지 못했습니다',
   'chat.effortUnsupported': '현재 모델이 이 사고 단계를 지원하지 않아 모델 따르기로 변경했습니다',
   'chat.commandBusy': '이번 라운드가 진행 중이라 명령을 사용할 수 없습니다',
+  'chat.petUnavailable': '데스크톱 펫이 없어 명령을 보내지 않았습니다',
   'chat.permissionModeToast': '권한 모드: {mode}',
   'chat.sessionStats': '누적 {tokens} Token · 메시지 {count}개',
   'chat.unknownCommand': '아직 명령 {name}을(를) 지원하지 않습니다',

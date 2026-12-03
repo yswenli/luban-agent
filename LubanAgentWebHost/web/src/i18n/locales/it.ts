@@ -744,6 +744,7 @@ const it = {
   'chat.skillsLoadFailed': 'Caricamento dell\'elenco skill non riuscito',
   'chat.effortUnsupported': 'Il modello corrente non supporta questo livello di ragionamento: impostato su «Segui modello»',
   'chat.commandBusy': 'Turno in corso: comando non disponibile per ora',
+  'chat.petUnavailable': 'La mascotte non è disponibile; il comando non è stato inviato',
   'chat.permissionModeToast': 'Modalità permessi: {mode}',
   'chat.sessionStats': '{tokens} Token totali · {count} messaggi',
   'chat.unknownCommand': 'Comando {name} non supportato',

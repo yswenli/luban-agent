@@ -793,6 +793,7 @@ const az = {
   'chat.effortUnsupported':
     'Cari model bu düşünmə səviyyəsini dəstəkləmir, «Modelə uyğun»a keçirildi',
   'chat.commandBusy': 'Tur davam edir, əmr hazırda əlçatan deyil',
+  'chat.petUnavailable': 'Ev heyvanı hazırda yoxdur; əmr göndərilmədi',
   'chat.permissionModeToast': 'İcazə rejimi: {mode}',
   'chat.sessionStats': 'Cəmi {tokens} Token · {count} mesaj',
   'chat.unknownCommand': '{name} əmri hələ dəstəklənmir',

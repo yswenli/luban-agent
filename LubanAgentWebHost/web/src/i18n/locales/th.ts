@@ -724,6 +724,7 @@ const th = {
   'chat.skillsLoadFailed': 'โหลดรายการสกิลไม่สำเร็จ',
   'chat.effortUnsupported': 'โมเดลปัจจุบันไม่รองรับระดับการคิดนี้ เปลี่ยนเป็นตามโมเดลแล้ว',
   'chat.commandBusy': 'รอบนี้กำลังทำงาน คำสั่งยังใช้ไม่ได้',
+  'chat.petUnavailable': 'สัตว์เลี้ยงไม่อยู่ในขณะนี้ จึงไม่ได้ส่งคำสั่ง',
   'chat.permissionModeToast': 'โหมดสิทธิ์: {mode}',
   'chat.sessionStats': 'สะสม {tokens} Token · {count} ข้อความ',
   'chat.unknownCommand': 'ยังไม่รองรับคำสั่ง {name}',

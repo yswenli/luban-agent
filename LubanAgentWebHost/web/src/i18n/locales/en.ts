@@ -790,6 +790,7 @@ const en = {
   'chat.effortUnsupported':
     'The current model does not support this thinking level; switched to Follow model',
   'chat.commandBusy': 'A round is in progress; commands are unavailable',
+  'chat.petUnavailable': 'The desktop pet is not available, so the command was not sent',
   'chat.permissionModeToast': 'Permission mode: {mode}',
   'chat.sessionStats': '{tokens} tokens total · {count} messages',
   'chat.unknownCommand': 'Command {name} is not supported yet',

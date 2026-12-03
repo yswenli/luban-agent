@@ -795,6 +795,7 @@ const ru = {
   'chat.effortUnsupported':
     'Текущая модель не поддерживает этот уровень размышления, выбрано «Как у модели»',
   'chat.commandBusy': 'Идёт раунд, команда пока недоступна',
+  'chat.petUnavailable': 'Питомец сейчас недоступен, команда не отправлена',
   'chat.permissionModeToast': 'Режим разрешений: {mode}',
   'chat.sessionStats': 'Всего {tokens} Token · сообщений: {count}',
   'chat.unknownCommand': 'Команда {name} пока не поддерживается',

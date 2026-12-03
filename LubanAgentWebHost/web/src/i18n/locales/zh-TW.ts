@@ -742,6 +742,7 @@ const zhTW = {
   'chat.skillsLoadFailed': '技能列表載入失敗',
   'chat.effortUnsupported': '目前模型不支援該思考等級，已改為跟隨模型',
   'chat.commandBusy': '本輪進行中，指令暫不可用',
+  'chat.petUnavailable': '桌寵目前不在，指令未傳送',
   'chat.permissionModeToast': '權限模式：{mode}',
   'chat.sessionStats': '累計 {tokens} Token · {count} 則訊息',
   'chat.unknownCommand': '暫不支援指令 {name}',

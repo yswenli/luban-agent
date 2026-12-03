@@ -749,6 +749,7 @@ const zhCN = {
   'chat.skillsLoadFailed': '技能列表加载失败',
   'chat.effortUnsupported': '当前模型不支持该思考档位，已改为跟随模型',
   'chat.commandBusy': '本轮进行中，命令暂不可用',
+  'chat.petUnavailable': '桌宠当前不在，指令未发送',
   'chat.permissionModeToast': '权限模式：{mode}',
   'chat.sessionStats': '累计 {tokens} Token · {count} 条消息',
   'chat.unknownCommand': '暂不支持命令 {name}',

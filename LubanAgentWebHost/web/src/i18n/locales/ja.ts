@@ -743,6 +743,7 @@ const ja = {
   'chat.skillsLoadFailed': 'スキル一覧の読み込みに失敗しました',
   'chat.effortUnsupported': '現在のモデルはこの思考レベルに対応していないため、「モデルに従う」に変更しました',
   'chat.commandBusy': 'この回の実行中はコマンドを利用できません',
+  'chat.petUnavailable': 'デスクトップペットがいないため、コマンドは送信されませんでした',
   'chat.permissionModeToast': '権限モード：{mode}',
   'chat.sessionStats': '累計 {tokens} Token · {count} 件のメッセージ',
   'chat.unknownCommand': 'コマンド {name} は未対応です',

@@ -3218,7 +3218,7 @@ export class KuroCatEngine3D {
       asleep: this.asleep,
       sleepAmt: this.sleepAmt,
       idleSec: Math.max(0, this.elapsed - this.lastInput),
-      sleepAfterSec: this.embedded ? 18 : 28,
+      sleepAfterSec: this.embedded ? 20 : 28,
     };
   }
 
@@ -3388,6 +3388,19 @@ export class KuroCatEngine3D {
     this.feedLickAmt = 0;
     this.feedItemAmt = 0;
     if (this.feedGroup) this.feedGroup.visible = false;
+  }
+
+  /**
+   * 立即摘掉当前待机小动作（含唱歌/跳舞）。
+   *
+   * 走/跑/躺/旅游不经过 `triggerWakeDemo`，只切步态通道会让舔毛、抓痒、唱歌的
+   * 包络继续播放，出现「边走边唱」的叠加姿态。这里只取消动作本身，已有幅度
+   * 沿各自的平滑通道回落，不硬切。
+   */
+  public cancelIdleAct(): void {
+    this.idleAct = null;
+    this.singNoteIndex = 0;
+    this.danceBeat = -1;
   }
 
   private startIdleVignette(kind: IdleAct3D['kind'], durSec: number, side: -1 | 1 = Math.random() < 0.5 ? -1 : 1): void {

@@ -26,6 +26,7 @@ global using LubanAgentCore.Entities;
 global using LubanAgentCore.Hosting;
 global using LubanAgentCore.Infrastructure;
 global using LubanAgentCore.Models;
+global using LubanAgentCore.PetSocial;
 global using LubanAgentCore.Plugins;
 global using LubanAgentCore.Protocol;
 global using LubanAgentCore.Protocol.Dtos;

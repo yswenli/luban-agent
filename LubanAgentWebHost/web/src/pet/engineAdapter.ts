@@ -198,6 +198,8 @@ export class PetEngine {
 
   /** 播放动作；未知动作退回静止待机。 */
   play(action: string): void {
+    // 待机小动作（含唱/跳）是独立通道：切换前先取消，避免走/跑期间继续舔毛、张嘴
+    this.engine.cancelIdleAct();
     // 除走/跑/躺/旅游以外的动作都先复位这些持续通道，避免姿态叠加
     if (action !== 'walk' && action !== 'run' && action !== 'lie' && action !== 'travel') {
       this.engine.setGait(0);

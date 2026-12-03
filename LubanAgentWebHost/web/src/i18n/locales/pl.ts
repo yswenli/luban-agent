@@ -744,6 +744,7 @@ const pl = {
   'chat.skillsLoadFailed': 'Nie udało się wczytać listy umiejętności',
   'chat.effortUnsupported': 'Bieżący model nie obsługuje tego poziomu myślenia — ustawiono „Zgodnie z modelem”',
   'chat.commandBusy': 'Tura jest w toku, polecenie jest chwilowo niedostępne',
+  'chat.petUnavailable': 'Zwierzak jest niedostępny; polecenie nie zostało wysłane',
   'chat.permissionModeToast': 'Tryb uprawnień: {mode}',
   'chat.sessionStats': 'Łącznie {tokens} Token · {count} wiadomości',
   'chat.unknownCommand': 'Polecenie {name} nie jest jeszcze obsługiwane',

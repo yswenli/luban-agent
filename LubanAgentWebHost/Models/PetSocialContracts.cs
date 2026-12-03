@@ -21,6 +21,16 @@ public sealed record PetClaimRequest(string? Name, string? Species = null, strin
 /// <param name="Breed">宠物品种（种类内的枚举）。</param>
 public sealed record PetMineDto(string Name, string Species, string Breed);
 
+/// <summary>本地桌宠意图解析请求。</summary>
+/// <param name="Text">宠物名之后的文本；名字与分隔符已由前端剥离。</param>
+public sealed record PetParseRequest(string? Text);
+
+/// <summary>本地桌宠意图解析结果。</summary>
+/// <param name="Available">本地模型是否可用；false 时前端按普通消息继续发送。</param>
+/// <param name="Intent">命中的意图；未命中为 null。</param>
+/// <param name="Score">最高相似度，仅用于诊断。</param>
+public sealed record PetParseResultDto(bool Available, string? Intent, float Score);
+
 /// <summary>发起「一起玩」邀请的请求。</summary>
 /// <param name="ToHandle">被邀请宠物的对外句柄；服务端换回身份后校验其在线且已取名。</param>
 public sealed record InviteRequest(string? ToHandle);

@@ -744,6 +744,7 @@ const pt = {
   'chat.skillsLoadFailed': 'Falha ao carregar a lista de competências',
   'chat.effortUnsupported': 'O modelo atual não suporta este nível de raciocínio; passou a «Seguir o modelo»',
   'chat.commandBusy': 'Há um turno em curso; o comando não está disponível',
+  'chat.petUnavailable': 'A mascote não está disponível; o comando não foi enviado',
   'chat.permissionModeToast': 'Modo de permissões: {mode}',
   'chat.sessionStats': '{tokens} Token acumulados · {count} mensagens',
   'chat.unknownCommand': 'Comando {name} ainda não suportado',

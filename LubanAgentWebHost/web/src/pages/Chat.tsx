@@ -68,8 +68,41 @@ import {
   workspaceName,
 } from '../stores/app';
 import { t } from '../i18n';
-import { parsePetCommand } from '../pet/command';
+import { parsePetCommand, parsePetIntentRemote, splitPetCommand } from '../pet/command';
+import type { PetIntent } from '../pet/petIntent';
 import { ensurePetName, petName } from '../pet/petProfile';
+
+/** 派发桌宠指令；返回桌宠是否接受（未挂载/配对/退场时拒绝）。 */
+function dispatchPetIntent(intent: PetIntent): boolean {
+  let accepted = false;
+  window.dispatchEvent(
+    new CustomEvent('deskpet:command', {
+      detail: {
+        intent,
+        accept: () => {
+          accepted = true;
+        },
+      },
+    }),
+  );
+  return accepted;
+}
+
+/** 派发「没明白」气泡；返回桌宠是否接受。 */
+function dispatchPetUnknown(name: string): boolean {
+  let accepted = false;
+  window.dispatchEvent(
+    new CustomEvent('deskpet:unknown', {
+      detail: {
+        name,
+        accept: () => {
+          accepted = true;
+        },
+      },
+    }),
+  );
+  return accepted;
+}
 
 /** 思考档位显示名；未知枚举名原样显示，避免新档位被吞掉。 */
 function effortLabel(value: string): string {
@@ -827,6 +860,17 @@ export function ChatPage(props: { sessionId: string }) {
     return true;
   }
 
+  // 本地模型解析在途标记：避免等待期间重复回车触发多次解析
+  let petParsing = false;
+
+  /** 指令被桌宠消费后清空输入框；等待解析期间用户改了内容则保留新内容。 */
+  function clearPetCommand(sent: string): void {
+    if (input().trim() === sent.trim()) {
+      composerApi?.clear();
+      closeMention();
+    }
+  }
+
   async function submit() {
     if (optimizing()) return;
 
@@ -866,26 +910,42 @@ export function ChatPage(props: { sessionId: string }) {
       return;
     }
 
-    // 「宠物名，动作」本地指令：桌宠接受后只驱动宠物，不发送给模型；
-    // 桌宠未挂载/配对/退场中不接受，则继续按普通消息发送，避免输入被吞。
-    const command = parsePetCommand(text, petName());
-    if (command) {
-      let accepted = false;
-      window.dispatchEvent(
-        new CustomEvent('deskpet:command', {
-          detail: {
-            intent: command,
-            accept: () => {
-              accepted = true;
-            },
-          },
-        }),
-      );
-      if (accepted) {
-        composerApi?.clear();
-        closeMention();
+    // 「宠物名 + 内容」本地指令：名字前缀是强门禁，先走精确词表（零延迟），
+    // 未命中再交给本机嵌入模型；命中后只驱动宠物，不发送给模型。
+    const name = petName();
+    const split = splitPetCommand(text, name);
+    if (split) {
+      let intent = parsePetCommand(text, name);
+      if (!intent) {
+        if (petParsing) return;
+        petParsing = true;
+        try {
+          intent = (await parsePetIntentRemote(split.rest)).intent;
+        } finally {
+          petParsing = false;
+        }
+      }
+
+      if (intent && dispatchPetIntent(intent)) {
+        clearPetCommand(text);
         return;
       }
+      if (!intent && dispatchPetUnknown(name)) {
+        clearPetCommand(text);
+        return;
+      }
+
+      // 名字前缀已表明这是宠物对话：桌宠不在场时也不再交给模型，避免误发到服务端。
+      // 输入框保留，用户把桌宠叫出来后可以直接重发。
+      showToast(t('chat.petUnavailable'), 'info');
+      return;
+    }
+
+    // 模型是普通对话的必需项：桌宠指令已在上面本地消费，其余消息没选模型就不要发到服务端。
+    const model = sessionModel(props.sessionId);
+    if (!model?.providerId || !model.modelId) {
+      showToast(t('app.modelUnselected'), 'info');
+      return;
     }
 
     rememberComposerInput(text);

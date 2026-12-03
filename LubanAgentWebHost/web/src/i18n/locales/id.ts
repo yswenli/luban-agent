@@ -744,6 +744,7 @@ const id = {
   'chat.skillsLoadFailed': 'Gagal memuat daftar skill',
   'chat.effortUnsupported': 'Model saat ini tidak mendukung tingkat berpikir itu; diganti ke ikuti model',
   'chat.commandBusy': 'Putaran ini sedang berjalan; perintah belum tersedia',
+  'chat.petUnavailable': 'Hewan peliharaan tidak tersedia; perintah tidak dikirim',
   'chat.permissionModeToast': 'Mode izin: {mode}',
   'chat.sessionStats': 'Total {tokens} Token · {count} pesan',
   'chat.unknownCommand': 'Perintah {name} belum didukung',

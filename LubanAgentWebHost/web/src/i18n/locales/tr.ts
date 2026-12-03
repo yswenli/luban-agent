@@ -743,6 +743,7 @@ const tr = {
   'chat.skillsLoadFailed': 'Beceri listesi yüklenemedi',
   'chat.effortUnsupported': 'Geçerli model bu düşünme düzeyini desteklemiyor; modeli izle olarak değiştirildi',
   'chat.commandBusy': 'Bu tur sürüyor, komut şu anda kullanılamıyor',
+  'chat.petUnavailable': 'Masaüstü evcil hayvanı şu anda yok; komut gönderilmedi',
   'chat.permissionModeToast': 'İzin modu: {mode}',
   'chat.sessionStats': 'Toplam {tokens} Token · {count} mesaj',
   'chat.unknownCommand': 'Komut desteklenmiyor: {name}',

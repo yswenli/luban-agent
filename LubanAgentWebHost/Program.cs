@@ -161,6 +161,11 @@ public static class Program
                 services.AddSingleton<IWorkspaceDirectoryProvider, WorkspaceDirectoryProvider>();
                 services.AddSingleton<YunxiaoInitService>();
 
+                // 桌宠本地意图匹配：复用检索用的嵌入模型；模型不可用时解析接口返回 available=false，
+                // 前端会按普通消息继续发送，不改变现有聊天行为。
+                services.AddSingleton(sp => new PetIntentMatcher(
+                    sp.GetService<IEmbeddingGenerator<string, Embedding<float>>>()));
+
                 // 云效 S3 PRD 同步 / 拆分：账本按项目落盘（单例），其余按请求作用域隔离
                 // （拆分预览需从作用域解析模型选择与供应商路由）
                 services.AddSingleton<PrdReceiptStore>();
@@ -196,6 +201,24 @@ public static class Program
                     d => d.GetRequiredService<WebVisualCompanionServer>());
             });
             runtime = AgentWebRuntime.Create(host, settings);
+
+            // 桌宠意图种子向量在启动时预热：第一条指令不必再等模型加载。
+            // 设 8 秒上限，模型异常时不拖死启动；超时后预热任务继续在后台跑，
+            // 首条指令最多按原逻辑回退普通聊天。
+            Report("   预热桌宠意图模型...");
+            var petWarmup = runtime.GetRequiredSingleton<PetIntentMatcher>().WarmupAsync();
+            try
+            {
+                await petWarmup.WaitAsync(TimeSpan.FromSeconds(8)).ConfigureAwait(false);
+            }
+            catch (TimeoutException)
+            {
+                Report("   桌宠意图预热超时，首条指令可能回退普通聊天");
+            }
+            catch (Exception ex)
+            {
+                Report($"   桌宠意图预热失败：{ex.Message}");
+            }
 
             var authBootstrap = await runtime.Auth.EnsureBuiltInAdminAsync(settings.AdminPassword).ConfigureAwait(false);
             if (authBootstrap.Created && authBootstrap.InitialPassword is { } initialPassword)

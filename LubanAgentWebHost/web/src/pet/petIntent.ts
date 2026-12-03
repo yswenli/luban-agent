@@ -41,6 +41,14 @@ export const INTENT_META: Record<PetIntent, PetIntentMeta> = {
   dance:      { bubbleEmoji: '💃' },
 };
 
+/** 前端可驱动的全部意图；用于校验本地解析接口的返回值。 */
+const ALL_INTENTS: ReadonlySet<string> = new Set(Object.keys(INTENT_META));
+
+/** 判断任意字符串是否是桌宠意图。 */
+export function isPetIntent(value: unknown): value is PetIntent {
+  return typeof value === 'string' && ALL_INTENTS.has(value);
+}
+
 /** 输入框「跑起来 / 走起来」的演出时长：到点自动回坐并停下，避免无界漫游。 */
 const RUN_COMMAND_MS = 8_000;
 const WALK_COMMAND_MS = 10_000;

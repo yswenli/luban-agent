@@ -298,6 +298,18 @@ export function DeskPet(props: DeskPetProps) {
    * 配合 <Show keyed> 强制重建 canvas——绝不能让两个 WebGL 引擎共用同一个 canvas。
    */
   const [guestSession, setGuestSession] = createSignal<number | null>(null);
+  /**
+   * 访客入退场期间冻结的站位。
+   *
+   * 本体在访客入场前已经暂停走动，但窗口/缩放变化仍可能改坐标；
+   * 入退场使用这份快照，避免访客容器跟着本体实时坐标横向滑动。
+   */
+  const [guestAnchor, setGuestAnchor] = createSignal<{
+    left: number;
+    top: number;
+    width: number;
+    height: number;
+  } | null>(null);
   /** 我作为被邀请方做客中：本体退场隐藏，配对结束后回来。 */
   const [awayVisiting, setAwayVisiting] = createSignal(false);
   const [entering, setEntering] = createSignal(false);
@@ -1070,6 +1082,18 @@ export function DeskPet(props: DeskPetProps) {
   function startVisit(play: PetSocialPlay): void {
     // 隐藏/切皮肤退场中不再造访客，等下一轮轮询补上
     if (exitStarted) return;
+    // 访客入退场期间本体保持静止：否则访客容器会跟着本体走动而横移
+    if (entranceActive) {
+      cancelEntrance();
+      setTransition(null);
+    }
+    stopMotion();
+    behavior?.setSuspended(true);
+    engine?.wakeIfAsleep();
+    engine?.play('sit');
+    engine?.setFacing(0);
+    // 冻结访客站位，后续入场/退场都用这份快照，不再跟随本体实时坐标
+    setGuestAnchor(guestPlacement());
     // 取消上一轮挂起的入场/退场回调
     if (visitRaf !== null) cancelAnimationFrame(visitRaf);
     if (visitExitTimer !== null) window.clearTimeout(visitExitTimer);
@@ -1112,24 +1136,26 @@ export function DeskPet(props: DeskPetProps) {
       // 访客头顶显示对方宠物名，便于区分两只
       guestEngine.setOwnName(play.name);
       guestEngine.start();
-      // 访客入场：与显示开关同一套「从远到近走近」的观感（小→大 + 步态），不占用本体 transition
+      // 访客入场：与显示开关同一套纵向走近动画（时长/缩放/偏移一致），不做横向位移
       const guestHost = canvas.parentElement;
       const reduced = prefersReducedMotion();
       if (guestHost && !reduced) {
+        const dy0 = -Math.min(160, Math.max(70, pos().y + 40));
+        const scale0 = 0.62;
         guestHost.style.transition = 'none';
         guestHost.style.opacity = '0';
-        guestHost.style.transform = 'translateY(-70px) scale(0.7)';
+        guestHost.style.transform = `translateY(${dy0}px) scale(${scale0})`;
         guestEngine.play('walk');
         requestAnimationFrame(() => {
           if (token !== visitToken || !guestEngine) return;
-          guestHost.style.transition = 'opacity 1000ms ease, transform 1000ms ease';
+          guestHost.style.transition = `opacity ${ENTRANCE_MS}ms ease-in-out, transform ${ENTRANCE_MS}ms ease-in-out`;
           guestHost.style.opacity = '1';
           guestHost.style.transform = 'translateY(0) scale(1)';
         });
         window.setTimeout(() => {
           if (token !== visitToken || !guestEngine) return;
           guestEngine.play('sit');
-        }, 800);
+        }, ENTRANCE_MS);
       } else {
         guestEngine.play('sit');
       }
@@ -1138,7 +1164,7 @@ export function DeskPet(props: DeskPetProps) {
         if (token !== visitToken || visitingRole() !== 'inviter') return;
         const current = activePlay();
         if (current) startDuo(current);
-      }, reduced ? 0 : 1000);
+      }, reduced ? 0 : ENTRANCE_MS);
     });
   }
 
@@ -1152,22 +1178,23 @@ export function DeskPet(props: DeskPetProps) {
     visitToken += 1;
     stopDuo();
     activePairId = '';
-    // 本体回到常态：朝向回正、恢复待机时间轴（setSuspended(false) 会落坐姿）。
-    // 贴边收场时保持挂起，避免宠物在屏幕边缘自己动起来。
+    // 本体回到常态：朝向回正；行为层等访客退场动画结束后再恢复，
+    // 避免本体提前走动把正在离开的访客容器横向拖走。
     if (peekEdge === null) {
       engine?.setExitTurn(0);
       engine?.setFacing(0);
-      behavior?.setSuspended(false);
     }
     if (!guestEngine) {
       disposeLeavingGuest();
       setGuestSession(null);
+      setGuestAnchor(null);
+      if (peekEdge === null) behavior?.setSuspended(false);
       restorePeekAfterPlay();
       return;
     }
     leavingGuest = guestEngine;
     guestEngine = null;
-    // 访客按退场观感走开：调头 + 宿主缩小上移淡出；引擎保持渲染到动画结束再销毁
+    // 访客按退场观感走开：调头 + 宿主纵向缩小上移淡出；引擎保持渲染到动画结束再销毁
     leavingGuest.play('walk');
     leavingGuest.setExitTurn(1);
     const guestHost = guestCanvasRef?.parentElement;
@@ -1177,18 +1204,22 @@ export function DeskPet(props: DeskPetProps) {
       disposeLeavingGuest();
       // 只有没有新会话接管时才卸载画布；keyed Show 的 session 由 startVisit 改写
       if (!guestEngine && visitingRole() !== 'inviter') setGuestSession(null);
+      setGuestAnchor(null);
       if (guestHost) {
         guestHost.style.transition = '';
         guestHost.style.transform = '';
       }
-      // 访客已走完：若本场配对是退出贴边后开的，回到原边缘
+      // 访客已走完：恢复本体交互，再按需回贴原边缘
+      if (peekEdge === null) behavior?.setSuspended(false);
       restorePeekAfterPlay();
     };
     if (guestHost && !prefersReducedMotion()) {
-      guestHost.style.transition = 'opacity 1200ms ease, transform 1200ms ease';
+      const dy1 = -Math.min(180, Math.max(80, pos().y + 40));
+      const scale1 = 0.45;
+      guestHost.style.transition = `opacity ${EXIT_MS}ms ease-in-out, transform ${EXIT_MS}ms ease-in-out`;
       guestHost.style.opacity = '0';
-      guestHost.style.transform = 'translateY(-120px) scale(0.5)';
-      visitExitTimer = window.setTimeout(finish, 1200);
+      guestHost.style.transform = `translateY(${dy1}px) scale(${scale1})`;
+      visitExitTimer = window.setTimeout(finish, EXIT_MS);
     } else {
       finish();
     }
@@ -1521,6 +1552,11 @@ export function DeskPet(props: DeskPetProps) {
       if (!detail?.intent || !petEngine || !petBehavior) return;
       if (exitStarted || pairScene()) return;
       detail.accept();
+      // 入场动画未结束时先取消：否则 finishEntrance 会再落座打招呼，把指令动作冲掉
+      if (entranceActive) {
+        cancelEntrance();
+        setTransition(null);
+      }
       // 贴边时临时解除躲藏，保证动作可见；非移动类动作结束后回贴原边缘
       leavePeekForPlay();
       // 用户明确要求走/跑：放行本次位移，不被省电模式的自动降级拦下
@@ -1559,8 +1595,36 @@ export function DeskPet(props: DeskPetProps) {
     };
     window.addEventListener('deskpet:command', onPetCommand);
 
+    // 本地模型没听懂：桌宠在时接住这条消息并弹气泡，不让它落到普通聊天
+    const onPetUnknown = (event: Event) => {
+      const detail = (event as CustomEvent<{ name?: string; accept: () => void }>).detail;
+      const petEngine = engine;
+      const petBehavior = behavior;
+      if (!detail?.accept || !petEngine || !petBehavior) return;
+      if (exitStarted || pairScene()) return;
+      detail.accept();
+
+      leavePeekForPlay();
+      const name = (detail.name || ownName()).trim();
+      pushBubble(
+        pos().x + 10,
+        pos().y - 20,
+        '🤔',
+        name ? `不好意思，${name}没有明白主人的意思` : '不好意思，我没有明白主人的意思',
+      );
+
+      // 气泡停留几秒后回贴原边缘；与短动作共用同一个回贴定时器
+      if (commandPeekTimer !== null) window.clearTimeout(commandPeekTimer);
+      commandPeekTimer = window.setTimeout(() => {
+        commandPeekTimer = null;
+        restorePeekAfterPlay();
+      }, 4_000);
+    };
+    window.addEventListener('deskpet:unknown', onPetUnknown);
+
     onCleanup(() => {
       window.removeEventListener('deskpet:command', onPetCommand);
+      window.removeEventListener('deskpet:unknown', onPetUnknown);
       if (commandPeekTimer !== null) {
         window.clearTimeout(commandPeekTimer);
         commandPeekTimer = null;
@@ -1693,6 +1757,16 @@ export function DeskPet(props: DeskPetProps) {
       engine?.resize();
       // 访客画布尺寸由 guestPlacement 跟着视口变，WebGL drawing buffer 也要跟上
       guestEngine?.resize();
+      // 访客入退场用冻结站位：视口变化时只把快照夹回可视区，不重新跟随本体
+      const anchor = guestAnchor();
+      if (anchor) {
+        setGuestAnchor({
+          left: Math.max(8, Math.min(window.innerWidth - anchor.width - 8, anchor.left)),
+          top: Math.max(8, Math.min(window.innerHeight - anchor.height - 8, anchor.top)),
+          width: anchor.width,
+          height: anchor.height,
+        });
+      }
       // 拖拽中由 onPointerMove 自行夹取；退场中不再写位置
       if (dragging() || exitStarted) return;
       const next = reflowPosition();
@@ -1901,11 +1975,19 @@ export function DeskPet(props: DeskPetProps) {
     // 显示→隐藏：先退场，退场完成再落盘+卸载（隐藏→显示由外壳重新挂载触发入场）
     if (settings.visible !== lastVisible) {
       lastVisible = settings.visible;
-      // 做客中本体处于隐藏 transition，先恢复常态再做退场，避免 opacity 被拉回 1 闪一下
-      if (!settings.visible && awayVisiting()) endAway({ instant: true });
+      // 做客中本体已处于离场隐藏态（opacity 0 + 引擎停）：此时不能再播退场，
+      // 否则 endAway 清掉 opacity、playExit 又从 1 缩到 0，停掉的引擎会把最后
+      // 一帧静态画面亮出来约 EXIT_MS 之久。直接落盘卸载。
+      const wasAway = !settings.visible && awayVisiting();
+      if (wasAway) endAway({ instant: true });
       // 访客先按退场动画离开，避免隐藏本体后对方宠物孤零零留在屏幕上
       if (!settings.visible && visitingRole() === 'inviter') endVisit();
-      if (!settings.visible) {
+      if (wasAway) {
+        untrack(() => {
+          persist({ visible: false });
+          props.onExited?.();
+        });
+      } else if (!settings.visible) {
         untrack(() =>
           playExit(() => {
             persist({ visible: false });
@@ -1975,6 +2057,8 @@ export function DeskPet(props: DeskPetProps) {
       requestAnimationFrame(() => {
         engine?.resize();
         guestEngine?.resize();
+        // 缩放变化后访客尺寸也变：按当前站位刷新一次冻结快照
+        if (guestSession()) setGuestAnchor(guestPlacement());
       });
     }
   });
@@ -2291,6 +2375,9 @@ export function DeskPet(props: DeskPetProps) {
     };
   }
 
+  /** 访客当前站位：入退场用冻结快照，正常情况下回落实时计算。 */
+  const guestBox = () => guestAnchor() ?? guestPlacement();
+
   return (
     <>
       <PetBubbles />
@@ -2332,10 +2419,10 @@ export function DeskPet(props: DeskPetProps) {
         <div
           class="desk-pet-guest"
           style={{
-            left: `${guestPlacement().left}px`,
-            top: `${guestPlacement().top}px`,
-            width: `${guestPlacement().width}px`,
-            height: `${guestPlacement().height}px`,
+            left: `${guestBox().left}px`,
+            top: `${guestBox().top}px`,
+            width: `${guestBox().width}px`,
+            height: `${guestBox().height}px`,
           }}
         >
           <canvas ref={guestCanvasRef} class="desk-pet-canvas" />

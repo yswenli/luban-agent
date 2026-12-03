@@ -807,6 +807,7 @@ const es = {
   'chat.effortUnsupported':
     'El modelo actual no admite este nivel de razonamiento; se ha cambiado a seguir el modelo',
   'chat.commandBusy': 'Este turno está en curso; el comando no está disponible por ahora',
+  'chat.petUnavailable': 'La mascota no está disponible; el comando no se envió',
   'chat.permissionModeToast': 'Modo de permisos: {mode}',
   'chat.sessionStats': '{tokens} Token acumulados · {count} mensajes',
   'chat.unknownCommand': 'El comando {name} aún no es compatible',
