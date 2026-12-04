@@ -4814,7 +4814,7 @@ export class KuroCatEngine3D {
    */
   private buildCatQuadBody(): void {
     // 躯干拉长、背线拉直：短圆「面包身」会显得没身子；腰腹包络抬平，头前移后才像真猫。
-    const L = 0.92; // 躯干前后半长（拉长，原 0.72 过短）
+    const L = 0.92 * (4 / 3); // 躯干前后半长：走/跑时在 0.92 基础上再加长 1/3
     const H = 0.96; // 躯干粗细基准
     const group = new THREE.Group();
     group.name = 'catQuadBody';

@@ -3051,6 +3051,16 @@ button.attachment-chip:focus-visible {
   background: transparent;
 }
 
+/* 语义禁用但保留点击：注册关闭时菜单项仍可点，由点击提示原因 */
+.menu-item[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.menu-item[aria-disabled='true']:hover {
+  background: transparent;
+}
+
 /* 账号菜单顶部：当前用户的只读信息，不参与点击 */
 .menu-note {
   display: flex;

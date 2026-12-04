@@ -223,10 +223,14 @@ export function TopBar(props: { activeSessionId: string | null }) {
                   </div>
                   <button
                     class="menu-item"
-                    disabled={!authStatus()?.allowRegistration}
-                    title={authStatus()?.allowRegistration ? undefined : t('topbar.shareInviteUnavailable')}
+                    aria-disabled={!authStatus()?.allowRegistration}
                     onClick={() => {
                       setUserMenu(null);
+                      // 不用 disabled：禁用元素收不到点击与悬停，提示出不来；改为点击后说明原因
+                      if (!authStatus()?.allowRegistration) {
+                        showToast(t('topbar.shareInviteUnavailable'), 'error');
+                        return;
+                      }
                       void copyInviteLink();
                     }}
                   >
