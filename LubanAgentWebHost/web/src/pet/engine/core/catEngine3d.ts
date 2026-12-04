@@ -1318,6 +1318,9 @@ export class KuroCatEngine3D {
   private sleepPose: 'curl' | 'side' | 'sprawl' = 'curl';
   /** 睡姿带来的整体侧倾；随 `sleepAmt` 进给，避免醒来时瞬间回正。 */
   private sleepRoll = 0;
+  /** 入睡后鼾声/睡眠呼噜只播一小段：本次播放截止时刻，以及是否已为本段睡眠计时。 */
+  private sleepVoiceUntil = -100;
+  private sleepVoiceArmed = false;
   /** 竖尾通道：`tailRaiseAmt` 为插值权重，`tailRaiseUntil` 为自动落下的时刻。 */
   private tailRaiseAmt = 0;
   private tailRaiseUntil = -100;
@@ -7297,6 +7300,17 @@ export class KuroCatEngine3D {
     // 鼾声只在真正静止时响：迈步（含唤醒后 sleepAmt 尚未衰减完的残留窗口）一律不出鼾声，
     // 避免「一边走一边打鼾」。与下方 restVoice 的步态门同阈值。
     const sleepingVoice = this.sleepAmt > 0.45 && this.gait.amt < 0.02;
+    // 鼾声/睡眠呼噜只在刚入睡时播 4 秒，之后保持安静；下次入睡重新计时。
+    if (sleepingVoice) {
+      if (!this.sleepVoiceArmed) {
+        this.sleepVoiceArmed = true;
+        this.sleepVoiceUntil = t + 4;
+      }
+    } else {
+      this.sleepVoiceArmed = false;
+      this.sleepVoiceUntil = -100;
+    }
+    const sleepVoiceOn = sleepingVoice && t < this.sleepVoiceUntil;
     /**
      * 只有真正静止时才允许「无事可做」的呼噜 / 喘气。
      *
@@ -7319,7 +7333,11 @@ export class KuroCatEngine3D {
       // 狗没有呼噜：睡着打鼾，摇尾（高兴）时轻喘，长时间无交互也轻喘
       catAudio.setPurrIntensity(0);
       if (sleepingVoice) {
-        catAudio.setLoopVoice(loopVoice('dog', 'sleep'), this.sleepAmt * 0.55);
+        if (sleepVoiceOn) {
+          catAudio.setLoopVoice(loopVoice('dog', 'sleep'), this.sleepAmt * 0.55);
+        } else {
+          catAudio.setLoopVoice(null, 0);
+        }
       } else if (t < this.dogWagUntil && t >= this.dogBarkUntil) {
         // 摇尾（高兴）时轻喘；正在吠叫时让位给叫声
         catAudio.setLoopVoice(loopVoice('dog', 'happy'), 0.55);
@@ -7331,9 +7349,13 @@ export class KuroCatEngine3D {
     } else {
       catAudio.setLoopVoice(null, 0);
       if (sleepingVoice) {
-        // 睡着后是低强度呼噜，替代抚摸呼噜，避免两层呼噜叠加
+        // 睡着后是低强度呼噜，替代抚摸呼噜，避免两层呼噜叠加；只响开头一小段
         catAudio.setPurrIntensity(0);
-        catAudio.setLoopVoice(loopVoice('cat', 'sleep'), this.sleepAmt * 0.5);
+        if (sleepVoiceOn) {
+          catAudio.setLoopVoice(loopVoice('cat', 'sleep'), this.sleepAmt * 0.5);
+        } else {
+          catAudio.setLoopVoice(null, 0);
+        }
       } else if (this.chinAmt > 0.25) {
         catAudio.setPurrIntensity(this.chinAmt, 'chin');
       } else if (petActive) {
