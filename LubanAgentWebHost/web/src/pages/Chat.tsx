@@ -582,6 +582,41 @@ export function ChatPage(props: { sessionId: string }) {
     element.addEventListener('wheel', onWheel, { passive: true });
     window.addEventListener('resize', onResize);
 
+    /**
+     * 输入区添加快捷键（整个会话页生效）：
+     * Ctrl/Cmd+Shift+C 截图、Ctrl/Cmd+Shift+F 图片和文件、Ctrl/Cmd+Shift+/ 命令。
+     * 三项都带 Ctrl+Shift，不影响普通输入；`KeyC` 在浏览器里是「检查元素」，必须拦默认行为。
+     */
+    const onComposerShortcut = (event: KeyboardEvent) => {
+      if (event.isComposing || event.defaultPrevented) return;
+      if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
+      // 与「+」按钮同一套门禁：改写中或未归属工作区时不响应
+      if (optimizing() || unassigned()) return;
+
+      if (event.code === 'KeyC') {
+        if (!isCaptureSupported()) return;
+        event.preventDefault();
+        setPlusMenu(null);
+        setScreenshotOpen(true);
+        return;
+      }
+      if (event.code === 'KeyF') {
+        event.preventDefault();
+        setPlusMenu(null);
+        fileInputEl?.click();
+        return;
+      }
+      // Shift+/ 的 key 是「?」，按物理键位判断更稳
+      if (event.code === 'Slash') {
+        event.preventDefault();
+        setPlusMenu(null);
+        composerApi?.setText('/', false);
+        closeMention();
+        composerApi?.focus();
+      }
+    };
+    window.addEventListener('keydown', onComposerShortcut);
+
     // 后台标签页不执行 rAF 回调：回到前台时补一次贴底，避免停在中途
     const onVisibilityChange = () => {
       if (document.visibilityState !== 'visible') return;
@@ -610,6 +645,7 @@ export function ChatPage(props: { sessionId: string }) {
       element.removeEventListener('scroll', onScrollSettled);
       element.removeEventListener('wheel', onWheel);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('keydown', onComposerShortcut);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       observer?.disconnect();
       window.clearTimeout(scrollSettleTimer);
@@ -1860,8 +1896,8 @@ export function ChatPage(props: { sessionId: string }) {
               <Icon name="camera" size={16} />
               {t('chat.screenshot')}
               <div class="spacer" />
-              <Show when={!captureSupported}>
-                <span class="sub">{t('chat.needsHttps')}</span>
+              <Show when={captureSupported} fallback={<span class="sub">{t('chat.needsHttps')}</span>}>
+                <span class="sub">Ctrl+Shift+C</span>
               </Show>
             </button>
             <button
@@ -1874,7 +1910,7 @@ export function ChatPage(props: { sessionId: string }) {
               <Icon name="image" size={16} />
               {t('chat.imagesAndFiles')}
               <div class="spacer" />
-              <span class="sub">Ctrl+U</span>
+              <span class="sub">Ctrl+Shift+F</span>
             </button>
             <button
               class="menu-item"
@@ -1888,7 +1924,7 @@ export function ChatPage(props: { sessionId: string }) {
               <Icon name="terminal" size={16} />
               {t('chat.commands')}
               <div class="spacer" />
-              <span class="sub">/</span>
+              <span class="sub">Ctrl+Shift+/</span>
             </button>
           </PopMenu>
         )}
