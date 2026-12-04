@@ -5284,6 +5284,21 @@ a.nav-item {
   text-align: center;
 }
 
+/* 预览头：当前文件相对路径 + 通用操作按钮，单行两端对齐 */
+.ws-path-row {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 8px 8px 10px;
+}
+
+/* 路径占满剩余宽度，溢出省略；操作按钮始终贴右 */
+.ws-path-row .ws-preview-path {
+  flex: 1;
+  min-width: 0;
+}
+
 .ws-preview-head {
   flex: 0 0 auto;
   display: flex;
@@ -5328,6 +5343,145 @@ a.nav-item {
 .file-preview-actions .icon-btn {
   width: 26px;
   height: 26px;
+}
+
+/* ── 工作区文件选项卡条 ─────────────────────────────────────────────── */
+
+/* 横向可滚动区域 + 右端固定的「⋯」 */
+.ws-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  padding-right: 6px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ws-tab-scroll {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+  /* 上下留白给选中态外发光，左右留白给拖放插入线，避免被横向滚动一起裁掉 */
+  padding: 5px 6px;
+  overflow-x: auto;
+  overscroll-behavior-x: contain;
+  scrollbar-width: none;
+}
+
+.ws-tab-scroll::-webkit-scrollbar {
+  display: none;
+}
+
+/* 单个文件标签：胶囊形，选中态用强调色描边 + 外发光 */
+.ws-tab {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  max-width: 200px;
+  height: 30px;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface);
+  transition: border-color 0.13s ease, box-shadow 0.13s ease;
+}
+
+.ws-tab:hover {
+  border-color: var(--border-strong);
+}
+
+.ws-tab.active {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* 拖动排序：被拖标签降透明度，插入位置画在标签间隙里 */
+.ws-tab.dragging {
+  opacity: 0.45;
+}
+
+.ws-tab.drop-before::before,
+.ws-tab.drop-after::after {
+  content: '';
+  position: absolute;
+  top: 4px;
+  bottom: 4px;
+  width: 2px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.ws-tab.drop-before::before {
+  left: -4px;
+}
+
+.ws-tab.drop-after::after {
+  right: -4px;
+}
+
+.ws-tab-main {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  min-width: 0;
+  padding: 0 4px 0 10px;
+  border-radius: 999px 0 0 999px;
+}
+
+.ws-tab-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.ws-tab.active .ws-tab-name {
+  color: var(--text);
+  font-weight: 500;
+}
+
+/* 标签内的未保存圆点：间距交给 flex gap，抵消标题处的外边距 */
+.ws-tab .ws-dirty-dot {
+  margin-left: 0;
+}
+
+.ws-tab-close {
+  flex: 0 0 auto;
+  display: grid;
+  place-items: center;
+  width: 20px;
+  height: 20px;
+  margin-right: 4px;
+  border-radius: 50%;
+  color: var(--text-faint);
+}
+
+.ws-tab-close:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
+/* 右端固定的「⋯」：不随标签横向滚动 */
+.ws-tab-more {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 26px;
+  height: 26px;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+
+.ws-tab-more:hover {
+  background: var(--surface-3);
+  color: var(--text);
 }
 
 .ws-preview-body {
