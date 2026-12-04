@@ -262,6 +262,15 @@ const tr = {
   'workspacePanel.matchCase': 'Büyük/küçük harf eşleştir',
   'workspacePanel.matchCount': '{count} eşleşme',
   'workspacePanel.noMatch': 'Eşleşme yok',
+  'workspacePanel.filesTab': 'Dosyalar',
+  'workspacePanel.todoTab': 'Yapılacaklar',
+  'workspacePanel.todoProgress': '{done}/{total} tamamlandı',
+  'workspacePanel.todoEmpty': 'Bu oturumda henüz yapılacak iş yok',
+  'workspacePanel.todoEmptyHint': 'Çok adımlı görevlerde ajan adımları otomatik olarak listeler',
+  'workspacePanel.todoAgentOnly': 'Ajan tarafından otomatik yönetilir',
+  'workspacePanel.todoStatusPending': 'Bekliyor',
+  'workspacePanel.todoStatusInProgress': 'Devam ediyor',
+  'workspacePanel.todoStatusCompleted': 'Tamamlandı',
 
   // ── Oturum listesi (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'Bugün',

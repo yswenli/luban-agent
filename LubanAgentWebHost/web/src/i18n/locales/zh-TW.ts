@@ -262,6 +262,15 @@ const zhTW = {
   'workspacePanel.matchCase': '區分大小寫',
   'workspacePanel.matchCount': '{count} 個符合',
   'workspacePanel.noMatch': '沒有符合',
+  'workspacePanel.filesTab': '檔案',
+  'workspacePanel.todoTab': '待辦',
+  'workspacePanel.todoProgress': '{done}/{total} 已完成',
+  'workspacePanel.todoEmpty': '本工作階段還沒有待辦',
+  'workspacePanel.todoEmptyHint': '多步驟任務時 Agent 會自動列出清單',
+  'workspacePanel.todoAgentOnly': '由 Agent 自動維護',
+  'workspacePanel.todoStatusPending': '待處理',
+  'workspacePanel.todoStatusInProgress': '進行中',
+  'workspacePanel.todoStatusCompleted': '已完成',
 
   // ── 會話列表（pages/SessionList.tsx） ───────────────────────────────────
   'sessionList.today': '今天',

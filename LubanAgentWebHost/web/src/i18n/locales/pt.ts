@@ -262,6 +262,15 @@ const pt = {
   'workspacePanel.matchCase': 'Distinguir maiúsculas',
   'workspacePanel.matchCount': '{count} ocorrências',
   'workspacePanel.noMatch': 'Sem ocorrências',
+  'workspacePanel.filesTab': 'Arquivos',
+  'workspacePanel.todoTab': 'Tarefas',
+  'workspacePanel.todoProgress': '{done}/{total} concluídas',
+  'workspacePanel.todoEmpty': 'Esta sessão ainda não tem tarefas',
+  'workspacePanel.todoEmptyHint': 'O agente lista as etapas automaticamente em tarefas de várias etapas',
+  'workspacePanel.todoAgentOnly': 'Mantido automaticamente pelo agente',
+  'workspacePanel.todoStatusPending': 'Pendente',
+  'workspacePanel.todoStatusInProgress': 'Em andamento',
+  'workspacePanel.todoStatusCompleted': 'Concluída',
 
   // ── Lista de sessões（pages/SessionList.tsx） ────────────────────────────
   'sessionList.today': 'Hoje',

@@ -272,6 +272,15 @@ const ru = {
   'workspacePanel.matchCase': 'С учётом регистра',
   'workspacePanel.matchCount': 'Совпадений: {count}',
   'workspacePanel.noMatch': 'Совпадений нет',
+  'workspacePanel.filesTab': 'Файлы',
+  'workspacePanel.todoTab': 'Задачи',
+  'workspacePanel.todoProgress': '{done}/{total} выполнено',
+  'workspacePanel.todoEmpty': 'В этом сеансе пока нет задач',
+  'workspacePanel.todoEmptyHint': 'Для многошаговых задач агент автоматически перечисляет шаги',
+  'workspacePanel.todoAgentOnly': 'Обслуживается агентом автоматически',
+  'workspacePanel.todoStatusPending': 'Ожидает',
+  'workspacePanel.todoStatusInProgress': 'В работе',
+  'workspacePanel.todoStatusCompleted': 'Завершено',
 
   // ── Список сеансов (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'Сегодня',

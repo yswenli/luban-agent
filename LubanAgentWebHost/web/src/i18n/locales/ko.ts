@@ -262,6 +262,15 @@ const ko = {
   'workspacePanel.matchCase': '대/소문자 구분',
   'workspacePanel.matchCount': '{count}개 일치',
   'workspacePanel.noMatch': '일치 항목 없음',
+  'workspacePanel.filesTab': '파일',
+  'workspacePanel.todoTab': '할 일',
+  'workspacePanel.todoProgress': '{done}/{total} 완료',
+  'workspacePanel.todoEmpty': '이 세션에는 아직 할 일이 없습니다',
+  'workspacePanel.todoEmptyHint': '여러 단계 작업에서는 에이전트가 단계를 자동으로 나열합니다',
+  'workspacePanel.todoAgentOnly': '에이전트가 자동으로 관리합니다',
+  'workspacePanel.todoStatusPending': '대기 중',
+  'workspacePanel.todoStatusInProgress': '진행 중',
+  'workspacePanel.todoStatusCompleted': '완료',
 
   // ── 세션 목록(pages/SessionList.tsx) ────────────────────────────────────
   'sessionList.today': '오늘',

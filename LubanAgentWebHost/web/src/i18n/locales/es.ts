@@ -275,6 +275,15 @@ const es = {
   'workspacePanel.matchCase': 'Distinguir mayúsculas',
   'workspacePanel.matchCount': '{count} coincidencias',
   'workspacePanel.noMatch': 'Sin coincidencias',
+  'workspacePanel.filesTab': 'Archivos',
+  'workspacePanel.todoTab': 'Tareas',
+  'workspacePanel.todoProgress': '{done}/{total} completadas',
+  'workspacePanel.todoEmpty': 'Esta sesión aún no tiene tareas',
+  'workspacePanel.todoEmptyHint': 'El agente enumera los pasos automáticamente en tareas de varios pasos',
+  'workspacePanel.todoAgentOnly': 'Mantenido por el agente',
+  'workspacePanel.todoStatusPending': 'Pendiente',
+  'workspacePanel.todoStatusInProgress': 'En curso',
+  'workspacePanel.todoStatusCompleted': 'Completada',
 
   // ── Lista de conversaciones (pages/SessionList.tsx) ─────────────────────
   'sessionList.today': 'Hoy',

@@ -273,6 +273,15 @@ const az = {
   'workspacePanel.matchCase': 'Böyük-kiçik hərfə həssas',
   'workspacePanel.matchCount': '{count} uyğunluq',
   'workspacePanel.noMatch': 'Uyğunluq yoxdur',
+  'workspacePanel.filesTab': 'Fayllar',
+  'workspacePanel.todoTab': 'Tapşırıqlar',
+  'workspacePanel.todoProgress': '{done}/{total} tamamlanıb',
+  'workspacePanel.todoEmpty': 'Bu sessiyada hələ tapşırıq yoxdur',
+  'workspacePanel.todoEmptyHint': 'Çoxaddımlı tapşırıqlarda Agent addımları avtomatik sadalayır',
+  'workspacePanel.todoAgentOnly': 'Agent tərəfindən avtomatik idarə olunur',
+  'workspacePanel.todoStatusPending': 'Gözləyir',
+  'workspacePanel.todoStatusInProgress': 'İcradadır',
+  'workspacePanel.todoStatusCompleted': 'Tamamlanıb',
 
   // ── Sessiya siyahısı (pages/SessionList.tsx) ─────────────────────────────
   'sessionList.today': 'Bu gün',

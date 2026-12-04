@@ -262,6 +262,15 @@ const id = {
   'workspacePanel.matchCase': 'Bedakan huruf besar/kecil',
   'workspacePanel.matchCount': '{count} kecocokan',
   'workspacePanel.noMatch': 'Tidak ada kecocokan',
+  'workspacePanel.filesTab': 'File',
+  'workspacePanel.todoTab': 'Tugas',
+  'workspacePanel.todoProgress': '{done}/{total} selesai',
+  'workspacePanel.todoEmpty': 'Sesi ini belum memiliki tugas',
+  'workspacePanel.todoEmptyHint': 'Agen menyusun langkah secara otomatis untuk tugas bertahap',
+  'workspacePanel.todoAgentOnly': 'Dikelola otomatis oleh agen',
+  'workspacePanel.todoStatusPending': 'Menunggu',
+  'workspacePanel.todoStatusInProgress': 'Sedang berjalan',
+  'workspacePanel.todoStatusCompleted': 'Selesai',
 
   // ── Daftar sesi (pages/SessionList.tsx) ────────────────────────────────
   'sessionList.today': 'Hari ini',

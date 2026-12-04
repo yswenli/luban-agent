@@ -262,6 +262,15 @@ const pl = {
   'workspacePanel.matchCase': 'Uwzględnij wielkość liter',
   'workspacePanel.matchCount': 'Liczba wystąpień: {count}',
   'workspacePanel.noMatch': 'Brak wystąpień',
+  'workspacePanel.filesTab': 'Pliki',
+  'workspacePanel.todoTab': 'Zadania',
+  'workspacePanel.todoProgress': '{done}/{total} ukończonych',
+  'workspacePanel.todoEmpty': 'Ta sesja nie ma jeszcze zadań',
+  'workspacePanel.todoEmptyHint': 'Przy zadaniach wieloetapowych agent automatycznie wypisuje kroki',
+  'workspacePanel.todoAgentOnly': 'Zarządzane automatycznie przez agenta',
+  'workspacePanel.todoStatusPending': 'Oczekuje',
+  'workspacePanel.todoStatusInProgress': 'W toku',
+  'workspacePanel.todoStatusCompleted': 'Ukończone',
 
   // ── Lista sesji (pages/SessionList.tsx) ─────────────────────────────────
   'sessionList.today': 'Dzisiaj',
