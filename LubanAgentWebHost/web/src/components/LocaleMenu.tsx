@@ -32,6 +32,7 @@ export function LocaleMenu(props: { variant?: 'icon' | 'text' }) {
   return (
     <>
       <button
+        type="button"
         class={text() ? 'locale-btn' : 'icon-btn'}
         classList={{ active: menu() !== null }}
         title={t('language.button')}

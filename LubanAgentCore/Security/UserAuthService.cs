@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.PetSocial;
+
 namespace LubanAgentCore.Security;
 
 /// <summary>内置管理员初始化结果。</summary>
@@ -45,6 +47,7 @@ public sealed class UserAuthService
     private readonly TimeSpan _maxLifetime;
     private readonly AgentUserRepository _users = new();
     private readonly InviteCodeRepository _invites = new();
+    private readonly PetRepository _pets = new();
 
     /// <summary>创建认证服务。</summary>
     /// <param name="tokens">JWT 签发器。</param>
@@ -249,6 +252,14 @@ public sealed class UserAuthService
 
         var displayName = SanitizeDisplayName(requestedDisplayName, userName);
 
+        // 桌宠名称可选：填了就是「注册即领养」，留空不建档案（之后可在设置页申请）
+        var petName = string.Empty;
+        var requestedPetName = (request.PetName ?? string.Empty).Trim();
+        if (requestedPetName.Length > 0 && !PetNames.TryValidate(requestedPetName, out petName))
+        {
+            throw new AuthException(400, "桌宠名称需为 2–10 个字符，且不能含不可见字符");
+        }
+
         // 语言只是展示偏好，非法值不值得让注册失败：按未设置处理
         var language = SupportedLanguages.TryNormalize(request.Language, out var normalizedLanguage)
             ? normalizedLanguage
@@ -283,58 +294,90 @@ public sealed class UserAuthService
             throw new AuthException(409, "用户名已存在");
         }
 
-        // 同名账号被删除过时复用那一行：user_id 唯一索引不含删除条件，直接新插会撞约束
-        var user = existing ?? new DbAgentUser { UserId = userId, CreateTime = DateTime.Now };
-        user.UserName = userName;
-        user.DisplayName = displayName;
-        user.Language = language;
-        user.PasswordHash = PasswordHasher.Hash(password);
-        user.IsAdmin = false;
-        user.IsBuiltIn = false;
-        user.Disabled = false;
-        user.TokenVersion = existing is null ? 1 : existing.TokenVersion + 1;
-        user.FailedLoginCount = 0;
-        user.LockedUntil = null;
-        user.LastLoginAt = _time.GetUtcNow().UtcDateTime;
-        user.UpdateTime = DateTime.Now;
+        // 桌宠名字先占位再建账号：档案查重键全局唯一，等账号建成才发现重名就得连用户和邀请码一起回滚
+        if (petName.Length > 0)
+        {
+            if (await _pets.IsNameKeyTakenAsync(PetNames.Normalize(petName), userId).ConfigureAwait(false))
+            {
+                throw new AuthException(409, "桌宠名称已被占用");
+            }
+
+            try
+            {
+                await _pets.UpsertAsync(userId, petName).ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                // 并发同名由唯一索引兜底，仓储已把冲突翻译成 InvalidOperationException
+                throw new AuthException(409, "桌宠名称已被占用");
+            }
+        }
 
         try
         {
-            if (existing is null)
+            // 同名账号被删除过时复用那一行：user_id 唯一索引不含删除条件，直接新插会撞约束
+            var user = existing ?? new DbAgentUser { UserId = userId, CreateTime = DateTime.Now };
+            user.UserName = userName;
+            user.DisplayName = displayName;
+            user.Language = language;
+            user.PasswordHash = PasswordHasher.Hash(password);
+            user.IsAdmin = false;
+            user.IsBuiltIn = false;
+            user.Disabled = false;
+            user.TokenVersion = existing is null ? 1 : existing.TokenVersion + 1;
+            user.FailedLoginCount = 0;
+            user.LockedUntil = null;
+            user.LastLoginAt = _time.GetUtcNow().UtcDateTime;
+            user.UpdateTime = DateTime.Now;
+
+            try
             {
-                await _users.InsertAsync(user).ConfigureAwait(false);
-            }
-            else
-            {
-                user.IsDelete = false;
-                if (!await _users.ReactivateAsync(user).ConfigureAwait(false))
+                if (existing is null)
                 {
-                    // 并发：另一个注册已把这一行恢复，按同名占用处理
-                    throw new AuthException(409, "用户名已存在");
+                    await _users.InsertAsync(user).ConfigureAwait(false);
+                }
+                else
+                {
+                    user.IsDelete = false;
+                    if (!await _users.ReactivateAsync(user).ConfigureAwait(false))
+                    {
+                        // 并发：另一个注册已把这一行恢复，按同名占用处理
+                        throw new AuthException(409, "用户名已存在");
+                    }
                 }
             }
-        }
-        catch (Exception)
-        {
-            // 并发注册同一用户名：唯一约束在落库时才会失败，回查确认后按 409 返回，避免冒成 500
-            if (await _users.GetAnyByUserIdAsync(userId).ConfigureAwait(false) is not null)
+            catch (Exception)
             {
-                throw new AuthException(409, "用户名已存在");
+                // 并发注册同一用户名：唯一约束在落库时才会失败，回查确认后按 409 返回，避免冒成 500
+                if (await _users.GetAnyByUserIdAsync(userId).ConfigureAwait(false) is not null)
+                {
+                    throw new AuthException(409, "用户名已存在");
+                }
+
+                throw;
+            }
+
+            // 先建用户再原子占用邀请码：并发下只有一个能抢到，抢不到的账号回滚（软删）
+            var claimed = await _invites.TryClaimAsync(code, userId, _time.GetUtcNow().UtcDateTime).ConfigureAwait(false);
+            if (!claimed)
+            {
+                await _users.LogicDeleteAsync(u => u.Id == user.Id).ConfigureAwait(false);
+                throw new AuthException(409, "邀请码已被使用");
+            }
+
+            var claims = BuildClaims(user, _time.GetUtcNow());
+            return (user, _tokens.Create(claims), claims.ExpiresAt);
+        }
+        catch
+        {
+            // 账号没建成：释放刚占位的桌宠名字，否则这个名字会被一个不存在的账号长期占住
+            if (petName.Length > 0)
+            {
+                await _pets.DeleteByUserAsync(userId).ConfigureAwait(false);
             }
 
             throw;
         }
-
-        // 先建用户再原子占用邀请码：并发下只有一个能抢到，抢不到的账号回滚（软删）
-        var claimed = await _invites.TryClaimAsync(code, userId, _time.GetUtcNow().UtcDateTime).ConfigureAwait(false);
-        if (!claimed)
-        {
-            await _users.LogicDeleteAsync(u => u.Id == user.Id).ConfigureAwait(false);
-            throw new AuthException(409, "邀请码已被使用");
-        }
-
-        var claims = BuildClaims(user, _time.GetUtcNow());
-        return (user, _tokens.Create(claims), claims.ExpiresAt);
     }
 
     /// <summary>

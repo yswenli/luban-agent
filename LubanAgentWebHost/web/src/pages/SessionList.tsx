@@ -1,16 +1,29 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show } from 'solid-js';
 import type { JSX } from 'solid-js';
 
 import { Icon } from '../components/Icons';
 import { NewProjectWizard } from '../components/NewProjectWizard';
 import { ProjectSidebar } from '../components/ProjectSidebar';
 import { createSessionActions } from '../components/SessionActions';
-import { SideResizer } from '../components/SideResizer';
+import { SideResizer, type ResizeTarget } from '../components/SideResizer';
+import { WorkspacePanel } from '../components/WorkspacePanel';
 import type { DayBucket } from '../lib/format';
 import { dayBucket, formatAbsoluteTime, formatSessionTime, localDayKey, truncate } from '../lib/format';
 import { openSession } from '../lib/router';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
+import {
+  WORKSPACE_MIN_WIDTH,
+  maxWorkspaceWidth,
+  persistWorkspaceWidth,
+  resetWorkspaceWidth,
+  setWorkspaceDragging,
+  setWorkspaceWidth,
+  toggleWorkspacePanel,
+  workspaceDragging,
+  workspaceOpen,
+  workspaceWidth,
+} from '../lib/workspacePanel';
 import {
   UNASSIGNED_PROJECT,
   activeProjectId,
@@ -56,6 +69,33 @@ export function SessionListPage(props: { main?: JSX.Element }) {
   const project = () => selectedProject();
   const unassigned = () => selectedProjectId() === UNASSIGNED_PROJECT;
   const items = () => sessionsOfProject(activeProjectId());
+
+  // 项目文件抽屉：开合与宽度和对话页共用同一份状态；关着时换项目才卸载，避免替新项目预拉目录
+  const [workspacePainted, setWorkspacePainted] = createSignal(workspaceOpen());
+  createEffect(() => {
+    if (workspaceOpen()) setWorkspacePainted(true);
+  });
+  createEffect(
+    on(
+      () => project()?.workspaceId,
+      () => {
+        if (!workspaceOpen()) setWorkspacePainted(false);
+      },
+      { defer: true },
+    ),
+  );
+
+  /** 抽屉的拖拽目标：接缝在面板左边，指针左移才是变宽（`invert`）。 */
+  const workspaceResizeTarget: ResizeTarget = {
+    width: workspaceWidth,
+    setWidth: setWorkspaceWidth,
+    minWidth: WORKSPACE_MIN_WIDTH,
+    maxWidth: maxWorkspaceWidth,
+    dragging: workspaceDragging,
+    setDragging: setWorkspaceDragging,
+    persist: persistWorkspaceWidth,
+    reset: resetWorkspaceWidth,
+  };
 
   onMount(() => {
     void refreshSessions();
@@ -159,6 +199,16 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                 <Icon name="refresh" size={16} />
               </button>
               <Show when={project()}>
+                <button
+                  class="icon-btn"
+                  classList={{ active: workspaceOpen() }}
+                  title={t('chat.viewWorkspace')}
+                  aria-label={t('chat.viewWorkspace')}
+                  aria-pressed={workspaceOpen()}
+                  onClick={toggleWorkspacePanel}
+                >
+                  <Icon name="panel-right" size={16} />
+                </button>
                 <button class="btn primary" disabled={creating()} onClick={() => void onNewSession()}>
                   <Icon name="plus" size={15} />
                   {t('topbar.newSession')}
@@ -220,6 +270,28 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                 </Show>
               </Show>
             </div>
+          </Show>
+        </div>
+      </Show>
+
+      {/* 项目文件抽屉：与对话页同一个 WorkspacePanel；本页没有会话，树状态按项目记一份 */}
+      <Show when={!props.main && project()}>
+        <Show when={workspaceOpen() && !narrow()}>
+          <SideResizer label={t('chat.resizeWorkspace')} target={workspaceResizeTarget} invert />
+        </Show>
+        <div
+          class="ws-dock"
+          classList={{ 'is-open': workspaceOpen() }}
+          style={{ '--ws-width': `${workspaceWidth()}px` }}
+          inert={!workspaceOpen()}
+          aria-hidden={!workspaceOpen()}
+        >
+          <Show when={workspacePainted()}>
+            <WorkspacePanel
+              sessionId={`project:${project()!.workspaceId}`}
+              workspaceId={project()!.workspaceId}
+              width={workspaceWidth()}
+            />
           </Show>
         </div>
       </Show>

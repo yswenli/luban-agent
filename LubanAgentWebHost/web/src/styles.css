@@ -1132,6 +1132,13 @@ body.is-sorting .side-sessions {
   min-width: 0;
 }
 
+/* 徽标只对标题行居中：默认按「标题 + 路径」两行块居中会把它落到两行之间。
+   偏移 = (标题行高 1.6×16px − 徽标 20px) / 2 = 2.8px */
+.project-head > .ws-badge {
+  align-self: flex-start;
+  margin-top: 2.8px;
+}
+
 .project-head-title {
   display: flex;
   align-items: center;
@@ -1158,6 +1165,17 @@ body.is-sorting .side-sessions {
 
 .project-count {
   flex: 0 0 auto;
+}
+
+/* 标题行右侧动作固定尺寸：项目名（.project-head-main）负责让位省略，
+   按钮既不能被压扁、也不能把「新建会话」折成两行 */
+.project-head .btn,
+.project-head .icon-btn {
+  flex: 0 0 auto;
+}
+
+.project-head .btn {
+  white-space: nowrap;
 }
 
 /* 没有任何项目时的整页空态：让空态块在剩余高度内居中 */
@@ -1285,12 +1303,14 @@ body.is-sorting .side-sessions {
   padding: 0 0 6px;
 }
 
-/* 组头节点：第一组（最新的今天）实心强调色，其余空心 */
+/* 组头节点：第一组（最新的今天）实心强调色，其余空心。
+   伪元素不受全局 `*` 的 border-box 约束，须显式声明，否则 2px 边框会把外框撑到 13px、偏离轴线 2px */
 .group-head::before {
   content: '';
   position: absolute;
   left: -23px;
   top: 50%;
+  box-sizing: border-box;
   width: 9px;
   height: 9px;
   margin-top: -4.5px;
@@ -1555,6 +1575,8 @@ body.is-sorting .side-sessions {
   flex: 1;
   height: 100%;
   overflow-y: auto;
+  /* 两侧都预留滚动条槽位：只扣右侧会让居中的正文列左移半个滚动条宽度，与滚动容器外的输入区错开 5px */
+  scrollbar-gutter: stable both-edges;
 }
 
 /* 跟随/跳转按钮：单按钮按当前位置切换方向（不在底部→向下、在底部→向上） */
@@ -3847,11 +3869,9 @@ button.attachment-chip:focus-visible {
   flex: none;
   width: 40px;
   height: 40px;
-  display: grid;
-  place-items: center;
+  display: block;
   border-radius: var(--radius);
-  background: var(--accent-soft);
-  color: var(--accent);
+  object-fit: cover;
 }
 
 /* 登录页语言入口：右上角一行，负外边距吃掉卡片内边距，不额外撑高 */

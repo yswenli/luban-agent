@@ -87,6 +87,8 @@ export interface RegisterInput {
   userName: string;
   password: string;
   displayName?: string;
+  /** 桌宠名称（可选）：填了即注册时一并领养，留空则不建档案。 */
+  petName?: string;
   inviteCode: string;
   /** 界面语言；随注册一起落库，新账号登录后无需再选一次。 */
   language?: string;

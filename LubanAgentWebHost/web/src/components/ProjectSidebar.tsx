@@ -15,6 +15,7 @@ import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import {
   UNASSIGNED_PROJECT,
   consumeSearchFocus,
+  createSessionInWorkspace,
   createWorkspace,
   deleteWorkspace,
   expandedProjects,
@@ -159,7 +160,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
   function openProjectMenu(event: MouseEvent, workspaceId: string) {
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const position = menuAt(rect, { width: 168, height: 92, align: 'end' });
+    const position = menuAt(rect, { width: 168, height: 124, align: 'end' });
     setProjectMenu({ ...position, workspaceId });
   }
 
@@ -546,6 +547,20 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
             style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '168px' }}
             onClose={() => setProjectMenu(null)}
           >
+            <button
+              class="menu-item"
+              onClick={() => {
+                const project = activeProject();
+                setProjectMenu(null);
+                if (!project) return;
+                void createSessionInWorkspace(project.workspaceId).then((sessionId) => {
+                  if (sessionId) openSession(sessionId);
+                });
+              }}
+            >
+              <Icon name="plus" size={15} />
+              {t('topbar.newSession')}
+            </button>
             <button
               class="menu-item"
               onClick={() => {

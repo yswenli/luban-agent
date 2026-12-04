@@ -133,6 +133,63 @@ export function createTowel(bodyMaterial: THREE.Material, stripeMaterial?: THREE
 }
 
 /**
+ * 花洒：后方立管 + 横臂 + 圆形喷头 + 6 条细水柱。
+ *
+ * 立管向上伸出取景框；水柱几何的顶面固定在喷头底面，引擎只改 `scale.y` 控制长度，
+ * 因此水柱始终从喷头出水口垂下，不会与喷头脱开。
+ */
+export function createShower(
+  materials: { metal: THREE.Material; pipe: THREE.Material; water: THREE.Material },
+): { group: THREE.Group; jets: THREE.Mesh[] } {
+  const group = new THREE.Group();
+
+  const riser = new THREE.Mesh(new THREE.CylinderGeometry(0.028, 0.028, 1.0, 12), materials.pipe);
+  riser.position.set(0, 2.90, -0.30);
+  group.add(riser);
+
+  const elbow = new THREE.Mesh(new THREE.SphereGeometry(0.042, 12, 10), materials.pipe);
+  elbow.position.set(0, 2.44, -0.30);
+  group.add(elbow);
+
+  const arm = new THREE.Mesh(new THREE.CylinderGeometry(0.022, 0.022, 0.40, 10), materials.pipe);
+  arm.rotation.x = Math.PI / 2;
+  arm.position.set(0, 2.44, -0.10);
+  group.add(arm);
+
+  const head = new THREE.Group();
+  const plate = new THREE.Mesh(new THREE.CylinderGeometry(0.245, 0.205, 0.05, 30), materials.metal);
+  const rim = new THREE.Mesh(new THREE.TorusGeometry(0.21, 0.014, 8, 30), materials.pipe);
+  rim.rotation.x = Math.PI / 2;
+  rim.position.y = -0.028;
+  head.add(plate, rim);
+  head.position.set(0, 2.38, 0.08);
+  head.rotation.x = 0.16;
+  group.add(head);
+
+  const jets: THREE.Mesh[] = [];
+  const jetGeo = new THREE.CylinderGeometry(0.005, 0.008, 1, 8, 1, true);
+  // 顶面固定在 y=0、向下延伸：引擎缩放 y 时只改长度，不会与喷头脱开
+  jetGeo.translate(0, -0.5, 0);
+  for (let i = 0; i < 12; i++) {
+    const col = i % 4;
+    const row = Math.floor(i / 4);
+    const jet = new THREE.Mesh(jetGeo, materials.water);
+    jet.position.set((col - 1.5) * 0.10, 2.355, 0.08 + (row - 1) * 0.08);
+    jet.scale.y = 0.36;
+    jets.push(jet);
+    group.add(jet);
+  }
+
+  group.traverse((object) => {
+    if ((object as THREE.Mesh).isMesh) {
+      object.castShadow = false;
+      object.receiveShadow = false;
+    }
+  });
+  return { group, jets };
+}
+
+/**
  * 泡沫：沿环摆放的半透明白球，按法线烘焙淡青球身与白色高光。
  * 球心落在 `ringRadius` 上，避免被 body（半径 0.80）挡住。
  */

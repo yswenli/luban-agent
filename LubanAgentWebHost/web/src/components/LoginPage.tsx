@@ -1,5 +1,6 @@
 import { createSignal, Show } from 'solid-js';
 
+import logoUrl from '../asserts/luban-logo.png';
 import { locale, t } from '../i18n';
 
 import { Icon } from './Icons';
@@ -32,6 +33,7 @@ export function LoginPage(props: { notice?: string | null }) {
   const [userName, setUserName] = createSignal('');
   const [password, setPassword] = createSignal('');
   const [displayName, setDisplayName] = createSignal('');
+  const [petName, setPetName] = createSignal('');
   const [inviteCode, setInviteCode] = createSignal(linkedInvite);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
@@ -60,6 +62,13 @@ export function LoginPage(props: { notice?: string | null }) {
         return;
       }
 
+      // 桌宠名称可选；填了就要符合服务端的 2–10 字符规则，重名由服务端报错
+      const pet = petName().trim();
+      if (pet && (pet.length < 2 || pet.length > 10)) {
+        setError(t('settings.deskPet.petNameInvalid'));
+        return;
+      }
+
       if (!inviteCode().trim()) {
         setError(t('login.errorInviteRequired'));
         return;
@@ -75,6 +84,7 @@ export function LoginPage(props: { notice?: string | null }) {
             userName: name,
             password: password(),
             displayName: displayName().trim() || undefined,
+            petName: petName().trim() || undefined,
             inviteCode: inviteCode().trim(),
             // 匿名阶段可能已经选过语言，注册时一并落库，免得登录后再选一次
             language: locale(),
@@ -98,9 +108,7 @@ export function LoginPage(props: { notice?: string | null }) {
         </div>
 
         <div class="auth-head">
-          <span class="auth-logo">
-            <Icon name="spark" size={20} />
-          </span>
+          <img class="auth-logo" src={logoUrl} alt="" />
           <div>
             <h1>LuBan Agent</h1>
             <p>{mode() === 'login' ? t('login.subtitle') : t('login.registerSubtitle')}</p>
@@ -182,11 +190,23 @@ export function LoginPage(props: { notice?: string | null }) {
               />
             </div>
             <div class="field">
+              <div class="section-label">{t('login.petName')}</div>
+              <input
+                class="text-input"
+                maxLength={10}
+                placeholder={t('login.petNamePlaceholder')}
+                autocomplete="off"
+                value={petName()}
+                onInput={(event) => setPetName(event.currentTarget.value)}
+              />
+            </div>
+            <div class="field">
               <div class="section-label">{t('login.inviteCode')}</div>
               <input
                 class="text-input mono"
                 placeholder={t('login.inviteCodePlaceholder')}
                 value={inviteCode()}
+                readonly={linkedInvite !== ''}
                 onInput={(event) => setInviteCode(event.currentTarget.value.toUpperCase())}
               />
             </div>

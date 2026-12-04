@@ -31,6 +31,9 @@ public sealed record RegisterRequest
     /// <summary>显示名；空白时取登录名。</summary>
     public string? DisplayName { get; init; }
 
+    /// <summary>桌宠名称（可选）；填了即注册时一并建立桌宠档案，空白则不建。</summary>
+    public string? PetName { get; init; }
+
     /// <summary>邀请码。</summary>
     public string InviteCode { get; init; } = "";
 

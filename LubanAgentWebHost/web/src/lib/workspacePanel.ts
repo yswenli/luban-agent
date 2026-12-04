@@ -22,9 +22,9 @@ export const WORKSPACE_MAX_RATIO = 0.65;
 /** 视口宽度信号：窗口缩放时同步；DOM 未渲染时作兜底分母，并驱动 aria 重算。 */
 const [viewportWidth, setViewportWidth] = createSignal(window.innerWidth);
 
-/** 分栏容器宽度 = 面板的父元素 `.chat-body` 的实际宽度。 */
+/** 分栏容器宽度 = 面板的父分栏（对话页 `.chat-body`、会话列表页 `.home-body`）的实际宽度。 */
 function splitContainerWidth(fallback: number): number {
-  const host = document.querySelector('.chat-body');
+  const host = document.querySelector('.chat-body, .home-body');
   return host instanceof HTMLElement && host.clientWidth > 0 ? host.clientWidth : fallback;
 }
 

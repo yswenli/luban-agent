@@ -19,7 +19,7 @@ import {
 } from './furShader3d';
 import { Spring1D, Spring3D, approach, clamp, mix, smoothstep } from './math3d';
 import { TaperTube3D, mergeStaticGeometries } from './tube3d';
-import { createCan, createFoam, createPlate, createSponge, createTowel, createTub } from './stageProps';
+import { createCan, createFoam, createPlate, createShower, createSponge, createTowel, createTub } from './stageProps';
 
 export type CollarColorId = 'none' | 'red' | 'blue' | 'pink' | 'green';
 
@@ -90,7 +90,19 @@ interface PawTrack3D {
 
 interface Fx3D {
   sprite: THREE.Sprite;
-  kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble' | 'note';
+  kind:
+    | 'bang'
+    | 'dust'
+    | 'z'
+    | 'heart'
+    | 'sparkle'
+    | 'sneeze'
+    | 'clash'
+    | 'sweat'
+    | 'bubble'
+    | 'rainbowBubble'
+    | 'waterDrop'
+    | 'note';
   vel: THREE.Vector3;
   t0: number;
   dur: number;
@@ -218,7 +230,21 @@ function disposeNameplateTexture(name: string, scoped = false): void {
 }
 
 function getFxTexture(
-  kind: 'z' | 'anger' | 'bang' | 'dust' | 'heart' | 'sparkle' | 'sneeze' | 'sweat' | 'clash' | 'dizzyStar' | 'bubble' | 'note',
+  kind:
+    | 'z'
+    | 'anger'
+    | 'bang'
+    | 'dust'
+    | 'heart'
+    | 'sparkle'
+    | 'sneeze'
+    | 'sweat'
+    | 'clash'
+    | 'dizzyStar'
+    | 'bubble'
+    | 'rainbowBubble'
+    | 'waterDrop'
+    | 'note',
 ): THREE.CanvasTexture {
   const key = `fx:${kind}`;
   const hit = spriteTexCache.get(key);
@@ -384,6 +410,48 @@ function getFxTexture(
     g.beginPath();
     g.arc(46, 44, 10, 0, Math.PI * 2);
     g.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    g.fill();
+  } else if (kind === 'rainbowBubble') {
+    // 七彩透明泡泡：七段彩虹外环 + 极淡内膜 + 两处高光，中心保持透明
+    const ringRadius = 40;
+    g.lineWidth = 7;
+    for (let i = 0; i < 7; i++) {
+      const a0 = -Math.PI / 2 + (i / 7) * Math.PI * 2;
+      g.beginPath();
+      g.arc(64, 64, ringRadius, a0, a0 + (Math.PI * 2) / 7 + 0.03);
+      g.strokeStyle = `hsla(${(i * 360) / 7}, 95%, 70%, 0.90)`;
+      g.stroke();
+    }
+    g.beginPath();
+    g.arc(64, 64, ringRadius, 0, Math.PI * 2);
+    g.strokeStyle = 'rgba(255, 255, 255, 0.38)';
+    g.lineWidth = 2;
+    g.stroke();
+    g.beginPath();
+    g.arc(64, 64, ringRadius - 7, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.10)';
+    g.fill();
+    g.beginPath();
+    g.ellipse(46, 43, 8, 14, -0.62, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.95)';
+    g.fill();
+    g.beginPath();
+    g.ellipse(83, 86, 5, 8, 0.5, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.62)';
+    g.fill();
+  } else if (kind === 'waterDrop') {
+    // 花洒水滴：淡蓝水滴 + 左侧高光，不描黑边，避免抢猫脸的视觉
+    g.beginPath();
+    g.moveTo(64, 18);
+    g.bezierCurveTo(84, 52, 88, 72, 80, 88);
+    g.bezierCurveTo(72, 106, 56, 106, 48, 88);
+    g.bezierCurveTo(40, 72, 44, 52, 64, 18);
+    g.closePath();
+    g.fillStyle = 'rgba(150, 220, 255, 0.85)';
+    g.fill();
+    g.beginPath();
+    g.ellipse(56, 72, 6, 12, -0.2, 0, Math.PI * 2);
+    g.fillStyle = 'rgba(255, 255, 255, 0.85)';
     g.fill();
   } else {
     g.beginPath();
@@ -1277,6 +1345,10 @@ export class KuroCatEngine3D {
   private bathFoam: THREE.Group | null = null;
   private bathSponge: THREE.Mesh | null = null;
   private bathTowel: THREE.Mesh | null = null;
+  /** 花洒：与浴盆共用洗澡包络，但不随盆体 scale/position 动画，单独挂 catRoot。 */
+  private bathShowerGroup: THREE.Group | null = null;
+  private bathShowerJets: THREE.Mesh[] = [];
+  private bathShowerDropAt = 0;
   private bathKind: 'basin' | 'bubble' = 'basin';
   /** 洗澡风格轮换：初值 'bubble' 使第一次调用落在水盆。 */
   private lastBathStyle: 'basin' | 'bubble' = 'bubble';
@@ -1291,7 +1363,7 @@ export class KuroCatEngine3D {
   private bathShakeFired = false;
   private bathSparkleFired = false;
   private bathPurrActive = false;
-  /** 泡泡浴：眯眼强度、狗扑盆脉冲、泡泡节流。 */
+  /** 泡泡浴：眯眼强度、狗扑盆脉冲、七彩泡泡节流。 */
   private bathSquint = 0;
   private bathPounce = 0;
   private bathPounceFired = false;
@@ -3699,6 +3771,7 @@ export class KuroCatEngine3D {
     this.bathAmt = 0;
     this.bathDropAt = 0;
     this.bathDropCount = 0;
+    this.bathShowerDropAt = 0;
     this.bathWaterSound = false;
     this.bathTowelSound = false;
     this.bathEndSound = false;
@@ -3713,6 +3786,10 @@ export class KuroCatEngine3D {
       this.bathGroup.visible = true;
       this.bathGroup.position.y = -0.15;
       this.bathGroup.scale.setScalar(0.2);
+    }
+    if (this.bathShowerGroup) {
+      this.bathShowerGroup.visible = false;
+      this.bathShowerGroup.position.y = 0.20;
     }
     this.nextIdleAct = this.elapsed + duration + 4;
     this.wakeRendering();
@@ -3780,16 +3857,38 @@ export class KuroCatEngine3D {
     this.bathRimFoam.visible = kind === 'basin';
     this.bathFoam.visible = kind === 'bubble';
     if (this.bathWater) this.bathWater.visible = kind === 'basin';
+    this.ensureBathShower();
+  }
+
+  /** 惰性构建花洒：猫狗共用，挂在 catRoot 上但不随浴盆的升起动画缩放。 */
+  private ensureBathShower(): void {
+    if (this.bathShowerGroup) return;
+    const { group, jets } = createShower({
+      metal: new THREE.MeshBasicMaterial({ color: '#c9d5db' }),
+      pipe: new THREE.MeshBasicMaterial({ color: '#9fb1bb' }),
+      water: new THREE.MeshBasicMaterial({
+        color: '#9fdcff',
+        transparent: true,
+        opacity: 0.48,
+        depthWrite: false,
+      }),
+    });
+    group.visible = false;
+    this.bathShowerGroup = group;
+    this.bathShowerJets = jets;
+    this.catRoot.add(group);
   }
 
   /** 洗澡舞台复位：复位姿势、隐藏道具、停掉呼噜。 */
   private resetBathStage(): void {
     if (this.bathGroup) this.bathGroup.visible = false;
+    if (this.bathShowerGroup) this.bathShowerGroup.visible = false;
     this.bathUntil = -100;
     this.bathAmt = 0;
     this.bathPhase = 0;
     this.bathDropAt = 0;
     this.bathDropCount = 0;
+    this.bathShowerDropAt = 0;
     this.bathShakeFired = false;
     this.bathSparkleFired = false;
     this.bathSquint = 0;
@@ -3828,6 +3927,7 @@ export class KuroCatEngine3D {
         this.bathPurrActive = false;
       }
       if (this.bathGroup) this.bathGroup.visible = false;
+      if (this.bathShowerGroup) this.bathShowerGroup.visible = false;
       if (this.bathSponge) this.bathSponge.visible = false;
       if (this.bathTowel) this.bathTowel.visible = false;
       this.bathUntil = -100;
@@ -3848,24 +3948,42 @@ export class KuroCatEngine3D {
       this.bathGroup.scale.setScalar(0.2 + 0.8 * this.bathAmt);
       this.bathGroup.position.y = -0.15 * (1 - this.bathAmt);
     }
+    // 花洒：从上方落入，水柱持续流动并偶尔滴水
+    if (this.bathShowerGroup) {
+      const showerIn = smoothstep(0, 0.10, u);
+      this.bathShowerGroup.visible = showerIn > 0.02;
+      this.bathShowerGroup.position.y = (1 - showerIn) * 0.20;
+      for (let i = 0; i < this.bathShowerJets.length; i++) {
+        const jet = this.bathShowerJets[i];
+        const phase = i * 1.37;
+        jet.scale.y = 0.34 + 0.04 * Math.sin(t * 13 + phase);
+        jet.rotation.z = Math.sin(t * 9 + phase) * 0.012;
+      }
+      const waterMat = this.bathShowerJets[0]?.material;
+      if (waterMat instanceof THREE.MeshBasicMaterial) {
+        waterMat.opacity = 0.42 + 0.08 * Math.sin(t * 7.3);
+      }
+      if (u >= 0.10 && t >= this.bathShowerDropAt) {
+        this.bathShowerDropAt = t + (this.lowFx ? 0.7 : 0.26);
+        this.catRoot.updateMatrixWorld(false);
+        const pos = new THREE.Vector3(
+          (Math.random() < 0.5 ? -1 : 1) * (0.10 + Math.random() * 0.08),
+          2.33,
+          0.14 + Math.random() * 0.08,
+        ).applyMatrix4(this.catRoot.matrixWorld);
+        this.spawnFx(
+          'waterDrop',
+          pos,
+          new THREE.Vector3((Math.random() - 0.5) * 0.08, -0.85, 0.02),
+          0.04,
+          0.5,
+        );
+      }
+    }
 
     if (this.bathKind === 'bubble') {
       const squintTarget = u >= 0.20 && u < 0.90 ? 0.6 : 0;
       this.bathSquint += (squintTarget - this.bathSquint) * approach(6, dt);
-      if (u >= 0.20 && u < 0.90 && t >= this.bathBubbleAt
-        && this.bathBubbleCount < (this.lowFx ? 4 : 8)) {
-        this.bathBubbleAt = t + 0.6;
-        this.bathBubbleCount++;
-        this.catRoot.updateMatrixWorld(false);
-        const angle = Math.random() * Math.PI * 2;
-        const radius = 0.80 + Math.random() * 0.12;
-        const pos = new THREE.Vector3(
-          Math.cos(angle) * radius,
-          0.32 + Math.random() * 0.35,
-          Math.sin(angle) * radius,
-        ).applyMatrix4(this.catRoot.matrixWorld);
-        this.spawnFx('bubble', pos, new THREE.Vector3(0, 0.35, 0), 0.14 + Math.random() * 0.08, 1.6);
-      }
       if (this.species === 'dog' && u >= 0.18 && !this.bathPounceFired) {
         this.bathPounceFired = true;
         this.bathPounce = 1;
@@ -3877,6 +3995,32 @@ export class KuroCatEngine3D {
     } else {
       this.bathSquint = 0;
       this.bathPounce = 0;
+    }
+
+    // 七彩泡泡：两种洗澡风格都从水面持续升起，末段放大破裂
+    if (
+      u >= 0.15 &&
+      u < 0.92 &&
+      t >= this.bathBubbleAt &&
+      this.bathBubbleCount < (this.lowFx ? 10 : 30)
+    ) {
+      this.bathBubbleAt = t + (this.lowFx ? 0.42 : 0.18);
+      this.bathBubbleCount++;
+      this.catRoot.updateMatrixWorld(false);
+      const angle = Math.random() * Math.PI * 2;
+      const radius = 0.90 + Math.random() * 0.20;
+      const pos = new THREE.Vector3(
+        Math.cos(angle) * radius,
+        0.26 + Math.random() * 0.30,
+        Math.sin(angle) * radius,
+      ).applyMatrix4(this.catRoot.matrixWorld);
+      this.spawnFx(
+        'rainbowBubble',
+        pos,
+        new THREE.Vector3(0, 0.32 + Math.random() * 0.20, 0),
+        0.16 + Math.random() * 0.14,
+        1.6 + Math.random() * 0.8,
+      );
     }
 
     if (this.bathKind === 'basin' && u >= 0.22 && u < 0.55) {
@@ -5891,7 +6035,19 @@ export class KuroCatEngine3D {
   }
 
   private spawnFx(
-    kind: 'bang' | 'dust' | 'z' | 'heart' | 'sparkle' | 'sneeze' | 'clash' | 'sweat' | 'bubble' | 'note',
+    kind:
+      | 'bang'
+      | 'dust'
+      | 'z'
+      | 'heart'
+      | 'sparkle'
+      | 'sneeze'
+      | 'clash'
+      | 'sweat'
+      | 'bubble'
+      | 'rainbowBubble'
+      | 'waterDrop'
+      | 'note',
     pos: THREE.Vector3,
     vel: THREE.Vector3,
     size: number,
@@ -5900,7 +6056,8 @@ export class KuroCatEngine3D {
     const mat = new THREE.SpriteMaterial({
       map: getFxTexture(kind),
       transparent: true,
-      depthTest: false,
+      // 七彩泡泡与花洒水滴参与深度测试：飘到猫身后时被猫和浴盆正常遮挡
+      depthTest: kind !== 'rainbowBubble' && kind !== 'waterDrop',
     });
     const sprite = new THREE.Sprite(mat);
     sprite.position.copy(pos);
@@ -7919,6 +8076,21 @@ export class KuroCatEngine3D {
         const sc = fx.size * pop;
         fx.sprite.scale.set(sc, sc, 1);
         fx.sprite.material.opacity = u > 0.85 ? 1 - smoothstep(0.85, 1, u) : 0.85;
+      } else if (fx.kind === 'rainbowBubble') {
+        // 七彩泡泡：上浮 + 左右轻摆，末段放大破裂
+        const phase = fx.baseX * 3.1 + fx.t0 * 1.7;
+        fx.sprite.position.x = fx.baseX + Math.sin(u * 5.2 + phase) * 0.06;
+        const popIn = smoothstep(0, 0.14, u);
+        const burst = u > 0.82 ? 1 + (u - 0.82) * 2.8 : 1;
+        const sc = fx.size * (0.75 + 0.35 * popIn) * burst;
+        fx.sprite.scale.set(sc, sc, 1);
+        fx.sprite.material.opacity = popIn * (u > 0.82 ? 1 - smoothstep(0.82, 1, u) : 0.92);
+      } else if (fx.kind === 'waterDrop') {
+        // 花洒滴水：受重力加速，末段淡出
+        fx.vel.y -= 2.6 * dt;
+        const sc = fx.size * (0.9 + 0.25 * u);
+        fx.sprite.scale.set(sc, sc, 1);
+        fx.sprite.material.opacity = 0.85 * (1 - smoothstep(0.65, 1, u));
       } else {
         fx.vel.multiplyScalar(1 - approach(3.2, dt));
         const sc = fx.size * (0.8 + 0.9 * u);
