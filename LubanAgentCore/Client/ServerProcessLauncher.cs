@@ -95,6 +95,9 @@ public sealed class ServerProcessLauncher : IAsyncDisposable
             WorkingDirectory = workingDirectory,
             UseShellExecute = false,
             CreateNoWindow = true,
+            // 标准输入也重定向：子进程不读控制台，避免与客户端共享控制台时抢键盘输入，
+            // WebHost 据此按非交互方式常驻，不就绪后进入命令循环
+            RedirectStandardInput = true,
             RedirectStandardOutput = true,
             RedirectStandardError = true
         };

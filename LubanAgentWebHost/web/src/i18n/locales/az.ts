@@ -1005,6 +1005,8 @@ const az = {
   'topbar.closeTab': 'Tabı bağla',
   'topbar.account': 'Hesab',
   'topbar.changePassword': 'Parolu dəyiş',
+  'topbar.shareInvite': 'Dəvət linkini paylaş',
+  'topbar.shareInviteUnavailable': 'Qeydiyyat hazırda bağlıdır',
   'topbar.logout': 'Çıxış et',
   'topbar.adminSuffix': ' · Administrator',
 

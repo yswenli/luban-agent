@@ -536,6 +536,26 @@ public sealed class UserAuthService
         return list.Select(ToDto).ToList();
     }
 
+    /// <summary>
+    /// 获取本人可分享的邀请码：已有「未使用、未过期」的直接复用，没有才新建。
+    /// </summary>
+    /// <remarks>
+    /// 固定 7 天有效；每人只保留一条未使用码，反复点击不会在库里堆记录。
+    /// 码被邀请对象用掉后失效，下次调用自动换新码。
+    /// </remarks>
+    /// <param name="userId">当前用户标识。</param>
+    /// <returns>邀请码信息。</returns>
+    public async Task<InviteCodeDto> GetOrCreateShareInviteAsync(string userId)
+    {
+        var now = _time.GetUtcNow().UtcDateTime;
+        if (await _invites.GetLatestUnusedAsync(userId, now).ConfigureAwait(false) is { } existing)
+        {
+            return ToDto(existing);
+        }
+
+        return await CreateInviteAsync(userId, 7).ConfigureAwait(false);
+    }
+
     /// <summary>作废邀请码（仅限未使用）。</summary>
     /// <param name="code">邀请码。</param>
     /// <returns>作废成功返回 true。</returns>

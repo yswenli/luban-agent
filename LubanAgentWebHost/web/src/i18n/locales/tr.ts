@@ -949,6 +949,8 @@ const tr = {
   'topbar.closeTab': 'Sekmeyi kapat',
   'topbar.account': 'Hesap',
   'topbar.changePassword': 'Parolayı değiştir',
+  'topbar.shareInvite': 'Davet bağlantısını paylaş',
+  'topbar.shareInviteUnavailable': 'Kayıt şu anda kapalı',
   'topbar.logout': 'Çıkış yap',
   'topbar.adminSuffix': ' · Yönetici',
 

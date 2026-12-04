@@ -950,6 +950,8 @@ const pl = {
   'topbar.closeTab': 'Zamknij kartę',
   'topbar.account': 'Konto',
   'topbar.changePassword': 'Zmień hasło',
+  'topbar.shareInvite': 'Udostępnij link zaproszenia',
+  'topbar.shareInviteUnavailable': 'Rejestracja jest obecnie zamknięta',
   'topbar.logout': 'Wyloguj się',
   'topbar.adminSuffix': ' · Administrator',
 

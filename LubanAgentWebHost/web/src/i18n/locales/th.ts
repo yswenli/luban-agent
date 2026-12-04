@@ -929,6 +929,8 @@ const th = {
   'topbar.closeTab': 'ปิดแท็บ',
   'topbar.account': 'บัญชี',
   'topbar.changePassword': 'เปลี่ยนรหัสผ่าน',
+  'topbar.shareInvite': 'แชร์ลิงก์เชิญ',
+  'topbar.shareInviteUnavailable': 'ขณะนี้ปิดรับสมัคร',
   'topbar.logout': 'ออกจากระบบ',
   'topbar.adminSuffix': ' · ผู้ดูแลระบบ',
 

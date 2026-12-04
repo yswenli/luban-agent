@@ -1010,6 +1010,8 @@ const ru = {
   'topbar.closeTab': 'Закрыть вкладку',
   'topbar.account': 'Аккаунт',
   'topbar.changePassword': 'Сменить пароль',
+  'topbar.shareInvite': 'Поделиться ссылкой-приглашением',
+  'topbar.shareInviteUnavailable': 'Регистрация сейчас закрыта',
   'topbar.logout': 'Выйти',
   'topbar.adminSuffix': ' · администратор',
 

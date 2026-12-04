@@ -24,6 +24,8 @@ public static class Program
     /// <c>--reset-password &lt;用户名&gt;</c>（离线重置密码，含内置管理员；执行前先 <c>--stop</c>）、
     /// <c>--port</c> / <c>--host-token</c> / <c>--user</c> / <c>--timeout</c> / <c>--cert-path</c>
     /// / <c>--http</c> / <c>--no-trust-cert</c> / <c>--debug</c>。
+    /// 前台启动就绪后进入命令循环：同一窗口可直接输入 <c>--stop</c> 停止服务、
+    /// <c>--token</c> 重新打印入口地址；输入被重定向（客户端子进程拉起）时不读控制台。
     /// </param>
     /// <returns>退出码：0 正常，非 0 表示启动失败或命令失败。</returns>
     public static async Task<int> Main(string[] args)
@@ -303,7 +305,7 @@ public static class Program
             // 手机扫码要走的正是局域网地址（127.0.0.1 在手机上指向手机自己），故只印这一个
             PrintEntryQr(lanEntryUrl);
 
-            await Task.Delay(Timeout.Infinite, shutdown.Token).ConfigureAwait(false);
+            await RunCommandLoopAsync(shutdown).ConfigureAwait(false);
             return 0;
         }
         catch (OperationCanceledException)
@@ -335,6 +337,77 @@ public static class Program
             }
 
             Report("已退出");
+        }
+    }
+
+    /// <summary>
+    /// 就绪后的控制台命令循环：服务保持前台运行，同一窗口里可继续输入命令。
+    /// </summary>
+    /// <remarks>
+    /// 支持 <c>--stop</c>（停止并退出）与 <c>--token</c>（重新打印入口地址）。
+    /// 输入被重定向（由客户端以子进程方式拉起）时不读控制台，维持原常驻等待，
+    /// 避免与调用方共享控制台抢键盘输入；<see cref="Console.ReadLine"/> 返回 null
+    /// 或读取失败同样退回常驻等待，新能力不能把服务拖挂。
+    /// </remarks>
+    /// <param name="shutdown">停止信号源；收到停止命令或 Ctrl+C 时触发。</param>
+    private static async Task RunCommandLoopAsync(CancellationTokenSource shutdown)
+    {
+        if (Console.IsInputRedirected)
+        {
+            await Task.Delay(Timeout.Infinite, shutdown.Token).ConfigureAwait(false);
+            return;
+        }
+
+        Report("   可直接输入命令：--stop 停止服务，--token 重新打印入口地址");
+
+        var cancelled = Task.Delay(Timeout.Infinite, shutdown.Token);
+        while (!shutdown.IsCancellationRequested)
+        {
+            // ReadLine 是阻塞调用：放线程池并与取消令牌赛跑，Ctrl+C 才能即时生效
+            var read = Task.Run(Console.ReadLine);
+            if (await Task.WhenAny(read, cancelled).ConfigureAwait(false) == cancelled)
+            {
+                break;
+            }
+
+            string? line;
+            try
+            {
+                line = await read.ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Report($"读取控制台输入失败（转为只运行服务）：{ex.Message}");
+                await cancelled.ConfigureAwait(false);
+                break;
+            }
+
+            if (line is null)
+            {
+                // 输入流已关闭：不再读控制台，服务继续常驻直到收到停止信号
+                await cancelled.ConfigureAwait(false);
+                break;
+            }
+
+            switch (line.Trim())
+            {
+                case "":
+                    break;
+                case "--stop":
+                case "stop":
+                case "exit":
+                case "quit":
+                    Report("收到停止命令，正在退出...");
+                    CancelQuietly(shutdown);
+                    break;
+                case "--token":
+                case "token":
+                    await PrintEntryUrlsAsync().ConfigureAwait(false);
+                    break;
+                default:
+                    Report($"未识别的命令：{line.Trim()}（支持 --stop、--token）");
+                    break;
+            }
         }
     }
 

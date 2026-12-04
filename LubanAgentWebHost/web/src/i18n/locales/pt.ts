@@ -950,6 +950,8 @@ const pt = {
   'topbar.closeTab': 'Fechar separador',
   'topbar.account': 'Conta',
   'topbar.changePassword': 'Alterar palavra-passe',
+  'topbar.shareInvite': 'Partilhar ligação de convite',
+  'topbar.shareInviteUnavailable': 'O registo está fechado de momento',
   'topbar.logout': 'Terminar sessão',
   'topbar.adminSuffix': ' · Administrador',
 

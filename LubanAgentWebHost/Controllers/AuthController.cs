@@ -56,6 +56,11 @@ public sealed class AuthController : Controller
     [HttpPost]
     public Task<ActionResult> CreateInvite(string payload) => WebAuthService.CreateInviteAsync(payload);
 
+    /// <summary>获取本人可分享的邀请码（任意登录用户，不限角色）。</summary>
+    /// <returns>邀请码。</returns>
+    [HttpPost]
+    public Task<ActionResult> ShareInvite() => WebAuthService.ShareInviteAsync();
+
     /// <summary>作废邀请码（仅管理员）。</summary>
     /// <param name="payload">包装后的 <see cref="InviteCodeRequest"/> JSON。</param>
     /// <returns>作废结果。</returns>

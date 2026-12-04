@@ -955,6 +955,8 @@ const zhCN = {
   'topbar.closeTab': '关闭标签',
   'topbar.account': '账号',
   'topbar.changePassword': '修改密码',
+  'topbar.shareInvite': '分享链接',
+  'topbar.shareInviteUnavailable': '当前未开放注册',
   'topbar.logout': '退出登录',
   'topbar.adminSuffix': ' · 管理员',
 

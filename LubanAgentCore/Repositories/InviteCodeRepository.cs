@@ -35,6 +35,16 @@ public class InviteCodeRepository : AgentRepository<DbInviteCode>
             .OrderByDescending(c => c.CreateTime)
             .ToListAsync();
 
+    /// <summary>取指定创建者最近一条「未使用、未过期」的邀请码。</summary>
+    /// <param name="createdBy">创建者用户标识。</param>
+    /// <param name="nowUtc">当前 UTC 时间。</param>
+    /// <returns>邀请码；没有可复用的返回 <c>null</c>。</returns>
+    public Task<DbInviteCode?> GetLatestUnusedAsync(string createdBy, DateTime nowUtc)
+        => AsQueryable()
+            .Where(c => !c.IsDelete && c.CreatedBy == createdBy && c.UsedBy == null && c.ExpiresAt > nowUtc)
+            .OrderByDescending(c => c.CreateTime)
+            .FirstAsync();
+
     /// <summary>
     /// 原子占用邀请码：只有「未使用、未过期、未删除」时才会成功，避免并发注册重复使用同一码。
     /// </summary>

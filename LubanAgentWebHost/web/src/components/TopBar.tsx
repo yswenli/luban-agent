@@ -6,8 +6,8 @@ import { openSession, openSessions, openSettings } from '../lib/router';
 import { setThemePreference, themePreference, type ThemePreference } from '../lib/theme';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { t, type MessageKey } from '../i18n';
-import { activeProjectId, createSession, focusSessionSearch, sessions, workspaceName } from '../stores/app';
-import { currentUser, logout, userLabel } from '../stores/auth';
+import { activeProjectId, createSession, focusSessionSearch, sessions, showToast, workspaceName } from '../stores/app';
+import { authStatus, currentUser, logout, shareInvite, userLabel } from '../stores/auth';
 import { dropChat, getChat } from '../stores/chats';
 import { forgetSession, moveSession, openSessionIds } from '../stores/tabs';
 
@@ -35,6 +35,18 @@ export function TopBar(props: { activeSessionId: string | null }) {
   const [draggingTab, setDraggingTab] = createSignal<string | null>(null);
   const [dropSlot, setDropSlot] = createSignal<number | null>(null);
   let tabsEl: HTMLDivElement | undefined;
+
+  /** 复制个人邀请链接：任意角色可用；链接里的码被用掉后，下次点击自动换新。 */
+  const copyInviteLink = async (): Promise<void> => {
+    try {
+      const invite = await shareInvite();
+      const link = `${window.location.origin}/?invite=${encodeURIComponent(invite.code)}`;
+      await navigator.clipboard.writeText(link);
+      showToast(t('common.copied'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
+  };
 
   // 标签多到溢出时，把当前标签滚进可视区（新开的会话在末尾，不滚就看不见）
   createEffect(() => {
@@ -190,7 +202,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
               aria-expanded={userMenu() !== null}
               onClick={(event) => {
                 const rect = event.currentTarget.getBoundingClientRect();
-                setUserMenu(menuAt(rect, { width: 208, height: 152, align: 'end' }));
+                setUserMenu(menuAt(rect, { width: 208, height: 184, align: 'end' }));
               }}
             >
               <span class="user-avatar">{(user().displayName || user().userName).slice(0, 1).toUpperCase()}</span>
@@ -209,6 +221,18 @@ export function TopBar(props: { activeSessionId: string | null }) {
                       {user().isAdmin ? t('topbar.adminSuffix') : ''}
                     </span>
                   </div>
+                  <button
+                    class="menu-item"
+                    disabled={!authStatus()?.allowRegistration}
+                    title={authStatus()?.allowRegistration ? undefined : t('topbar.shareInviteUnavailable')}
+                    onClick={() => {
+                      setUserMenu(null);
+                      void copyInviteLink();
+                    }}
+                  >
+                    <Icon name="copy" size={15} />
+                    {t('topbar.shareInvite')}
+                  </button>
                   <button
                     class="menu-item"
                     onClick={() => {

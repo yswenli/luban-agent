@@ -1004,6 +1004,8 @@ const en = {
   'topbar.closeTab': 'Close tab',
   'topbar.account': 'Account',
   'topbar.changePassword': 'Change password',
+  'topbar.shareInvite': 'Share invite link',
+  'topbar.shareInviteUnavailable': 'Registration is currently closed',
   'topbar.logout': 'Sign out',
   'topbar.adminSuffix': ' · Admin',
 

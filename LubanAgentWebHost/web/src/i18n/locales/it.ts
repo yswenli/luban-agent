@@ -950,6 +950,8 @@ const it = {
   'topbar.closeTab': 'Chiudi scheda',
   'topbar.account': 'Account',
   'topbar.changePassword': 'Cambia password',
+  'topbar.shareInvite': 'Condividi link di invito',
+  'topbar.shareInviteUnavailable': 'La registrazione è attualmente chiusa',
   'topbar.logout': 'Esci',
   'topbar.adminSuffix': ' · amministratore',
 

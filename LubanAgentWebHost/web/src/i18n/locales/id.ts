@@ -950,6 +950,8 @@ const id = {
   'topbar.closeTab': 'Tutup tab',
   'topbar.account': 'Akun',
   'topbar.changePassword': 'Ubah kata sandi',
+  'topbar.shareInvite': 'Bagikan tautan undangan',
+  'topbar.shareInviteUnavailable': 'Pendaftaran sedang ditutup',
   'topbar.logout': 'Keluar',
   'topbar.adminSuffix': ' · Admin',
 

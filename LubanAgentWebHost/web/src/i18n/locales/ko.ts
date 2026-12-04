@@ -940,6 +940,8 @@ const ko = {
   'topbar.closeTab': '탭 닫기',
   'topbar.account': '계정',
   'topbar.changePassword': '비밀번호 변경',
+  'topbar.shareInvite': '초대 링크 공유',
+  'topbar.shareInviteUnavailable': '현재 회원가입이 닫혀 있습니다',
   'topbar.logout': '로그아웃',
   'topbar.adminSuffix': ' · 관리자',
   // ── 계정 설정(settings/AccountTab.tsx) ─────────────────────────────────

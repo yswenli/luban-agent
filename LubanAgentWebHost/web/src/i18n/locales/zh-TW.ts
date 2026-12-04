@@ -948,6 +948,8 @@ const zhTW = {
   'topbar.closeTab': '關閉分頁',
   'topbar.account': '帳號',
   'topbar.changePassword': '修改密碼',
+  'topbar.shareInvite': '分享連結',
+  'topbar.shareInviteUnavailable': '目前未開放註冊',
   'topbar.logout': '登出',
   'topbar.adminSuffix': ' · 管理員',
 

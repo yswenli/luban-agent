@@ -176,6 +176,21 @@ public static class WebAuthService
         ensureUser: false);
 
     /// <summary>
+    /// 获取本人可分享的邀请码（任意已登录用户，不限角色）。
+    /// </summary>
+    /// <remarks>
+    /// 已有「未使用、未过期」的码会原样返回，被使用后下次调用自动换新码。
+    /// </remarks>
+    /// <returns>邀请码。</returns>
+    public static Task<ActionResult> ShareInviteAsync() => WebApi.RunGuardedAsync(async () =>
+    {
+        var invite = await WebApi.Runtime.Auth
+            .GetOrCreateShareInviteAsync(WebApi.UserId)
+            .ConfigureAwait(false);
+        return WebApi.OkJson(invite);
+    });
+
+    /// <summary>
     /// 作废邀请码（仅管理员，且只限未使用的）。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="InviteCodeRequest"/> JSON。</param>

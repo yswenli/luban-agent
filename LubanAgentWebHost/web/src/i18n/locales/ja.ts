@@ -949,6 +949,8 @@ const ja = {
   'topbar.closeTab': 'タブを閉じる',
   'topbar.account': 'アカウント',
   'topbar.changePassword': 'パスワードを変更',
+  'topbar.shareInvite': '招待リンクを共有',
+  'topbar.shareInviteUnavailable': '現在、新規登録を受け付けていません',
   'topbar.logout': 'ログアウト',
   'topbar.adminSuffix': ' · 管理者',
 

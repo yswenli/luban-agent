@@ -170,6 +170,11 @@ export function createInvite(validDays: number): Promise<InviteCode> {
   return post<InviteCode>('/auth/createInvite', { validDays });
 }
 
+/** 获取本人可分享的邀请码（任意登录用户；已有未使用码时复用，被用掉后自动换新）。 */
+export function shareInvite(): Promise<InviteCode> {
+  return post<InviteCode>('/auth/shareInvite', {});
+}
+
 /** 作废未使用的邀请码（仅管理员）。 */
 export function revokeInvite(code: string): Promise<void> {
   return post<void>('/auth/revokeInvite', { code });

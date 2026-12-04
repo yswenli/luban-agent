@@ -1028,6 +1028,8 @@ const es = {
   'topbar.closeTab': 'Cerrar pestaña',
   'topbar.account': 'Cuenta',
   'topbar.changePassword': 'Cambiar contraseña',
+  'topbar.shareInvite': 'Compartir enlace de invitación',
+  'topbar.shareInviteUnavailable': 'El registro está cerrado actualmente',
   'topbar.logout': 'Cerrar sesión',
   'topbar.adminSuffix': ' · Administrador',
 
