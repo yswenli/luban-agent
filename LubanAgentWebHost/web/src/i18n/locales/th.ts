@@ -213,6 +213,7 @@ const th = {
   'workspacePanel.filter': 'กรองไฟล์',
   'workspacePanel.clearFilter': 'ล้างตัวกรอง',
   'workspacePanel.files': 'ไฟล์ในเวิร์กสเปซ',
+  'workspacePanel.resizeTree': 'ปรับความกว้างแผนผังไฟล์',
   'workspacePanel.noWorkspace': 'เซสชันปัจจุบันไม่ได้ผูกกับเวิร์กสเปซ',
   'workspacePanel.selectFile': 'เลือกไฟล์ทางซ้ายเพื่อดูเนื้อหา',
   'workspacePanel.newFile': 'ไฟล์ใหม่',

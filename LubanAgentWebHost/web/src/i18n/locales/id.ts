@@ -213,6 +213,7 @@ const id = {
   'workspacePanel.filter': 'Saring file',
   'workspacePanel.clearFilter': 'Hapus saringan',
   'workspacePanel.files': 'File ruang kerja',
+  'workspacePanel.resizeTree': 'Sesuaikan lebar pohon file',
   'workspacePanel.noWorkspace': 'Sesi saat ini tidak terikat ke ruang kerja.',
   'workspacePanel.selectFile': 'Pilih file di kiri untuk melihat isinya',
   'workspacePanel.newFile': 'File baru',

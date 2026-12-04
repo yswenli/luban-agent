@@ -9,6 +9,7 @@ import { createSignal } from 'solid-js';
  */
 
 const WIDTH_STORAGE_KEY = 'luban.web.workspaceWidth';
+const TREE_WIDTH_STORAGE_KEY = 'luban.web.workspaceTreeWidth';
 const OPEN_STORAGE_KEY = 'luban.web.workspaceOpen';
 const IGNORED_STORAGE_KEY = 'luban.web.workspaceIgnored';
 
@@ -18,6 +19,13 @@ export const WORKSPACE_DEFAULT_WIDTH = 420;
 
 /** 面板最宽占对话区容器的 65%，再往左拖不再生效，给对话区留出可读宽度。 */
 export const WORKSPACE_MAX_RATIO = 0.65;
+
+/** 文件树宽度区间：再窄放不下文件名；上限按分栏容器比例算，见 {@link WORKSPACE_TREE_MAX_RATIO}。 */
+export const WORKSPACE_TREE_MIN_WIDTH = 120;
+export const WORKSPACE_TREE_DEFAULT_WIDTH = 176;
+
+/** 文件树最宽占「树 + 预览」分栏的 60%，再往右拖不再生效，给预览留出可读宽度。 */
+export const WORKSPACE_TREE_MAX_RATIO = 0.6;
 
 /** 视口宽度信号：窗口缩放时同步；DOM 未渲染时作兜底分母，并驱动 aria 重算。 */
 const [viewportWidth, setViewportWidth] = createSignal(window.innerWidth);
@@ -38,6 +46,34 @@ export function maxWorkspaceWidth(): number {
 export function clampWorkspaceWidth(value: number): number {
   if (!Number.isFinite(value)) return WORKSPACE_DEFAULT_WIDTH;
   return Math.min(maxWorkspaceWidth(), Math.max(WORKSPACE_MIN_WIDTH, Math.round(value)));
+}
+
+/** 分栏容器宽度 = 树与预览的父容器 `.ws-body` 的实际宽度；未渲染时用视口兜底。 */
+function treeSplitWidth(fallback: number): number {
+  const host = document.querySelector('.ws-body');
+  return host instanceof HTMLElement && host.clientWidth > 0 ? host.clientWidth : fallback;
+}
+
+/** 当前容器下文件树可拖到的最大宽度（不低于最小宽度）。 */
+export function maxWorkspaceTreeWidth(): number {
+  // 无条件读一次信号：窗口变化后 aria-valuemax 才会重算（容器宽度本身不是响应式的）
+  const viewport = viewportWidth();
+  return Math.max(WORKSPACE_TREE_MIN_WIDTH, Math.round(treeSplitWidth(viewport) * WORKSPACE_TREE_MAX_RATIO));
+}
+
+export function clampWorkspaceTreeWidth(value: number): number {
+  if (!Number.isFinite(value)) return WORKSPACE_TREE_DEFAULT_WIDTH;
+  return Math.min(maxWorkspaceTreeWidth(), Math.max(WORKSPACE_TREE_MIN_WIDTH, Math.round(value)));
+}
+
+function readStoredTreeWidth(): number {
+  try {
+    const raw = window.localStorage.getItem(TREE_WIDTH_STORAGE_KEY);
+    return raw === null ? WORKSPACE_TREE_DEFAULT_WIDTH : clampWorkspaceTreeWidth(Number(raw));
+  } catch {
+    /* 隐私模式读不到 localStorage：退回默认值即可 */
+    return WORKSPACE_TREE_DEFAULT_WIDTH;
+  }
 }
 
 function readStoredWidth(): number {
@@ -68,18 +104,24 @@ function writeStoredFlag(key: string, value: boolean): void {
 
 /** 用户拖到的宽度：窗口变窄只压缩显示值，放宽后恢复到这一档。 */
 let preferredWidth = readStoredWidth();
+/** 用户拖到的文件树宽度：同样只在显示时按容器上限压缩。 */
+let preferredTreeWidth = readStoredTreeWidth();
 
 const [workspaceWidth, setWorkspaceWidthSignal] = createSignal(clampWorkspaceWidth(preferredWidth));
 const [workspaceDragging, setWorkspaceDraggingSignal] = createSignal(false);
+const [workspaceTreeWidth, setWorkspaceTreeWidthSignal] = createSignal(clampWorkspaceTreeWidth(preferredTreeWidth));
+const [workspaceTreeDragging, setWorkspaceTreeDraggingSignal] = createSignal(false);
 const [workspaceOpen, setWorkspaceOpenSignal] = createSignal(readStoredFlag(OPEN_STORAGE_KEY));
 const [workspaceShowIgnored, setWorkspaceShowIgnoredSignal] = createSignal(readStoredFlag(IGNORED_STORAGE_KEY));
 
 function syncWidthToViewport(): void {
   setViewportWidth(window.innerWidth);
   // 拖拽中不改写信号：pointermove 按「起始宽度 + 位移」重算，这里夹一次会让下一次移动跳变
-  if (workspaceDragging()) return;
-  const clamped = clampWorkspaceWidth(preferredWidth);
-  if (clamped !== workspaceWidth()) setWorkspaceWidthSignal(clamped);
+  if (!workspaceDragging()) {
+    const clamped = clampWorkspaceWidth(preferredWidth);
+    if (clamped !== workspaceWidth()) setWorkspaceWidthSignal(clamped);
+  }
+  syncWorkspaceTreeWidth();
 }
 
 window.addEventListener('resize', syncWidthToViewport);
@@ -88,7 +130,7 @@ requestAnimationFrame(syncWidthToViewport);
 // Vite HMR 重新执行本模块时摘掉旧监听，否则同一 resize 会叠加多个回调
 import.meta.hot?.dispose(() => window.removeEventListener('resize', syncWidthToViewport));
 
-export { workspaceDragging, workspaceOpen, workspaceShowIgnored, workspaceWidth };
+export { workspaceDragging, workspaceOpen, workspaceShowIgnored, workspaceTreeDragging, workspaceTreeWidth, workspaceWidth };
 
 /** 拖动 / 键盘调整只改信号，松手才落盘（见 SideResizer），避免每帧写 localStorage。 */
 export function setWorkspaceWidth(value: number): void {
@@ -114,6 +156,39 @@ export function resetWorkspaceWidth(): void {
   preferredWidth = WORKSPACE_DEFAULT_WIDTH;
   setWorkspaceWidthSignal(clampWorkspaceWidth(preferredWidth));
   persistWorkspaceWidth();
+}
+
+/** 拖动 / 键盘调整只改信号，松手才落盘（见 SideResizer），避免每帧写 localStorage。 */
+export function setWorkspaceTreeWidth(value: number): void {
+  if (!Number.isFinite(value)) return;
+  preferredTreeWidth = Math.max(WORKSPACE_TREE_MIN_WIDTH, Math.round(value));
+  setWorkspaceTreeWidthSignal(clampWorkspaceTreeWidth(preferredTreeWidth));
+}
+
+export function setWorkspaceTreeDragging(value: boolean): void {
+  setWorkspaceTreeDraggingSignal(value);
+}
+
+/** 容器宽度变化后按当前上限重算显示值：保留用户偏好，面板再放宽时能恢复。 */
+export function syncWorkspaceTreeWidth(): void {
+  if (workspaceTreeDragging()) return;
+  const clamped = clampWorkspaceTreeWidth(preferredTreeWidth);
+  if (clamped !== workspaceTreeWidth()) setWorkspaceTreeWidthSignal(clamped);
+}
+
+export function persistWorkspaceTreeWidth(): void {
+  try {
+    window.localStorage.setItem(TREE_WIDTH_STORAGE_KEY, String(workspaceTreeWidth()));
+  } catch {
+    /* 隐私模式或配额满：只影响刷新后恢复，不影响本次拖拽 */
+  }
+}
+
+/** 双击或按 Home：文件树宽度回到默认值。 */
+export function resetWorkspaceTreeWidth(): void {
+  preferredTreeWidth = WORKSPACE_TREE_DEFAULT_WIDTH;
+  setWorkspaceTreeWidthSignal(clampWorkspaceTreeWidth(preferredTreeWidth));
+  persistWorkspaceTreeWidth();
 }
 
 export function toggleWorkspacePanel(): void {

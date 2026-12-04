@@ -223,6 +223,7 @@ const ru = {
   'workspacePanel.filter': 'Фильтр файлов',
   'workspacePanel.clearFilter': 'Сбросить фильтр',
   'workspacePanel.files': 'Файлы рабочей области',
+  'workspacePanel.resizeTree': 'Изменить ширину дерева файлов',
   'workspacePanel.noWorkspace': 'Текущий сеанс не привязан к рабочей области.',
   'workspacePanel.selectFile': 'Выберите файл слева, чтобы посмотреть содержимое',
   'workspacePanel.newFile': 'Новый файл',

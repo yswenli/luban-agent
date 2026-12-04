@@ -5056,7 +5056,8 @@ a.nav-item {
 }
 
 /* 拖拽期间禁止选中面板文字：pointermove 会把预览里的文字刷成选区 */
-.chat-body:has(.side-resizer.dragging) .workspace-panel {
+.chat-body:has(.side-resizer.dragging) .workspace-panel,
+.home-body:has(.side-resizer.dragging) .workspace-panel {
   user-select: none;
 }
 
@@ -5163,13 +5164,12 @@ a.nav-item {
   align-items: stretch;
 }
 
+/* 宽度由拖拽接缝控制（内联像素宽度），分界线由接缝自带的 1px 线承担 */
 .ws-tree {
-  flex: 0 0 42%;
-  min-width: 128px;
-  max-width: 240px;
+  flex: 0 0 auto;
+  min-width: 0;
   overflow: auto;
   padding: 2px 4px 12px;
-  border-right: 1px solid var(--border);
 }
 
 .ws-tree-note {
@@ -5930,11 +5930,6 @@ a.nav-item {
     width: 100%;
     max-width: none;
     border-left: 0;
-  }
-
-  .ws-tree {
-    flex-basis: 38%;
-    max-width: none;
   }
 }
 

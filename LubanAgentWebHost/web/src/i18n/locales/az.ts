@@ -224,6 +224,7 @@ const az = {
   'workspacePanel.filter': 'Faylları filterlə',
   'workspacePanel.clearFilter': 'Filtri təmizlə',
   'workspacePanel.files': 'İş sahəsi faylları',
+  'workspacePanel.resizeTree': 'Fayl ağacının enini dəyiş',
   'workspacePanel.noWorkspace': 'Cari sessiya iş sahəsinə bağlanmayıb.',
   'workspacePanel.selectFile': 'Məzmunu görmək üçün soldakı faylı seçin',
   'workspacePanel.newFile': 'Yeni fayl',

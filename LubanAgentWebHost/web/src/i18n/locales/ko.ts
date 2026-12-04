@@ -213,6 +213,7 @@ const ko = {
   'workspacePanel.filter': '파일 필터',
   'workspacePanel.clearFilter': '필터 지우기',
   'workspacePanel.files': '워크스페이스 파일',
+  'workspacePanel.resizeTree': '파일 트리 너비 조정',
   'workspacePanel.noWorkspace': '현재 세션에 연결된 워크스페이스가 없습니다.',
   'workspacePanel.selectFile': '왼쪽에서 파일을 선택해 내용을 확인하세요',
   'workspacePanel.newFile': '새 파일',

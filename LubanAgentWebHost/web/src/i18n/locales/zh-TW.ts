@@ -213,6 +213,7 @@ const zhTW = {
   'workspacePanel.filter': '篩選檔案',
   'workspacePanel.clearFilter': '清除篩選',
   'workspacePanel.files': '工作區檔案',
+  'workspacePanel.resizeTree': '調整檔案樹寬度',
   'workspacePanel.noWorkspace': '目前會話未綁定工作區。',
   'workspacePanel.selectFile': '選擇左側檔案檢視內容',
   'workspacePanel.newFile': '新增檔案',

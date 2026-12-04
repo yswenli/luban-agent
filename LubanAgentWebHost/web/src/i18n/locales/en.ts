@@ -225,6 +225,7 @@ const en = {
   'workspacePanel.filter': 'Filter files',
   'workspacePanel.clearFilter': 'Clear filter',
   'workspacePanel.files': 'Workspace files',
+  'workspacePanel.resizeTree': 'Resize file tree',
   'workspacePanel.noWorkspace': 'The current session is not bound to a workspace.',
   'workspacePanel.selectFile': 'Select a file on the left to view it',
   'workspacePanel.newFile': 'New file',

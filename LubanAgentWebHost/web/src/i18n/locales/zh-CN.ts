@@ -219,6 +219,7 @@ const zhCN = {
   'workspacePanel.filter': '筛选文件',
   'workspacePanel.clearFilter': '清空筛选',
   'workspacePanel.files': '工作区文件',
+  'workspacePanel.resizeTree': '调整文件树宽度',
   'workspacePanel.noWorkspace': '当前会话未绑定工作区。',
   'workspacePanel.selectFile': '选择左侧文件查看内容',
   'workspacePanel.newFile': '新建文件',

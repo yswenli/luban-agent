@@ -213,6 +213,7 @@ const tr = {
   'workspacePanel.filter': 'Dosyaları filtrele',
   'workspacePanel.clearFilter': 'Filtreyi temizle',
   'workspacePanel.files': 'Çalışma alanı dosyaları',
+  'workspacePanel.resizeTree': 'Dosya ağacı genişliğini ayarla',
   'workspacePanel.noWorkspace': 'Geçerli oturuma bağlı bir çalışma alanı yok.',
   'workspacePanel.selectFile': 'İçeriğini görmek için soldan bir dosya seçin',
   'workspacePanel.newFile': 'Yeni dosya',

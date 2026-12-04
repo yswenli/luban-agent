@@ -213,6 +213,7 @@ const ja = {
   'workspacePanel.filter': 'ファイルを絞り込む',
   'workspacePanel.clearFilter': '絞り込みをクリア',
   'workspacePanel.files': 'ワークスペースのファイル',
+  'workspacePanel.resizeTree': 'ファイルツリーの幅を調整',
   'workspacePanel.noWorkspace': '現在のセッションはワークスペースに紐付いていません。',
   'workspacePanel.selectFile': '左のファイルを選択して内容を表示',
   'workspacePanel.newFile': '新規ファイル',

@@ -213,6 +213,7 @@ const pl = {
   'workspacePanel.filter': 'Filtruj pliki',
   'workspacePanel.clearFilter': 'Wyczyść filtr',
   'workspacePanel.files': 'Pliki obszaru roboczego',
+  'workspacePanel.resizeTree': 'Dostosuj szerokość drzewa plików',
   'workspacePanel.noWorkspace': 'Bieżąca sesja nie jest powiązana z obszarem roboczym.',
   'workspacePanel.selectFile': 'Wybierz plik po lewej, aby zobaczyć zawartość',
   'workspacePanel.newFile': 'Nowy plik',

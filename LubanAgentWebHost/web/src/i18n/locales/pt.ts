@@ -213,6 +213,7 @@ const pt = {
   'workspacePanel.filter': 'Filtrar ficheiros',
   'workspacePanel.clearFilter': 'Limpar filtro',
   'workspacePanel.files': 'Ficheiros da área de trabalho',
+  'workspacePanel.resizeTree': 'Ajustar a largura da árvore de ficheiros',
   'workspacePanel.noWorkspace': 'A sessão atual não está associada a nenhuma área de trabalho.',
   'workspacePanel.selectFile': 'Selecione um ficheiro à esquerda para ver o conteúdo',
   'workspacePanel.newFile': 'Novo ficheiro',

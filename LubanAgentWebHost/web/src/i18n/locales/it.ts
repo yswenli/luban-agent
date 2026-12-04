@@ -213,6 +213,7 @@ const it = {
   'workspacePanel.filter': 'Filtra file',
   'workspacePanel.clearFilter': 'Cancella filtro',
   'workspacePanel.files': 'File dell\'area di lavoro',
+  'workspacePanel.resizeTree': 'Regola la larghezza dell\'albero dei file',
   'workspacePanel.noWorkspace': 'La conversazione corrente non è associata a un\'area di lavoro.',
   'workspacePanel.selectFile': 'Seleziona un file a sinistra per vederne il contenuto',
   'workspacePanel.newFile': 'Nuovo file',

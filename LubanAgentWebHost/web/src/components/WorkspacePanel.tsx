@@ -11,15 +11,24 @@ import {
   closeTabs,
   closeWorkspacePanel,
   expandedDirsOf,
+  maxWorkspaceTreeWidth,
   moveTab,
   openTab,
   openTabsOf,
+  persistWorkspaceTreeWidth,
+  resetWorkspaceTreeWidth,
   retargetTabs,
   setDirExpanded,
   setWorkspaceShowIgnored,
+  setWorkspaceTreeDragging,
+  setWorkspaceTreeWidth,
+  syncWorkspaceTreeWidth,
   tabsUnder,
   treeStateVersion,
+  WORKSPACE_TREE_MIN_WIDTH,
   workspaceShowIgnored,
+  workspaceTreeDragging,
+  workspaceTreeWidth,
 } from '../lib/workspacePanel';
 import {
   createWorkspaceDir,
@@ -46,6 +55,7 @@ import { ConfirmActionDialog, Modal, TextPromptDialog } from './Dialog';
 import { FilePreviewActions, previewPlainText } from './FilePreviewActions';
 import { Markdown } from './Markdown';
 import { menuAt, PopMenu } from './PopMenu';
+import { SideResizer, type ResizeTarget } from './SideResizer';
 import { t } from '../i18n';
 
 /** 按需加载的编辑器模块：CodeMirror 只在使用「编辑」后下载。 */
@@ -183,6 +193,21 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
 
   const tabs = () => openTabsOf(props.sessionId);
   const selected = () => activeTabOf(props.sessionId);
+
+  /** 文件树与预览之间拖拽接缝的目标：宽度持久化，双击 / Home 回默认。 */
+  const treeResizeTarget: ResizeTarget = {
+    width: workspaceTreeWidth,
+    setWidth: setWorkspaceTreeWidth,
+    minWidth: WORKSPACE_TREE_MIN_WIDTH,
+    maxWidth: maxWorkspaceTreeWidth,
+    dragging: workspaceTreeDragging,
+    setDragging: setWorkspaceTreeDragging,
+    persist: persistWorkspaceTreeWidth,
+    reset: resetWorkspaceTreeWidth,
+  };
+
+  // 拖外面板接缝改变面板宽度后，文件树按新容器上限重新夹一次，避免把预览挤没
+  createEffect(on(() => props.width, () => syncWorkspaceTreeWidth()));
 
   const activeView = () => {
     const path = selected();
@@ -1312,6 +1337,7 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
         <div
           class="ws-tree"
           classList={{ 'is-drop-root': dropTarget() === '' }}
+          style={{ width: `${workspaceTreeWidth()}px` }}
           role="group"
           aria-label={t('workspacePanel.files')}
           onContextMenu={(event) => openMenu(event, null)}
@@ -1331,6 +1357,9 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
             <TreeLevel parent="" depth={0} />
           </Show>
         </div>
+
+        {/* 树与预览之间的宽度接缝：拖动 / 方向键调整，双击或 Home 回默认 */}
+        <SideResizer label={t('workspacePanel.resizeTree')} target={treeResizeTarget} />
 
         <div class="ws-preview">
           <Show when={selected()} fallback={<div class="ws-empty">{t('workspacePanel.selectFile')}</div>}>
