@@ -204,6 +204,8 @@ export function ChatPage(props: { sessionId: string }) {
   const [thumbZoom, setThumbZoom] = createSignal<{ url: string; name: string } | null>(null);
   /** 长耗时工具计时基准：每秒推进，只在确有工具执行时启动（避免空闲耗电）。 */
   const [toolClock, setToolClock] = createSignal(Date.now());
+  /** 历史与活跃轮次探活都已完成：右侧面板据此冻结默认页签。 */
+  const [historySettled, setHistorySettled] = createSignal(false);
 
   /** 单个工具执行多久算「长耗时」：超过这个时长才显示状态条。 */
   const LONG_TOOL_MS = 60_000;
@@ -510,6 +512,8 @@ export function ChatPage(props: { sessionId: string }) {
       // 整表覆盖必须先在快照重建之前完成
       await chat.loadHistory();
       await chat.resume();
+      // 探活结束才知道本轮是否仍在跑，右侧面板的默认页签到这里才允许冻结
+      setHistorySettled(true);
       // 历史就位后一次性贴底（瞬时，不做动画）
       stickToBottom();
     })();
@@ -1061,6 +1065,7 @@ export function ChatPage(props: { sessionId: string }) {
     try {
       await post('/session/clearMessages', { sessionId: props.sessionId });
       await chat.loadHistory(true);
+      chat.resetTodos();
       await refreshSessions();
       showToast(t('chat.cleared'), 'success');
     } catch (error) {
@@ -1845,7 +1850,7 @@ export function ChatPage(props: { sessionId: string }) {
               width={workspaceWidth()}
               todos={chat.todos()}
               running={chat.streaming()}
-              ready={!chat.loadingHistory()}
+              ready={historySettled() && !chat.loadingHistory()}
             />
           </Show>
         </div>

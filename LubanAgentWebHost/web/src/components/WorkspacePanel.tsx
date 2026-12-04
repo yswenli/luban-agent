@@ -184,21 +184,20 @@ export function WorkspacePanel(props: {
     hasTodoTab() && (props.running || todoIncomplete()) ? 'todo' : 'files';
 
   const [panelTab, setPanelTab] = createSignal<PanelTab>(defaultTab());
-  let tabPicked = false;
+  // 历史与探活落定、或用户手动选过页签后就冻结，后续变化不再自动切换
+  let tabFrozen = false;
   function pickTab(next: PanelTab): void {
-    tabPicked = true;
+    tabFrozen = true;
     setPanelTab(next);
   }
   createEffect(() => {
     const ready = props.ready === true;
     const next = defaultTab();
-    if (tabPicked || ready) return;
+    if (tabFrozen) return;
+    // ready 指的是「历史已加载且活跃轮次探活完成」，此刻取最终状态再冻结一次
+    if (ready) tabFrozen = true;
     setPanelTab(next);
   });
-  // 刷新运行中的会话时，streaming 与历史都是异步恢复的：加载完成那一刻再按最终状态定一次
-  createEffect(on(() => props.ready === true, (ready) => {
-    if (ready && !tabPicked) setPanelTab(defaultTab());
-  }));
 
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
   const [filter, setFilter] = createSignal('');
@@ -1412,8 +1411,8 @@ export function WorkspacePanel(props: {
       <div
         class="ws-files-pane"
         id="ws-files-pane"
-        role="tabpanel"
-        aria-label={t('workspacePanel.files')}
+        role={hasTodoTab() ? 'tabpanel' : undefined}
+        aria-label={hasTodoTab() ? t('workspacePanel.files') : undefined}
         style={{ display: panelTab() === 'files' ? undefined : 'none' }}
       >
       <div class="ws-filter">
@@ -1765,6 +1764,7 @@ export function WorkspacePanel(props: {
           class="ws-todo"
           id="ws-todo-pane"
           role="tabpanel"
+          tabindex="0"
           aria-labelledby="ws-mode-todo"
           style={{ display: panelTab() === 'todo' ? 'flex' : 'none' }}
         >
@@ -1801,7 +1801,7 @@ export function WorkspacePanel(props: {
                     }}
                   >
                     <span class="todo-mark" aria-hidden="true" />
-                    <span class="sr-only">{t(todoStatusLabel(item.status))}：</span>
+                    <span class="sr-only">{t(todoStatusLabel(item.status))}{' '}</span>
                     <span class="todo-text">
                       {item.status === 'in_progress' && item.activeForm ? item.activeForm : item.content}
                     </span>

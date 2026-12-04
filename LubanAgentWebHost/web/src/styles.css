@@ -2282,6 +2282,11 @@ button.attachment-chip:focus-visible {
   border-radius: 50%;
 }
 
+.todo-item .todo-text {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
 .todo-item.active {
   color: var(--text);
 }
@@ -2301,8 +2306,21 @@ button.attachment-chip:focus-visible {
 }
 
 .todo-item.done .todo-mark {
+  position: relative;
   border-color: var(--text-faint);
   background: var(--text-faint);
+}
+
+.todo-item.done .todo-mark::after {
+  content: '';
+  position: absolute;
+  left: 3px;
+  top: 1px;
+  width: 3px;
+  height: 6px;
+  border-right: 1.5px solid var(--surface);
+  border-bottom: 1.5px solid var(--surface);
+  transform: rotate(40deg);
 }
 
 /* 生成中指示：一道光在胶囊里匀速扫过，单向位移暗示「正在推进」而不是原地等待 */
@@ -5182,6 +5200,7 @@ a.nav-item {
   flex: 1;
   min-height: 0;
   overflow-y: auto;
+  overflow-x: hidden;
   list-style: none;
   margin: 0;
   padding: 0;

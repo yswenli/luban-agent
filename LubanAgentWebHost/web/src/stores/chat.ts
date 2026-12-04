@@ -2259,6 +2259,11 @@ export function createChat(sessionId: string) {
     );
   }
 
+  /** 清空会话消息后同步清掉待办：历史为空时 loadHistory 不会覆盖它。 */
+  function resetTodos(): void {
+    setTodos([]);
+  }
+
   function dispose(): void {
     // 销毁前写回最后一批增量，避免残留缓冲随实例一起丢掉
     flushDeltas();
@@ -2305,6 +2310,8 @@ export function createChat(sessionId: string) {
     flush: flushDeltas,
     /** 是否有进行中的回合或待处理交互；会话池据此跳过淘汰。 */
     isBusy,
+    /** 清空会话消息后同步清掉待办，避免右侧面板残留上一份清单。 */
+    resetTodos,
     dispose,
   };
 }
