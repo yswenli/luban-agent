@@ -468,6 +468,42 @@ function getFxTexture(
   return tex;
 }
 
+let footprintTextureCache: THREE.Texture | null = null;
+
+/** 小脚印纹理：肉垫 + 四趾，深色填充配浅色辉光，深/浅桌面都能辨认。 */
+function getFootprintTexture(): THREE.Texture {
+  if (footprintTextureCache) return footprintTextureCache;
+  const canvas = document.createElement('canvas');
+  canvas.width = 128;
+  canvas.height = 128;
+  const g = canvas.getContext('2d');
+  if (g) {
+    g.clearRect(0, 0, 128, 128);
+    g.shadowColor = 'rgba(255, 247, 237, 0.55)';
+    g.shadowBlur = 8;
+    g.fillStyle = 'rgba(88, 71, 61, 0.82)';
+    // 主肉垫
+    g.beginPath();
+    g.ellipse(64, 82, 27, 21, 0, 0, Math.PI * 2);
+    g.fill();
+    // 四趾
+    const toes: Array<[number, number, number, number, number]> = [
+      [34, 52, 10, 13, -0.38],
+      [53, 38, 10, 14, -0.15],
+      [75, 38, 10, 14, 0.15],
+      [94, 52, 10, 13, 0.38],
+    ];
+    for (const [x, y, rx, ry, rot] of toes) {
+      g.beginPath();
+      g.ellipse(x, y, rx, ry, rot, 0, Math.PI * 2);
+      g.fill();
+    }
+  }
+  footprintTextureCache = new THREE.CanvasTexture(canvas);
+  footprintTextureCache.colorSpace = THREE.SRGBColorSpace;
+  return footprintTextureCache;
+}
+
 /**
  * 头顶名牌纹理：深色半透明胶囊底 + 白字黑描边，保证浅色/深色毛色上都清楚。
  *
@@ -1113,9 +1149,12 @@ export class KuroCatEngine3D {
   /** 站姿躯干的四条腿；随 `catQuadGroup` 一起重建。 */
   private catQuadLegs: Array<{
     pivot: THREE.Group;
+    paw: THREE.Mesh;
     side: -1 | 1;
     front: boolean;
     baseY: number;
+    /** 上一帧的 cos(phase)，用于检测落脚瞬间（cos 由负转正）。 */
+    lastCos?: number;
   }> = [];
   /** 站姿躯干参与命中判定的网格；仅站姿可见时挂到 `petMeshes`。 */
   private readonly catQuadHits: THREE.Object3D[] = [];
@@ -1123,6 +1162,16 @@ export class KuroCatEngine3D {
   private catQuadTailPivot: THREE.Group | null = null;
   /** 站姿权重 0~1：走/跑时抬起四足躯干，坐下时平滑收回坐姿梨形。 */
   private stanceAmt = 0;
+  /** 走/跑脚印池：世界坐标地面贴片，落脚时写入，约 5 秒淡出。 */
+  private footprintGroup: THREE.Group | null = null;
+  private footprintPool: Array<{
+    mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
+    age: number;
+    life: number;
+    active: boolean;
+  }> = [];
+  private footprintCursor = 0;
+  private tmpFootprint = new THREE.Vector3();
   /** 站姿时头部与项圈的下沉量，由 `applyCatStance` 每帧写入。 */
   private stanceHeadDrop = 0;
   /** 物种：狗使用独立立体躯干，猫沿用整条 Lathe 侧影。 */
@@ -1170,6 +1219,8 @@ export class KuroCatEngine3D {
     side: -1 | 1;
     front: boolean;
     baseY: number;
+    /** 上一帧的 cos(phase)，用于检测落脚瞬间。 */
+    lastCos?: number;
   }> = [];
   
   /** 狗尾枢轴（整条尾巴绕它摆动）。 */
@@ -4898,12 +4949,12 @@ export class KuroCatEngine3D {
       const thigh = new THREE.SphereGeometry(1, 14, 10);
       addPart(pivot, thigh, [0, -0.02, 0], [1, 0, 0, 0], [legR * 1.35, 0.22, legR * 1.4]);
       const pawGeo = new THREE.SphereGeometry(1, 14, 10);
-      addPart(pivot, pawGeo, [0, -thighLen + 0.045, 0.03], [0, 1, 0, 0], [
+      const paw = addPart(pivot, pawGeo, [0, -thighLen + 0.045, 0.03], [0, 1, 0, 0], [
         legR * 1.28,
         0.115,
         legR * 1.42,
       ]);
-      this.catQuadLegs.push({ pivot, side, front, baseY });
+      this.catQuadLegs.push({ pivot, paw, side, front, baseY });
     };
     for (const side of [-1, 1] as const) {
       addLeg(side, true);
@@ -7727,6 +7778,73 @@ export class KuroCatEngine3D {
     this.updateScreenEffects(dt, t, cross, dizzy);
   }
 
+  /** 惰性创建脚印池：世界坐标地面贴片，统一 5 秒淡出。 */
+  private ensureFootprints(): void {
+    if (this.footprintGroup) return;
+    const group = new THREE.Group();
+    group.name = 'footprints';
+    this.scene.add(group);
+    this.footprintGroup = group;
+    const tex = getFootprintTexture();
+    const geo = new THREE.PlaneGeometry(0.22, 0.26);
+    const count = this.lowFx ? 64 : 128;
+    for (let i = 0; i < count; i++) {
+      const mat = new THREE.MeshBasicMaterial({
+        map: tex,
+        transparent: true,
+        opacity: 0,
+        depthWrite: false,
+      });
+      const mesh = new THREE.Mesh(geo, mat);
+      mesh.visible = false;
+      mesh.renderOrder = 2;
+      group.add(mesh);
+      this.footprintPool.push({ mesh, age: 0, life: 5, active: false });
+    }
+  }
+
+  /** 在某只脚的当前世界位置落一个脚印；贴片沿躯干朝向对齐。 */
+  private spawnFootprint(paw: THREE.Object3D): void {
+    if (this.privacyMode) return;
+    this.ensureFootprints();
+    if (!this.footprintPool.length) return;
+    paw.updateWorldMatrix(true, false);
+    this.tmpFootprint.setFromMatrixPosition(paw.matrixWorld);
+    const slot = this.footprintPool[this.footprintCursor];
+    this.footprintCursor = (this.footprintCursor + 1) % this.footprintPool.length;
+    const yaw = this.catRoot.rotation.y + (Math.random() - 0.5) * 0.14;
+    const s = 0.9 + Math.random() * 0.18;
+    slot.mesh.position.set(
+      this.tmpFootprint.x,
+      this.catRoot.position.y + 0.012,
+      this.tmpFootprint.z,
+    );
+    slot.mesh.rotation.order = 'YXZ';
+    // x=-90° 让贴片平躺且法线朝上；z=180° 让纹理上端（趾尖）指向躯干前方
+    slot.mesh.rotation.set(-Math.PI / 2, yaw, Math.PI);
+    slot.mesh.scale.set(s, s, 1);
+    slot.mesh.visible = true;
+    slot.mesh.material.opacity = 0.58;
+    slot.age = 0;
+    slot.life = 5;
+    slot.active = true;
+  }
+
+  /** 每帧推进脚印年龄并淡出。 */
+  private updateFootprints(dt: number): void {
+    for (const fp of this.footprintPool) {
+      if (!fp.active) continue;
+      fp.age += dt;
+      const u = fp.age / fp.life;
+      if (u >= 1) {
+        fp.active = false;
+        fp.mesh.visible = false;
+        continue;
+      }
+      fp.mesh.material.opacity = 0.58 * (1 - smoothstep(0.18, 1, u));
+    }
+  }
+
   /**
    * 猫的四足站姿通道。
    *
@@ -7766,10 +7884,21 @@ export class KuroCatEngine3D {
       for (const leg of this.catQuadLegs) {
         // 对角步态：左前 + 右后 同相，右前 + 左后 反相
         const phase = gaitPhase + ((leg.front && leg.side < 0) || (!leg.front && leg.side > 0) ? 0 : Math.PI);
-        const swing = Math.cos(phase) * 0.62 * stance;
-        const lift = Math.max(0, Math.sin(phase)) * 0.70 * stance;
+        const cosPhase = Math.cos(phase);
+        const sinPhase = Math.sin(phase);
+        const swing = cosPhase * 0.62 * stance;
+        const lift = Math.max(0, sinPhase) * 0.70 * stance;
         leg.pivot.rotation.x = leg.front ? -swing : swing;
         leg.pivot.position.y = leg.baseY + lift * 0.075;
+        // 落脚瞬间（摆动角过零、腿在最低点）落一个脚印
+        if (stance > 0.55 && gaitAmt > 0.12) {
+          if (leg.lastCos !== undefined && leg.lastCos < 0 && cosPhase >= 0 && sinPhase < -0.2) {
+            this.spawnFootprint(leg.paw);
+          }
+          leg.lastCos = cosPhase;
+        } else {
+          leg.lastCos = undefined;
+        }
       }
     }
     // 命中网格随可见性增删：不可见的站姿躯干不能挡住点击
@@ -7908,8 +8037,10 @@ export class KuroCatEngine3D {
     const lieTuck = lie * 0.5;
     for (const leg of this.dogLegs) {
       const phase = gaitPhase + ((leg.front && leg.side < 0) || (!leg.front && leg.side > 0) ? 0 : Math.PI);
-      const swing = Math.cos(phase) * 0.55 * gait;
-      const lift = Math.max(0, Math.sin(phase)) * 0.65 * gait;
+      const cosPhase = Math.cos(phase);
+      const sinPhase = Math.sin(phase);
+      const swing = cosPhase * 0.55 * gait;
+      const lift = Math.max(0, sinPhase) * 0.65 * gait;
       let rx = leg.front ? -swing : swing;
       // 前腿抵消躯干 sitTheta，保持竖直撑地（参考猫/参考图：前腿直、后躯沉）
       rx += leg.front
@@ -7932,6 +8063,15 @@ export class KuroCatEngine3D {
         leg.baseY - lieTuck + lift * 0.10 * (1 - lie) + (leg.front ? 0 : 0.10 * sit);
       // 伏卧时腿略向外展，避免四条腿叠在一起
       leg.pivot.position.x = leg.side * (leg.front ? 0.225 : 0.245) * (1 + lie * 0.08);
+      // 正常走/跑时检测落脚瞬间（摆动角过零、腿在最低点）
+      if (gait > 0.12 && sit < 0.08 && lie < 0.08 && tumble < 0.08) {
+        if (leg.lastCos !== undefined && leg.lastCos < 0 && cosPhase >= 0 && sinPhase < -0.2) {
+          this.spawnFootprint(leg.paw);
+        }
+        leg.lastCos = cosPhase;
+      } else {
+        leg.lastCos = undefined;
+      }
     }
 
     // 头部：叫 = 抬头、嗅 = 低头；坐/伏卧随躯干一起下沉，起落（hop）也要跟上，
@@ -7995,6 +8135,7 @@ export class KuroCatEngine3D {
     }
 
     this.updateNameplates();
+    this.updateFootprints(dt);
     this.updateTransientFx(dt, t);
   }
 
