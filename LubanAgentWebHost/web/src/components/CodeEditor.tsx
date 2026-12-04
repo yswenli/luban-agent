@@ -78,6 +78,8 @@ export function CodeEditor(props: {
   text: string;
   onChange: (text: string) => void;
   onSave: () => void;
+  /** 宿主是否可见：从 display:none 恢复时主动重测量一次（隐藏态尺寸为 0）。 */
+  active?: boolean;
 }) {
   let host!: HTMLDivElement;
   let findBar: HTMLDivElement | undefined;
@@ -259,6 +261,14 @@ export function CodeEditor(props: {
       if (cancelled || !view) return;
       view.dispatch({ effects: languageCompartment.reconfigure(extension) });
     });
+  });
+
+  // 面板切回文件页签时容器从 display:none 恢复，尺寸由 0 变回真实值：
+  // 主动重测量一次，避免 CodeMirror 按 0 宽保留错误的视口
+  createEffect(() => {
+    if (props.active === false) return;
+    const frame = window.requestAnimationFrame(() => view?.requestMeasure());
+    onCleanup(() => window.cancelAnimationFrame(frame));
   });
 
   onCleanup(() => {

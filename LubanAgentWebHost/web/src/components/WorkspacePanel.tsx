@@ -199,6 +199,22 @@ export function WorkspacePanel(props: {
     setPanelTab(next);
   });
 
+  /** 模式页签的键盘切换：ARIA tabs 模式，焦点跟随选中项。 */
+  function onModeTabKeyDown(event: KeyboardEvent): void {
+    let next: PanelTab | null = null;
+    if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
+      next = panelTab() === 'files' ? 'todo' : 'files';
+    } else if (event.key === 'Home') {
+      next = 'files';
+    } else if (event.key === 'End') {
+      next = 'todo';
+    }
+    if (!next) return;
+    event.preventDefault();
+    pickTab(next);
+    document.getElementById(next === 'files' ? 'ws-mode-files' : 'ws-mode-todo')?.focus();
+  }
+
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
   const [filter, setFilter] = createSignal('');
   const [reloadToken, setReloadToken] = createSignal(0);
@@ -1385,6 +1401,8 @@ export function WorkspacePanel(props: {
             classList={{ active: panelTab() === 'files' }}
             aria-selected={panelTab() === 'files'}
             aria-controls="ws-files-pane"
+            tabindex={panelTab() === 'files' ? 0 : -1}
+            onKeyDown={onModeTabKeyDown}
             onClick={() => pickTab('files')}
           >
             {t('workspacePanel.filesTab')}
@@ -1396,6 +1414,8 @@ export function WorkspacePanel(props: {
             classList={{ active: panelTab() === 'todo' }}
             aria-selected={panelTab() === 'todo'}
             aria-controls="ws-todo-pane"
+            tabindex={panelTab() === 'todo' ? 0 : -1}
+            onKeyDown={onModeTabKeyDown}
             onClick={() => pickTab('todo')}
           >
             {t('workspacePanel.todoTab')}
@@ -1657,6 +1677,7 @@ export function WorkspacePanel(props: {
                                     text={state().text}
                                     onChange={(text) => updateEdit(editorPath, () => ({ text }))}
                                     onSave={() => void saveEditing()}
+                                    active={panelTab() === 'files'}
                                   />
                                 )}
                               </Show>

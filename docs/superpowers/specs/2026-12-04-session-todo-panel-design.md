@@ -108,11 +108,13 @@ Agent 已经在用 `TodoWrite` 维护清单（框架 `LuBan.AIAgent/Tools/Todo/T
 3. **底部说明**：一行淡色小字「由 Agent 自动维护」。
 4. 清单区 `flex:1; min-height:0; overflow-y:auto`，条目自动换行，不横向滚动。
 
+文件区与待办区只做样式显隐；编辑器从隐藏恢复时由 `CodeEditor` 的 `active` 变化触发一次 `requestMeasure()`，避免 CodeMirror 按 0 尺寸保留错误视口。
+
 ### 4. 只读与无障碍
 
 - 不使用 checkbox 视觉；状态符号是装饰性的（`aria-hidden`），状态文字用 `.sr-only` 提供给读屏（新增 `.sr-only` 工具类，5 行）。
 - 条目无 hover 背景、无 `cursor:pointer`、无右键菜单、不可拖拽、不进 Tab 序列。
-- 进度条与页签都有可读名称；页签用字面量控件，不用自定义键盘逻辑。
+- 进度条与页签都有可读名称；模式页签按 ARIA tabs 模式实现：`tabindex` 用 roving（只有当前页签在 Tab 序列里），左右方向键切换并把焦点带到新页签，Home / End 跳首尾。
 
 ### 5. 数据通路
 
