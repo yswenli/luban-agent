@@ -82,6 +82,8 @@ export type ChatItem =
       streaming: boolean;
       history: boolean;
       time: string;
+      /** 本轮服务端轮次标识；历史消息没有该字段，恢复/续流时用于精确匹配。 */
+      runId?: string;
       /** 本轮真实 token 用量（后端采集，缺失时为空）。 */
       tokens?: number;
       /** 本轮回复耗时（毫秒，后端采集）。 */
@@ -645,6 +647,32 @@ function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
   });
 }
 
+/**
+ * 找出某一轮应该承接快照的 assistant 气泡。
+ *
+ * 优先 runId 精确匹配，其次未落库的本地气泡，最后匹配「创建时间不早于本轮起点」
+ * 的历史气泡。最后一项覆盖服务端已把本轮回复落库、但轮次仍是 Running 的窗口：
+ * 此时历史里已经有同一轮，不能再当成本轮的新气泡追加。
+ */
+function findAssistantForRun(
+  list: readonly ChatItem[],
+  runId: string | undefined,
+  runStartedAtMs: number | undefined,
+): Extract<ChatItem, { kind: 'assistant' }> | null {
+  let historyMatch: Extract<ChatItem, { kind: 'assistant' }> | null = null;
+  for (let i = list.length - 1; i >= 0; i -= 1) {
+    const item = list[i];
+    if (item.kind !== 'assistant') continue;
+    if (runId && item.runId === runId) return item;
+    if (!item.history) return item;
+    if (!historyMatch && runStartedAtMs !== undefined) {
+      const at = Date.parse(item.time);
+      if (Number.isFinite(at) && at >= runStartedAtMs) historyMatch = item;
+    }
+  }
+  return historyMatch;
+}
+
 function fileToBase64(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader();
@@ -964,9 +992,16 @@ export function createChat(sessionId: string) {
     if (event !== 'think.delta' && event !== 'text.delta') flushDeltas();
     const payload = (data ?? {}) as Record<string, unknown>;
     switch (event) {
-      case 'session':
-        if (typeof payload.runId === 'string') setRunId(payload.runId);
+      case 'session': {
+        const nextRunId = typeof payload.runId === 'string' ? payload.runId : null;
+        if (nextRunId) {
+          setRunId(nextRunId);
+          updateAssistant(assistantId, (item) => {
+            item.runId = nextRunId;
+          });
+        }
         return false;
+      }
 
       case 'think.delta': {
         bufferDelta(assistantId, 'thinking', String(payload.delta ?? ''), frameAt(payload.at));
@@ -1223,6 +1258,11 @@ export function createChat(sessionId: string) {
     const blocks = snapshotBlocks(payload.segments) ?? legacy;
     syncCompactionDividers(blocks, notices);
 
+    const snapshotRunId =
+      typeof payload.runId === 'string' && payload.runId ? payload.runId : undefined;
+    const snapshotStartedAt = Date.parse(String(payload.startedAt ?? ''));
+    const snapshotStartedAtMs = Number.isFinite(snapshotStartedAt) ? snapshotStartedAt : undefined;
+
     const bubble: ChatItem = {
       kind: 'assistant',
       id: assistantId,
@@ -1230,26 +1270,20 @@ export function createChat(sessionId: string) {
       streaming: true,
       history: false,
       time: String(payload.startedAt ?? new Date().toISOString()),
+      runId: snapshotRunId,
     };
 
-    // 同一页面内重连（上次流断在中途）时，尾部那条未落库的 assistant 气泡就是本轮的半成品：
-    // 直接替换它，否则重试一次就多出一份重复正文。
-    // 不能只看列表最后一项——工具被拒 / 附件被跳过 / 报错都会往尾部追加 notice，
-    // 那些情况下半成品气泡已不在末尾，按末尾判断会变成「旧正文 + 完整正文」两份。
+    // 同一轮只能有一条 assistant 气泡：
+    // - 同页重连：替换未落库的本地半成品；
+    // - 服务端已落库但轮次仍是 Running：时间不早于本轮起点的历史气泡就是同一轮，替换它；
+    // - 确实找不到同一轮才追加。
     setItems((list) => {
-      let index = -1;
-      for (let i = list.length - 1; i >= 0; i -= 1) {
-        const item = list[i];
-        if (item.kind === 'assistant' && !item.history) {
-          index = i;
-          break;
-        }
-      }
-      if (index < 0) return [...list, bubble];
-
-      const next = list.slice();
-      next[index] = bubble;
-      return next;
+      // 调用方已经指定了要重建的气泡（同页续流 / 复用历史气泡）时以它为准；
+      // 找不到再按轮次身份匹配，避免误替换另一轮的气泡。
+      const target = list.find((item) => item.kind === 'assistant' && item.id === assistantId);
+      const existing = target ?? findAssistantForRun(list, snapshotRunId, snapshotStartedAtMs);
+      if (!existing) return [...list, bubble];
+      return list.map((item) => (item === existing ? bubble : item));
     });
     setPlans(Array.isArray(payload.plans) ? (payload.plans as PlanEntry[]) : []);
     setProgress(Array.isArray(payload.progress) ? (payload.progress as string[]) : []);
@@ -1414,11 +1448,25 @@ export function createChat(sessionId: string) {
     if (!disposed) void drainQueue();
   }
 
-  /** 探活：true = 有活跃轮次，false = 没有，null = 请求失败（网络未恢复，状态未知）。 */
-  async function probeActive(): Promise<boolean | null> {
+  /** 探活结果：是否有活跃轮次，以及轮次标识与起点（用于复用同一轮气泡）。 */
+  interface ActiveRunProbe {
+    active: boolean;
+    runId?: string;
+    startedAt?: string;
+  }
+
+  /** 探活：null = 请求失败（网络未恢复，状态未知）。 */
+  async function probeActive(): Promise<ActiveRunProbe | null> {
     try {
-      const state = await post<{ active?: boolean }>('/agent/active', { sessionId });
-      return state?.active === true;
+      const state = await post<{ active?: boolean; runId?: string; startedAt?: string }>(
+        '/agent/active',
+        { sessionId },
+      );
+      return {
+        active: state?.active === true,
+        runId: typeof state?.runId === 'string' ? state.runId : undefined,
+        startedAt: typeof state?.startedAt === 'string' ? state.startedAt : undefined,
+      };
     } catch {
       return null;
     }
@@ -1444,19 +1492,19 @@ export function createChat(sessionId: string) {
     // 反之本地流确实在跑：本轮已有订阅者，重试不该再插一手。
     if (streaming() && controller !== null) return true;
 
-    let active = await probeActive();
-    if (active === false && waitForActive && !disposed) {
-      for (let probe = 0; probe < 3 && active === false; probe += 1) {
+    let probe = await probeActive();
+    if (probe?.active === false && waitForActive && !disposed) {
+      for (let attempt = 0; attempt < 3 && probe?.active === false; attempt += 1) {
         await new Promise((resolve) => setTimeout(resolve, 2000));
         if (disposed) return false;
-        active = await probeActive();
+        probe = await probeActive();
       }
     }
 
     // 探活本身失败（网络未恢复）：状态未知，交给调用方决定是否重试
-    if (active === null) return false;
+    if (!probe) return false;
 
-    if (!active) {
+    if (!probe.active) {
       // 轮次已结束（跑完或被停止）：正文已入库，补历史即视为本轮收尾完成
       if (!historyLoaded() || items().length === 0) await loadHistory(true);
       // 轮次已不在服务端：重连过渡期保留的提问/确认已无从提交，一并收掉，避免留下答不上的弹窗
@@ -1465,13 +1513,20 @@ export function createChat(sessionId: string) {
       return true;
     }
 
-    const targetId = assistantId ?? nextId();
+    // 同一轮复用已有气泡：本页实时气泡优先；页面刷新/重连时，历史里刚落库的
+    // 同一轮也直接复用，避免再建一条内容相同的气泡。
+    const runStartedAt = probe.startedAt ? Date.parse(probe.startedAt) : NaN;
+    const runStartedAtMs = Number.isFinite(runStartedAt) ? runStartedAt : undefined;
+    const reusable = assistantId ? undefined : findAssistantForRun(items(), probe.runId, runStartedAtMs);
+    const targetId = assistantId ?? reusable?.id ?? nextId();
+    // 复用历史气泡时必须走全量快照重建；按 fromSeq 增量只会在已落库的正文后再叠一遍
+    if (!assistantId && reusable?.history) lastSeq = undefined;
     activeAssistantId = targetId;
     controller = new AbortController();
     // 本次续流的控制器：期间可能被更新的流接替，回调与收尾都要核对这条流本身
     const streamController = controller;
     setStreaming(true);
-    setRunId(null);
+    setRunId(probe.runId ?? null);
     // 断线收尾时本地已把气泡落定为「非流式」；增量续传不会重建气泡，这里单独恢复进行中标记
     updateAssistant(targetId, (item) => {
       item.streaming = true;
@@ -1488,6 +1543,8 @@ export function createChat(sessionId: string) {
           sessionId,
           // 有本地序号就按增量续传；没有（页面刷新、内存为空）才让服务端下发快照
           ...(lastSeq !== undefined ? { fromSeq: lastSeq } : {}),
+          // 绑定探活到的轮次：期间若已换成别的轮次，服务端回 204，避免接错
+          ...(probe.runId ? { runId: probe.runId } : {}),
         },
         {
           onFrame: ({ event, data, id }) => {
@@ -1513,6 +1570,7 @@ export function createChat(sessionId: string) {
                   streaming: true,
                   history: false,
                   time: new Date().toISOString(),
+                  runId: probe.runId,
                 },
               ]);
             }
