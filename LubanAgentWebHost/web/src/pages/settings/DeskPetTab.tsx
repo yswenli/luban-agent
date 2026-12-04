@@ -339,7 +339,7 @@ export function DeskPetTab() {
           <div class="field">
             <span class="field-label">{t('settings.deskPet.petName')}</span>
             <input
-              class="text-input"
+              class="text-input pet-name-input"
               type="text"
               value={petName()}
               maxLength={10}
@@ -434,24 +434,19 @@ export function DeskPetTab() {
 
         <div class="field">
           <span class="field-label">{t('settings.deskPet.petName')}</span>
-          <div class="inline-actions">
-            <input
-              class="text-input"
-              type="text"
-              value={petName()}
-              maxLength={10}
-              disabled={nameBusy()}
-              placeholder={t('settings.deskPet.petName')}
-              onInput={(event) => {
-                setPetName(event.currentTarget.value);
-                // 输入即清掉上一次的撞名/失败提示，别把旧错误挂到下一次提交
-                setNameErr('');
-              }}
-            />
-            <button type="button" class="btn primary" disabled={nameBusy()} onClick={saveName}>
-              {t('settings.deskPet.petNameRename')}
-            </button>
-          </div>
+          <input
+            class="text-input pet-name-input"
+            type="text"
+            value={petName()}
+            maxLength={10}
+            disabled={nameBusy()}
+            placeholder={t('settings.deskPet.petName')}
+            onInput={(event) => {
+              setPetName(event.currentTarget.value);
+              // 输入即清掉上一次的撞名/失败提示，别把旧错误挂到下一次提交
+              setNameErr('');
+            }}
+          />
           <Show when={nameErr() === 'taken'}>
             <span class="auth-error">{t('settings.deskPet.petNameTaken')}</span>
           </Show>
@@ -520,6 +515,21 @@ export function DeskPetTab() {
 
         <div class="field">
           <span class="field-label">{t('settings.deskPet.displaySection')}</span>
+        </div>
+
+        <div class="inline-actions">
+          <button type="button" class="btn primary" disabled={nameBusy()} onClick={saveName}>
+            {t('settings.deskPet.petNameRename')}
+          </button>
+          {/* pointerInteract 关闭时右键菜单打不开，只能从这里唤起在线宠物列表 */}
+          <button
+            type="button"
+            class="btn"
+            disabled={!settings().visible}
+            onClick={() => window.dispatchEvent(new Event('deskpet:open-online'))}
+          >
+            {t('settings.deskPet.onlineList')}
+          </button>
         </div>
 
         <label class="check-row">
@@ -647,18 +657,6 @@ export function DeskPetTab() {
           />
           <span>{t('settings.deskPet.showFriends')}</span>
         </label>
-
-        {/* pointerInteract 关闭时右键菜单打不开，只能从这里唤起在线宠物列表 */}
-        <div class="field">
-          <button
-            type="button"
-            class="btn ghost sm"
-            disabled={!settings().visible}
-            onClick={() => window.dispatchEvent(new Event('deskpet:open-online'))}
-          >
-            {t('settings.deskPet.onlineList')}
-          </button>
-        </div>
 
         <label class="check-row">
           <input
