@@ -4,13 +4,21 @@
 		<OutputType>Exe</OutputType>
 		<TargetFramework>net10.0</TargetFramework>
 		<ImplicitUsings>enable</ImplicitUsings>
-		<Nullable>enable</Nullable>
+		<Nullable>disable</Nullable>
 		<IsPackable>false</IsPackable>
 		<RootNamespace>LubanAgentWebHost</RootNamespace>
 		<AssemblyName>LubanAgentWebHost</AssemblyName>
 		<StartupObject>LubanAgentWebHost.Program</StartupObject>
 		<!-- 显示版本：「关于」弹窗与 401 页读程序集版本，改这里即全站生效 -->
 		<Version>3.0.11.28</Version>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Debug|AnyCPU'">
+	  <Optimize>False</Optimize>
+	</PropertyGroup>
+
+	<PropertyGroup Condition="'$(Configuration)|$(Platform)'=='Release|AnyCPU'">
+	  <Optimize>True</Optimize>
 	</PropertyGroup>
 
 	<ItemGroup>

@@ -282,8 +282,8 @@ export function ChatPage(props: { sessionId: string }) {
   /** 全部结束后面板消失：只有仍有子代理在跑时才占位。 */
   const subAgentsVisible = createMemo(() => subAgentRows().some((row) => row.tool.status === 'running'));
 
-  /** 面板列表默认展开；底部的计数行负责折叠/展开。 */
-  const [subAgentsOpen, setSubAgentsOpen] = createSignal(true);
+  /** 面板默认收起，只显示「N 个子智能体」；底部计数行负责展开/收起。 */
+  const [subAgentsOpen, setSubAgentsOpen] = createSignal(false);
   /** 当前展开明细的子代理（Task 调用标识）；同一时刻只展开一行。 */
   const [openSubAgent, setOpenSubAgent] = createSignal<string | null>(null);
   /** 长耗时工具面板：同样默认展开，底部计数行折叠。 */
@@ -1370,7 +1370,10 @@ export function ChatPage(props: { sessionId: string }) {
           <Show when={subAgentsVisible() || longTools().length > 0}>
             <div class="composer-float">
               <Show when={subAgentsVisible()}>
-                <section class="task-panel">
+                <section
+                  class="task-panel is-subagents"
+                  classList={{ 'is-open': subAgentsOpen(), 'is-detail': openSubAgent() !== null }}
+                >
                   <Show when={subAgentsOpen()}>
                     <div class="task-list">
                       <For each={subAgentRows()}>
@@ -1453,7 +1456,15 @@ export function ChatPage(props: { sessionId: string }) {
                       </For>
                     </div>
                   </Show>
-                  <button class="task-foot" onClick={() => setSubAgentsOpen((open) => !open)}>
+                  <button
+                    class="task-foot"
+                    onClick={() => {
+                      const next = !subAgentsOpen();
+                      setSubAgentsOpen(next);
+                      // 收起时同时关掉明细，宽度回到只显示计数行的窄态
+                      if (!next) setOpenSubAgent(null);
+                    }}
+                  >
                     <Icon name={subAgentsOpen() ? 'chevron-down' : 'chevron-right'} size={13} />
                     <span>{t('chat.subAgentsCount', { count: subAgentRows().length })}</span>
                   </button>

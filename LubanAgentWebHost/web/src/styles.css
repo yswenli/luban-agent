@@ -1622,7 +1622,9 @@ body.is-sorting .side-sessions {
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  padding: 26px 24px 8px;
+  /* 底部 35px 是与输入区的间隔：留在滚动容器内部，只影响滚动到底时的留白，
+     不压缩正文可视高度、也不压到输入框，不干扰阅读与输入 */
+  padding: 26px 24px 35px;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -2445,6 +2447,33 @@ button.attachment-chip:focus-visible {
   background: var(--surface);
   box-shadow: var(--shadow-soft);
   overflow: hidden;
+}
+
+/* 子智能体面板三档宽度：收起只显示「N 个子智能体」135px；
+   展开列表 330px；再展开某个子智能体明细 560px。
+   明细档同时要求 is-open，避免收起计数行后仍按明细宽度占位 */
+.task-panel.is-subagents {
+  flex: 0 1 135px;
+  max-width: min(135px, 100%);
+}
+
+.task-panel.is-subagents.is-open {
+  flex: 0 1 330px;
+  max-width: min(330px, 100%);
+}
+
+.task-panel.is-subagents.is-open.is-detail {
+  flex: 0 1 560px;
+  max-width: min(560px, 100%);
+}
+
+/* 收起态固定 135px：长语言（如日文）的计数文案单行省略，避免换行把面板撑高 */
+.task-panel.is-subagents .task-foot span {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .task-list {
