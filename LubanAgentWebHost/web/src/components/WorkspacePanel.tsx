@@ -48,6 +48,7 @@ import {
   type WorkspaceOperationResult,
 } from '../lib/workspaceFiles';
 import { showToast, workspaceName } from '../stores/app';
+import type { TodoEntry } from '../stores/chat';
 
 import { Icon } from './Icons';
 import { CodePreview } from './CodePreview';
@@ -144,6 +145,13 @@ interface DragPayload {
   type: 'dir' | 'file';
 }
 
+/** 待办状态的可读文案键；用于只读清单的读屏提示。 */
+function todoStatusLabel(status: TodoEntry['status']) {
+  if (status === 'completed') return 'workspacePanel.todoStatusCompleted' as const;
+  if (status === 'in_progress') return 'workspacePanel.todoStatusInProgress' as const;
+  return 'workspacePanel.todoStatusPending' as const;
+}
+
 /**
  * 右侧「工作区」面板：左列目录树 + 右侧多选项卡预览。
  *
@@ -152,7 +160,46 @@ interface DragPayload {
  * 每个选项卡独立保留预览与编辑状态，文本文件可就地编辑（`/file/readText` + `/file/saveText`），
  * 保存时保留原编码、BOM 与换行。
  */
-export function WorkspacePanel(props: { sessionId: string; workspaceId: string | null; width: number }) {
+export function WorkspacePanel(props: {
+  sessionId: string;
+  workspaceId: string | null;
+  width: number;
+  /** 当前会话的待办；undefined = 不提供待办页签（会话列表页）。 */
+  todos?: TodoEntry[];
+  /** Agent 是否正在本会话运行。 */
+  running?: boolean;
+  /** 历史是否已加载完成；完成后默认页签冻结。 */
+  ready?: boolean;
+}) {
+  /** 面板模式页签；会话列表页没有待办时固定为文件。 */
+  type PanelTab = 'files' | 'todo';
+
+  const hasTodoTab = () => props.todos !== undefined;
+  const todoItems = () => props.todos ?? [];
+  const todoDone = () => todoItems().filter((item) => item.status === 'completed').length;
+  const todoTotal = () => todoItems().length;
+  const todoIncomplete = () => todoItems().some((item) => item.status !== 'completed');
+  // 运行中或清单未完成 → 待办；历史加载完成前按最新状态算，完成后冻结
+  const defaultTab = (): PanelTab =>
+    hasTodoTab() && (props.running || todoIncomplete()) ? 'todo' : 'files';
+
+  const [panelTab, setPanelTab] = createSignal<PanelTab>(defaultTab());
+  let tabPicked = false;
+  function pickTab(next: PanelTab): void {
+    tabPicked = true;
+    setPanelTab(next);
+  }
+  createEffect(() => {
+    const ready = props.ready === true;
+    const next = defaultTab();
+    if (tabPicked || ready) return;
+    setPanelTab(next);
+  });
+  // 刷新运行中的会话时，streaming 与历史都是异步恢复的：加载完成那一刻再按最终状态定一次
+  createEffect(on(() => props.ready === true, (ready) => {
+    if (ready && !tabPicked) setPanelTab(defaultTab());
+  }));
+
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
   const [filter, setFilter] = createSignal('');
   const [reloadToken, setReloadToken] = createSignal(0);
@@ -1054,12 +1101,23 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
     >
       <div class="ws-head">
         <div class="ws-title">
-          <span class="ws-title-main">{t('workspacePanel.title')}</span>
+          <span class="ws-title-main">
+            <span>{t('workspacePanel.title')}</span>
+            <Show when={hasTodoTab() && todoTotal() > 0}>
+              <span
+                class="ws-todo-badge"
+                title={t('workspacePanel.todoProgress', { done: todoDone(), total: todoTotal() })}
+              >
+                {todoDone()}/{todoTotal()}
+              </span>
+            </Show>
+          </span>
           <span class="ws-title-sub" title={workspaceName(props.workspaceId)}>
             {workspaceName(props.workspaceId) || t('workspacePanel.currentSession')}
           </span>
         </div>
         <div class="ws-actions">
+          <Show when={panelTab() === 'files'}>
           <button
             class="icon-btn"
             title={t('workspacePanel.newFile')}
@@ -1090,6 +1148,7 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
           <button class="icon-btn" title={t('common.refresh')} onClick={() => setReloadToken((value) => value + 1)}>
             <Icon name="refresh" size={16} />
           </button>
+          </Show>
           <button
             class="icon-btn"
             title={t('workspacePanel.close')}
@@ -1318,6 +1377,45 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
         )}
       </Show>
 
+      <Show when={hasTodoTab()}>
+        <div class="ws-mode-tabs" role="tablist" aria-label={t('workspacePanel.title')}>
+          <button
+            id="ws-mode-files"
+            role="tab"
+            class="ws-mode-tab"
+            classList={{ active: panelTab() === 'files' }}
+            aria-selected={panelTab() === 'files'}
+            aria-controls="ws-files-pane"
+            onClick={() => pickTab('files')}
+          >
+            {t('workspacePanel.filesTab')}
+          </button>
+          <button
+            id="ws-mode-todo"
+            role="tab"
+            class="ws-mode-tab"
+            classList={{ active: panelTab() === 'todo' }}
+            aria-selected={panelTab() === 'todo'}
+            aria-controls="ws-todo-pane"
+            onClick={() => pickTab('todo')}
+          >
+            {t('workspacePanel.todoTab')}
+            <Show when={todoTotal() > 0}>
+              <span class="ws-mode-count">
+                {todoDone()}/{todoTotal()}
+              </span>
+            </Show>
+          </button>
+        </div>
+      </Show>
+
+      <div
+        class="ws-files-pane"
+        id="ws-files-pane"
+        role="tabpanel"
+        aria-label={t('workspacePanel.files')}
+        style={{ display: panelTab() === 'files' ? undefined : 'none' }}
+      >
       <div class="ws-filter">
         <Icon name="search" size={14} />
         <input
@@ -1660,6 +1758,61 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
           </Show>
         </div>
       </div>
+      </div>
+
+      <Show when={hasTodoTab()}>
+        <div
+          class="ws-todo"
+          id="ws-todo-pane"
+          role="tabpanel"
+          aria-labelledby="ws-mode-todo"
+          style={{ display: panelTab() === 'todo' ? 'flex' : 'none' }}
+        >
+          <Show
+            when={todoTotal() > 0}
+            fallback={
+              <div class="ws-todo-empty">
+                <p>{t('workspacePanel.todoEmpty')}</p>
+                <p>{t('workspacePanel.todoEmptyHint')}</p>
+              </div>
+            }
+          >
+            <div
+              class="ws-todo-progress"
+              role="progressbar"
+              aria-valuemin={0}
+              aria-valuemax={todoTotal()}
+              aria-valuenow={todoDone()}
+              aria-label={t('workspacePanel.todoProgress', { done: todoDone(), total: todoTotal() })}
+            >
+              <span style={{ width: `${Math.round((todoDone() / todoTotal()) * 100)}%` }} />
+            </div>
+            <div class="ws-todo-count">
+              {t('workspacePanel.todoProgress', { done: todoDone(), total: todoTotal() })}
+            </div>
+            <ul class="ws-todo-list">
+              <For each={todoItems()}>
+                {(item) => (
+                  <li
+                    class="todo-item"
+                    classList={{
+                      done: item.status === 'completed',
+                      active: item.status === 'in_progress',
+                    }}
+                  >
+                    <span class="todo-mark" aria-hidden="true" />
+                    <span class="sr-only">{t(todoStatusLabel(item.status))}：</span>
+                    <span class="todo-text">
+                      {item.status === 'in_progress' && item.activeForm ? item.activeForm : item.content}
+                    </span>
+                  </li>
+                )}
+              </For>
+            </ul>
+          </Show>
+          <div class="ws-todo-note">{t('workspacePanel.todoAgentOnly')}</div>
+        </div>
+      </Show>
       {/* 选项卡标题右键菜单：关闭 / 左侧 / 右侧 / 全部 */}
       <Show when={tabMenu()}>
         {(menu) => (
