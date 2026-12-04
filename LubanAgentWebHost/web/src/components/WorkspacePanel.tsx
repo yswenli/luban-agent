@@ -1401,7 +1401,7 @@ export function WorkspacePanel(props: {
             classList={{ active: panelTab() === 'files' }}
             aria-selected={panelTab() === 'files'}
             aria-controls="ws-files-pane"
-            tabindex={panelTab() === 'files' ? 0 : -1}
+            tabIndex={panelTab() === 'files' ? 0 : -1}
             onKeyDown={onModeTabKeyDown}
             onClick={() => pickTab('files')}
           >
@@ -1414,7 +1414,7 @@ export function WorkspacePanel(props: {
             classList={{ active: panelTab() === 'todo' }}
             aria-selected={panelTab() === 'todo'}
             aria-controls="ws-todo-pane"
-            tabindex={panelTab() === 'todo' ? 0 : -1}
+            tabIndex={panelTab() === 'todo' ? 0 : -1}
             onKeyDown={onModeTabKeyDown}
             onClick={() => pickTab('todo')}
           >
@@ -1785,7 +1785,7 @@ export function WorkspacePanel(props: {
           class="ws-todo"
           id="ws-todo-pane"
           role="tabpanel"
-          tabindex="0"
+          tabIndex={0}
           aria-labelledby="ws-mode-todo"
           style={{ display: panelTab() === 'todo' ? 'flex' : 'none' }}
         >
