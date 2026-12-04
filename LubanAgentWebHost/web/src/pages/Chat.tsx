@@ -286,8 +286,8 @@ export function ChatPage(props: { sessionId: string }) {
   const [subAgentsOpen, setSubAgentsOpen] = createSignal(false);
   /** 当前展开明细的子代理（Task 调用标识）；同一时刻只展开一行。 */
   const [openSubAgent, setOpenSubAgent] = createSignal<string | null>(null);
-  /** 长耗时工具面板：同样默认展开，底部计数行折叠。 */
-  const [longToolsOpen, setLongToolsOpen] = createSignal(true);
+  /** 长耗时工具面板：默认收起，只显示「N 个工具」；底部计数行负责展开/收起。 */
+  const [longToolsOpen, setLongToolsOpen] = createSignal(false);
   /** 当前展开明细的长耗时工具；同一时刻只展开一行。 */
   const [openLongTool, setOpenLongTool] = createSignal<string | null>(null);
 
@@ -1538,7 +1538,12 @@ export function ChatPage(props: { sessionId: string }) {
                   <button
                     class="task-foot"
                     title={t('chat.longToolTitle', { count: longTools().length })}
-                    onClick={() => setLongToolsOpen((open) => !open)}
+                    onClick={() => {
+                      const next = !longToolsOpen();
+                      setLongToolsOpen(next);
+                      // 收起时同时关掉明细，与子智能体面板一致，重新展开回到列表态
+                      if (!next) setOpenLongTool(null);
+                    }}
                   >
                     <Icon name={longToolsOpen() ? 'chevron-down' : 'chevron-right'} size={13} />
                     <span>{t('chat.longToolCount', { count: longTools().length })}</span>
