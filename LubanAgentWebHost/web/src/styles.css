@@ -2449,26 +2449,30 @@ button.attachment-chip:focus-visible {
   overflow: hidden;
 }
 
-/* 子智能体面板三档宽度：收起只显示「N 个子智能体」135px；
-   展开列表 330px；再展开某个子智能体明细 560px。
+/* 子智能体与长耗时工具面板三档宽度：收起只显示计数行 135px；
+   展开列表 330px；再展开某个明细 560px。
    明细档同时要求 is-open，避免收起计数行后仍按明细宽度占位 */
-.task-panel.is-subagents {
+.task-panel.is-subagents,
+.task-panel.is-tools {
   flex: 0 1 135px;
   max-width: min(135px, 100%);
 }
 
-.task-panel.is-subagents.is-open {
+.task-panel.is-subagents.is-open,
+.task-panel.is-tools.is-open {
   flex: 0 1 330px;
   max-width: min(330px, 100%);
 }
 
-.task-panel.is-subagents.is-open.is-detail {
+.task-panel.is-subagents.is-open.is-detail,
+.task-panel.is-tools.is-open.is-detail {
   flex: 0 1 560px;
   max-width: min(560px, 100%);
 }
 
 /* 收起态固定 135px：长语言（如日文）的计数文案单行省略，避免换行把面板撑高 */
-.task-panel.is-subagents .task-foot span {
+.task-panel.is-subagents .task-foot span,
+.task-panel.is-tools .task-foot span {
   flex: 1 1 auto;
   min-width: 0;
   overflow: hidden;

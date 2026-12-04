@@ -1472,7 +1472,13 @@ export function ChatPage(props: { sessionId: string }) {
               </Show>
 
               <Show when={longTools().length > 0}>
-                <section class="task-panel">
+                <section
+                  class="task-panel is-tools"
+                  classList={{
+                    'is-open': longToolsOpen(),
+                    'is-detail': openLongTool() !== null,
+                  }}
+                >
                   <Show when={longToolsOpen()}>
                     <div class="task-list">
                       <For each={longTools()}>
