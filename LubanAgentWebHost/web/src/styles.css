@@ -530,8 +530,8 @@ body.is-sorting .side-item {
 }
 
 .home-side {
-  /* 宽度由 lib/sidebar.ts 写入内联 flex-basis；这里的 200px 是脚本未介入前的兜底 */
-  flex: 0 0 200px;
+  /* 宽度由 lib/sidebar.ts 写入内联 flex-basis；这里的 300px 是脚本未介入前的兜底 */
+  flex: 0 0 300px;
   min-width: 0;
   /* 项目数多时只滚项目列表：标题与底部入口固定，避免「设置/知识库」被顶出可视区 */
   min-height: 0;
@@ -547,24 +547,18 @@ body.is-sorting .side-item {
   transition: flex-basis 0.16s ease, padding 0.16s ease;
 }
 
-/* 左右分栏的拖拽接缝：视觉是 1px 细线，命中区靠伪元素加宽到 9px（不影响布局宽度） */
+/* 左右分栏的拖拽接缝：VS Code 式 5px 槽，命中区就是槽本身。
+   槽内居中一条常显细线，悬停 / 键盘聚焦 / 拖动时整槽高亮，
+   解决「看不见、拖不中」；槽宽计入布局，两侧内容各让 5px */
 .side-resizer {
-  flex: 0 0 0;
+  flex: 0 0 5px;
+  width: 5px;
   position: relative;
   /* 工作区面板是绝对定位、在 DOM 里更靠后，不抬高层级会盖住接缝右半边的命中区 */
   z-index: 1;
-  width: 0;
   cursor: col-resize;
   touch-action: none;
-}
-
-.side-resizer::before {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  left: -4px;
-  width: 9px;
+  transition: background 0.15s ease;
 }
 
 .side-resizer::after {
@@ -572,16 +566,21 @@ body.is-sorting .side-item {
   position: absolute;
   top: 0;
   bottom: 0;
-  left: 0;
+  left: 2px;
   width: 1px;
-  background: transparent;
+  background: var(--border);
   transition: background 0.15s ease;
+}
+
+.side-resizer:hover,
+.side-resizer.dragging {
+  background: var(--accent-soft);
 }
 
 .side-resizer:hover::after,
 .side-resizer:focus-visible::after,
 .side-resizer.dragging::after {
-  background: var(--accent-border);
+  background: var(--accent);
 }
 
 /* 键盘聚焦时给整条接缝一个可见轮廓：1px 线变色在浅色底上太弱 */
@@ -5045,7 +5044,7 @@ a.nav-item {
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-left: 1px solid var(--border);
+  /* 分界线由左侧 5px 拖拽槽的常显细线承担，这里不再画 border-left，避免双线 */
   background: var(--surface);
   /* 关闭态整体移出右边界，配合 dock 收窄与裁切，形成向右收起 */
   transform: translateX(100%);

@@ -13,7 +13,7 @@ const SELECTED_PROJECT_STORAGE_KEY = 'luban.web.selectedProject';
 
 /** 宽度区间：再窄放不下项目名与徽标；上限按分栏容器比例算，见 {@link SIDE_MAX_RATIO}。 */
 export const SIDE_MIN_WIDTH = 160;
-export const SIDE_DEFAULT_WIDTH = 200;
+export const SIDE_DEFAULT_WIDTH = 300;
 
 /** 侧栏最宽占分栏容器的 40%（左:右 = 4:6），再往右拖不再生效。 */
 export const SIDE_MAX_RATIO = 0.4;
