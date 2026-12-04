@@ -132,17 +132,21 @@ export function setWorkspaceShowIgnored(value: boolean): void {
   writeStoredFlag(IGNORED_STORAGE_KEY, value);
 }
 
-/* ── 按会话记忆的树状态 ─────────────────────────────────────────────── */
+/* ── 按会话记忆的树与选项卡状态 ─────────────────────────────────────── */
 
 const EMPTY_PATHS: ReadonlySet<string> = new Set();
+const EMPTY_TABS: readonly string[] = [];
 
 const expandedBySession = new Map<string, Set<string>>();
-const selectedBySession = new Map<string, string>();
+const tabsBySession = new Map<string, string[]>();
+const activeTabBySession = new Map<string, string>();
 
-/** 展开集合或选中文件变化时自增，供组件建立响应式依赖。 */
+/** 展开集合变化时自增，供组件建立响应式依赖。 */
 const [treeStateVersion, bumpTreeState] = createSignal(0);
+/** 选项卡集合或活动项变化时自增。 */
+const [tabStateVersion, bumpTabState] = createSignal(0);
 
-export { treeStateVersion };
+export { tabStateVersion, treeStateVersion };
 
 export function expandedDirsOf(sessionId: string): ReadonlySet<string> {
   // 读一次版本信号：调用点（Show / For / effect）由此建立依赖，展开状态变化才会重渲染
@@ -163,20 +167,117 @@ export function setDirExpanded(sessionId: string, path: string, expanded: boolea
   bumpTreeState((value) => value + 1);
 }
 
-export function selectedFileOf(sessionId: string): string | null {
-  // 同 expandedDirsOf：读版本信号，保证预览区与选中高亮跟随点击更新
-  treeStateVersion();
-  return selectedBySession.get(sessionId) ?? null;
+/** 已打开的选项卡，顺序即显示顺序。 */
+export function openTabsOf(sessionId: string): readonly string[] {
+  tabStateVersion();
+  return tabsBySession.get(sessionId) ?? EMPTY_TABS;
 }
 
-export function setSelectedFile(sessionId: string, path: string | null): void {
-  if (path) selectedBySession.set(sessionId, path);
-  else selectedBySession.delete(sessionId);
-  bumpTreeState((value) => value + 1);
+/** 当前活动选项卡的路径；没有打开的选项卡时为 null。 */
+export function activeTabOf(sessionId: string): string | null {
+  tabStateVersion();
+  return activeTabBySession.get(sessionId) ?? null;
 }
 
-/** 关闭会话标签时释放它的树状态，避免长期打开大量会话时 Map 一直增长。 */
+/** 从左侧打开文件：已打开时移到最右端，再激活该选项卡。 */
+export function openTab(sessionId: string, path: string): void {
+  const list = tabsBySession.get(sessionId) ?? [];
+  tabsBySession.set(sessionId, [...list.filter((item) => item !== path), path]);
+  activeTabBySession.set(sessionId, path);
+  bumpTabState((value) => value + 1);
+}
+
+/** 点击已有选项卡：只切换活动项，不改变顺序。 */
+export function activateTab(sessionId: string, path: string): void {
+  if (!tabsBySession.get(sessionId)?.includes(path)) return;
+  if (activeTabBySession.get(sessionId) === path) return;
+  activeTabBySession.set(sessionId, path);
+  bumpTabState((value) => value + 1);
+}
+
+/**
+ * 关闭若干选项卡，返回实际关闭的路径。
+ *
+ * 活动项被关闭时优先落到原来位置上的右侧邻居，没有则落到最后一个。
+ */
+export function closeTabs(sessionId: string, paths: Iterable<string>): string[] {
+  const list = tabsBySession.get(sessionId);
+  if (!list?.length) return [];
+
+  const closing = new Set(paths);
+  const removed = list.filter((path) => closing.has(path));
+  if (!removed.length) return [];
+
+  const next = list.filter((path) => !closing.has(path));
+  const active = activeTabBySession.get(sessionId) ?? null;
+  if (active && closing.has(active)) {
+    const index = list.indexOf(active);
+    const fallback = next[Math.min(index, next.length - 1)];
+    if (fallback) activeTabBySession.set(sessionId, fallback);
+    else activeTabBySession.delete(sessionId);
+  }
+
+  if (next.length) tabsBySession.set(sessionId, next);
+  else tabsBySession.delete(sessionId);
+  bumpTabState((value) => value + 1);
+  return removed;
+}
+
+/** 拖动排序：把选项卡移到移除自身后的 `toIndex`。 */
+export function moveTab(sessionId: string, path: string, toIndex: number): void {
+  const list = tabsBySession.get(sessionId);
+  if (!list) return;
+
+  const from = list.indexOf(path);
+  if (from < 0) return;
+
+  const next = list.filter((item) => item !== path);
+  const target = Math.max(0, Math.min(toIndex, next.length));
+  if (target === from) return;
+
+  next.splice(target, 0, path);
+  tabsBySession.set(sessionId, next);
+  bumpTabState((value) => value + 1);
+}
+
+/** 受影响（自身或后代）的选项卡路径。 */
+export function tabsUnder(sessionId: string, path: string): string[] {
+  const prefix = `${path}/`;
+  return (tabsBySession.get(sessionId) ?? []).filter((item) => item === path || item.startsWith(prefix));
+}
+
+/** 改名 / 移动后同步选项卡路径，返回是否有改动。 */
+export function retargetTabs(sessionId: string, oldPath: string, newPath: string): boolean {
+  const list = tabsBySession.get(sessionId);
+  if (!list?.length) return false;
+
+  const mapPath = (path: string): string =>
+    path === oldPath
+      ? newPath
+      : path.startsWith(`${oldPath}/`)
+        ? `${newPath}${path.slice(oldPath.length)}`
+        : path;
+
+  let changed = false;
+  const next: string[] = [];
+  for (const path of list) {
+    const mapped = mapPath(path);
+    if (mapped !== path) changed = true;
+    // 改名撞上已打开的路径（覆盖）时只保留一个选项卡
+    if (!next.includes(mapped)) next.push(mapped);
+  }
+  if (!changed) return false;
+
+  tabsBySession.set(sessionId, next);
+  const active = activeTabBySession.get(sessionId);
+  if (active) activeTabBySession.set(sessionId, mapPath(active));
+  bumpTabState((value) => value + 1);
+  return true;
+}
+
+/** 关闭会话标签时释放它的树与选项卡状态，避免长期打开大量会话时 Map 一直增长。 */
 export function forgetSessionWorkspaceState(sessionId: string): void {
   expandedBySession.delete(sessionId);
-  selectedBySession.delete(sessionId);
+  tabsBySession.delete(sessionId);
+  activeTabBySession.delete(sessionId);
 }

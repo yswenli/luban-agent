@@ -23,9 +23,10 @@ public static class Program
     /// <c>--trust-cert</c>（把证书装入当前用户受信任根）、
     /// <c>--reset-password &lt;用户名&gt;</c>（离线重置密码，含内置管理员；执行前先 <c>--stop</c>）、
     /// <c>--port</c> / <c>--host-token</c> / <c>--user</c> / <c>--timeout</c> / <c>--cert-path</c>
-    /// / <c>--http</c> / <c>--no-trust-cert</c> / <c>--debug</c>。
+    /// / <c>--http</c> / <c>--no-trust-cert</c> / <c>--debug</c>，以及 <c>--help</c>（打印全部支持的指令后退出）。
     /// 前台启动就绪后进入命令循环：同一窗口可直接输入 <c>--stop</c> 停止服务、
-    /// <c>--token</c> 重新打印入口地址；输入被重定向（客户端子进程拉起）时不读控制台。
+    /// <c>--token</c> 重新打印入口地址、<c>--help</c> 查看全部指令；
+    /// 输入被重定向（客户端子进程拉起）时不读控制台。
     /// </param>
     /// <returns>退出码：0 正常，非 0 表示启动失败或命令失败。</returns>
     public static async Task<int> Main(string[] args)
@@ -42,6 +43,13 @@ public static class Program
         if (args.Any(static arg => string.Equals(arg, "--token", StringComparison.OrdinalIgnoreCase)))
         {
             return await PrintEntryUrlsAsync().ConfigureAwait(false);
+        }
+
+        // 帮助命令：打印全部支持的指令后退出（不启动服务）
+        if (args.Any(static arg => IsHelpArgument(arg)))
+        {
+            PrintHelp();
+            return 0;
         }
 
         // 信任安装命令：把证书装进当前用户受信任根（启动时也会自动补装，此处供手动重装）
@@ -314,7 +322,7 @@ public static class Program
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[webhost] 启动失败：{ex}");
+            Console.Error.WriteLine($"[LubanAgent] 启动失败：{ex}");
             return 1;
         }
         finally
@@ -328,7 +336,7 @@ public static class Program
             }
             catch (Exception ex)
             {
-                Console.Error.WriteLine($"[webhost] 停止服务失败：{ex.Message}");
+                Console.Error.WriteLine($"[LubanAgent] 停止服务失败：{ex.Message}");
             }
 
             if (runtime is not null)
@@ -344,7 +352,7 @@ public static class Program
     /// 就绪后的控制台命令循环：服务保持前台运行，同一窗口里可继续输入命令。
     /// </summary>
     /// <remarks>
-    /// 支持 <c>--stop</c>（停止并退出）与 <c>--token</c>（重新打印入口地址）。
+    /// 支持 <c>--stop</c>（停止并退出）、<c>--token</c>（重新打印入口地址）与 <c>--help</c>（打印全部指令）。
     /// 输入被重定向（由客户端以子进程方式拉起）时不读控制台，维持原常驻等待，
     /// 避免与调用方共享控制台抢键盘输入；<see cref="Console.ReadLine"/> 返回 null
     /// 或读取失败同样退回常驻等待，新能力不能把服务拖挂。
@@ -358,7 +366,7 @@ public static class Program
             return;
         }
 
-        Report("   可直接输入命令：--stop 停止服务，--token 重新打印入口地址");
+        Report("   可直接输入命令：--stop 停止服务，--token 重新打印入口地址，--help 查看全部指令");
 
         var cancelled = Task.Delay(Timeout.Infinite, shutdown.Token);
         while (!shutdown.IsCancellationRequested)
@@ -404,11 +412,63 @@ public static class Program
                 case "token":
                     await PrintEntryUrlsAsync().ConfigureAwait(false);
                     break;
+                case var command when IsHelpArgument(command):
+                    PrintHelp();
+                    break;
                 default:
-                    Report($"未识别的命令：{line.Trim()}（支持 --stop、--token）");
+                    Report($"未识别的命令：{line.Trim()}（输入 --help 查看全部指令）");
                     break;
             }
         }
+    }
+
+    /// <summary>
+    /// 判断是否为帮助类指令：<c>--help</c> / <c>-h</c> / <c>help</c> / <c>?</c>（大小写不敏感）。
+    /// </summary>
+    /// <param name="text">启动参数或控制台输入。</param>
+    /// <returns>是否按帮助指令处理。</returns>
+    private static bool IsHelpArgument(string text)
+    {
+        var command = text.Trim().TrimStart('-');
+        return command.Equals("help", StringComparison.OrdinalIgnoreCase)
+            || command.Equals("h", StringComparison.OrdinalIgnoreCase)
+            || command == "?";
+    }
+
+    /// <summary>
+    /// 打印全部支持的指令：启动参数、一次性运维命令与前台运行中可输入的交互命令。
+    /// </summary>
+    /// <remarks>
+    /// 与 <c>WebHostSettings.Create</c> 的开关、<see cref="RunCommandLoopAsync"/> 的分支保持同源，
+    /// 新增参数或交互命令时两处需一起改。
+    /// </remarks>
+    private static void PrintHelp()
+    {
+        Report("用法：LubanAgentWebHost [启动参数] [运维命令]");
+        Report(string.Empty);
+        Report("启动参数（命令行优先于 appsettings.json 的 LubanAgentWeb 配置）：");
+        Report("  --port <端口>             监听端口（默认 18080）");
+        Report("  --host-token <令牌>       固定宿主令牌，只走 Authorization: Bearer（默认每次启动随机生成）");
+        Report("  --user <用户标识>         宿主身份（默认 LocalUserDefaults.DefaultUserId）");
+        Report("  --plugins-dir <目录>      插件根目录（默认宿主程序目录下的 plugins）");
+        Report("  --web-plugins-dir <目录>  Web 插件根目录（默认 ~/.luban-agent/webhost/plugins）");
+        Report("  --timeout <秒>            socket 同步等待与会话空闲回收上限（默认 86400）");
+        Report("  --cert-path <pfx 路径>    自签证书路径（默认 ~/.luban-agent/webhost-cert.pfx）");
+        Report("  --http                    以 HTTP 提供服务（默认 HTTPS 自签证书）");
+        Report("  --no-trust-cert           启动时不把证书装入当前用户受信任根");
+        Report("  --debug                   输出框架调试日志");
+        Report(string.Empty);
+        Report("运维命令（执行完即退出，不启动服务）：");
+        Report("  --stop                    停止在运行的实例");
+        Report("  --token                   打印在运行实例的浏览器入口地址与二维码");
+        Report("  --trust-cert              把宿主证书装入当前用户受信任根");
+        Report("  --reset-password <用户名> 离线重置密码，含内置管理员（执行前先 --stop）");
+        Report("  --help                    打印本指令清单");
+        Report(string.Empty);
+        Report("前台运行中可直接输入（大小写不敏感）：");
+        Report("  --stop / stop / exit / quit  停止服务并退出");
+        Report("  --token / token              重新打印入口地址与二维码");
+        Report("  --help / -h / help / ?       打印本指令清单");
     }
 
     /// <summary>
@@ -424,7 +484,7 @@ public static class Program
         var descriptor = WebHostDiscovery.TryRead();
         if (descriptor is null)
         {
-            Console.WriteLine("[webhost] 没有发现运行中的实例");
+            Console.WriteLine("[LubanAgent] 没有发现运行中的实例");
             return 0;
         }
 
@@ -434,26 +494,26 @@ public static class Program
             if (!process.ProcessName.Contains("LubanAgentWebHost", StringComparison.OrdinalIgnoreCase))
             {
                 Console.Error.WriteLine(
-                    $"[webhost] 发现文件指向的进程不是宿主（pid={descriptor.ProcessId}, name={process.ProcessName}），已忽略");
+                    $"[LubanAgent] 发现文件指向的进程不是宿主（pid={descriptor.ProcessId}, name={process.ProcessName}），已忽略");
                 return 1;
             }
 
             process.Kill(entireProcessTree: true);
             process.WaitForExit(5000);
             WebHostDiscovery.Delete(descriptor.ProcessId);
-            Console.WriteLine($"[webhost] 已停止 pid={descriptor.ProcessId}（{descriptor.BaseAddress}）");
+            Console.WriteLine($"[LubanAgent] 已停止 pid={descriptor.ProcessId}（{descriptor.BaseAddress}）");
             return 0;
         }
         catch (ArgumentException)
         {
             // 进程已退出：清理陈旧的自述文件即可
             WebHostDiscovery.Delete(descriptor.ProcessId);
-            Console.WriteLine($"[webhost] 实例已不在运行（pid={descriptor.ProcessId}），已清理自述文件");
+            Console.WriteLine($"[LubanAgent] 实例已不在运行（pid={descriptor.ProcessId}），已清理自述文件");
             return 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[webhost] 停止失败：{ex.Message}");
+            Console.Error.WriteLine($"[LubanAgent] 停止失败：{ex.Message}");
             return 1;
         }
     }
@@ -502,8 +562,8 @@ public static class Program
     {
         if (string.IsNullOrWhiteSpace(userName))
         {
-            Console.Error.WriteLine("[webhost] 用法：LubanAgentWebHost --reset-password <登录名>");
-            Console.Error.WriteLine("[webhost] 请先执行 --stop 停止正在运行的宿主，再执行本命令。");
+            Console.Error.WriteLine("[LubanAgent] 用法：LubanAgentWebHost --reset-password <登录名>");
+            Console.Error.WriteLine("[LubanAgent] 请先执行 --stop 停止正在运行的宿主，再执行本命令。");
             return 2;
         }
 
@@ -515,7 +575,7 @@ public static class Program
             ProviderHelper.Initialize(configuration);
             foreach (var message in DatabaseInitializer.Initialize())
             {
-                Console.WriteLine($"[webhost] {message}");
+                Console.WriteLine($"[LubanAgent] {message}");
             }
 
             var settings = WebHostSettings.Create(configuration, args);
@@ -527,18 +587,18 @@ public static class Program
                 TimeSpan.FromHours(settings.SessionMaxHours));
 
             var password = await auth.ResetPasswordAsync(userId, allowBuiltIn: true).ConfigureAwait(false);
-            Console.WriteLine($"[webhost] 用户 {userId} 的密码已重置：{password}");
-            Console.WriteLine("[webhost] 新密码仅显示这一次；旧会话已全部失效，登录后请立即修改。");
+            Console.WriteLine($"[LubanAgent] 用户 {userId} 的密码已重置：{password}");
+            Console.WriteLine("[LubanAgent] 新密码仅显示这一次；旧会话已全部失效，登录后请立即修改。");
             return 0;
         }
         catch (AuthException ex)
         {
-            Console.Error.WriteLine($"[webhost] 重置失败：{ex.Message}");
+            Console.Error.WriteLine($"[LubanAgent] 重置失败：{ex.Message}");
             return 2;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[webhost] 重置失败：{ex.Message}");
+            Console.Error.WriteLine($"[LubanAgent] 重置失败：{ex.Message}");
             return 1;
         }
     }
@@ -560,22 +620,22 @@ public static class Program
             var tls = WebHostTls.EnsureCertificate(settings);
             var result = WebHostCertificateTrust.EnsureTrusted(tls.Certificate);
 
-            Console.WriteLine($"[webhost] 证书：{tls.Certificate.Subject}");
-            Console.WriteLine($"[webhost] SHA-256：{tls.Sha256}");
+            Console.WriteLine($"[LubanAgent] 证书：{tls.Certificate.Subject}");
+            Console.WriteLine($"[LubanAgent] SHA-256：{tls.Sha256}");
             Console.WriteLine(result.Installed
-                ? "[webhost] 已装入当前用户「受信任的根证书颁发机构」"
-                : "[webhost] 原本已受信任，无需重复安装");
+                ? "[LubanAgent] 已装入当前用户「受信任的根证书颁发机构」"
+                : "[LubanAgent] 原本已受信任，无需重复安装");
             if (result.RemovedStale > 0)
             {
-                Console.WriteLine($"[webhost] 顺带清理同主题旧证书 {result.RemovedStale} 张");
+                Console.WriteLine($"[LubanAgent] 顺带清理同主题旧证书 {result.RemovedStale} 张");
             }
 
-            Console.WriteLine("[webhost] 只影响当前用户；证书重签换指纹后需重新执行本命令。");
+            Console.WriteLine("[LubanAgent] 只影响当前用户；证书重签换指纹后需重新执行本命令。");
             return 0;
         }
         catch (Exception ex)
         {
-            Console.Error.WriteLine($"[webhost] 安装信任失败：{ex.Message}");
+            Console.Error.WriteLine($"[LubanAgent] 安装信任失败：{ex.Message}");
             return 1;
         }
     }
@@ -597,7 +657,7 @@ public static class Program
         catch (Exception ex)
         {
             Console.Error.WriteLine(
-                "[webhost] 证书信任安装失败（HTTPS 仍可用，浏览器会提示证书警告；"
+                "[LubanAgent] 证书信任安装失败（HTTPS 仍可用，浏览器会提示证书警告；"
                 + $"可稍后执行 LubanAgentWebHost --trust-cert 重试）：{ex.Message}");
         }
     }
@@ -616,7 +676,7 @@ public static class Program
         var descriptor = WebHostDiscovery.TryRead();
         if (descriptor is null)
         {
-            Console.Error.WriteLine("[webhost] 没有发现运行中的实例；先启动 LubanAgentWebHost 再执行本命令");
+            Console.Error.WriteLine("[LubanAgent] 没有发现运行中的实例；先启动 LubanAgentWebHost 再执行本命令");
             return 1;
         }
 
@@ -626,7 +686,7 @@ public static class Program
 
         if (string.IsNullOrEmpty(descriptor.Token))
         {
-            Console.WriteLine($"[webhost] 运行中的实例未启用访问令牌（旧版本）：{descriptor.BaseAddress.TrimEnd('/')}/");
+            Console.WriteLine($"[LubanAgent] 运行中的实例未启用访问令牌（旧版本）：{descriptor.BaseAddress.TrimEnd('/')}/");
             return 0;
         }
 
@@ -638,7 +698,7 @@ public static class Program
         if (entry is null && lookup.Unsupported)
         {
             // 旧版宿主没有会话令牌：地址栏里放固定令牌仍然放行
-            Console.Error.WriteLine("[webhost] 运行中的实例版本较旧（没有 /system/entryUrl），改用自述文件里的固定令牌");
+            Console.Error.WriteLine("[LubanAgent] 运行中的实例版本较旧（没有 /system/entryUrl），改用自述文件里的固定令牌");
             // 旧版宿主多半也没启用 TLS，协议以自述文件的监听地址为准
             var https = address?.Scheme == Uri.UriSchemeHttps;
             entry = new WebEntryUrlDto(
@@ -649,16 +709,16 @@ public static class Program
 
         if (entry is null)
         {
-            Console.Error.WriteLine($"[webhost] 取不到入口地址：{lookup.Error}");
+            Console.Error.WriteLine($"[LubanAgent] 取不到入口地址：{lookup.Error}");
             return 1;
         }
 
-        Console.WriteLine($"[webhost] 运行中：pid={descriptor.ProcessId} {descriptor.BaseAddress}");
-        Console.WriteLine($"[webhost] 浏览器入口：{entry.LanUrl}");
-        Console.WriteLine($"[webhost] 本机入口：  {entry.LocalUrl}");
+        Console.WriteLine($"[LubanAgent] 运行中：pid={descriptor.ProcessId} {descriptor.BaseAddress}");
+        Console.WriteLine($"[LubanAgent] 浏览器入口：{entry.LanUrl}");
+        Console.WriteLine($"[LubanAgent] 本机入口：  {entry.LocalUrl}");
         if (entry.ExpiresAt != DateTimeOffset.MaxValue)
         {
-            Console.WriteLine($"[webhost] 本次会话最长到 {entry.ExpiresAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}，之后需再次执行本命令。");
+            Console.WriteLine($"[LubanAgent] 本次会话最长到 {entry.ExpiresAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}，之后需再次执行本命令。");
         }
 
         PrintEntryQr(entry.LanUrl);
@@ -745,12 +805,12 @@ public static class Program
         try
         {
             entryUrl.WriteQrCode();
-            Console.WriteLine("[webhost] 手机扫上面的二维码即可打开（与电脑处于同一局域网）");
+            Console.WriteLine("[LubanAgent] 手机扫上面的二维码即可打开（与电脑处于同一局域网）");
         }
         catch (Exception ex)
         {
             // 二维码只是便利入口，画不出来不能影响启动与地址打印
-            Console.Error.WriteLine($"[webhost] 生成二维码失败：{ex.Message}");
+            Console.Error.WriteLine($"[LubanAgent] 生成二维码失败：{ex.Message}");
         }
     }
 

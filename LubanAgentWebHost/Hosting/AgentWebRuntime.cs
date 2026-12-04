@@ -337,7 +337,7 @@ public sealed class AgentWebRuntime : IAsyncDisposable
 
     /// <summary>输出宿主诊断信息（标准输出由启动器读取，仅作为日志）。</summary>
     /// <param name="message">文案。</param>
-    public static void Log(string message) => Console.WriteLine($"[webhost] {message}");
+    public static void Log(string message) => Console.WriteLine($"[LubanAgent] {message}");
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()

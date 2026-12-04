@@ -11,6 +11,7 @@ const az = {
   'common.copy': 'Kopyala',
   'common.delete': 'Sil',
   'common.download': 'Yüklə',
+  'common.edit': 'Redaktə et',
   'common.loading': 'Yüklənir…',
   'common.rename': 'Adını dəyiş',
   'common.retry': 'Yenidən cəhd et',
@@ -256,6 +257,13 @@ const az = {
   'workspacePanel.reload': 'Yenidən yüklə',
   'workspacePanel.overwrite': 'Yenə də üzərinə yaz',
   'workspacePanel.dirty': 'Yadda saxlanmamış dəyişikliklər',
+  'workspacePanel.closeTab': 'Bağla',
+  'workspacePanel.closeTabsLeft': 'Soldakı tabları bağla',
+  'workspacePanel.closeTabsRight': 'Sağdakı tabları bağla',
+  'workspacePanel.closeAllTabs': 'Bütün tabları bağla',
+  'workspacePanel.unsavedTabs': 'Açıq tablarda yadda saxlanmamış dəyişikliklər var. Onları ləğv etmək?',
+  'workspacePanel.saveConfirmTitle': 'Dəyişiklikləri yadda saxla',
+  'workspacePanel.saveConfirmMessage': '"{name}" faylındakı dəyişikliklər yadda saxlanılsın?',
   'workspacePanel.find': 'Axtar',
   'workspacePanel.replace': 'Əvəz et',
   'workspacePanel.replaceAll': 'Hamısını əvəz et',
@@ -409,9 +417,10 @@ const az = {
     '{root} kök qovluğu çıxarılsın?\nBu qovluqda qeydiyyatdan keçmiş iş sahələri istifadə olunmağa davam edə bilər, amma burada yeni layihə yaratmaq mümkün olmayacaq.',
   'roots.allowedNote': 'Bu qovluqda yeni layihə yaratmağa icazə verilir',
   'roots.newRoot': 'Yeni kök qovluq',
+  'roots.editRoot': 'Kök qovluğu redaktə et',
   'roots.absolutePath': 'Mütləq yol',
   'roots.absolutePathHint':
-    'Maşının mütləq yolu yazılmalıdır; mövcud fayl kök qovluq ola bilməz',
+    'Maşının mütləq yolu yazılmalıdır; qovluq artıq mövcud olmalıdır və fayl ola bilməz',
   'roots.globalNote':
     'Maşın səviyyəli konfiqurasiya, bütün istifadəçilər üçün ümumidir: yeni layihələr (qovluq təyin etmə və git klonlama) yalnız yuxarıdakı kök qovluqların içində ola bilər. Siyahıdan çıxarmaq qeydiyyatdan keçmiş iş sahələrinə təsir etmir.',
 

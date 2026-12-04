@@ -1,16 +1,23 @@
-import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 
 import { ApiError } from '../lib/api';
+import { beginDragSort } from '../lib/dragSort';
 import { filePreviewName, loadFilePreview, type FilePreviewContent } from '../lib/filePreview';
 import { formatServerDateTime } from '../lib/format';
 import {
+  activateTab,
+  activeTabOf,
+  closeTabs,
   closeWorkspacePanel,
   expandedDirsOf,
-  selectedFileOf,
+  moveTab,
+  openTab,
+  openTabsOf,
+  retargetTabs,
   setDirExpanded,
-  setSelectedFile,
   setWorkspaceShowIgnored,
+  tabsUnder,
   treeStateVersion,
   workspaceShowIgnored,
 } from '../lib/workspacePanel';
@@ -38,6 +45,7 @@ import { CodePreview } from './CodePreview';
 import { ConfirmActionDialog, Modal, TextPromptDialog } from './Dialog';
 import { FilePreviewActions, previewPlainText } from './FilePreviewActions';
 import { Markdown } from './Markdown';
+import { menuAt, PopMenu } from './PopMenu';
 import { t } from '../i18n';
 
 /** 按需加载的编辑器模块：CodeMirror 只在使用「编辑」后下载。 */
@@ -74,6 +82,29 @@ interface EditState {
   conflict: boolean;
 }
 
+/** 一个选项卡独立的预览 / 编辑状态。 */
+interface TabView {
+  content: FilePreviewContent | null;
+  contentError: string | null;
+  loading: boolean;
+  /** 预览已拉取过：切回该选项卡时不再自动重取。 */
+  loaded: boolean;
+  showingSource: boolean;
+  edit: EditState | null;
+  /** 保存撞上 409 时磁盘版本的指纹与修改时间。 */
+  conflictDetail: { hash: string; modified: string } | null;
+}
+
+const EMPTY_VIEW: TabView = {
+  content: null,
+  contentError: null,
+  loading: false,
+  loaded: false,
+  showingSource: false,
+  edit: null,
+  conflictDetail: null,
+};
+
 /** 右键菜单：坐标、被点中的条目（空白区为 null）与菜单操作的目标目录。 */
 interface MenuState {
   x: number;
@@ -104,27 +135,25 @@ interface DragPayload {
 }
 
 /**
- * 右侧「工作区」面板：左列目录树 + 右侧文件预览。
+ * 右侧「工作区」面板：左列目录树 + 右侧多选项卡预览。
  *
  * 目录按需展开（每次只列一层），文件内容复用会话里的 `/file/read` 预览能力：
  * Markdown 排版、源码按扩展名着色并带行号、图片、HTML 沙箱 iframe，音视频直接交给浏览器流式播放。
- * 文本文件可切到就地编辑（`/file/readText` + `/file/saveText`），保存时保留原编码、BOM 与换行。
+ * 每个选项卡独立保留预览与编辑状态，文本文件可就地编辑（`/file/readText` + `/file/saveText`），
+ * 保存时保留原编码、BOM 与换行。
  */
 export function WorkspacePanel(props: { sessionId: string; workspaceId: string | null; width: number }) {
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
   const [filter, setFilter] = createSignal('');
-  const [content, setContent] = createSignal<FilePreviewContent | null>(null);
-  const [contentError, setContentError] = createSignal<string | null>(null);
-  const [contentLoading, setContentLoading] = createSignal(false);
   const [reloadToken, setReloadToken] = createSignal(0);
-  // Markdown / HTML 的「渲染态 ↔ 源码」切换；换文件时回到渲染态
-  const [showingSource, setShowingSource] = createSignal(false);
-  // 编辑态；null 表示只读预览
-  const [edit, setEdit] = createSignal<EditState | null>(null);
-  // 保存撞上 409 时磁盘版本的指纹与修改时间；`saveEditing` 的 catch 里填充
-  const [conflictDetail, setConflictDetail] = createSignal<{ hash: string; modified: string } | null>(null);
-  // 放弃未保存修改的二次确认：存下确认后要执行的动作
-  const [pendingDiscard, setPendingDiscard] = createSignal<{ run: () => void } | null>(null);
+  // 每个选项卡独立的预览 / 编辑状态；键是文件路径
+  const [views, setViews] = createSignal<Record<string, TabView>>({});
+  // 视图代际：切会话清空 views 后靠它强制重取当前选项卡
+  const [viewGeneration, setViewGeneration] = createSignal(0);
+  // 放弃未保存修改的二次确认：提示文案与确认后要执行的动作
+  const [pendingDiscard, setPendingDiscard] = createSignal<{ message: string; run: () => void } | null>(null);
+  // 保存前的二次确认：有未保存修改时点确认按钮先弹框
+  const [pendingSave, setPendingSave] = createSignal(false);
   const [editorModule, setEditorModule] = createSignal<EditorModule | null>(null);
   // 编辑器分块加载失败：退化成纯文本 textarea，仍然能编辑与保存
   const [editorUnavailable, setEditorUnavailable] = createSignal(false);
@@ -138,23 +167,123 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
   // 树内拖拽：来源与当前悬停的节点（空串表示工作区根空白区）
   const [dragSource, setDragSource] = createSignal<DragPayload | null>(null);
   const [dropTarget, setDropTarget] = createSignal<string | null>(null);
+  // 选项卡条：拖拽排序、标题右键菜单与最右端「⋯」菜单
+  const [draggingTab, setDraggingTab] = createSignal<string | null>(null);
+  const [dropSlot, setDropSlot] = createSignal<number | null>(null);
+  const [tabMenu, setTabMenu] = createSignal<{ x: number; y: number; path: string } | null>(null);
+  const [moreMenu, setMoreMenu] = createSignal<{ x: number; y: number } | null>(null);
 
-  let objectUrl: string | null = null;
-  let previewSequence = 0;
+  let tabsEl: HTMLDivElement | undefined;
   let directoryToken = 0;
-  let editToken = 0;
   let editorChunk: Promise<unknown> | null = null;
-  let lastSelectedPath: string | null = null;
+  // 按路径的在途请求序号：关闭 / 改名 / 重新加载后，迟到的旧响应直接丢弃
+  const previewSeq = new Map<string, number>();
+  const editSeq = new Map<string, number>();
+  let disposed = false;
 
-  const selected = () => selectedFileOf(props.sessionId);
-  // memo 去重：展开/收起目录也会 bump 版本信号，路径没变时不要重读文件
-  const selectedPath = createMemo(selected);
+  const tabs = () => openTabsOf(props.sessionId);
+  const selected = () => activeTabOf(props.sessionId);
 
-  const releaseObjectUrl = () => {
-    // 音视频的 url 是接口地址而不是 blob：只回收自己创建的 blob
-    if (objectUrl?.startsWith('blob:')) URL.revokeObjectURL(objectUrl);
-    objectUrl = null;
+  const activeView = () => {
+    const path = selected();
+    return path ? views()[path] : undefined;
   };
+  const content = () => activeView()?.content ?? null;
+  const contentError = () => activeView()?.contentError ?? null;
+  const contentLoading = () => activeView()?.loading ?? false;
+  const showingSource = () => activeView()?.showingSource ?? false;
+  const edit = () => activeView()?.edit ?? null;
+  const conflictDetail = () => activeView()?.conflictDetail ?? null;
+
+  /** 写入指定选项卡的视图状态：切换选项卡时各自保留，互不覆盖。 */
+  function patchView(path: string, patch: Partial<TabView>): void {
+    setViews((previous) => ({
+      ...previous,
+      [path]: { ...(previous[path] ?? EMPTY_VIEW), ...patch },
+    }));
+  }
+
+  function updateView(path: string, update: (view: TabView) => Partial<TabView>): void {
+    setViews((previous) => {
+      const view = previous[path];
+      if (!view) return previous;
+      return { ...previous, [path]: { ...view, ...update(view) } };
+    });
+  }
+
+  function updateEdit(path: string, update: (state: EditState) => Partial<EditState>): void {
+    setViews((previous) => {
+      const view = previous[path];
+      if (!view?.edit) return previous;
+      return { ...previous, [path]: { ...view, edit: { ...view.edit, ...update(view.edit) } } };
+    });
+  }
+
+  function revokeContent(value: FilePreviewContent | null | undefined): void {
+    // 音视频的 url 是接口地址而不是 blob：只回收自己创建的 blob
+    if (value && 'url' in value && value.url.startsWith('blob:')) URL.revokeObjectURL(value.url);
+  }
+
+  /** 丢弃若干选项卡的全部内存状态（关闭 / 删除文件时）。 */
+  function dropViews(paths: Iterable<string>): void {
+    const current = views();
+    const next = { ...current };
+    let changed = false;
+    for (const path of paths) {
+      const view = current[path];
+      if (!view) continue;
+      revokeContent(view.content);
+      delete next[path];
+      changed = true;
+      previewSeq.delete(path);
+      editSeq.delete(path);
+    }
+    if (changed) setViews(next);
+  }
+
+  /** 清空全部选项卡视图：切会话 / 换工作区时用，避免串用上一个工作区的内容。 */
+  function resetTabViews(): void {
+    for (const view of Object.values(views())) revokeContent(view.content);
+    previewSeq.clear();
+    editSeq.clear();
+    setViews({});
+    setViewGeneration((value) => value + 1);
+    setDraggingTab(null);
+    setDropSlot(null);
+    setTabMenu(null);
+    setMoreMenu(null);
+  }
+
+  /** 取某个选项卡的预览内容；`forced` 时不看缓存（手动刷新 / 保存后同步）。 */
+  async function loadPreview(path: string, workspaceId: string): Promise<void> {
+    const sequence = (previewSeq.get(path) ?? 0) + 1;
+    previewSeq.set(path, sequence);
+
+    revokeContent(untrack(() => views()[path]?.content));
+    patchView(path, {
+      content: null,
+      contentError: null,
+      loading: true,
+      loaded: true,
+      showingSource: false,
+    });
+
+    try {
+      const value = await loadFilePreview({ path, workspaceId });
+      if (disposed || previewSeq.get(path) !== sequence) {
+        revokeContent(value);
+        return;
+      }
+      patchView(path, { content: value, contentError: null, loading: false });
+    } catch (cause) {
+      if (disposed || previewSeq.get(path) !== sequence) return;
+      patchView(path, {
+        loading: false,
+        contentError:
+          cause instanceof ApiError ? cause.message : t('workspacePanel.readFailed'),
+      });
+    }
+  }
 
   async function loadDir(path: string, token: number): Promise<void> {
     const workspaceId = props.workspaceId;
@@ -203,57 +332,45 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
     for (const path of untrack(() => expandedDirsOf(sessionId))) void loadDir(path, token);
   });
 
-  // 选中文件或手动刷新时重取内容；先到的旧响应按序号丢弃，blob 立即回收
+  let lastReloadToken = reloadToken();
+
+  // 活动选项卡首次打开、或手动刷新时取预览；切回已加载的选项卡直接复用缓存
   createEffect(() => {
-    const path = selectedPath();
-    // 换文件才退出编辑态：保存成功后也会 bump reloadToken，不能把用户踢出编辑
-    if (path !== lastSelectedPath) {
-      lastSelectedPath = path;
-      editToken += 1;
-      setEdit(null);
-    }
+    const path = selected();
+    const token = reloadToken();
+    viewGeneration();
+    const workspaceId = props.workspaceId;
+    const forced = token !== lastReloadToken;
+    lastReloadToken = token;
 
-    reloadToken();
-    previewSequence += 1;
-    const requestId = previewSequence;
-
-    releaseObjectUrl();
-    setContent(null);
-    setContentError(null);
-    setShowingSource(false);
-    if (!path) {
-      setContentLoading(false);
-      return;
-    }
-
-    setContentLoading(true);
-    void loadFilePreview({ path, workspaceId: props.workspaceId ?? undefined })
-      .then((value) => {
-        if (requestId !== previewSequence) {
-          if ('url' in value && value.url.startsWith('blob:')) URL.revokeObjectURL(value.url);
-          return;
-        }
-        if ('url' in value) objectUrl = value.url;
-        setContent(value);
-      })
-      .catch((cause: unknown) => {
-        if (requestId !== previewSequence) return;
-        setContentError(
-          cause instanceof ApiError
-            ? cause.message
-            : t('workspacePanel.readFailed'),
-        );
-      })
-      .finally(() => {
-        if (requestId === previewSequence) setContentLoading(false);
-      });
+    if (!path || !workspaceId) return;
+    const cached = untrack(() => views()[path]);
+    if (cached?.loaded && !forced) return;
+    void loadPreview(path, workspaceId);
   });
 
-  // 关闭面板时让在途预览响应作废：迟到的 blob 会走「旧响应」分支立即回收，不会留在内存里
+  // 换会话 / 换工作区：上一个工作区的选项卡视图不能带过来
+  createEffect(
+    on(
+      () => `${props.sessionId}\u0000${props.workspaceId ?? ''}`,
+      () => resetTabViews(),
+      { defer: true },
+    ),
+  );
+
+  // 新开的选项卡在最右端：活动项变化时滚进可视区
+  createEffect(() => {
+    const path = selected();
+    if (!path || !tabsEl) return;
+    tabsEl
+      .querySelector<HTMLElement>(`[data-ws-tab="${CSS.escape(path)}"]`)
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+
+  // 关闭面板：回收全部 blob，并让在途响应作废
   onCleanup(() => {
-    previewSequence += 1;
-    editToken += 1;
-    releaseObjectUrl();
+    disposed = true;
+    for (const view of Object.values(untrack(views))) revokeContent(view.content);
   });
 
   // ── 就地编辑 ─────────────────────────────────────────────────────────
@@ -264,16 +381,37 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
     return !!value && (value.kind === 'text' || value.kind === 'markdown' || value.kind === 'html');
   };
 
-  /** 是否有未保存的修改。 */
-  const dirty = () => {
-    const state = edit();
+  /** 指定选项卡是否有未保存的修改。 */
+  const dirtyOf = (path: string): boolean => {
+    const state = views()[path]?.edit;
     return !!state && !state.loading && state.text !== state.saved;
   };
 
-  /** 有未保存修改时先弹确认，再执行离开编辑态的动作。 */
+  /** 当前选项卡是否有未保存的修改。 */
+  const dirty = () => {
+    const path = selected();
+    return path ? dirtyOf(path) : false;
+  };
+
+  /** 给定选项卡里是否有未保存的修改。 */
+  const anyDirty = (paths: Iterable<string>): boolean => {
+    for (const path of paths) if (dirtyOf(path)) return true;
+    return false;
+  };
+
+  /** 当前文件有未保存修改时先弹确认，再执行离开编辑态的动作。 */
   function guardDirty(run: () => void): void {
     if (dirty()) {
-      setPendingDiscard({ run });
+      setPendingDiscard({ message: t('workspacePanel.unsaved'), run });
+      return;
+    }
+    run();
+  }
+
+  /** 关闭一个或多个选项卡前确认未保存修改。 */
+  function guardTabsDirty(paths: Iterable<string>, run: () => void): void {
+    if (anyDirty(paths)) {
+      setPendingDiscard({ message: t('workspacePanel.unsavedTabs'), run });
       return;
     }
     run();
@@ -282,7 +420,7 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
   // 刷新 / 关闭标签页 / 跳转外链都拦一道：浏览器原生确认框是最后一道防线，面板内的确认覆盖不到这些入口
   onMount(() => {
     const beforeUnload = (event: BeforeUnloadEvent) => {
-      if (!dirty()) return;
+      if (!anyDirty(tabs())) return;
       event.preventDefault();
       // 旧浏览器只认 returnValue；现代浏览器忽略文案但需要它非空才会弹框
       event.returnValue = '';
@@ -304,78 +442,70 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
   }
 
   /** 从磁盘读取编辑正文；进入编辑态与冲突后「重新加载」共用。 */
-  async function loadEditingText(): Promise<void> {
-    const path = selectedPath();
+  async function loadEditingText(path = selected()): Promise<void> {
     const workspaceId = props.workspaceId;
     if (!path || !workspaceId) return;
 
-    const token = ++editToken;
-    setConflictDetail(null);
-    setEdit((previous) =>
-      previous ? { ...previous, loading: true, loadError: null, saveError: null, conflict: false } : previous,
-    );
+    const sequence = (editSeq.get(path) ?? 0) + 1;
+    editSeq.set(path, sequence);
+    patchView(path, { conflictDetail: null });
+    updateEdit(path, () => ({ loading: true, loadError: null, saveError: null, conflict: false }));
 
     try {
       const file = await readWorkspaceText(workspaceId, path);
-      if (token !== editToken) return;
-      setEdit((previous) =>
-        previous
-          ? {
-              ...previous,
-              text: file.text,
-              saved: file.text,
-              hash: file.hash,
-              encoding: file.encoding,
-              hasBom: file.hasBom,
-              eol: file.eol,
-              loading: false,
-              loadError: null,
-              saveError: null,
-              conflict: false,
-            }
-          : previous,
-      );
+      if (disposed || editSeq.get(path) !== sequence) return;
+      updateEdit(path, () => ({
+        text: file.text,
+        saved: file.text,
+        hash: file.hash,
+        encoding: file.encoding,
+        hasBom: file.hasBom,
+        eol: file.eol,
+        loading: false,
+        loadError: null,
+        saveError: null,
+        conflict: false,
+      }));
     } catch (cause) {
-      if (token !== editToken) return;
-      setEdit((previous) =>
-        previous
-          ? {
-              ...previous,
-              loading: false,
-              loadError: cause instanceof ApiError ? cause.message : t('workspacePanel.editFailed'),
-            }
-          : previous,
-      );
+      if (disposed || editSeq.get(path) !== sequence) return;
+      updateEdit(path, () => ({
+        loading: false,
+        loadError: cause instanceof ApiError ? cause.message : t('workspacePanel.editFailed'),
+      }));
     }
   }
 
   /** 进入编辑态：先占位再取正文，编辑器分块与正文并行加载。 */
   async function beginEditing(): Promise<void> {
-    if (!props.workspaceId || edit()) return;
-    setConflictDetail(null);
-    setEdit({
-      text: '',
-      saved: '',
-      hash: '',
-      encoding: '',
-      hasBom: false,
-      eol: 'lf',
-      loading: true,
-      saving: false,
-      loadError: null,
-      saveError: null,
-      conflict: false,
+    const path = selected();
+    if (!props.workspaceId || !path || edit()) return;
+    patchView(path, {
+      conflictDetail: null,
+      edit: {
+        text: '',
+        saved: '',
+        hash: '',
+        encoding: '',
+        hasBom: false,
+        eol: 'lf',
+        loading: true,
+        saving: false,
+        loadError: null,
+        saveError: null,
+        conflict: false,
+      },
     });
     await ensureEditorChunk();
-    if (!edit()) return;
-    await loadEditingText();
+    if (!views()[path]?.edit) return;
+    await loadEditingText(path);
   }
 
   /** 退出编辑态（调用方负责先确认未保存修改）。 */
   function stopEditing(): void {
-    editToken += 1;
-    setEdit(null);
-    setConflictDetail(null);
+    const path = selected();
+    if (!path) return;
+    editSeq.delete(path);
+    patchView(path, { edit: null, conflictDetail: null });
   }
 
   /**
@@ -386,14 +516,14 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
    */
   async function saveEditing(force = false): Promise<void> {
     const state = edit();
-    const path = selectedPath();
+    const path = selected();
     const workspaceId = props.workspaceId;
     if (!state || !path || !workspaceId || state.loading || state.saving) return;
     if (!force && state.text === state.saved) return;
 
-    const token = editToken;
-    setConflictDetail(null);
-    setEdit({ ...state, saving: true, saveError: null, conflict: false });
+    const sequence = editSeq.get(path) ?? 0;
+    patchView(path, { conflictDetail: null });
+    updateEdit(path, () => ({ saving: true, saveError: null, conflict: false }));
 
     try {
       const result = await saveWorkspaceText({
@@ -403,39 +533,30 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
         expectedHash: state.hash,
         force,
       });
-      if (token !== editToken) return;
-      setEdit((previous) =>
-        previous
-          ? {
-              ...previous,
-              saved: state.text,
-              hash: result.hash,
-              encoding: result.encoding,
-              hasBom: result.hasBom,
-              eol: result.eol,
-              saving: false,
-              saveError: null,
-              conflict: false,
-            }
-          : previous,
-      );
+      if (disposed || !views()[path] || editSeq.get(path) !== sequence) return;
+      updateEdit(path, () => ({
+        saved: state.text,
+        hash: result.hash,
+        encoding: result.encoding,
+        hasBom: result.hasBom,
+        eol: result.eol,
+        saving: false,
+        saveError: null,
+        conflict: false,
+      }));
       showToast(t('workspacePanel.saved'), 'success');
-      // 让右侧预览与磁盘同步（保存成功后不会再退出编辑态，见上方路径判断）
-      setReloadToken((value) => value + 1);
+      // 让右侧预览与磁盘同步；保存期间切走时只刷新那个选项卡，不打断当前文件
+      if (path === selected()) setReloadToken((value) => value + 1);
+      else await loadPreview(path, workspaceId);
     } catch (cause) {
-      if (token !== editToken) return;
+      if (disposed || !views()[path] || editSeq.get(path) !== sequence) return;
       const conflict = cause instanceof ApiError && cause.code === 409;
-      setConflictDetail(conflict ? conflictDetailOf(cause) : null);
-      setEdit((previous) =>
-        previous
-          ? {
-              ...previous,
-              saving: false,
-              conflict,
-              saveError: conflict ? null : cause instanceof ApiError ? cause.message : t('workspacePanel.saveFailed'),
-            }
-          : previous,
-      );
+      patchView(path, { conflictDetail: conflict ? conflictDetailOf(cause) : null });
+      updateEdit(path, () => ({
+        saving: false,
+        conflict,
+        saveError: conflict ? null : cause instanceof ApiError ? cause.message : t('workspacePanel.saveFailed'),
+      }));
     }
   }
 
@@ -460,29 +581,134 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
     return path === base || path.startsWith(`${base}/`);
   }
 
-  /** 操作影响到当前编辑的文件时先确认未保存修改，再执行。 */
+  /** 删除会连带关闭选项卡：受影响选项卡有未保存修改时先确认。 */
   function guardAffected(path: string, run: () => void): void {
-    const current = selected();
-    if (current && isSelfOrInside(current, path)) guardDirty(run);
-    else run();
+    guardTabsDirty(tabsUnder(props.sessionId, path), run);
   }
 
-  /** 操作后同步选中项：改名 / 移动跟随新路径，删除则清空。 */
+  /** 操作后同步选项卡：改名 / 移动跟随新路径，删除则关闭受影响的选项卡。 */
   function followSelection(oldPath: string, newPath: string | null): void {
-    const current = selected();
-    if (!current || !isSelfOrInside(current, oldPath)) return;
-
     if (newPath === null) {
-      stopEditing();
-      setSelectedFile(props.sessionId, null);
+      closeTabPaths(tabsUnder(props.sessionId, oldPath));
       return;
     }
 
-    setSelectedFile(
-      props.sessionId,
-      current === oldPath ? newPath : `${newPath}${current.slice(oldPath.length)}`,
-    );
+    if (!retargetTabs(props.sessionId, oldPath, newPath)) return;
+    retargetViews(oldPath, newPath);
   }
+
+  // ── 选项卡：打开 / 关闭 / 排序 ──────────────────────────────────────
+
+  /** 从文件树打开文件：始终放到最右端并激活。 */
+  function openFile(path: string): void {
+    openTab(props.sessionId, path);
+  }
+
+  /** 关闭若干选项卡：先丢弃它们的内存状态，再交给会话级列表处理活动项回退。 */
+  function closeTabPaths(paths: readonly string[]): void {
+    if (!paths.length) return;
+    dropViews(paths);
+    closeTabs(props.sessionId, paths);
+  }
+
+  /** 关闭单个选项卡：有未保存修改时先确认。 */
+  function requestCloseTab(path: string): void {
+    setTabMenu(null);
+    guardTabsDirty([path], () => closeTabPaths([path]));
+  }
+
+  /** 关闭一组选项卡（左侧 / 右侧 / 全部）：其中任一有未保存修改就确认一次。 */
+  function requestCloseTabs(paths: readonly string[]): void {
+    setTabMenu(null);
+    guardTabsDirty(paths, () => closeTabPaths(paths));
+  }
+
+  /**
+   * 改名 / 移动后把选项卡视图迁到新路径。
+   *
+   * 预览与编辑状态原样保留；在途请求按旧路径丢弃，加载中的编辑改按新路径重发。
+   */
+  function retargetViews(oldPath: string, newPath: string): void {
+    const mapPath = (path: string): string =>
+      path === oldPath
+        ? newPath
+        : path.startsWith(`${oldPath}/`)
+          ? `${newPath}${path.slice(oldPath.length)}`
+          : path;
+
+    const current = views();
+    const next: Record<string, TabView> = {};
+    const reloadEdits: string[] = [];
+    let changed = false;
+    for (const [path, view] of Object.entries(current)) {
+      const mapped = mapPath(path);
+      if (mapped === path) {
+        next[path] = view;
+        continue;
+      }
+
+      changed = true;
+      previewSeq.delete(path);
+      editSeq.delete(path);
+      if (view.edit?.loading) reloadEdits.push(mapped);
+      // 在途预览按旧路径丢弃：迁过去后按新路径重新拉，避免 loading 永远不结束
+      next[mapped] = view.loading ? { ...view, loading: false, loaded: false } : view;
+    }
+
+    if (!changed) return;
+    setViews(next);
+    for (const path of reloadEdits) void loadEditingText(path);
+  }
+
+  // 选项卡条溢出时鼠标滚轮横向滚动
+  function onTabsWheel(event: WheelEvent): void {
+    if (!tabsEl || event.deltaX || !event.deltaY) return;
+    if (tabsEl.scrollWidth <= tabsEl.clientWidth) return;
+    tabsEl.scrollLeft += event.deltaY;
+    event.preventDefault();
+  }
+
+  /** 标签左右拖放排序：位移超过阈值才进入拖动，单击仍然是激活。 */
+  function onTabPointerDown(event: PointerEvent, path: string, index: number): void {
+    // 关闭按钮自己响应点击，不参与排序
+    if ((event.target as HTMLElement).closest('.ws-tab-close')) return;
+    beginDragSort({
+      event,
+      item: event.currentTarget as HTMLElement,
+      container: tabsEl,
+      itemSelector: '.ws-tab',
+      axis: 'x',
+      index,
+      onStart: () => setDraggingTab(path),
+      onSlot: setDropSlot,
+      onDrop: (toIndex) => moveTab(props.sessionId, path, toIndex),
+      onEnd: () => {
+        setDraggingTab(null);
+        setDropSlot(null);
+      },
+    });
+  }
+
+  /** 标题右键菜单：关闭当前 / 左侧 / 右侧 / 全部。 */
+  function openTabMenu(event: MouseEvent, path: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    setTabMenu({ ...menuAt(rect, { width: 208, height: 168 }), path });
+  }
+
+  /** 右键菜单按被点中的选项卡拆出左 / 右两侧的关闭范围。 */
+  const tabMenuLists = () => {
+    const menu = tabMenu();
+    if (!menu) return null;
+    const list = tabs();
+    const index = list.indexOf(menu.path);
+    return {
+      left: index > 0 ? list.slice(0, index) : [],
+      right: index >= 0 ? list.slice(index + 1) : [],
+      all: list,
+    };
+  };
 
   /**
    * 执行一次写操作。
@@ -543,16 +769,15 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
     if (prompt.kind === 'rename') {
       const entry = prompt.entry;
       if (!entry) return;
-      guardAffected(entry.path, () => {
-        void runOperation(
-          (overwrite) => renameWorkspaceEntry({ workspaceId, path: entry.path, newName: value, overwrite }),
-          {
-            success: t('workspacePanel.renamed'),
-            failure: t('workspacePanel.operationFailed'),
-            done: (result) => followSelection(entry.path, result.path),
-          },
-        );
-      });
+      // 改名会把选项卡与编辑态整体迁到新路径，不会丢内容，无需放弃确认
+      void runOperation(
+        (overwrite) => renameWorkspaceEntry({ workspaceId, path: entry.path, newName: value, overwrite }),
+        {
+          success: t('workspacePanel.renamed'),
+          failure: t('workspacePanel.operationFailed'),
+          done: (result) => followSelection(entry.path, result.path),
+        },
+      );
       return;
     }
 
@@ -562,10 +787,7 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
         {
           success: t('workspacePanel.created'),
           failure: t('workspacePanel.operationFailed'),
-          done: (result) => {
-            stopEditing();
-            setSelectedFile(props.sessionId, result.path);
-          },
+          done: (result) => openFile(result.path),
         },
       );
       return;
@@ -658,10 +880,11 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
       return;
     }
 
-    // 目标就是当前所在目录：不做无意义的写请求
+    // 目标就是当前所在目录：不做无意义的写请求；
+    // 移动同样会把选项卡与编辑态整体迁到新路径，无需放弃确认
     if (parentDirOf(source.path) === targetDirPath) return;
 
-    guardAffected(source.path, () => setPendingMove({ source, targetDirPath }));
+    setPendingMove({ source, targetDirPath });
   }
 
   /** 移动确认之后真正发请求；同名冲突仍由 `runOperation` 走覆盖确认。 */
@@ -752,11 +975,8 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                         toggleDir(entry.path);
                         return;
                       }
-                      // 换文件前先确认未保存的修改，取消则留在当前文件
-                      guardDirty(() => {
-                        stopEditing();
-                        setSelectedFile(props.sessionId, entry.path);
-                      });
+                      // 每个文件一个独立选项卡，不再覆盖当前文件
+                      openFile(entry.path);
                     }}
                   >
                     <Show
@@ -845,7 +1065,11 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
           <button class="icon-btn" title={t('common.refresh')} onClick={() => setReloadToken((value) => value + 1)}>
             <Icon name="refresh" size={16} />
           </button>
-          <button class="icon-btn" title={t('workspacePanel.close')} onClick={() => guardDirty(closeWorkspacePanel)}>
+          <button
+            class="icon-btn"
+            title={t('workspacePanel.close')}
+            onClick={() => guardTabsDirty(tabs(), closeWorkspacePanel)}
+          >
             <Icon name="close" size={16} />
           </button>
         </div>
@@ -854,7 +1078,7 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
         {(pending) => (
           <ConfirmActionDialog
             title={t('workspacePanel.discard')}
-            message={t('workspacePanel.unsaved')}
+            message={pending().message}
             confirmText={t('workspacePanel.discard')}
             onClose={() => setPendingDiscard(null)}
             onConfirm={() => {
@@ -864,6 +1088,34 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
             }}
           />
         )}
+      </Show>
+
+      {/* 保存确认：有未保存修改时点确认按钮先弹这一步 */}
+      <Show when={pendingSave()}>
+        <Modal
+          title={t('workspacePanel.saveConfirmTitle')}
+          onClose={() => setPendingSave(false)}
+          footer={
+            <>
+              <button class="btn ghost" onClick={() => setPendingSave(false)}>
+                {t('common.cancel')}
+              </button>
+              <button
+                class="btn primary"
+                onClick={() => {
+                  setPendingSave(false);
+                  void saveEditing();
+                }}
+              >
+                {t('common.save')}
+              </button>
+            </>
+          }
+        >
+          <p style={{ margin: '0 0 6px' }}>
+            {t('workspacePanel.saveConfirmMessage', { name: filePreviewName(selected() ?? '') })}
+          </p>
+        </Modal>
       </Show>
 
       <Show when={namePrompt()}>
@@ -1084,26 +1336,19 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
           <Show when={selected()} fallback={<div class="ws-empty">{t('workspacePanel.selectFile')}</div>}>
             {(path) => (
               <>
-                <div class="ws-preview-head">
-                  <div class="ws-preview-titles">
-                    <span class="ws-preview-name" title={path()}>
-                      {filePreviewName(path())}
-                      <Show when={dirty()}>
-                        <span class="ws-dirty-dot" title={t('workspacePanel.dirty')} aria-hidden="true" />
-                      </Show>
-                    </span>
-                    {/* 根目录文件的名字与路径相同，再显示一行会让标题区重复 */}
-                    <Show when={path() !== filePreviewName(path())}>
-                      <span class="ws-preview-path" title={path()}>{path()}</span>
-                    </Show>
-                  </div>
+                {/* 顶部灰色小字：当前选项卡文件的相对路径；右端是通用操作与编辑按钮 */}
+                <div class="ws-path-row">
+                  <span class="ws-preview-path" title={path()}>{path()}</span>
                   <FilePreviewActions
                     path={path()}
                     workspaceId={props.workspaceId ?? undefined}
                     content={content()}
                     showingSource={showingSource()}
                     editing={!!edit()}
-                    onToggleSource={() => setShowingSource((value) => !value)}
+                    onToggleSource={() => {
+                      const current = selected();
+                      if (current) updateView(current, (view) => ({ showingSource: !view.showingSource }));
+                    }}
                   >
                     <Show when={!edit() && canEdit()}>
                       <button
@@ -1118,15 +1363,24 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                     <Show when={edit()}>
                       <button
                         class="icon-btn"
+                        classList={{ 'is-save': dirty() }}
                         title={t('common.save')}
                         aria-label={t('common.save')}
                         disabled={edit()!.saving || !dirty()}
-                        onClick={() => void saveEditing()}
+                        onClick={() => {
+                          // 有未保存修改时先弹确认，再真正写盘
+                          if (dirty()) {
+                            setPendingSave(true);
+                            return;
+                          }
+                          void saveEditing();
+                        }}
                       >
                         <Icon name="check" size={16} />
                       </button>
                       <button
                         class="icon-btn"
+                        classList={{ 'is-discard': dirty() }}
                         title={t('workspacePanel.discard')}
                         aria-label={t('workspacePanel.discard')}
                         disabled={edit()!.saving}
@@ -1136,6 +1390,69 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                       </button>
                     </Show>
                   </FilePreviewActions>
+                </div>
+
+                {/* 选项卡条：标题可拖动排序，右侧 × 关闭，最右端固定「⋯」 */}
+                <div class="ws-tabs">
+                  <div
+                    class="ws-tab-scroll"
+                    ref={(el) => (tabsEl = el)}
+                    role="tablist"
+                    aria-label={t('workspacePanel.files')}
+                    onWheel={onTabsWheel}
+                  >
+                    <For each={tabs()}>
+                      {(tabPath, index) => (
+                        <div
+                          class="ws-tab"
+                          classList={{
+                            active: tabPath === path(),
+                            dragging: draggingTab() === tabPath,
+                            'drop-before': dropSlot() === index(),
+                            'drop-after': dropSlot() === tabs().length && index() === tabs().length - 1,
+                          }}
+                          data-ws-tab={tabPath}
+                          title={tabPath}
+                          onPointerDown={(event) => onTabPointerDown(event, tabPath, index())}
+                          onContextMenu={(event) => openTabMenu(event, tabPath)}
+                        >
+                          <button
+                            class="ws-tab-main"
+                            role="tab"
+                            aria-selected={tabPath === path()}
+                            onClick={() => activateTab(props.sessionId, tabPath)}
+                          >
+                            <span class="ws-tab-name">{filePreviewName(tabPath)}</span>
+                            <Show when={dirtyOf(tabPath)}>
+                              <span class="ws-dirty-dot" title={t('workspacePanel.dirty')} aria-hidden="true" />
+                            </Show>
+                          </button>
+                          <button
+                            class="ws-tab-close"
+                            title={t('workspacePanel.closeTab')}
+                            aria-label={t('workspacePanel.closeTab')}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              requestCloseTab(tabPath);
+                            }}
+                          >
+                            <Icon name="close" size={11} />
+                          </button>
+                        </div>
+                      )}
+                    </For>
+                  </div>
+                  <button
+                    class="ws-tab-more"
+                    title={t('workspacePanel.closeAllTabs')}
+                    aria-label={t('workspacePanel.closeAllTabs')}
+                    onClick={(event) => {
+                      const rect = event.currentTarget.getBoundingClientRect();
+                      setMoreMenu(menuAt(rect, { width: 184, height: 52, align: 'end' }));
+                    }}
+                  >
+                    <Icon name="more" size={15} />
+                  </button>
                 </div>
 
                 <div class="ws-preview-body">
@@ -1194,25 +1511,29 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                                   class="ws-edit-fallback"
                                   spellcheck={false}
                                   value={state().text}
-                                  onInput={(event) =>
-                                    setEdit((previous) =>
-                                      previous ? { ...previous, text: event.currentTarget.value } : previous,
-                                    )
-                                  }
+                                  onInput={(event) => {
+                                    const current = selected();
+                                    const value = event.currentTarget.value;
+                                    if (current) updateEdit(current, () => ({ text: value }));
+                                  }}
                                 />
                               </Show>
                             }
                           >
                             {(module) => (
-                              <Dynamic
-                                component={module().CodeEditor}
-                                path={path()}
-                                text={state().text}
-                                onChange={(text) =>
-                                  setEdit((previous) => (previous ? { ...previous, text } : previous))
-                                }
-                                onSave={() => void saveEditing()}
-                              />
+                              // 按路径重建编辑器：两个文件都在编辑态时切换选项卡，
+                              // 复用同一个 CodeMirror 实例会把撤销历史混到另一个文件里
+                              <Show when={path()} keyed>
+                                {(editorPath) => (
+                                  <Dynamic
+                                    component={module().CodeEditor}
+                                    path={editorPath}
+                                    text={state().text}
+                                    onChange={(text) => updateEdit(editorPath, () => ({ text }))}
+                                    onSave={() => void saveEditing()}
+                                  />
+                                )}
+                              </Show>
                             )}
                           </Show>
                           <div class="ws-edit-status">
@@ -1269,9 +1590,10 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                         class="ws-preview-media"
                         src={previewUrl()}
                         controls
-                        onError={() =>
-                          setContentError(t('filePreview.videoUnsupported'))
-                        }
+                        onError={() => {
+                          const current = selected();
+                          if (current) patchView(current, { contentError: t('filePreview.videoUnsupported') });
+                        }}
                       />
                     </Show>
 
@@ -1280,7 +1602,10 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
                         class="ws-preview-audio"
                         src={previewUrl()}
                         controls
-                        onError={() => setContentError(t('filePreview.audioUnsupported'))}
+                        onError={() => {
+                          const current = selected();
+                          if (current) patchView(current, { contentError: t('filePreview.audioUnsupported') });
+                        }}
                       />
                     </Show>
 
@@ -1306,6 +1631,55 @@ export function WorkspacePanel(props: { sessionId: string; workspaceId: string |
           </Show>
         </div>
       </div>
+      {/* 选项卡标题右键菜单：关闭 / 左侧 / 右侧 / 全部 */}
+      <Show when={tabMenu()}>
+        {(menu) => (
+          <PopMenu
+            style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '208px' }}
+            onClose={() => setTabMenu(null)}
+          >
+            <button class="menu-item" onClick={() => requestCloseTab(menu().path)}>
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeTab')}</span>
+            </button>
+            <button
+              class="menu-item"
+              disabled={!tabMenuLists()?.left.length}
+              onClick={() => requestCloseTabs(tabMenuLists()?.left ?? [])}
+            >
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeTabsLeft')}</span>
+            </button>
+            <button
+              class="menu-item"
+              disabled={!tabMenuLists()?.right.length}
+              onClick={() => requestCloseTabs(tabMenuLists()?.right ?? [])}
+            >
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeTabsRight')}</span>
+            </button>
+            <button class="menu-item" onClick={() => requestCloseTabs(tabs())}>
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeAllTabs')}</span>
+            </button>
+          </PopMenu>
+        )}
+      </Show>
+
+      {/* 选项卡条最右端「⋯」菜单 */}
+      <Show when={moreMenu()}>
+        {(position) => (
+          <PopMenu
+            style={{ left: `${position().x}px`, top: `${position().y}px`, 'min-width': '184px' }}
+            onClose={() => setMoreMenu(null)}
+          >
+            <button class="menu-item" onClick={() => requestCloseTabs(tabs())}>
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeAllTabs')}</span>
+            </button>
+          </PopMenu>
+        )}
+      </Show>
     </aside>
   );
 }

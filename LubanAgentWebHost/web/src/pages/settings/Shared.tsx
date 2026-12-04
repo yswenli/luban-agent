@@ -27,6 +27,8 @@ export function SettingsPane(props: {
   busy?: boolean;
   onSelect: (key: string) => void;
   onCreate?: () => void;
+  /** 条目右侧的编辑动作；提供时列表项渲染铅笔图标。 */
+  onEdit?: (key: string) => void;
   /** 条目右侧的删除动作；提供时列表项渲染删除图标。 */
   onDelete?: (key: string) => void;
   children: JSX.Element;
@@ -88,17 +90,29 @@ export function SettingsPane(props: {
                       <Show when={entry.group && entry.group !== previous()?.group}>
                         <div class="settings-group">{entry.group}</div>
                       </Show>
-                      <Show when={props.onDelete} fallback={item()}>
+                      <Show when={props.onDelete || props.onEdit} fallback={item()}>
                         <div class="settings-item-row" classList={{ active: entry.key === props.activeKey }}>
                           {item()}
-                          <button
-                            class="settings-item-delete"
-                            title={t('common.deleteNamed', { name: entry.label })}
-                            disabled={props.busy}
-                            onClick={() => props.onDelete?.(entry.key)}
-                          >
-                            <Icon name="trash" size={14} />
-                          </button>
+                          <Show when={props.onEdit}>
+                            <button
+                              class="settings-item-edit"
+                              title={t('common.edit')}
+                              disabled={props.busy}
+                              onClick={() => props.onEdit?.(entry.key)}
+                            >
+                              <Icon name="pencil" size={14} />
+                            </button>
+                          </Show>
+                          <Show when={props.onDelete}>
+                            <button
+                              class="settings-item-delete"
+                              title={t('common.deleteNamed', { name: entry.label })}
+                              disabled={props.busy}
+                              onClick={() => props.onDelete?.(entry.key)}
+                            >
+                              <Icon name="trash" size={14} />
+                            </button>
+                          </Show>
                         </div>
                       </Show>
                     </>

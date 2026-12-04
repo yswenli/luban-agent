@@ -11,6 +11,7 @@ const en = {
   'common.copy': 'Copy',
   'common.delete': 'Delete',
   'common.download': 'Download',
+  'common.edit': 'Edit',
   'common.loading': 'Loading…',
   'common.rename': 'Rename',
   'common.retry': 'Retry',
@@ -257,6 +258,13 @@ const en = {
   'workspacePanel.reload': 'Reload',
   'workspacePanel.overwrite': 'Overwrite anyway',
   'workspacePanel.dirty': 'Unsaved changes',
+  'workspacePanel.closeTab': 'Close',
+  'workspacePanel.closeTabsLeft': 'Close tabs to the left',
+  'workspacePanel.closeTabsRight': 'Close tabs to the right',
+  'workspacePanel.closeAllTabs': 'Close all tabs',
+  'workspacePanel.unsavedTabs': 'Some open tabs have unsaved changes. Discard them?',
+  'workspacePanel.saveConfirmTitle': 'Save changes',
+  'workspacePanel.saveConfirmMessage': 'Save the changes to "{name}"?',
   'workspacePanel.find': 'Find',
   'workspacePanel.replace': 'Replace',
   'workspacePanel.replaceAll': 'Replace all',
@@ -410,9 +418,10 @@ const en = {
     'Remove root {root}?\nWorkspaces already registered under it remain usable, but no new projects can be created there.',
   'roots.allowedNote': 'Allow new projects under this directory',
   'roots.newRoot': 'Add root directory',
+  'roots.editRoot': 'Edit root directory',
   'roots.absolutePath': 'Absolute path',
   'roots.absolutePathHint':
-    'Must be an absolute path on this machine; existing files cannot be used as a root',
+    'Must be an absolute path on this machine; the directory must already exist and cannot be a file',
   'roots.globalNote':
     'Machine-level setting shared by all users: new projects (specific directory and git clone) can only be created inside the roots above. Removing one does not affect workspaces already registered.',
 

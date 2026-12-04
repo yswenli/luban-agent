@@ -142,6 +142,10 @@ export const settingsApi = {
     (await get<{ roots: string[] }>('/workspace/roots'))?.roots ?? [],
   saveWorkspaceRoots: async (roots: string[]): Promise<string[]> =>
     (await post<{ roots: string[] }>('/workspace/saveRoots', { roots }))?.roots ?? roots,
+  /** 新增 / 修改根目录前确认目录存在：不存在、是文件或无权限时服务端直接报错。 */
+  checkWorkspaceRoot: async (path: string): Promise<void> => {
+    await get<{ dirs: { name: string; path: string }[] }>('/workspace/dirs', { path });
+  },
 
   /* ── AGENTS.md ── */
   agentsMdInfo: (workspaceId: string): Promise<AgentsMdInfo> =>

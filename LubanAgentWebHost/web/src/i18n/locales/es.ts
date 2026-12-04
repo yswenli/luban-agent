@@ -11,6 +11,7 @@ const es = {
   'common.copy': 'Copiar',
   'common.delete': 'Eliminar',
   'common.download': 'Descargar',
+  'common.edit': 'Editar',
   'common.loading': 'Cargando…',
   'common.rename': 'Renombrar',
   'common.retry': 'Reintentar',
@@ -258,6 +259,13 @@ const es = {
   'workspacePanel.reload': 'Recargar',
   'workspacePanel.overwrite': 'Sobrescribir igualmente',
   'workspacePanel.dirty': 'Cambios sin guardar',
+  'workspacePanel.closeTab': 'Cerrar',
+  'workspacePanel.closeTabsLeft': 'Cerrar pestañas a la izquierda',
+  'workspacePanel.closeTabsRight': 'Cerrar pestañas a la derecha',
+  'workspacePanel.closeAllTabs': 'Cerrar todas las pestañas',
+  'workspacePanel.unsavedTabs': 'Algunas pestañas abiertas tienen cambios sin guardar. ¿Descartarlos?',
+  'workspacePanel.saveConfirmTitle': 'Guardar cambios',
+  'workspacePanel.saveConfirmMessage': '¿Guardar los cambios de «{name}»?',
   'workspacePanel.find': 'Buscar',
   'workspacePanel.replace': 'Reemplazar',
   'workspacePanel.replaceAll': 'Reemplazar todo',
@@ -415,9 +423,10 @@ const es = {
     '¿Quitar el directorio raíz {root}?\nLos espacios de trabajo ya registrados en ese directorio seguirán funcionando, pero no se podrán crear nuevos proyectos en él.',
   'roots.allowedNote': 'Permite crear nuevos proyectos en este directorio',
   'roots.newRoot': 'Añadir directorio raíz',
+  'roots.editRoot': 'Editar directorio raíz',
   'roots.absolutePath': 'Ruta absoluta',
   'roots.absolutePathHint':
-    'Debe indicarse una ruta absoluta de esta máquina; un archivo existente no puede usarse como directorio raíz',
+    'Debe indicarse una ruta absoluta de esta máquina; el directorio debe existir y no puede ser un archivo',
   'roots.globalNote':
     'Configuración de la máquina compartida por todos los usuarios: los proyectos nuevos (directorio indicado y clonación de git) solo pueden crearse dentro de estos directorios raíz. Quitarlos de la lista no afecta a los espacios de trabajo ya registrados.',
 

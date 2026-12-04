@@ -11,6 +11,7 @@ const ru = {
   'common.copy': 'Копировать',
   'common.delete': 'Удалить',
   'common.download': 'Скачать',
+  'common.edit': 'Изменить',
   'common.loading': 'Загрузка…',
   'common.rename': 'Переименовать',
   'common.retry': 'Повторить',
@@ -255,6 +256,13 @@ const ru = {
   'workspacePanel.reload': 'Перезагрузить',
   'workspacePanel.overwrite': 'Всё равно перезаписать',
   'workspacePanel.dirty': 'Несохранённые изменения',
+  'workspacePanel.closeTab': 'Закрыть',
+  'workspacePanel.closeTabsLeft': 'Закрыть вкладки слева',
+  'workspacePanel.closeTabsRight': 'Закрыть вкладки справа',
+  'workspacePanel.closeAllTabs': 'Закрыть все вкладки',
+  'workspacePanel.unsavedTabs': 'На открытых вкладках есть несохранённые изменения. Отменить их?',
+  'workspacePanel.saveConfirmTitle': 'Сохранить изменения',
+  'workspacePanel.saveConfirmMessage': 'Сохранить изменения в «{name}»?',
   'workspacePanel.find': 'Найти',
   'workspacePanel.replace': 'Заменить',
   'workspacePanel.replaceAll': 'Заменить всё',
@@ -408,9 +416,10 @@ const ru = {
     'Удалить корневой каталог {root}?\nЗарегистрированные в нём рабочие области продолжат работать, но создавать в нём новые проекты будет нельзя.',
   'roots.allowedNote': 'Разрешает создавать проекты в этом каталоге',
   'roots.newRoot': 'Добавить корневой каталог',
+  'roots.editRoot': 'Изменить корневой каталог',
   'roots.absolutePath': 'Абсолютный путь',
   'roots.absolutePathHint':
-    'Укажите абсолютный путь на этой машине; существующий файл не может быть корневым каталогом',
+    'Укажите абсолютный путь на этой машине; каталог должен уже существовать и не может быть файлом',
   'roots.globalNote':
     'Настройка уровня машины, общая для всех пользователей: создание проектов (указанный каталог и git-клонирование) возможно только внутри указанных корневых каталогов. Удаление из списка не затрагивает зарегистрированные рабочие области.',
 
