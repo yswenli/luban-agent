@@ -194,8 +194,8 @@ export function WorkspacePanel(props: {
     const ready = props.ready === true;
     const next = defaultTab();
     if (tabFrozen) return;
-    // ready 指的是「历史已加载且活跃轮次探活完成」，此刻取最终状态再冻结一次
-    if (ready) tabFrozen = true;
+    // 已知本轮在跑，或历史与探活都落定，就冻结：避免任务收尾瞬间被切回文件页
+    if (ready || props.running === true) tabFrozen = true;
     setPanelTab(next);
   });
 
@@ -1101,7 +1101,7 @@ export function WorkspacePanel(props: {
       <div class="ws-head">
         <div class="ws-title">
           <span class="ws-title-main">
-            <span>{t('workspacePanel.title')}</span>
+            <span class="ws-title-text">{t('workspacePanel.title')}</span>
             <Show when={hasTodoTab() && todoTotal() > 0}>
               <span
                 class="ws-todo-badge"

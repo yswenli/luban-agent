@@ -135,7 +135,7 @@ Agent 已经在用 `TodoWrite` 维护清单（框架 `LuBan.AIAgent/Tools/Todo/T
 - `TodoEntry` 从 `stores/chat` 仅作类型导入（`import type`），不引入运行时依赖。
 - `Chat.tsx` 传 `todos={chat.todos()}`、`running={chat.streaming()}`、`ready={!chat.loadingHistory()}`。Solid 会把 JSX 属性表达式编译成 getter，实时更新无需额外处理。
 - 实时更新沿用现有通路：`tool.started` 时解析 `TodoWrite` 参数（`stores/chat.ts:1043`），历史/快照还原（`:796`、`:1290`）不动。
-- 待办是任务级状态，跨轮保留：新一轮发送不清空（`plans` / `progress` 才是每轮重置）；只有 Agent 覆盖、清空会话（`resetTodos`）或历史还原会改变它。
+- 待办是任务级状态：未完成的清单跨轮保留（`plans` / `progress` 才是每轮重置）；上一份清单已全部完成时，新一轮开始会清空，避免新任务挂着旧清单。Agent 覆盖、清空会话（`resetTodos`）或历史还原同样会改变它。
 
 ### 6. 底部旧条的处理
 

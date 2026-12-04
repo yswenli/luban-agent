@@ -204,7 +204,7 @@ export function ChatPage(props: { sessionId: string }) {
   const [thumbZoom, setThumbZoom] = createSignal<{ url: string; name: string } | null>(null);
   /** 长耗时工具计时基准：每秒推进，只在确有工具执行时启动（避免空闲耗电）。 */
   const [toolClock, setToolClock] = createSignal(Date.now());
-  /** 历史与活跃轮次探活都已完成：右侧面板据此冻结默认页签。 */
+  /** 历史与活跃轮次探活都结束（探活失败也算落定）：右侧面板据此冻结默认页签。 */
   const [historySettled, setHistorySettled] = createSignal(false);
 
   /** 单个工具执行多久算「长耗时」：超过这个时长才显示状态条。 */
@@ -1147,6 +1147,8 @@ export function ChatPage(props: { sessionId: string }) {
   };
 
   const narrow = useNarrowViewport();
+  /** 知识库会话不启用 todo 工具，别给它常驻一个永远空态的页签。 */
+  const todoPanelEnabled = () => !wikiWorkspaceIds().has(session()?.workspaceId ?? '');
   // 窄屏左栏变横排 chip（见 styles.css 的 760px 断点），那时栏宽由 CSS 接管，拖拽条要隐掉
   const draggable = () => !narrow() && !sidebarCollapsed();
 
@@ -1848,7 +1850,7 @@ export function ChatPage(props: { sessionId: string }) {
               sessionId={props.sessionId}
               workspaceId={session()?.workspaceId ?? null}
               width={workspaceWidth()}
-              todos={chat.todos()}
+              todos={todoPanelEnabled() ? chat.todos() : undefined}
               running={chat.streaming()}
               ready={historySettled() && !chat.loadingHistory()}
             />

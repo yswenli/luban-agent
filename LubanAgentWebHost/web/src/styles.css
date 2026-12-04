@@ -5088,6 +5088,13 @@ a.nav-item {
   font-weight: 600;
 }
 
+.ws-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ws-todo-badge {
   flex: none;
   padding: 0 5px;

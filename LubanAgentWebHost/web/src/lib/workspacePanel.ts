@@ -29,6 +29,8 @@ export const WORKSPACE_TREE_MAX_RATIO = 0.6;
 
 /** 视口宽度信号：窗口缩放时同步；DOM 未渲染时作兜底分母，并驱动 aria 重算。 */
 const [viewportWidth, setViewportWidth] = createSignal(window.innerWidth);
+/** 上一次实测到的树/预览分栏宽度：文件区被隐藏（clientWidth=0）时继续沿用。 */
+let lastTreeSplitWidth = 0;
 
 /** 分栏容器宽度 = 面板的父分栏（对话页 `.chat-body`、会话列表页 `.home-body`）的实际宽度。 */
 function splitContainerWidth(fallback: number): number {
@@ -51,7 +53,13 @@ export function clampWorkspaceWidth(value: number): number {
 /** 分栏容器宽度 = 树与预览的父容器 `.ws-body` 的实际宽度；未渲染时用视口兜底。 */
 function treeSplitWidth(fallback: number): number {
   const host = document.querySelector('.ws-body');
-  return host instanceof HTMLElement && host.clientWidth > 0 ? host.clientWidth : fallback;
+  if (host instanceof HTMLElement && host.clientWidth > 0) {
+    lastTreeSplitWidth = host.clientWidth;
+    return host.clientWidth;
+  }
+  // 待办页签把文件区 display:none 后 clientWidth 为 0：沿用上一次实测宽度，
+  // 否则窗口 resize 会按视口口径误夹文件树
+  return lastTreeSplitWidth > 0 ? lastTreeSplitWidth : fallback;
 }
 
 /** 当前容器下文件树可拖到的最大宽度（不低于最小宽度）。 */
