@@ -1,6 +1,6 @@
 import type { PetMood } from './behavior';
 import type { CatHitZone, PeekEdge } from './engine/core/peekTypes';
-import { KuroCatEngine3D } from './engine/core/catEngine3d';
+import { KuroCatEngine3D, type FootprintStamp } from './engine/core/catEngine3d';
 import {
   CAT_BREEDS,
   DEFAULT_CAT_BREED,
@@ -41,11 +41,16 @@ export class PetEngine {
   /** 「逃跑」第二段（停下发抖）的收尾定时器；dispose 时清除，避免回调打到已销毁的引擎。 */
   private fleeTimer: number | null = null;
 
-  constructor(canvas: HTMLCanvasElement, species: PetSpecies, quiet = false) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    species: PetSpecies,
+    quiet = false,
+    onFootprint?: (stamp: FootprintStamp) => void,
+  ) {
     this.canvas = canvas;
     // embedded: true 按内嵌（网页）节奏运行：更快打盹，且不使用全局屏幕光标
     // quiet: 访客实例完全静音（一次性叫声与拟音也不播）、不占用全局持续声槽、销毁时不释放共享 Sprite 纹理
-    this.engine = new KuroCatEngine3D(canvas, { embedded: true, quiet });
+    this.engine = new KuroCatEngine3D(canvas, { embedded: true, quiet, onFootprint });
     // 待机时间轴由行为层统一控制：关掉引擎自带的打盹/入睡，避免两套作息打架
     this.engine.setIdlePacingEnabled(false);
     this.engine.setFpsCap(30);

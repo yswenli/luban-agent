@@ -838,6 +838,18 @@ function createHeadsetMaterial(
   });
 }
 
+/** 桌面坐标脚印：引擎把落脚点投影到视口，由外壳用固定浮层绘制。 */
+export interface FootprintStamp {
+  /** 视口 CSS 像素坐标（左上角原点）。 */
+  x: number;
+  y: number;
+  /** 纹理高度方向（趾尖朝前）的屏幕旋转弧度。 */
+  angle: number;
+  width: number;
+  height: number;
+  textureUrl: string;
+}
+
 /**
  * Original KuroCat 3D Engine:
  * Sculpted directly from KuroCat's iconic continuous BODY_SLICES mochi-pear silhouette
@@ -1162,7 +1174,7 @@ export class KuroCatEngine3D {
   private catQuadTailPivot: THREE.Group | null = null;
   /** 站姿权重 0~1：走/跑时抬起四足躯干，坐下时平滑收回坐姿梨形。 */
   private stanceAmt = 0;
-  /** 走/跑脚印池：世界坐标地面贴片，落脚时写入，约 5 秒淡出。 */
+  /** 走/跑脚印池：世界坐标地面贴片，落脚时写入，约 3 秒淡出。 */
   private footprintGroup: THREE.Group | null = null;
   private footprintPool: Array<{
     mesh: THREE.Mesh<THREE.PlaneGeometry, THREE.MeshBasicMaterial>;
@@ -1172,6 +1184,11 @@ export class KuroCatEngine3D {
   }> = [];
   private footprintCursor = 0;
   private tmpFootprint = new THREE.Vector3();
+  private tmpFootprintRight = new THREE.Vector3();
+  private tmpFootprintForward = new THREE.Vector3();
+  /** 外壳提供时走视口固定浮层，避免脚印贴片随宠物容器平移；否则退回画布内贴片。 */
+  private readonly onFootprint?: (stamp: FootprintStamp) => void;
+  private footprintTextureUrl: string | null = null;
   /** 站姿时头部与项圈的下沉量，由 `applyCatStance` 每帧写入。 */
   private stanceHeadDrop = 0;
   /** 物种：狗使用独立立体躯干，猫沿用整条 Lathe 侧影。 */
@@ -1553,10 +1570,18 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   };
 
-  constructor(canvas: HTMLCanvasElement, options?: { embedded?: boolean; quiet?: boolean }) {
+  constructor(
+    canvas: HTMLCanvasElement,
+    options?: {
+      embedded?: boolean;
+      quiet?: boolean;
+      onFootprint?: (stamp: FootprintStamp) => void;
+    },
+  ) {
     this.canvas = canvas;
     this.embedded = Boolean(options?.embedded);
     this.quiet = Boolean(options?.quiet);
+    this.onFootprint = options?.onFootprint;
     this.renderer = new THREE.WebGLRenderer({
       canvas,
       antialias: true,
@@ -7778,7 +7803,7 @@ export class KuroCatEngine3D {
     this.updateScreenEffects(dt, t, cross, dizzy);
   }
 
-  /** 惰性创建脚印池：世界坐标地面贴片，统一 5 秒淡出。 */
+  /** 惰性创建脚印池：世界坐标地面贴片，统一 3 秒淡出。 */
   private ensureFootprints(): void {
     if (this.footprintGroup) return;
     const group = new THREE.Group();
@@ -7799,17 +7824,21 @@ export class KuroCatEngine3D {
       mesh.visible = false;
       mesh.renderOrder = 2;
       group.add(mesh);
-      this.footprintPool.push({ mesh, age: 0, life: 5, active: false });
+      this.footprintPool.push({ mesh, age: 0, life: 3, active: false });
     }
   }
 
   /** 在某只脚的当前世界位置落一个脚印；贴片沿躯干朝向对齐。 */
   private spawnFootprint(paw: THREE.Object3D): void {
     if (this.privacyMode) return;
-    this.ensureFootprints();
-    if (!this.footprintPool.length) return;
     paw.updateWorldMatrix(true, false);
     this.tmpFootprint.setFromMatrixPosition(paw.matrixWorld);
+    if (this.onFootprint) {
+      this.emitFootprintStamp();
+      return;
+    }
+    this.ensureFootprints();
+    if (!this.footprintPool.length) return;
     const slot = this.footprintPool[this.footprintCursor];
     this.footprintCursor = (this.footprintCursor + 1) % this.footprintPool.length;
     const yaw = this.catRoot.rotation.y + (Math.random() - 0.5) * 0.14;
@@ -7826,8 +7855,45 @@ export class KuroCatEngine3D {
     slot.mesh.visible = true;
     slot.mesh.material.opacity = 0.58;
     slot.age = 0;
-    slot.life = 5;
+    slot.life = 3;
     slot.active = true;
+  }
+
+  /**
+   * 把落脚点投影到视口，交给外壳的固定浮层绘制。
+   *
+   * 桌宠容器本身用 CSS translate3d 移动，画布内的贴片会跟着宠物走；
+   * 固定浮层用视口坐标落点，宠物继续移动时脚印留在桌面原处。
+   */
+  private emitFootprintStamp(): void {
+    const onFootprint = this.onFootprint;
+    if (!onFootprint) return;
+    const rect = this.canvas.getBoundingClientRect();
+    if (rect.width < 2 || rect.height < 2) return;
+    this.camera.updateMatrixWorld(false);
+    const ndc = this.tmpFootprint.clone().project(this.camera);
+    if (!Number.isFinite(ndc.x) || !Number.isFinite(ndc.y) || ndc.z < -1 || ndc.z > 1) return;
+    const x = rect.left + (ndc.x * 0.5 + 0.5) * rect.width;
+    const y = rect.top + (-ndc.y * 0.5 + 0.5) * rect.height;
+    const right = this.tmpFootprintRight.set(1, 0, 0).applyQuaternion(this.catRoot.quaternion);
+    const forward = this.tmpFootprintForward.set(0, 0, 1).applyQuaternion(this.catRoot.quaternion);
+    const rightNdc = this.tmpFootprint.clone().addScaledVector(right, 0.22).project(this.camera);
+    const forwardNdc = this.tmpFootprint.clone().addScaledVector(forward, 0.26).project(this.camera);
+    const halfW = rect.width * 0.5;
+    const halfH = rect.height * 0.5;
+    const widthPx = Math.hypot((rightNdc.x - ndc.x) * halfW, -(rightNdc.y - ndc.y) * halfH);
+    const fwdX = (forwardNdc.x - ndc.x) * halfW;
+    const fwdY = -(forwardNdc.y - ndc.y) * halfH;
+    const heightPx = Math.hypot(fwdX, fwdY);
+    if (!Number.isFinite(widthPx) || !Number.isFinite(heightPx)) return;
+    const width = clamp(widthPx, 8, 64);
+    const height = clamp(heightPx, 8, 64);
+    const angle = Math.atan2(fwdY, fwdX) + Math.PI / 2 + (Math.random() - 0.5) * 0.14;
+    const textureUrl =
+      this.footprintTextureUrl ??
+      ((getFootprintTexture().image as HTMLCanvasElement).toDataURL('image/png') as string);
+    this.footprintTextureUrl = textureUrl;
+    onFootprint({ x, y, angle, width, height, textureUrl });
   }
 
   /** 每帧推进脚印年龄并淡出。 */

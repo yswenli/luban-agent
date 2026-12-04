@@ -67,6 +67,24 @@
   will-change: transform, opacity;
 }
 
+/* 走/跑脚印固定浮层：不跟随桌宠容器的 translate3d 移动，脚印留在桌面原处 */
+.desk-pet-footprints {
+  position: fixed;
+  inset: 0;
+  z-index: 38;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.desk-pet-footprint {
+  position: absolute;
+  background-repeat: no-repeat;
+  background-size: 100% 100%;
+  transform-origin: 50% 50%;
+  will-change: opacity;
+  opacity: 0.64;
+}
+
 /* WebGL 上下文丢失后的静态降级占位；不拦截指针事件，仍可拖动/双击恢复 */
 .desk-pet-fallback {
   position: absolute;

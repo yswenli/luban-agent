@@ -24,6 +24,7 @@ import {
   type PetSocialPoll,
 } from './socialClient';
 import { catAudio } from './engine/core/audio';
+import type { FootprintStamp } from './engine/core/catEngine3d';
 import {
   DEFAULT_CAT_BREED,
   DEFAULT_DOG_BREED,
@@ -220,6 +221,8 @@ export interface DeskPetProps {
 export function DeskPet(props: DeskPetProps) {
   let canvasRef: HTMLCanvasElement | undefined;
   let hostRef: HTMLDivElement | undefined;
+  /** 固定脚印浮层：不随桌宠容器 translate3d 移动，脚印才能留在桌面原处。 */
+  let footprintLayerRef: HTMLDivElement | undefined;
   /** 访客完整模型的独立画布与引擎；只在配对中 inviter 一侧创建。 */
   let guestCanvasRef: HTMLCanvasElement | undefined;
   let guestEngine: PetEngine | null = null;
@@ -1216,7 +1219,7 @@ export function DeskPet(props: DeskPetProps) {
       if (token !== visitToken || visitingRole() !== 'inviter') return;
       const canvas = guestCanvasRef;
       if (!canvas || !canvas.isConnected || guestEngine) return;
-      guestEngine = new PetEngine(canvas, species, true);
+      guestEngine = new PetEngine(canvas, species, true, stampFootprint);
       const breed =
         species === 'dog'
           ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
@@ -1589,6 +1592,42 @@ export function DeskPet(props: DeskPetProps) {
     }
   }
 
+  /**
+   * 把引擎投影出的落脚点画到固定浮层。
+   *
+   * 桌宠本体是 `translate3d` 移动的，画布内贴片会跟着走；这里用视口坐标创建
+   * 独立元素，宠物继续移动时脚印留在桌面原处，约 3 秒后淡出移除。
+   */
+  function stampFootprint(stamp: FootprintStamp): void {
+    const layer = footprintLayerRef;
+    if (!layer) return;
+    const el = document.createElement('div');
+    el.className = 'desk-pet-footprint';
+    el.style.left = `${stamp.x}px`;
+    el.style.top = `${stamp.y}px`;
+    el.style.width = `${stamp.width}px`;
+    el.style.height = `${stamp.height}px`;
+    el.style.backgroundImage = `url("${stamp.textureUrl}")`;
+    el.style.transform = `translate(-50%, -50%) rotate(${stamp.angle}rad)`;
+    layer.appendChild(el);
+    if (typeof el.animate === 'function') {
+      el.animate(
+        [
+          { opacity: 0.64, offset: 0 },
+          { opacity: 0.64, offset: 0.16 },
+          { opacity: 0, offset: 1 },
+        ],
+        { duration: 3000, easing: 'linear', fill: 'forwards' },
+      );
+    } else {
+      el.style.transition = 'opacity 5s linear';
+      requestAnimationFrame(() => {
+        el.style.opacity = '0';
+      });
+    }
+    window.setTimeout(() => el.remove(), 3200);
+  }
+
   onMount(() => {
     // 设置页入口：关掉鼠标点击交互后右键菜单打不开，用户只能从这里唤起列表
     const onOpenOnline = () => openOnlineList();
@@ -1596,7 +1635,7 @@ export function DeskPet(props: DeskPetProps) {
     onCleanup(() => window.removeEventListener('deskpet:open-online', onOpenOnline));
 
     if (!canvasRef) return;
-    engine = new PetEngine(canvasRef, props.settings.species);
+    engine = new PetEngine(canvasRef, props.settings.species, false, stampFootprint);
     behavior = new PetBehavior(
       {
         play: (action) => {
@@ -2501,6 +2540,7 @@ export function DeskPet(props: DeskPetProps) {
   return (
     <>
       <PetBubbles />
+      <div ref={footprintLayerRef} class="desk-pet-footprints" aria-hidden="true" />
       <div
         ref={hostRef}
         class="desk-pet"
