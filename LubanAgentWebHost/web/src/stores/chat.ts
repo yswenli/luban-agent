@@ -1812,7 +1812,7 @@ export function createChat(sessionId: string) {
     });
     setPlans([]);
     setProgress([]);
-    setTodos([]);
+    // 待办是任务级状态，跨轮保留：每轮都清会让长任务里每次追问都把清单清零
     setSubAgentActivities({});
     // 新一轮的内部调用标识从零开始，旧的归属不能留到下一轮
     subAgentToolOwner.clear();
