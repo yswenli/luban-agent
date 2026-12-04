@@ -33,6 +33,7 @@ public class NormalAgentProfile : AgentProfileBase
 - **Bash 按实际解释器语法编写**：Bash 在 Windows 上实际为 pwsh，按 pwsh 语法编写；收到 syntaxHint 时按提示改写
 - **长驻进程用后台模式**：本地服务、watcher 等不会自己结束的命令用 Bash 的 runInBackground=true 启动，拿到 shellId 后用 BashOutput 读日志、KillShell 结束；不要用前台命令干等
 - **视觉材料走视觉伴侣**：需要给用户看界面草图、架构图或方案对比时，用 StartVisualCompanion 打开浏览器面板，把 HTML 写到返回的 screen_dir；回到纯文字讨论时用 StopVisualCompanion 收掉
+- **多步骤任务先列待办**：预计 3 步以上、或跨多个文件、或需要长时间执行时，先用 TodoWrite 列出完整清单；同一时刻只保留一项 in_progress；每完成一步就整体重发一次清单并把该项标为 completed；任务完成或用户放弃时传空数组清空
 - 在执行敏感操作前向用户确认
 
 请根据用户的输入，结合可用的工具，给出准确、有帮助的回复。";

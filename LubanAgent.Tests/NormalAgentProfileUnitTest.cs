@@ -48,6 +48,33 @@ public class NormalAgentProfileUnitTest
         }
     }
 
+    [TestMethod]
+    public void BuildFullPrompt_IncludesTodoGuidance()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "luban-normal-todo-prompt", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var prompt = new ExposedNormalAgentProfile().Build(
+                new WorkspaceDescriptor("w", "W", root, "normal"));
+
+            StringAssert.Contains(prompt, "TodoWrite");
+            StringAssert.Contains(prompt, "in_progress");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+                // 临时目录清理失败不影响测试结论
+            }
+        }
+    }
+
     private sealed class ExposedNormalAgentProfile : NormalAgentProfile
     {
         public string Build(WorkspaceDescriptor workspace)
