@@ -2263,40 +2263,7 @@ button.attachment-chip:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* 待办清单：标题行可折叠，条目按状态着色；进行中项常显 activeForm */
-.todo-strip {
-  display: flex;
-  flex-direction: column;
-  gap: 6px;
-  padding: 10px 12px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-
-.todo-strip-head {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 0;
-  border: none;
-  background: none;
-  color: var(--text-faint);
-  cursor: pointer;
-  text-align: left;
-}
-
-.todo-strip-head .section-label {
-  color: inherit;
-}
-
-.todo-counter {
-  margin-left: auto;
-  font-size: 12px;
-  font-variant-numeric: tabular-nums;
-  color: var(--text-faint);
-}
-
+/* 待办清单：只读条目，按状态着色；进行中项常显 activeForm（工作区面板待办页使用） */
 .todo-item {
   display: flex;
   gap: 8px;

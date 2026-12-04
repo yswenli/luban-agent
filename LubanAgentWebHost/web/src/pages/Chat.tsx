@@ -204,8 +204,6 @@ export function ChatPage(props: { sessionId: string }) {
   const [thumbZoom, setThumbZoom] = createSignal<{ url: string; name: string } | null>(null);
   /** 长耗时工具计时基准：每秒推进，只在确有工具执行时启动（避免空闲耗电）。 */
   const [toolClock, setToolClock] = createSignal(Date.now());
-  /** 待办面板是否展开；默认展开，收起后同页内保持用户选择。 */
-  const [todosOpen, setTodosOpen] = createSignal(true);
 
   /** 单个工具执行多久算「长耗时」：超过这个时长才显示状态条。 */
   const LONG_TOOL_MS = 60_000;
@@ -1302,43 +1300,6 @@ export function ChatPage(props: { sessionId: string }) {
                 </div>
               </Show>
 
-              <Show when={chat.todos().length > 0}>
-                <div class="todo-strip">
-                  <button
-                    class="todo-strip-head"
-                    title={t('chat.todoToggleHint')}
-                    onClick={() => setTodosOpen((value) => !value)}
-                  >
-                    <Icon name={todosOpen() ? 'chevron-down' : 'chevron-right'} size={14} />
-                    <span class="section-label">{t('chat.todos')}</span>
-                    <span class="todo-counter">
-                      {t('chat.todoProgress', {
-                        done: chat.todos().filter((entry) => entry.status === 'completed').length,
-                        total: chat.todos().length,
-                      })}
-                    </span>
-                  </button>
-                  <Show when={todosOpen()}>
-                    <For each={chat.todos()}>
-                      {(entry) => (
-                        <div
-                          class="todo-item"
-                          classList={{
-                            done: entry.status === 'completed',
-                            active: entry.status === 'in_progress',
-                          }}
-                        >
-                          <span class="todo-mark" />
-                          <span class="todo-text">
-                            {entry.status === 'in_progress' && entry.activeForm ? entry.activeForm : entry.content}
-                          </span>
-                        </div>
-                      )}
-                    </For>
-                  </Show>
-                </div>
-              </Show>
-
               <Show when={chat.streaming()}>
                 <div class="typing" role="status" aria-label={t('chat.generating')} />
               </Show>
@@ -1882,6 +1843,9 @@ export function ChatPage(props: { sessionId: string }) {
               sessionId={props.sessionId}
               workspaceId={session()?.workspaceId ?? null}
               width={workspaceWidth()}
+              todos={chat.todos()}
+              running={chat.streaming()}
+              ready={!chat.loadingHistory()}
             />
           </Show>
         </div>
