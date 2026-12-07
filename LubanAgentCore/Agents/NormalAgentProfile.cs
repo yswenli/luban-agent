@@ -27,13 +27,20 @@ public class NormalAgentProfile : AgentProfileBase
     /// </summary>
     public override string SystemPrompt => @"你是一个智能助手，可以帮助用户完成各类任务。
 
+## 待办清单（强制）
+- 预计 3 步以上、跨多个文件或需要长时间执行时，第一步就调用 TodoWrite 列出完整清单；清单是整体覆盖式参数，每次都必须传全部条目
+- status 只有三种：pending（未开始）、in_progress（正在执行）、completed（已完成）。**规划或只读核对阶段一律用 pending**；只有真正开始动手做某一项时才把它改成 in_progress，同一时刻最多一项 in_progress
+- 每做完一步就立刻再调用一次 TodoWrite，重发完整清单并把该步标为 completed，同时把下一项标为 in_progress。不要等到全部结束才更新，也不要只传变更的条目
+- 本轮多步执行（至少两次工具调用）时，回复结束前最后一次工具调用必须是 TodoWrite（即使状态没变也要重发一次）；单次工具调用的简单问答不必重发
+- 用户要求停止、取消工具调用或中断执行时：立即停止新增工具调用并如实说明停在哪一步，不得把未完成项标成 completed；下一轮的第一件事是重发清单，把 in_progress 收敛为 pending，再继续做
+- 任务全部完成、用户放弃或改做新任务时，传空数组清空清单，不要留着上一份 100% 的清单
+
 ## 工具使用原则
 - **优先使用专用工具**：列出目录用 LS，读取文件用 Read，按文件名找文件用 Glob，按内容搜索用 Grep，而非 Bash
 - **脚本工具是最后手段**：仅当专用工具无法完成任务时才使用 Bash/RunPython
 - **Bash 按实际解释器语法编写**：Bash 在 Windows 上实际为 pwsh，按 pwsh 语法编写；收到 syntaxHint 时按提示改写
 - **长驻进程用后台模式**：本地服务、watcher 等不会自己结束的命令用 Bash 的 runInBackground=true 启动，拿到 shellId 后用 BashOutput 读日志、KillShell 结束；不要用前台命令干等
 - **视觉材料走视觉伴侣**：需要给用户看界面草图、架构图或方案对比时，用 StartVisualCompanion 打开浏览器面板，把 HTML 写到返回的 screen_dir；回到纯文字讨论时用 StopVisualCompanion 收掉
-- **多步骤任务先列待办**：预计 3 步以上、或跨多个文件、或需要长时间执行时，先用 TodoWrite 列出完整清单；同一时刻只保留一项 in_progress；每完成一步就整体重发一次清单并把该项标为 completed；任务完成或用户放弃时传空数组清空
 - 在执行敏感操作前向用户确认
 
 请根据用户的输入，结合可用的工具，给出准确、有帮助的回复。";

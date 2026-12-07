@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using System.Text.Json;
+
 using LuBan.AIAgent.Orchestration.Models;
 using LubanAgentCore.Agents;
 
@@ -21,6 +23,120 @@ public static class WebAgentService
         "LuBan Agent 未启用：请检查 appsettings 的 LuBanAgent 节与数据库配置";
 
     private const string CancelledMessage = "本轮对话已取消";
+
+    private const string TodoToolName = "TodoWrite";
+
+    /// <summary>最多回溯多少条历史消息去找最近一次 TodoWrite。</summary>
+    private const int TodoHistoryScanDepth = 20;
+
+    /// <summary>上一份待办未完时注入本轮的收尾指令；只走系统提示词，不产生额外回合。</summary>
+    internal const string TodoEnforcementDirective =
+        "## 待办收尾（本轮强制）\n" +
+        "会话历史里上一份待办清单还有未完成项。本轮先用 TodoWrite 整体重发完整清单：已完成的标 completed，正在执行的标 in_progress（没有就全标 pending），再开始工作。" +
+        "本轮多步执行（至少两次工具调用）时，收尾前最后一次工具调用必须是 TodoWrite；用户要求停止工具调用的轮次除外。";
+
+    /// <summary>用户明确要求停止本轮工具调用的措辞；这类轮次不注入收尾指令。</summary>
+    private static readonly string[] StopRequestPhrases =
+    [
+        "停止工具调用", "不要调用工具", "别调用工具",
+        "停止执行本轮", "暂停执行本轮", "先不要执行了",
+        "stop tool calls"
+    ];
+
+    /// <summary>用户消息是否明确要求停止；宁可不注入，也不顶撞用户指令。</summary>
+    internal static bool UserAskedToStop(string input)
+    {
+        if (string.IsNullOrWhiteSpace(input)) return false;
+        foreach (var phrase in StopRequestPhrases)
+        {
+            if (input.Contains(phrase, StringComparison.OrdinalIgnoreCase)) return true;
+        }
+        return false;
+    }
+
+    /// <summary>
+    /// 从助手落库的工具调用 JSON 里取最近一次 TodoWrite 的参数文本。
+    /// 参数形态与框架 SerializeToolCalls 一致：数组元素含 name 与字符串形式的 arguments。
+    /// </summary>
+    private static string? LatestTodoArguments(string? toolCallsJson)
+    {
+        if (string.IsNullOrWhiteSpace(toolCallsJson)) return null;
+        try
+        {
+            using var calls = JsonDocument.Parse(toolCallsJson);
+            if (calls.RootElement.ValueKind != JsonValueKind.Array) return null;
+
+            string? latest = null;
+            foreach (var call in calls.RootElement.EnumerateArray())
+            {
+                if (call.ValueKind != JsonValueKind.Object) continue;
+                if (!call.TryGetProperty("name", out var name)
+                    || name.ValueKind != JsonValueKind.String
+                    || !string.Equals(name.GetString(), TodoToolName, StringComparison.Ordinal))
+                    continue;
+                if (call.TryGetProperty("arguments", out var arguments)
+                    && arguments.ValueKind == JsonValueKind.String)
+                {
+                    latest = arguments.GetString();
+                }
+            }
+            return latest;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    internal static bool ContainsTodoWrite(string? toolCallsJson)
+        => LatestTodoArguments(toolCallsJson) is not null;
+
+    /// <summary>最近一次 TodoWrite 的参数里是否还有未完成项。</summary>
+    internal static bool HasIncompleteTodos(string? toolCallsJson)
+    {
+        var arguments = LatestTodoArguments(toolCallsJson);
+        if (arguments is null) return false;
+        try
+        {
+            using var args = JsonDocument.Parse(arguments);
+            if (args.RootElement.ValueKind != JsonValueKind.Object
+                || !args.RootElement.TryGetProperty("todos", out var todos)
+                || todos.ValueKind != JsonValueKind.Array)
+                return false;
+
+            foreach (var item in todos.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object
+                    || !item.TryGetProperty("status", out var status)
+                    || status.ValueKind != JsonValueKind.String)
+                    continue;
+                var value = status.GetString()?.Trim().ToLowerInvariant();
+                if (value is not ("completed" or "done" or "complete")) return true;
+            }
+            return false;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 从最近的历史往前找最后一份 TodoWrite；只有它仍未完成、且用户没要求停止时才注入收尾指令。
+    /// 后面的普通工具调用消息不算清单被清空，必须继续往前找。
+    /// </summary>
+    internal static bool ShouldInjectTodoDirective(
+        IEnumerable<SessionMessage> recent, bool userAskedToStop)
+    {
+        if (userAskedToStop) return false;
+        foreach (var message in recent.Reverse())
+        {
+            if (!string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase)) continue;
+            if (!ContainsTodoWrite(message.ToolCalls)) continue;
+            return HasIncompleteTodos(message.ToolCalls);
+        }
+        return false;
+    }
 
     /// <summary>会话未绑定工作区时的拒绝对话文案（历史遗留会话只能查看与删除）。</summary>
     private const string SessionUnbound = "会话未绑定工作区，无法继续对话";
@@ -283,6 +399,21 @@ public static class WebAgentService
                 {
                     systemPrompt = (systemPrompt ?? new NormalAgentProfile().SystemPrompt)
                         + "\n\n" + PetPromptSection.Build(pet);
+                }
+
+                // 上一份待办未完时并入强制收尾指令：只跑一次 agent，不产生额外回合，
+                // 也不会让 token/耗时统计被第二次运行重置。LlmWiki 不启用 todo 工具组。
+                if (workspace.Type != WorkspaceTypes.LlmWiki
+                    && handle.Host.Services.GetService<ISessionManager>() is { } todoSessionManager)
+                {
+                    var recent = await todoSessionManager
+                        .GetLatestMessagesAsync(resolution.SessionId, TodoHistoryScanDepth)
+                        .ConfigureAwait(false);
+                    if (ShouldInjectTodoDirective(recent, UserAskedToStop(prompt)))
+                    {
+                        systemPrompt = (systemPrompt ?? new NormalAgentProfile().SystemPrompt)
+                            + "\n\n" + TodoEnforcementDirective;
+                    }
                 }
 
                 var request = new AgentRunRequest

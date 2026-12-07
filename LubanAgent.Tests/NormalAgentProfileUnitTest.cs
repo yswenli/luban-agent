@@ -59,8 +59,12 @@ public class NormalAgentProfileUnitTest
             var prompt = new ExposedNormalAgentProfile().Build(
                 new WorkspaceDescriptor("w", "W", root, "normal"));
 
+            StringAssert.Contains(prompt, "## 待办清单（强制）");
             StringAssert.Contains(prompt, "TodoWrite");
             StringAssert.Contains(prompt, "in_progress");
+            StringAssert.Contains(prompt, "规划或只读核对阶段一律用 pending");
+            StringAssert.Contains(prompt, "本轮多步执行（至少两次工具调用）时，回复结束前最后一次工具调用必须是 TodoWrite");
+            StringAssert.Contains(prompt, "不得把未完成项标成 completed");
         }
         finally
         {
