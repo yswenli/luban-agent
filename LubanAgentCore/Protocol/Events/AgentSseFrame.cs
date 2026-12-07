@@ -46,9 +46,13 @@ public sealed record AgentSseFrame(string Name, string Data)
 
     /// <summary>结束帧。</summary>
     /// <param name="sessionId">会话标识。</param>
+    /// <param name="todos">服务端权威待办清单；本轮未写过时传 null，载荷保持原样。</param>
+    /// <param name="todoUpdatedAt">权威待办更新时间（Unix 毫秒）。</param>
     /// <returns>帧。</returns>
-    public static AgentSseFrame ForDone(string sessionId)
-        => Create(AgentSseEventNames.Done, new { sessionId });
+    public static AgentSseFrame ForDone(string sessionId, object? todos = null, long todoUpdatedAt = 0)
+        => todos is null
+            ? Create(AgentSseEventNames.Done, new { sessionId })
+            : Create(AgentSseEventNames.Done, new { sessionId, todos, todoUpdatedAt });
 
     /// <summary>错误帧。</summary>
     /// <param name="message">错误文案。</param>

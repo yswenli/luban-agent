@@ -551,6 +551,23 @@ function todosFromBlocks(blocks: AssistantBlock[]): TodoEntry[] | null {
   return result;
 }
 
+/** 把服务端下发的待办项（快照 / done 帧）归一化为前端结构；结构不符返回 null。 */
+function todosFromServer(raw: unknown): TodoEntry[] | null {
+  if (!Array.isArray(raw)) return null;
+  const list: TodoEntry[] = [];
+  for (const entry of raw as Record<string, unknown>[]) {
+    const content = String(entry?.content ?? '').trim();
+    if (!content) continue;
+    const activeForm = String(entry?.activeForm ?? '').trim();
+    list.push({
+      content,
+      status: normalizeTodoStatus(String(entry?.status ?? '')),
+      activeForm: activeForm || undefined,
+    });
+  }
+  return list;
+}
+
 function snapshotTool(raw: Record<string, unknown>): ToolCard {
   return {
     callId: String(raw.callId ?? nextId()),
@@ -729,6 +746,20 @@ export function createChat(sessionId: string) {
   const [progress, setProgress] = createSignal<string[]>([]);
   /** TodoWrite 派生的待办清单（最近一次成功调用）；空数组不渲染面板。 */
   const [todos, setTodos] = createSignal<TodoEntry[]>([]);
+  /** 待办清单的服务端更新时间（Unix 毫秒）：只接受不早于当前值的更新，防旧快照/迟到帧倒退覆盖。 */
+  let todoUpdatedAt = 0;
+
+  /**
+   * 统一写入待办真值：三条送达路径（实时 tool.started / run.snapshot / done / 历史恢复）都走这里。
+   * 时间戳单调递增，早于当前值的更新一律丢弃，避免迟到帧或旧快照把已收敛的清单倒退覆盖。
+   * 历史恢复没有服务端时刻，传当前 todoUpdatedAt 即可（等值不过滤、不回退基线）。
+   */
+  function applyTodos(next: TodoEntry[] | null, at: number): void {
+    if (!next) return;
+    if (at < todoUpdatedAt) return;
+    if (at > todoUpdatedAt) todoUpdatedAt = at;
+    setTodos(next);
+  }
   /** Task 子代理活动：按派发它的 Task 工具调用标识归组。 */
   const [subAgentActivities, setSubAgentActivities] = createSignal<Record<string, SubAgentActivityItem[]>>({});
 
@@ -800,7 +831,8 @@ export function createChat(sessionId: string) {
         const parsed = todosFromBlocks(item.blocks);
         if (parsed) restoredTodos = parsed;
       }
-      if (restoredTodos) setTodos(restoredTodos);
+      // 历史回放按当前基线写入：新轮次的实时帧时刻更大，可正常覆盖
+      if (restoredTodos) applyTodos(restoredTodos, todoUpdatedAt);
     } catch (error) {
       setHistoryError((error as Error).message);
     } finally {
@@ -1039,10 +1071,9 @@ export function createChat(sessionId: string) {
             },
           });
         });
-        // 待办面板直接从 TodoWrite 的参数派生：不改协议、不改快照结构
+        // 实时帧带帧时刻作为版本：与快照/done 的 todoUpdatedAt 同一把尺子，拒绝迟到的旧帧
         if (name === TODO_TOOL_NAME) {
-          const next = parseTodos(argumentsText);
-          if (next) setTodos(next);
+          applyTodos(parseTodos(argumentsText), frameAt(payload.at));
         }
         return false;
       }
@@ -1225,8 +1256,13 @@ export function createChat(sessionId: string) {
         if (noticeKey === undefined) notify('error');
         return false;
 
-      case 'done':
+      case 'done': {
+        // 收尾帧携带服务端权威待办：即使中途的 tool.started 没送到本页，也能在回合结束时收敛
+        if (noticeKey === undefined) {
+          applyTodos(todosFromServer(payload.todos), Number(payload.todoUpdatedAt ?? 0) || 0);
+        }
         return true;
+      }
 
       default:
         return false;
@@ -1287,9 +1323,11 @@ export function createChat(sessionId: string) {
     });
     setPlans(Array.isArray(payload.plans) ? (payload.plans as PlanEntry[]) : []);
     setProgress(Array.isArray(payload.progress) ? (payload.progress as string[]) : []);
-    // 待办同样从工具参数反解：快照带本轮工具事件，页面刷新后无需再请求
-    const snapshotTodos = todosFromBlocks(bubble.blocks);
-    if (snapshotTodos) setTodos(snapshotTodos);
+    // 待办优先用服务端权威清单：快照带结构化 todos 与更新时间，页面刷新后无需反解工具参数
+    const serverTodos = todosFromServer(payload.todos);
+    const snapshotAt = Number(payload.todoUpdatedAt ?? 0) || 0;
+    if (serverTodos) applyTodos(serverTodos, snapshotAt);
+    else applyTodos(todosFromBlocks(bubble.blocks), snapshotAt);
 
     // 子代理活动同样按快照恢复：刷新后仍在跑的子代理要能看到已有明细
     const restoredActivities: Record<string, SubAgentActivityItem[]> = {};
@@ -1814,7 +1852,13 @@ export function createChat(sessionId: string) {
     setProgress([]);
     // 待办是任务级状态：未完成的清单跨轮保留，接着做；上一任务已全部完成则清掉，
     // 免得新任务开头还挂着上一份 100% 清单
-    setTodos((list) => (list.length > 0 && list.every((item) => item.status === 'completed') ? [] : list));
+    setTodos((list) => {
+      if (list.length > 0 && list.every((item) => item.status === 'completed')) {
+        todoUpdatedAt = 0;
+        return [];
+      }
+      return list;
+    });
     setSubAgentActivities({});
     // 新一轮的内部调用标识从零开始，旧的归属不能留到下一轮
     subAgentToolOwner.clear();
@@ -2263,6 +2307,7 @@ export function createChat(sessionId: string) {
 
   /** 清空会话消息后同步清掉待办：历史为空时 loadHistory 不会覆盖它。 */
   function resetTodos(): void {
+    todoUpdatedAt = 0;
     setTodos([]);
   }
 

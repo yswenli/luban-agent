@@ -439,8 +439,16 @@ public static class WebAgentService
                     await foreach (var frame in StreamFramesAsync(handle.Host, request, resolution, sideFrames, handle.RunId, ct)
                         .ConfigureAwait(false))
                     {
+                        // done 帧带上服务端权威待办：未刷新的页面据此收敛到最新清单，不必依赖中途的 tool.started 帧送达
+                        var outgoing = frame;
+                        if (string.Equals(outgoing.Name, AgentSseEventNames.Done, StringComparison.Ordinal))
+                        {
+                            var (todos, updatedAt) = handle.TodoTruth;
+                            outgoing = AgentSseFrame.ForDone(resolution.SessionId, todos, updatedAt);
+                        }
+
                         // null（心跳占位）由轮次中心丢弃：心跳改由每个订阅者的写出泵自己发
-                        handle.Publish(frame);
+                        handle.Publish(outgoing);
                     }
                 }
                 finally

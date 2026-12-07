@@ -65,6 +65,27 @@ public sealed record AgentRunSnapshot
 
     /// <summary>当前等待用户作答的问题；无则为 null。</summary>
     public AgentRunQuestionSnapshot? PendingQuestion { get; init; }
+
+    /// <summary>服务端权威待办清单（最近一次 TodoWrite 的整体覆盖结果）；本轮没有写过则为 null。</summary>
+    public List<AgentRunTodoSnapshot>? Todos { get; init; }
+
+    /// <summary>权威待办的更新时间（Unix 毫秒，取最后一次 TodoWrite 帧时刻）；前端据此拒绝旧值回写。</summary>
+    public long TodoUpdatedAt { get; init; }
+}
+
+/// <summary>
+/// 服务端权威待办项，字段口径与框架 TodoItem 对齐（content / status / activeForm）。
+/// </summary>
+public sealed record AgentRunTodoSnapshot
+{
+    /// <summary>待办内容。</summary>
+    public string Content { get; init; } = "";
+
+    /// <summary>状态：pending / in_progress / completed。</summary>
+    public string Status { get; init; } = "pending";
+
+    /// <summary>进行中展示文案；非进行中可省略。</summary>
+    public string? ActiveForm { get; init; }
 }
 
 /// <summary>工具卡快照。</summary>
