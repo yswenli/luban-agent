@@ -219,7 +219,10 @@ export function WorkspacePanel(props: {
   }
 
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
+  // 输入文本与已提交查询分离：逐键输入只更新文本框，回车或点搜索才提交并触发请求
   const [filter, setFilter] = createSignal('');
+  const [submittedQuery, setSubmittedQuery] = createSignal('');
+  const [searchSubmitSeq, setSearchSubmitSeq] = createSignal(0);
   // 搜索结果视图：只在查询非空时渲染，不写入 dirs() 与展开集合
   const [searchResult, setSearchResult] = createSignal<WorkspaceSearchResult | null>(null);
   const [searchLoading, setSearchLoading] = createSignal(false);
@@ -426,19 +429,20 @@ export function WorkspacePanel(props: {
     for (const path of untrack(() => expandedDirsOf(sessionId))) void loadDir(path, token);
   });
 
-  // 搜索：防抖 + 序号丢弃过期响应；视图树的折叠只在组件内维护
-  let searchTimer: number | undefined;
+  // 搜索：仅在提交查询、切换工作区或切换忽略开关时触发；序号丢弃过期响应；视图树的折叠只在组件内维护
   let searchSeq = 0;
-  onCleanup(() => {
-    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
-  });
+  const submitSearch = (value: string) => {
+    setSubmittedQuery(value.trim());
+    // 相同文本再次提交也要重搜（例如上次失败后重试），因此额外递增提交序号
+    setSearchSubmitSeq((n) => n + 1);
+  };
 
   createEffect(() => {
     const workspaceId = props.workspaceId;
-    const keyword = filter().trim();
+    const keyword = submittedQuery();
     const showIgnored = workspaceShowIgnored();
+    void searchSubmitSeq();
     const seq = ++searchSeq;
-    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
     setSearchResult(null);
     setSearchCollapsed(new Set<string>());
     if (!workspaceId || !keyword) {
@@ -446,20 +450,18 @@ export function WorkspacePanel(props: {
       return;
     }
     setSearchLoading(true);
-    searchTimer = window.setTimeout(() => {
-      void searchWorkspaceFiles(workspaceId, keyword, showIgnored).then(
-        (result) => {
-          if (seq !== searchSeq) return;
-          setSearchResult(result);
-          setSearchLoading(false);
-        },
-        () => {
-          if (seq !== searchSeq) return;
-          setSearchResult(null);
-          setSearchLoading(false);
-        },
-      );
-    }, 180);
+    void searchWorkspaceFiles(workspaceId, keyword, showIgnored).then(
+      (result) => {
+        if (seq !== searchSeq) return;
+        setSearchResult(result);
+        setSearchLoading(false);
+      },
+      () => {
+        if (seq !== searchSeq) return;
+        setSearchResult(null);
+        setSearchLoading(false);
+      },
+    );
   });
 
   let lastReloadToken = reloadToken();
@@ -1540,15 +1542,34 @@ export function WorkspacePanel(props: {
         style={{ display: panelTab() === 'files' ? undefined : 'none' }}
       >
       <div class="ws-filter">
-        <Icon name="search" size={14} />
+        <button
+          class="ws-filter-search"
+          title={t('workspacePanel.filter')}
+          aria-label={t('workspacePanel.filter')}
+          onClick={() => submitSearch(filter())}
+        >
+          <Icon name="search" size={14} />
+        </button>
         <input
           value={filter()}
           placeholder={t('workspacePanel.filter')}
           aria-label={t('workspacePanel.filter')}
           onInput={(event) => setFilter(event.currentTarget.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Enter') return;
+            event.preventDefault();
+            submitSearch(event.currentTarget.value);
+          }}
         />
         <Show when={filter()}>
-          <button class="ws-filter-clear" title={t('workspacePanel.clearFilter')} onClick={() => setFilter('')}>
+          <button
+            class="ws-filter-clear"
+            title={t('workspacePanel.clearFilter')}
+            onClick={() => {
+              setFilter('');
+              submitSearch('');
+            }}
+          >
             <Icon name="close" size={12} />
           </button>
         </Show>
@@ -1575,7 +1596,7 @@ export function WorkspacePanel(props: {
             when={props.workspaceId}
             fallback={<div class="ws-tree-note">{t('workspacePanel.noWorkspace')}</div>}
           >
-            <Show when={filter().trim()}>
+            <Show when={submittedQuery()}>
               <Show
                 when={searchResult()}
                 fallback={
@@ -1597,7 +1618,7 @@ export function WorkspacePanel(props: {
                 )}
               </Show>
             </Show>
-            <Show when={!filter().trim()}>
+            <Show when={!submittedQuery()}>
               <TreeLevel parent="" depth={0} />
             </Show>
           </Show>

@@ -5271,14 +5271,16 @@ a.nav-item {
   font-size: 12.5px;
 }
 
-.ws-filter-clear {
+.ws-filter-clear,
+.ws-filter-search {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   color: var(--text-faint);
 }
 
-.ws-filter-clear:hover {
+.ws-filter-clear:hover,
+.ws-filter-search:hover {
   color: var(--text);
 }
 
