@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Show, untrack } from 'solid-js';
 import { Dynamic } from 'solid-js/web';
 
 import { ApiError } from '../lib/api';
@@ -42,6 +42,9 @@ import {
   readWorkspaceText,
   renameWorkspaceEntry,
   saveWorkspaceText,
+  searchWorkspaceFiles,
+  type WorkspaceSearchNode,
+  type WorkspaceSearchResult,
   workspaceConflictsOf,
   type WorkspaceConflictInfo,
   type WorkspaceEntry,
@@ -217,6 +220,10 @@ export function WorkspacePanel(props: {
 
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
   const [filter, setFilter] = createSignal('');
+  // 搜索结果视图：只在查询非空时渲染，不写入 dirs() 与展开集合
+  const [searchResult, setSearchResult] = createSignal<WorkspaceSearchResult | null>(null);
+  const [searchLoading, setSearchLoading] = createSignal(false);
+  const [searchCollapsed, setSearchCollapsed] = createSignal<ReadonlySet<string>>(new Set<string>());
   const [reloadToken, setReloadToken] = createSignal(0);
   // 每个选项卡独立的预览 / 编辑状态；键是文件路径
   const [views, setViews] = createSignal<Record<string, TabView>>({});
@@ -417,6 +424,42 @@ export function WorkspacePanel(props: {
 
     void loadDir('', token);
     for (const path of untrack(() => expandedDirsOf(sessionId))) void loadDir(path, token);
+  });
+
+  // 搜索：防抖 + 序号丢弃过期响应；视图树的折叠只在组件内维护
+  let searchTimer: number | undefined;
+  let searchSeq = 0;
+  onCleanup(() => {
+    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+  });
+
+  createEffect(() => {
+    const workspaceId = props.workspaceId;
+    const keyword = filter().trim();
+    const showIgnored = workspaceShowIgnored();
+    const seq = ++searchSeq;
+    if (searchTimer !== undefined) window.clearTimeout(searchTimer);
+    setSearchResult(null);
+    setSearchCollapsed(new Set<string>());
+    if (!workspaceId || !keyword) {
+      setSearchLoading(false);
+      return;
+    }
+    setSearchLoading(true);
+    searchTimer = window.setTimeout(() => {
+      void searchWorkspaceFiles(workspaceId, keyword, showIgnored).then(
+        (result) => {
+          if (seq !== searchSeq) return;
+          setSearchResult(result);
+          setSearchLoading(false);
+        },
+        () => {
+          if (seq !== searchSeq) return;
+          setSearchResult(null);
+          setSearchLoading(false);
+        },
+      );
+    }, 180);
   });
 
   let lastReloadToken = reloadToken();
@@ -1017,6 +1060,67 @@ export function WorkspacePanel(props: {
     return entry.type === 'dir' && hasLoadedMatch(entry.path, keyword);
   }
 
+  /** 搜索视图树展平为带深度的行；折叠只影响展示，不写回目录展开状态。 */
+  function flattenSearchRows(roots: readonly WorkspaceSearchNode[], collapsed: ReadonlySet<string>) {
+    const rows: { node: WorkspaceSearchNode; depth: number }[] = [];
+    const stack = roots.map((node) => ({ node, depth: 0 }));
+    while (stack.length) {
+      const item = stack.pop()!;
+      rows.push(item);
+      if (item.node.type !== 'dir' || collapsed.has(item.node.path)) continue;
+      for (let i = item.node.children.length - 1; i >= 0; i--) {
+        stack.push({ node: item.node.children[i], depth: item.depth + 1 });
+      }
+    }
+    return rows;
+  }
+
+  const searchRows = createMemo(() => flattenSearchRows(searchResult()?.roots ?? [], searchCollapsed()));
+
+  function toggleSearchDir(path: string): void {
+    setSearchCollapsed((previous) => {
+      const next = new Set(previous);
+      if (next.has(path)) next.delete(path);
+      else next.add(path);
+      return next;
+    });
+  }
+
+  function SearchTree() {
+    return (
+      <For each={searchRows()}>
+        {({ node, depth }) => (
+          <button
+            class="ws-node"
+            classList={{ 'is-dir': node.type === 'dir', selected: node.path === selected() }}
+            style={{ 'padding-left': `${6 + depth * 12}px` }}
+            title={node.path}
+            onClick={() => {
+              if (node.type === 'dir') toggleSearchDir(node.path);
+              else openFile(node.path);
+            }}
+          >
+            <Show
+              when={node.type === 'dir'}
+              fallback={
+                <>
+                  <span class={`ws-glyph ${fileKindClass(node.name)}`}>{fileGlyph(node.name)}</span>
+                  <span class="ws-node-name">{node.name}</span>
+                </>
+              }
+            >
+              <span class="ws-caret">
+                <Icon name={searchCollapsed().has(node.path) ? 'chevron-right' : 'chevron-down'} size={12} />
+              </span>
+              <Icon name="folder" size={14} class="ws-folder" />
+              <span class="ws-node-name">{node.name}</span>
+            </Show>
+          </button>
+        )}
+      </For>
+    );
+  }
+
   /** 递归渲染一层目录；Solid 的响应式依赖由读到的信号自动建立。 */
   function TreeLevel(level: { parent: string; depth: number }) {
     treeStateVersion();
@@ -1471,7 +1575,31 @@ export function WorkspacePanel(props: {
             when={props.workspaceId}
             fallback={<div class="ws-tree-note">{t('workspacePanel.noWorkspace')}</div>}
           >
-            <TreeLevel parent="" depth={0} />
+            <Show when={filter().trim()}>
+              <Show
+                when={searchResult()}
+                fallback={
+                  <div class="ws-tree-note">
+                    {searchLoading() ? t('common.loading') : t('workspacePanel.noMatch')}
+                  </div>
+                }
+              >
+                {(result) => (
+                  <>
+                    <div class="ws-tree-note">
+                      {t('workspacePanel.matchCount', { count: result().total })}
+                    </div>
+                    <SearchTree />
+                    <Show when={result().truncated}>
+                      <div class="ws-tree-note">{t('workspacePanel.tooMany')}</div>
+                    </Show>
+                  </>
+                )}
+              </Show>
+            </Show>
+            <Show when={!filter().trim()}>
+              <TreeLevel parent="" depth={0} />
+            </Show>
           </Show>
         </div>
 

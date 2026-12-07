@@ -36,6 +36,43 @@ export function listWorkspaceDir(
   });
 }
 
+/** `/file/search` 返回的视图树节点：只含命中项及其祖先目录。 */
+export interface WorkspaceSearchNode {
+  path: string;
+  name: string;
+  type: 'dir' | 'file';
+  /** 匹配分：精确 4 / 前缀 3 / 词边界 2 / 子序列 1；祖先目录为 0。 */
+  score: number;
+  children: WorkspaceSearchNode[];
+}
+
+/** `/file/search` 的响应。 */
+export interface WorkspaceSearchResult {
+  workspaceId: string;
+  query: string;
+  /** 截断前的命中总数。 */
+  total: number;
+  truncated: boolean;
+  roots: WorkspaceSearchNode[];
+}
+
+/**
+ * 全工作区按目录名或文件名搜索（大小写不敏感、子序列匹配）。
+ *
+ * 搜索词为空时调用方应直接展示原文件树，不发请求。
+ */
+export function searchWorkspaceFiles(
+  workspaceId: string,
+  query: string,
+  showIgnored: boolean,
+): Promise<WorkspaceSearchResult> {
+  return get<WorkspaceSearchResult>('/file/search', {
+    workspaceId,
+    query,
+    showIgnored: showIgnored ? 1 : undefined,
+  });
+}
+
 /** `/file/readText` 的响应：正文加上写回所需的编码、换行与内容指纹。 */
 export interface WorkspaceTextFile {
   path: string;

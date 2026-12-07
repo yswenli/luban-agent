@@ -40,6 +40,15 @@ public sealed class FileController : Controller
     public Task<ActionResult> List(string? workspaceId, string? path, string? showIgnored)
         => WebFileService.ListAsync(workspaceId, path, showIgnored);
 
+    /// <summary>在整个工作区内按目录名或文件名搜索，返回只含命中链的视图树。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="query">搜索词；大小写不敏感，按子序列匹配。</param>
+    /// <param name="showIgnored">是否包含默认忽略的构建产物目录（<c>1</c>/<c>true</c> 为包含）。</param>
+    /// <returns>命中总数、截断标记与视图树根列表。</returns>
+    [HttpGet]
+    public Task<ActionResult> Search(string? workspaceId, string? query, string? showIgnored)
+        => WebFileSearchService.SearchAsync(workspaceId, query, showIgnored);
+
     /// <summary>读取可在线编辑的文本（正文 + 原编码 + 换行风格 + 内容指纹）。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>
     /// <param name="path">相对工作区根的文件路径。</param>

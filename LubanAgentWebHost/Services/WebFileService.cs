@@ -263,7 +263,7 @@ public static class WebFileService
     /// <param name="directory">被列举目录的真实路径。</param>
     /// <param name="info">子项。</param>
     /// <returns>越界返回 true。</returns>
-    private static bool EscapesWorkspace(string directory, FileSystemInfo info)
+    internal static bool EscapesWorkspace(string directory, FileSystemInfo info)
     {
         try
         {
