@@ -222,7 +222,6 @@ export function WorkspacePanel(props: {
   // 输入文本与已提交查询分离：逐键输入只更新文本框，回车或点搜索才提交并触发请求
   const [filter, setFilter] = createSignal('');
   const [submittedQuery, setSubmittedQuery] = createSignal('');
-  const [searchSubmitSeq, setSearchSubmitSeq] = createSignal(0);
   // 搜索结果视图：只在查询非空时渲染，不写入 dirs() 与展开集合
   const [searchResult, setSearchResult] = createSignal<WorkspaceSearchResult | null>(null);
   const [searchLoading, setSearchLoading] = createSignal(false);
@@ -429,42 +428,54 @@ export function WorkspacePanel(props: {
     for (const path of untrack(() => expandedDirsOf(sessionId))) void loadDir(path, token);
   });
 
-  // 搜索：仅在提交查询、切换工作区或切换忽略开关时触发；序号丢弃过期响应；视图树的折叠只在组件内维护
+  // 搜索：回车/点按钮直接发请求；工作区切换与「显示忽略项」开关是仅有的两个自动触发源。
+  // props.workspaceId 是 getter，背后读 session()；搜索期间流式消息会更新 session，
+  // 若让 effect 直接追踪它就会重复发请求。用 memo 按值去重，只有工作区标识真的变了才重搜。
+  const searchWorkspaceId = createMemo(() => props.workspaceId);
   let searchSeq = 0;
-  const submitSearch = (value: string) => {
-    const keyword = value.trim();
-    // 搜索在途时忽略重复提交；清空始终放行，以便立即恢复原树
-    if (keyword && untrack(searchLoading)) return;
-    setSubmittedQuery(keyword);
-    // 相同文本再次提交也要重搜（例如上次失败后重试），因此额外递增提交序号
-    setSearchSubmitSeq((n) => n + 1);
-  };
+  // 同步锁：搜索在途期间挡住重复提交。不能用 searchLoading() 信号——它在 effect 里才置位
+  const searchInFlight = { value: false };
 
-  createEffect(() => {
-    const workspaceId = props.workspaceId;
-    const keyword = submittedQuery();
-    const showIgnored = workspaceShowIgnored();
-    void searchSubmitSeq();
+  const runSearch = (keyword: string, workspaceId: string | null, showIgnored: boolean) => {
     const seq = ++searchSeq;
     setSearchResult(null);
     setSearchCollapsed(new Set<string>());
     if (!workspaceId || !keyword) {
+      searchInFlight.value = false;
       setSearchLoading(false);
       return;
     }
+    searchInFlight.value = true;
     setSearchLoading(true);
     void searchWorkspaceFiles(workspaceId, keyword, showIgnored).then(
       (result) => {
         if (seq !== searchSeq) return;
         setSearchResult(result);
         setSearchLoading(false);
+        searchInFlight.value = false;
       },
       () => {
         if (seq !== searchSeq) return;
         setSearchResult(null);
         setSearchLoading(false);
+        searchInFlight.value = false;
       },
     );
+  };
+
+  const submitSearch = (value: string) => {
+    const keyword = value.trim();
+    // 清空始终放行，以便立即中断在途搜索、恢复原树
+    if (keyword && searchInFlight.value) return;
+    setFilter(value);
+    setSubmittedQuery(keyword);
+    runSearch(keyword, untrack(() => props.workspaceId), untrack(workspaceShowIgnored));
+  };
+
+  createEffect(() => {
+    const workspaceId = searchWorkspaceId();
+    const showIgnored = workspaceShowIgnored();
+    runSearch(untrack(submittedQuery), workspaceId, showIgnored);
   });
 
   let lastReloadToken = reloadToken();
@@ -1558,6 +1569,7 @@ export function WorkspacePanel(props: {
           value={filter()}
           placeholder={t('workspacePanel.filter')}
           aria-label={t('workspacePanel.filter')}
+          disabled={searchLoading()}
           onInput={(event) => setFilter(event.currentTarget.value)}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
