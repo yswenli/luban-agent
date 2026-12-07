@@ -237,7 +237,6 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
 
         <Show when={!collapsed()}>
           <div class="side-search">
-            <Icon name="search" size={15} />
             <input
               ref={searchEl}
               type="search"

@@ -817,9 +817,9 @@ body.is-sorting .side-item {
   display: flex;
   flex-direction: column;
   gap: 1px;
-  /* 竖线与会话行整体缩进：19px 基础上再右移 25px */
-  margin: 1px 0 4px 44px;
-  padding-left: 14px;
+  /* 会话行左边缘与项目徽标左边缘对齐：徽标起点 = 行内边距 8px - 箭头负边距 4px + 箭头宽 18px + 间距 9px = 31px */
+  margin: 1px 0 4px 31px;
+  padding-left: 0;
 }
 
 .side-sessions::before {
@@ -859,11 +859,11 @@ body.is-sorting .side-sessions {
 
 /* 时间轴节点：圆心压在 .side-sessions 的竖线上（竖线 left 3px、宽 1px，轴心 3.5px）。
    伪元素不受全局 `*` 的 border-box 约束，7px 内容 + 1.5px×2 描边 = 10px 外框，
-   故 left = 3.5 - 14（padding-left 抵消）- 5（半径）= -15.5，margin-top 同理取 -5。 */
+   故 left = 3.5 - 5（半径）= -1.5px，margin-top 同理取 -5。 */
 .side-session::before {
   content: '';
   position: absolute;
-  left: -15.5px;
+  left: -1.5px;
   top: 50%;
   width: 7px;
   height: 7px;
