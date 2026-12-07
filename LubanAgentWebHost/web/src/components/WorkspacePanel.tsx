@@ -432,7 +432,10 @@ export function WorkspacePanel(props: {
   // 搜索：仅在提交查询、切换工作区或切换忽略开关时触发；序号丢弃过期响应；视图树的折叠只在组件内维护
   let searchSeq = 0;
   const submitSearch = (value: string) => {
-    setSubmittedQuery(value.trim());
+    const keyword = value.trim();
+    // 搜索在途时忽略重复提交；清空始终放行，以便立即恢复原树
+    if (keyword && untrack(searchLoading)) return;
+    setSubmittedQuery(keyword);
     // 相同文本再次提交也要重搜（例如上次失败后重试），因此额外递增提交序号
     setSearchSubmitSeq((n) => n + 1);
   };
@@ -1546,6 +1549,7 @@ export function WorkspacePanel(props: {
           class="ws-filter-search"
           title={t('workspacePanel.filter')}
           aria-label={t('workspacePanel.filter')}
+          disabled={searchLoading()}
           onClick={() => submitSearch(filter())}
         >
           <Icon name="search" size={14} />

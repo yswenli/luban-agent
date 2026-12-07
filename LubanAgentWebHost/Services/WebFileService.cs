@@ -267,6 +267,8 @@ public static class WebFileService
     {
         try
         {
+            // 绝大多数条目不是链接：先用 Attributes 快筛，避免逐条跨托管/原生边界解析链接
+            if ((info.Attributes & FileAttributes.ReparsePoint) == 0) return false;
             var target = info.ResolveLinkTarget(returnFinalTarget: true);
             return target is not null && !WebFilePath.IsWithin(directory, target.FullName);
         }

@@ -108,7 +108,7 @@ public class WebFileSearchUnitTest
     public void Limits_MatchApprovedValues()
     {
         Assert.AreEqual(200, WebFileSearchService.MaxResults);
-        Assert.AreEqual(50000, WebFileSearchService.MaxVisited);
+        Assert.AreEqual(1_000_000, WebFileSearchService.MaxVisited);
     }
 
     [TestMethod]

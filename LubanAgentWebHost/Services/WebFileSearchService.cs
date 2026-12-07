@@ -24,7 +24,7 @@ public static class WebFileSearchService
     public const int MaxResults = 200;
 
     /// <summary>单次搜索最多访问的目录与文件数（含目录项本身）。</summary>
-    public const int MaxVisited = 50000;
+    public const int MaxVisited = 1_000_000;
 
     /// <summary>搜索端点。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>
@@ -81,39 +81,37 @@ public static class WebFileSearchService
                     break;
                 }
 
-                IEnumerable<FileSystemInfo> infos;
                 try
                 {
-                    infos = new DirectoryInfo(directory).EnumerateFileSystemInfos().ToList();
+                    // 流式枚举，不为每个目录物化整张列表
+                    foreach (var info in new DirectoryInfo(directory).EnumerateFileSystemInfos())
+                    {
+                        if (++visited > MaxVisited)
+                        {
+                            truncated = true;
+                            break;
+                        }
+
+                        if (WebFileService.EscapesWorkspace(root, info)) continue;
+                        if (!includeIgnored && WebFileIgnore.IsIgnored(info.Name, info is DirectoryInfo)) continue;
+
+                        var isDirectory = info is DirectoryInfo;
+                        var score = matcher.Score(info.Name);
+                        if (score > 0)
+                        {
+                            hits.Add(new WebFileSearchHit(
+                                Path.GetRelativePath(root, info.FullName).Replace('\\', '/'),
+                                info.Name,
+                                isDirectory ? "dir" : "file",
+                                score));
+                        }
+
+                        if (isDirectory) stack.Push(info.FullName);
+                    }
                 }
                 catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
                 {
-                    continue;
-                }
-
-                foreach (var info in infos)
-                {
-                    if (++visited > MaxVisited)
-                    {
-                        truncated = true;
-                        break;
-                    }
-
-                    if (WebFileService.EscapesWorkspace(root, info)) continue;
-                    if (!includeIgnored && WebFileIgnore.IsIgnored(info.Name, info is DirectoryInfo)) continue;
-
-                    var isDirectory = info is DirectoryInfo;
-                    var score = matcher.Score(info.Name);
-                    if (score > 0)
-                    {
-                        hits.Add(new WebFileSearchHit(
-                            Path.GetRelativePath(root, info.FullName).Replace('\\', '/'),
-                            info.Name,
-                            isDirectory ? "dir" : "file",
-                            score));
-                    }
-
-                    if (isDirectory) stack.Push(info.FullName);
+                    // 枚举中途失败：保留已收集结果，继续下一个目录
                 }
 
                 if (truncated) break;
@@ -285,13 +283,11 @@ public sealed class WebFileNameMatcher
         if (string.Equals(lowered, _pattern, StringComparison.Ordinal)) return 4;
         if (lowered.StartsWith(_pattern, StringComparison.Ordinal)) return 3;
 
-        for (var i = 1; i < lowered.Length; i++)
+        var index = lowered.IndexOf(_pattern, StringComparison.Ordinal);
+        while (index >= 0)
         {
-            if (IsSeparator(lowered[i - 1])
-                && lowered.AsSpan(i).StartsWith(_pattern, StringComparison.Ordinal))
-            {
-                return 2;
-            }
+            if (index > 0 && IsSeparator(lowered[index - 1])) return 2;
+            index = lowered.IndexOf(_pattern, index + 1, StringComparison.Ordinal);
         }
 
         return IsSubsequence(lowered) ? 1 : 0;
