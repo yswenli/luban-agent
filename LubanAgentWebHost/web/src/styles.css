@@ -5175,6 +5175,14 @@ a.nav-item {
   flex-direction: column;
 }
 
+/* git 管理页：与文件页同层，常驻挂载只切显隐，避免每次切回都重扫仓库 */
+.ws-git-pane {
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
 .ws-todo {
   flex: 1;
   min-height: 0;
