@@ -797,7 +797,7 @@ const ja = {
   'chat.viewLarge': 'クリックして拡大表示',
   'chat.uploading': 'アップロード中…',
   'chat.optimizing': '処理中…',
-  'chat.composerPlaceholder': 'Luban Agent にメッセージを送信（Enter で送信、Shift+Enter で改行）',
+  'chat.composerPlaceholder': 'Luban Agent にメッセージを送信 · 添付は最大 {count} 個、ドラッグ＆ドロップと貼り付けに対応 · Enter で送信 / Shift+Enter で改行',
   'chat.unassignedNotice': 'このセッションはプロジェクトに属していないため、履歴の閲覧のみ可能です。続けて会話するにはプロジェクト内で新しいセッションを作成してください。',
   'chat.unassignedReadonly': 'このセッションはプロジェクトに属していないため、履歴の閲覧のみ可能です',
   'chat.addFilesTitle': '画像とファイルを追加 / コマンド',
@@ -812,7 +812,6 @@ const ja = {
   'chat.stopRound': 'この回を停止',
   'chat.send': '送信',
   'chat.builtinSkill': '組み込み',
-  'chat.attachmentsHint': '添付は最大 {count} 個 · ドラッグ＆ドロップと貼り付けに対応 · Enter で送信 / Shift+Enter で改行',
   'chat.resizeWorkspace': 'ワークスペースの幅を調整',
   'chat.screenshotTitle': '画面領域を範囲選択して注釈を付け、確定後に添付として追加',
   'chat.screenshotUnsupported':

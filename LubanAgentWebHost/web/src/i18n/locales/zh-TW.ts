@@ -796,7 +796,7 @@ const zhTW = {
   'chat.viewLarge': '點擊檢視大圖',
   'chat.uploading': '上傳中…',
   'chat.optimizing': '處理中…',
-  'chat.composerPlaceholder': '給 Luban Agent 傳送訊息（Enter 傳送，Shift+Enter 換行）',
+  'chat.composerPlaceholder': '給 Luban Agent 傳送訊息 · 附件最多 {count} 個 · 支援拖放與貼上 · Enter 傳送 / Shift+Enter 換行',
   'chat.unassignedNotice': '此會話未歸屬專案，只能檢視歷史記錄；如需繼續對話，請在專案中新建會話。',
   'chat.unassignedReadonly': '此會話未歸屬專案，只能檢視歷史記錄',
   'chat.addFilesTitle': '新增圖片與檔案 / 指令',
@@ -811,7 +811,6 @@ const zhTW = {
   'chat.stopRound': '停止本輪',
   'chat.send': '傳送',
   'chat.builtinSkill': '內建',
-  'chat.attachmentsHint': '附件最多 {count} 個 · 支援拖放與貼上 · Enter 傳送 / Shift+Enter 換行',
   'chat.resizeWorkspace': '調整工作區寬度',
   'chat.screenshotTitle': '框選螢幕區域並標註，確認後作為附件加入',
   'chat.screenshotUnsupported':

@@ -798,7 +798,7 @@ const it = {
   'chat.viewLarge': 'Clicca per ingrandire',
   'chat.uploading': 'Caricamento…',
   'chat.optimizing': 'Elaborazione…',
-  'chat.composerPlaceholder': 'Scrivi a Luban Agent (Enter invia, Shift+Enter va a capo)',
+  'chat.composerPlaceholder': 'Scrivi a Luban Agent · Massimo {count} allegati, trascina o incolla · Enter invia / Shift+Enter va a capo',
   'chat.unassignedNotice': 'Questa sessione non appartiene a nessun progetto. La cronologia è in sola lettura; crea una nuova sessione in un progetto per continuare a conversare.',
   'chat.unassignedReadonly': 'Questa sessione non appartiene a nessun progetto; la cronologia è in sola lettura',
   'chat.addFilesTitle': 'Aggiungi immagini e file / comandi',
@@ -813,7 +813,6 @@ const it = {
   'chat.stopRound': 'Ferma il turno',
   'chat.send': 'Invia',
   'chat.builtinSkill': 'Integrata',
-  'chat.attachmentsHint': 'Massimo {count} allegati · trascina o incolla · Enter invia / Shift+Enter va a capo',
   'chat.resizeWorkspace': 'Regola la larghezza dell\'area di lavoro',
   'chat.screenshotTitle': 'Seleziona un\'area dello schermo e annotala; alla conferma verrà aggiunta come allegato',
   'chat.screenshotUnsupported':

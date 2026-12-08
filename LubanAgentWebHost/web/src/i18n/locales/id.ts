@@ -798,7 +798,7 @@ const id = {
   'chat.viewLarge': 'Klik untuk melihat ukuran penuh',
   'chat.uploading': 'Mengunggah…',
   'chat.optimizing': 'Memproses…',
-  'chat.composerPlaceholder': 'Kirim pesan ke Luban Agent (Enter untuk kirim, Shift+Enter untuk baris baru)',
+  'chat.composerPlaceholder': 'Kirim pesan ke Luban Agent · Maksimal {count} lampiran, seret-lepas atau tempel · Enter untuk kirim / Shift+Enter untuk baris baru',
   'chat.unassignedNotice': 'Sesi ini tidak termasuk proyek mana pun. Riwayat hanya dapat dibaca; buat sesi baru di proyek untuk melanjutkan percakapan.',
   'chat.unassignedReadonly': 'Sesi ini tidak termasuk proyek mana pun; riwayat hanya dapat dibaca',
   'chat.addFilesTitle': 'Tambah gambar dan file / perintah',
@@ -813,7 +813,6 @@ const id = {
   'chat.stopRound': 'Hentikan putaran ini',
   'chat.send': 'Kirim',
   'chat.builtinSkill': 'Bawaan',
-  'chat.attachmentsHint': 'Maksimal {count} lampiran · mendukung seret-lepas dan tempel · Enter kirim / Shift+Enter baris baru',
   'chat.resizeWorkspace': 'Sesuaikan lebar ruang kerja',
   'chat.screenshotTitle': 'Pilih area layar dan anotasi; konfirmasi untuk menambah sebagai lampiran',
   'chat.screenshotUnsupported':

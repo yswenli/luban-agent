@@ -797,7 +797,7 @@ const tr = {
   'chat.viewLarge': 'Büyük halini görmek için tıklayın',
   'chat.uploading': 'Yükleniyor…',
   'chat.optimizing': 'İşleniyor…',
-  'chat.composerPlaceholder': 'Luban Agent\'a mesaj gönder (Enter gönderir, Shift+Enter yeni satır)',
+  'chat.composerPlaceholder': 'Luban Agent\'a mesaj gönder · En fazla {count} ek, sürükle-bırak ve yapıştırma desteklenir · Enter gönderir / Shift+Enter yeni satır',
   'chat.unassignedNotice': 'Bu oturum bir projeye ait değil. Geçmiş yalnızca okunabilir; sohbete devam etmek için projede yeni bir oturum oluşturun.',
   'chat.unassignedReadonly': 'Bu oturum bir projeye ait değil; geçmiş yalnızca okunabilir',
   'chat.addFilesTitle': 'Resim ve dosya ekle / komut',
@@ -812,7 +812,6 @@ const tr = {
   'chat.stopRound': 'Bu turu durdur',
   'chat.send': 'Gönder',
   'chat.builtinSkill': 'Yerleşik',
-  'chat.attachmentsHint': 'En fazla {count} ek · sürükle-bırak ve yapıştırma desteklenir · Enter gönderir / Shift+Enter yeni satır',
   'chat.resizeWorkspace': 'Çalışma alanı genişliğini ayarla',
   'chat.screenshotTitle': 'Ekranın bir bölümünü seçip işaretleyin, onayladıktan sonra ek olarak eklenir',
   'chat.screenshotUnsupported':

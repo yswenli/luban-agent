@@ -789,7 +789,7 @@ const ko = {
   'chat.viewLarge': '클릭해 크게 보기',
   'chat.uploading': '업로드 중…',
   'chat.optimizing': '처리 중…',
-  'chat.composerPlaceholder': 'Luban Agent에 메시지 보내기(Enter 전송, Shift+Enter 줄바꿈)',
+  'chat.composerPlaceholder': 'Luban Agent에 메시지 보내기 · 첨부 파일 최대 {count}개, 드래그 앤 드롭 및 붙여넣기 지원 · Enter 전송 / Shift+Enter 줄바꿈',
   'chat.unassignedNotice': '이 세션은 프로젝트에 속해 있지 않아 기록만 볼 수 있습니다. 계속 대화하려면 프로젝트에서 새 세션을 만드세요.',
   'chat.unassignedReadonly': '이 세션은 프로젝트에 속해 있지 않아 기록만 볼 수 있습니다',
   'chat.addFilesTitle': '이미지와 파일 / 명령 추가',
@@ -804,7 +804,6 @@ const ko = {
   'chat.stopRound': '이번 라운드 중지',
   'chat.send': '전송',
   'chat.builtinSkill': '내장',
-  'chat.attachmentsHint': '첨부 파일 최대 {count}개 · 드래그 앤 드롭 및 붙여넣기 지원 · Enter 전송 / Shift+Enter 줄바꿈',
   'chat.resizeWorkspace': '워크스페이스 너비 조정',
   'chat.screenshotTitle': '화면 영역을 선택해 표시한 후 확인하면 첨부 파일로 추가됩니다',
   'chat.screenshotUnsupported':

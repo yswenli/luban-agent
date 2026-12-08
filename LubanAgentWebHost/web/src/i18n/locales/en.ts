@@ -847,7 +847,7 @@ const en = {
   'chat.viewLarge': 'Click to view full size',
   'chat.uploading': 'Uploading…',
   'chat.optimizing': 'Processing…',
-  'chat.composerPlaceholder': 'Message Luban Agent (Enter to send, Shift+Enter for a new line)',
+  'chat.composerPlaceholder': 'Message Luban Agent · Up to {count} attachments, drag and drop or paste · Enter to send / Shift+Enter for a new line',
   'chat.unassignedNotice': 'This session does not belong to a project. History is read-only; create a new session in a project to continue chatting.',
   'chat.unassignedReadonly': 'This session does not belong to a project; history is read-only',
   'chat.addFilesTitle': 'Add images and files / commands',
@@ -863,8 +863,6 @@ const en = {
   'chat.stopRound': 'Stop this round',
   'chat.send': 'Send',
   'chat.builtinSkill': 'Built-in',
-  'chat.attachmentsHint':
-    'Up to {count} attachments · drag and drop or paste · Enter to send / Shift+Enter for a new line',
   'chat.resizeWorkspace': 'Resize workspace',
   'chat.screenshotTitle':
     'Select a screen area, annotate it, then confirm to add it as an attachment',
