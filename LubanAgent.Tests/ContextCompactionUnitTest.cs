@@ -174,14 +174,23 @@ public class ContextCompactionUnitTest
         }
 
         var chat = new RecordingChatClient("历史摘要");
-        var compactor = NewCompactor(sessions, chat);
+        // 显式指定 15k，让用例只验证「按 token 保留」的算法，不随默认值调整而漂移
+        var compactor = NewCompactor(sessions, chat, new CompactionOptions { KeepTokens = 15_000 });
 
         var result = await compactor.CompactAsync("s1", budget: 100_000, incoming: null);
 
         Assert.IsNotNull(result);
-        // 保留窗口按 token 算：默认 15k，即最近 15 条，与消息条数配置无关
+        // 保留窗口按 token 算：15k 即最近 15 条，与消息条数配置无关
         Assert.AreEqual(5, result.ArchivedCount);
         Assert.AreEqual(15, result.KeptCount);
+    }
+
+    [TestMethod]
+    public void 压缩_默认保留窗口与配置默认一致()
+    {
+        // 默认值必须与 appsettings 的实际口径一致，否则删掉配置项后行为会静默变化
+        Assert.AreEqual(30_000, new CompactionOptions().KeepTokens);
+        Assert.AreEqual(60_000, new CompactionOptions().SummarizeMaxTokens);
     }
 
     [TestMethod]

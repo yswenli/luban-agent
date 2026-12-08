@@ -65,6 +65,16 @@ public sealed class TokenBudgetOptions
     /// <summary>无论总量多少都保留的最近工具结果条数。</summary>
     public int ToolResultKeepRecent { get; set; } = 3;
 
+    /// <summary>
+    /// 本轮（最后一条用户消息之后）最多保护的工具结果条数，默认 12。
+    /// </summary>
+    /// <remarks>
+    /// 同一轮并发读 5–8 个文件很常见，只按"最近 3 条"保护会把本轮较早的结果清成占位符，
+    /// 模型只能重读，反而多花 token。本轮结果按位置保护，但设 12 条上限：
+    /// 单轮调用几十个工具时仍允许清理最早的结果，否则上下文会直接超窗。
+    /// </remarks>
+    public int ToolResultKeepCurrentTurn { get; set; } = 12;
+
     /// <summary>小于该长度的工具结果不参与清理（保留细节的成本很低）。</summary>
     public int ToolResultKeepSmallChars { get; set; } = 2_000;
 

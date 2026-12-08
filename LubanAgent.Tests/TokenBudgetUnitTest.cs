@@ -83,8 +83,11 @@ public class TokenBudgetUnitTest
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
 
-        var messages = new List<ChatMessage>();
-        for (var i = 0; i < 10; i++)
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "把这 15 个文件都读一下")
+        };
+        for (var i = 0; i < 15; i++)
         {
             messages.Add(new ChatMessage(ChatRole.Assistant,
                 [new FunctionCallContent($"call{i}", "Read", null)]));
@@ -161,6 +164,91 @@ public class TokenBudgetUnitTest
             "未触发时应原样透传，避免无谓破坏缓存");
     }
 
+    [TestMethod]
+    public async Task 工具结果预算_本轮结果受保护而历史结果才会被清理()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 30_000,
+            ToolResultClearAtLeastChars = 12_000,
+            ToolResultKeepRecent = 3,
+            ToolResultKeepCurrentTurn = 12,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        var messages = new List<ChatMessage>();
+        // 历史轮次：5 个大结果，全部来自上一轮
+        messages.Add(new ChatMessage(ChatRole.User, "先看这几个文件"));
+        for (var i = 0; i < 5; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent($"old{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent($"old{i}", new string('h', 10_000))]));
+        }
+
+        // 本轮：最后一条 user 之后又读了 6 个文件
+        messages.Add(new ChatMessage(ChatRole.User, "再看这 6 个，然后总结"));
+        for (var i = 0; i < 6; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent($"new{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent($"new{i}", new string('c', 10_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        var results = sent.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .ToList();
+
+        // 本轮 6 条必须原样保留：它们是当前推理依据，清掉会让模型重读
+        var currentTurn = results.TakeLast(6).ToList();
+        Assert.IsTrue(currentTurn.All(r => r.Result is string s && s.Length == 10_000),
+            "本轮工具结果不应被清理成占位符");
+
+        // 历史轮次至少有一条被清理，否则总量预算形同虚设
+        Assert.IsTrue(results.Any(r => r.Result is string s && s.Contains("上下文预算")),
+            "历史轮次的大结果应被清理");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_按payload正文计量不被JSON转义虚增()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 60_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        // 正文 20000 字符，其中 4000 个引号：整段 JSON 序列化后约 24000+，
+        // 按 JSON 原文计量会误判超长并截断；按 data 正文计量应原样透传
+        var payload = string.Concat(Enumerable.Repeat("\"abcd", 4_000));
+        Assert.AreEqual(20_000, payload.Length);
+        var json = JsonSerializer.Serialize(new { isSuccess = true, data = payload, message = (string?)null });
+        Assert.IsTrue(json.Length > 24_000, $"测试前提：JSON 原文应超过阈值，实际 {json.Length}");
+
+        using var document = JsonDocument.Parse(json);
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "读一下"),
+            new(ChatRole.Assistant, [new FunctionCallContent("c1", "Read", null)]),
+            new(ChatRole.Tool, [new FunctionResultContent("c1", document.RootElement.Clone())])
+        };
+
+        await client.GetResponseAsync(messages);
+
+        Assert.AreSame(messages[2], inner.LastMessages![2],
+            "正文未超限时不应因 JSON 转义被截断");
+    }
+
     // ---------------- 工具预设 ----------------
 
     [TestMethod]
@@ -173,19 +261,22 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
-    public void 工具预设_未知值回退为只去编排且保留管理组()
+    public void 工具预设_未知值不裁剪且保留全部组()
     {
         var all = new[] { "filesystem", "git", "mcpmanage", "connectormanage", "skillmanage", "orchestration" };
 
-        // 未知值按 balanced 处理：只去掉编排，管理组必须保留
-        var unknown = ToolPresets.Resolve("no-such-preset", all)!;
-        CollectionAssert.Contains(unknown, "mcpmanage");
-        CollectionAssert.Contains(unknown, "connectormanage");
-        CollectionAssert.Contains(unknown, "skillmanage");
-        CollectionAssert.DoesNotContain(unknown, "orchestration");
+        // 拼错预设名不静默降级成别的档：宁可多带工具，也不让能力悄悄变化
+        Assert.IsNull(ToolPresets.Resolve("no-such-preset", all));
+
+        // balanced 仍是显式档：只去掉编排，管理组保留
+        var balanced = ToolPresets.Resolve("balanced", all)!;
+        CollectionAssert.Contains(balanced, "mcpmanage");
+        CollectionAssert.Contains(balanced, "connectormanage");
+        CollectionAssert.Contains(balanced, "skillmanage");
+        CollectionAssert.DoesNotContain(balanced, "orchestration");
 
         // 以注册表实际组为基准：清单里没出现的组不会被塞进来
-        Assert.AreEqual(5, unknown.Length);
+        Assert.AreEqual(5, balanced.Length);
     }
 
     [TestMethod]
@@ -232,12 +323,18 @@ public class TokenBudgetUnitTest
             };
             var client = new LlmCallAuditChatClient(inner, options, () => "s-test");
 
-            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "敏感正文不要落盘")]);
+            var tool = AIFunctionFactory.Create((string path) => "ok", "Read", "读取文件内容");
+            await client.GetResponseAsync(
+                [new ChatMessage(ChatRole.User, "敏感正文不要落盘")],
+                new ChatOptions { Tools = [tool] });
 
             var file = Directory.GetFiles(dir, "llm-audit-*.jsonl").Single();
             var line = File.ReadAllText(file);
             StringAssert.Contains(line, "\"cached\":80");
             StringAssert.Contains(line, "\"session\":\"s-test\"");
+            StringAssert.Contains(line, "\"tools\":1");
+            Assert.IsTrue(line.Contains("\"toolsChars\":") && !line.Contains("\"toolsChars\":0"),
+                "应记录工具定义字符量，用于评估合并/排序收益");
             Assert.IsFalse(line.Contains("敏感正文"), "审计只记元数据，不记正文");
         }
         finally

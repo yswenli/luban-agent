@@ -29,9 +29,9 @@ public sealed class CompactionOptions
     public int MinBufferTokens { get; set; } = 16_000;
 
     /// <summary>
-    /// 压缩后保留的最近原文 token 数。默认 15000，超出部分交给摘要。
+    /// 压缩后保留的最近原文 token 数。默认 30000，超出部分交给摘要。
     /// </summary>
-    public int KeepTokens { get; set; } = 15_000;
+    public int KeepTokens { get; set; } = 30_000;
 
     /// <summary>
     /// 压缩后保留的最近原文消息条数上限。默认 20，与 <see cref="KeepTokens"/> 同时生效、先到者为准。

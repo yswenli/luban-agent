@@ -91,10 +91,13 @@ public static class ToolPresets
             Coding => CodingExcluded,
             Office => OfficeExcluded,
             Minimal => MinimalExcluded,
-            _ => BalancedExcluded
+            Balanced => BalancedExcluded,
+            // 未知值不裁剪：拼错预设名时宁可多带工具，也不要静默降级成另一个档
+            // （降级后模型能力变化难以被发现，审计里的 tools 数量也对不上预期）
+            _ => null
         };
 
-        if (excluded.Length == 0) return null;
+        if (excluded is null || excluded.Length == 0) return null;
 
         var groups = availableGroups is { Count: > 0 } ? availableGroups : FallbackGroups;
         var result = groups

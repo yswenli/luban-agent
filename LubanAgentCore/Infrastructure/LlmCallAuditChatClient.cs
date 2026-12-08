@@ -129,7 +129,8 @@ public sealed class LlmCallAuditChatClient : IChatClient
             {
                 foreach (var result in message.Contents.OfType<FunctionResultContent>())
                 {
-                    toolChars += result.Result?.ToString()?.Length ?? 0;
+                    // 与工具结果预算同一口径取正文：JSON 壳的转义不应计入 token 画像
+                    toolChars += ToolResultBudgetChatClient.GetDisplayText(result.Result).Length;
                 }
             }
             else historyChars += message.Text?.Length ?? 0;
@@ -137,6 +138,37 @@ public sealed class LlmCallAuditChatClient : IChatClient
 
         var toolNames = options?.Tools?.Select(t => t.Name).Where(n => !string.IsNullOrEmpty(n)).ToList()
                         ?? [];
+
+        // 工具定义本身就是每轮固定前缀的一部分：不记字符量就无法评估合并/排序的收益。
+        var toolsChars = 0;
+        if (options?.Tools is { } tools)
+        {
+            foreach (var tool in tools)
+            {
+                try
+                {
+                    if (tool is AIFunction function)
+                    {
+                        toolsChars += function.Name?.Length ?? 0;
+                        toolsChars += function.Description?.Length ?? 0;
+                        var schema = function.JsonSchema;
+                        if (schema.ValueKind != JsonValueKind.Undefined)
+                        {
+                            toolsChars += schema.GetRawText().Length;
+                        }
+                    }
+                    else
+                    {
+                        toolsChars += tool.Name?.Length ?? 0;
+                    }
+                }
+                catch
+                {
+                    // 单个工具 schema 取不到不影响整行审计
+                }
+            }
+        }
+
         return new RequestSnapshot(
             Interlocked.Increment(ref _sequence),
             options?.ModelId ?? string.Empty,
@@ -144,6 +176,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
             historyChars,
             toolChars,
             toolNames.Count,
+            toolsChars,
             PrefixHash(messages),
             Hash(string.Join("|", toolNames)));
     }
@@ -213,6 +246,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 reasoning = usage?.ReasoningTokenCount,
                 total = usage?.TotalTokenCount,
                 tools = snapshot.ToolsCount,
+                toolsChars = snapshot.ToolsChars,
                 systemChars = snapshot.SystemChars,
                 historyChars = snapshot.HistoryChars,
                 toolResultChars = snapshot.ToolResultChars,
@@ -265,6 +299,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
         int HistoryChars,
         int ToolResultChars,
         int ToolsCount,
+        int ToolsChars,
         string PrefixHash,
         string ToolsHash);
 }

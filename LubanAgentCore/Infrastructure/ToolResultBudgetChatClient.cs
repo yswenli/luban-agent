@@ -98,9 +98,11 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             foreach (var content in messages[i].Contents)
             {
                 if (content is not FunctionResultContent functionResult) continue;
-                var piece = GetText(functionResult.Result);
-                text += piece;
-                failed |= IsFailure(functionResult, piece);
+                // 计量与截断只看 payload（data）正文：整段 JSON 里的引号/换行/反斜杠转义
+                // 会让长度虚增（极端文件可达 1.5 倍），按原文计量会把正常结果误判成超长。
+                // 失败判定仍用原文，因为 isSuccess/userCancelled 在 JSON 壳上。
+                text += GetDisplayText(functionResult.Result);
+                failed |= IsFailure(functionResult, GetRawText(functionResult.Result));
             }
 
             texts[i] = text;
@@ -134,15 +136,44 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             total -= omitted;
         }
 
-        // 2) 总量超阈值：从最旧的大结果开始清理，保留最近 N 条、失败与小结果。
+        // 2) 总量超阈值：从最旧的大结果开始清理，保留本轮结果、最近 N 条、失败与小结果。
         var trigger = Math.Max(maxChars, _options.ToolResultTriggerChars);
         var clearAtLeast = Math.Max(0, _options.ToolResultClearAtLeastChars);
         var keepRecent = Math.Max(1, _options.ToolResultKeepRecent);
+        var keepCurrentTurn = Math.Max(0, _options.ToolResultKeepCurrentTurn);
         var keepSmall = Math.Max(0, _options.ToolResultKeepSmallChars);
 
         if (total > trigger)
         {
-            var protectedIndexes = new HashSet<int>(toolIndexes.TakeLast(keepRecent));
+            var lastUser = -1;
+            for (var i = messages.Count - 1; i >= 0; i--)
+            {
+                if (messages[i].Role == ChatRole.User)
+                {
+                    lastUser = i;
+                    break;
+                }
+            }
+
+            // 本轮（最后一条用户消息之后）的结果是模型当前的推理依据：
+            // 同一轮并发读 5–8 个文件时，只保护「最近 3 条」会把本轮较早的结果清掉，
+            // 模型不得不重读，比多留几条更贵。按 12 条上限保护，超出才开始清最早的。
+            var protectedIndexes = new HashSet<int>();
+            // 没有 user 消息（历史重建等场景）时按"最近 N 条"处理，否则会把全部结果都保护起来、
+            // 清理彻底失效。
+            if (keepCurrentTurn > 0 && lastUser >= 0)
+            {
+                var currentTurn = toolIndexes.Where(i => i > lastUser).ToList();
+                foreach (var index in currentTurn.TakeLast(keepCurrentTurn))
+                {
+                    protectedIndexes.Add(index);
+                }
+            }
+            foreach (var index in toolIndexes.TakeLast(keepRecent))
+            {
+                protectedIndexes.Add(index);
+            }
+
             var freed = 0;
             foreach (var index in toolIndexes)
             {
@@ -217,8 +248,35 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         return "工具";
     }
 
-    /// <summary>把工具结果转成可计量的文本。</summary>
-    private static string GetText(object? result)
+    /// <summary>工具结果 JSON 壳里承载正文的字段名（Web 序列化默认 camelCase）。</summary>
+    private static readonly string[] PayloadNames = ["data", "Data"];
+
+    /// <summary>
+    /// 取工具结果的正文（用于计量与截断）。
+    /// </summary>
+    /// <remarks>
+    /// 框架工具返回 <c>ToolResult&lt;T&gt;</c>，序列化后是 <c>{isSuccess,message,data}</c>。
+    /// 直接按整段 JSON 计量会把转义字符也算进去（引号、反斜杠、换行各占 2 字符），
+    /// 极端文件可膨胀到 1.5 倍，让 20000 字符的正常结果被外层当成 30000 再截一次。
+    /// </remarks>
+    internal static string GetDisplayText(object? result)
+    {
+        if (result is JsonElement { ValueKind: JsonValueKind.Object } element)
+        {
+            foreach (var name in PayloadNames)
+            {
+                if (element.TryGetProperty(name, out var payload) && payload.ValueKind == JsonValueKind.String)
+                {
+                    return payload.GetString() ?? string.Empty;
+                }
+            }
+            return element.GetRawText();
+        }
+        return GetRawText(result);
+    }
+
+    /// <summary>把工具结果转成原始文本（失败判定用）。</summary>
+    internal static string GetRawText(object? result)
     {
         switch (result)
         {

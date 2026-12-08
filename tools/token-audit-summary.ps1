@@ -12,6 +12,17 @@ param(
 
 $ErrorActionPreference = 'Stop'
 
+# 求和时容忍旧日志缺字段（toolsChars 是后加的，历史 jsonl 里没有）
+function Get-SumField {
+    param($Items, [string]$Name)
+    $sum = 0
+    foreach ($item in $Items) {
+        $value = $item.$Name
+        if ($null -ne $value) { $sum += [int64]$value }
+    }
+    $sum
+}
+
 if (-not (Test-Path -LiteralPath $Path)) {
     Write-Host "未找到审计目录：$Path" -ForegroundColor Yellow
     Write-Host "用 -Path 指定 WebHost 的 logs 目录（相对应用基目录，通常在 bin\Debug\net10.0\logs）。"
@@ -58,6 +69,9 @@ $summary = $rows | Group-Object { if ($_.session) { $_.session } else { '(无会
         思考        = $reasoning
         合计        = $total
         工具数      = ($items | Select-Object -Last 1).tools
+        工具字符    = Get-SumField $items 'toolsChars'
+        系统提示    = ($items | Measure-Object -Property systemChars -Sum).Sum
+        工具结果    = ($items | Measure-Object -Property toolResultChars -Sum).Sum
         前缀切换    = $prefixSwitches
         工具集变更  = $toolSets - 1
     }
@@ -75,6 +89,9 @@ $overall = [pscustomobject]@{
     思考       = ($rows | Measure-Object -Property reasoning -Sum).Sum
     合计       = ($rows | Measure-Object -Property total -Sum).Sum
     工具数     = $null
+    工具字符   = Get-SumField $rows 'toolsChars'
+    系统提示   = ($rows | Measure-Object -Property systemChars -Sum).Sum
+    工具结果   = ($rows | Measure-Object -Property toolResultChars -Sum).Sum
     前缀切换   = $null
     工具集变更 = $null
 }
@@ -89,6 +106,6 @@ $overall | Format-Table -AutoSize
 if ($Detail) {
     $rows |
         Select-Object @{n='时间';e={ ([datetime]$_.ts).ToString('MM-dd HH:mm:ss') }}, session, seq, model, stream,
-            input, output, cached, reasoning, total, tools, toolResultChars, prefix, ms, finish |
+            input, output, cached, reasoning, total, tools, toolsChars, systemChars, historyChars, toolResultChars, prefix, ms, finish |
         Format-Table -AutoSize
 }
