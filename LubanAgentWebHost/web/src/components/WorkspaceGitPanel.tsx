@@ -21,6 +21,7 @@ import {
 import { showToast } from '../stores/app';
 
 import { Icon } from './Icons';
+import { WorkspaceGitDiff } from './WorkspaceGitDiff';
 
 export interface WorkspaceGitPanelProps {
   workspaceId: string | null | undefined;
@@ -641,7 +642,19 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
         </div>
       </div>
       <div class="ws-git-right">
-        <div class="ws-git-empty">{t('workspaceGit.selectFile')}</div>
+        <Show
+          when={selected()}
+          fallback={<div class="ws-git-empty">{t('workspaceGit.selectFile')}</div>}
+        >
+          {(file) => (
+            <WorkspaceGitDiff
+              workspaceId={props.workspaceId}
+              repo={file().repo}
+              path={file().path}
+              staged={file().staged}
+            />
+          )}
+        </Show>
       </div>
     </div>
   );
