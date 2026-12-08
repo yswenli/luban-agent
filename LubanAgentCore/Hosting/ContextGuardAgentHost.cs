@@ -148,50 +148,70 @@ public sealed class ContextGuardAgentHost(IAgentHost inner, DiContainer services
         AttemptState state,
         [EnumeratorCancellation] CancellationToken ct)
     {
-        await using var enumerator = inner.RunStreamingAsync(request, ct).GetAsyncEnumerator(ct);
-        while (true)
+        // 不用 await using：async iterator 的 DisposeAsync 由编译器生成，其内部释放异常无法被
+        // catch 捕获，会一路冒到回合收尾并被判为「轮次失败」（现场堆栈：
+        // NotSupportedException → ContextGuardAgentHost.DisposeAsync → StreamFramesAsync → AgentRunHub）。
+        // 释放阶段失败不应影响已产出内容的结果，因此显式持有枚举器并单独兜住释放。
+        var enumerator = inner.RunStreamingAsync(request, ct).GetAsyncEnumerator(ct);
+        try
         {
-            AgentStreamEvent? current = null;
-            var finished = false;
-            try
+            while (true)
             {
-                if (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                AgentStreamEvent? current = null;
+                var finished = false;
+                try
                 {
-                    current = enumerator.Current;
+                    if (await enumerator.MoveNextAsync().ConfigureAwait(false))
+                    {
+                        current = enumerator.Current;
+                    }
+                    else
+                    {
+                        finished = true;
+                    }
                 }
-                else
+                // 已产出正文/思考/工具事件时不再吞异常重跑：与流内 ErrorEvent 同一判据，
+                // 否则重跑会把半成品与完整正文各输出一遍；此时异常照常抛给调用方。
+                catch (Exception ex) when (!state.Produced && FindContextOverflow(ex) is { } api)
                 {
+                    state.Overflow = true;
+                    state.Message = api.Error.FriendlyMessage;
                     finished = true;
                 }
-            }
-            // 已产出正文/思考/工具事件时不再吞异常重跑：与流内 ErrorEvent 同一判据，
-            // 否则重跑会把半成品与完整正文各输出一遍；此时异常照常抛给调用方。
-            catch (Exception ex) when (!state.Produced && FindContextOverflow(ex) is { } api)
-            {
-                state.Overflow = true;
-                state.Message = api.Error.FriendlyMessage;
-                finished = true;
-            }
 
-            if (finished)
-            {
-                yield break;
-            }
+                if (finished)
+                {
+                    yield break;
+                }
 
-            if (current is ErrorEvent error && !state.Produced && IsOverflowMessage(error.Message))
-            {
-                state.Overflow = true;
-                state.Message = error.Message;
-                yield break;
-            }
+                if (current is ErrorEvent error && !state.Produced && IsOverflowMessage(error.Message))
+                {
+                    state.Overflow = true;
+                    state.Message = error.Message;
+                    yield break;
+                }
 
-            if (current is TextDeltaEvent or ThinkingDeltaEvent
-                or ToolCallStartedEvent or ToolCallCompletedEvent or ToolCallFailedEvent)
-            {
-                state.Produced = true;
-            }
+                if (current is TextDeltaEvent or ThinkingDeltaEvent
+                    or ToolCallStartedEvent or ToolCallCompletedEvent or ToolCallFailedEvent)
+                {
+                    state.Produced = true;
+                }
 
-            yield return current!;
+                yield return current!;
+            }
+        }
+        finally
+        {
+            try
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // 只记录，不上抛：释放失败不代表本轮内容无效，更不能把轮次判为失败。
+                Logger.Warn(
+                    $"回合事件流释放失败（已忽略）：enumerator={enumerator.GetType().FullName}, error={ex}");
+            }
         }
     }
 

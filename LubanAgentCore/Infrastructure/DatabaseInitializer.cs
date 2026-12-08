@@ -59,6 +59,7 @@ public static class DatabaseInitializer
         LuBanOrm.Init();
 
         EnsureSqlitePragmas();
+        EnsureSessionMessageColumns();
 
         EnsureLlmWikiTablesAndCleanupLegacy(messages);
         EnsureWorktreeSessionTable();
@@ -169,6 +170,43 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("设置 SQLite PRAGMA（WAL/busy_timeout）失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保会话消息表存在「消息状态」列。
+    /// </summary>
+    /// <remarks>
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，新列不会被自动补上，
+    /// 中断轮次的落库与历史过滤都会因「no such column」静默失败，故此处显式补列（幂等）。
+    /// </remarks>
+    private static void EnsureSessionMessageColumns()
+    {
+        const string table = "ai_session_message";
+        try
+        {
+            var context = new SessionRepository().Context;
+            var existing = context.Ado.SqlQuery<string>($"SELECT name FROM pragma_table_info('{table}')");
+            // 表还不存在：交给 CodeFirst 按实体建表，无需补列
+            if (existing.Count == 0)
+            {
+                return;
+            }
+
+            // 列名走 ORM 映射：实体开了下划线转换，裸 SQL 用属性名会报 no such column
+            var column = ResolveColumnNames(context, typeof(DbSessionMessage), table)
+                ?.GetValueOrDefault(nameof(DbSessionMessage.Status)) ?? "status";
+            if (existing.Any(name => string.Equals(name, column, StringComparison.OrdinalIgnoreCase)))
+            {
+                return;
+            }
+
+            context.Ado.ExecuteCommand($"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL");
+            Logger.Info($"已为 {table} 补充列 {column}");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"为 {table} 补充消息状态列失败", ex);
         }
     }
 

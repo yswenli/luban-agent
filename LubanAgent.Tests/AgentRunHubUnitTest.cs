@@ -41,11 +41,16 @@ public class AgentRunHubUnitTest
         int backlog = 16,
         int subscriber = 4,
         TimeSpan? preemptTimeout = null,
-        TimeSpan? shutdownTimeout = null)
+        TimeSpan? shutdownTimeout = null,
+        IInterruptedMessageStore? store = null)
     {
-        var root = new DiContainer()
-            .AddSingleton<IAgentHost>(new FakeAgentHost())
-            .Build(validateScopes: false, validateOnBuild: false);
+        var services = new DiContainer().AddSingleton<IAgentHost>(new FakeAgentHost());
+        if (store is not null)
+        {
+            services.AddSingleton(store);
+        }
+
+        var root = services.Build(validateScopes: false, validateOnBuild: false);
 
         // 作用域由 hub 在轮次收尾时释放；测试里不另行断言释放动作，只断言行为
         return new AgentRunHub(
@@ -57,6 +62,44 @@ public class AgentRunHubUnitTest
                 PreemptTimeout = preemptTimeout ?? TimeSpan.FromSeconds(10),
                 ShutdownTimeout = shutdownTimeout ?? TimeSpan.FromSeconds(10)
             });
+    }
+
+    /// <summary>记录中断兜底落库的桩。</summary>
+    private sealed class FakeInterruptedStore : IInterruptedMessageStore
+    {
+        public string? UserText { get; private set; }
+
+        public string? Content { get; private set; }
+
+        public string? Thinking { get; private set; }
+
+        public string? Segments { get; private set; }
+
+        public int? DurationMs { get; private set; }
+
+        public int InterruptedCalls { get; private set; }
+
+        public Task SaveUserMessageAsync(string sessionId, string content)
+        {
+            UserText = content;
+            return Task.CompletedTask;
+        }
+
+        public Task SaveInterruptedMessageAsync(
+            string sessionId,
+            string content,
+            string? thinking,
+            string? segments,
+            int? durationMs,
+            int? tokens)
+        {
+            InterruptedCalls++;
+            Content = content;
+            Thinking = thinking;
+            Segments = segments;
+            DurationMs = durationMs;
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>构造一帧与轮次语义无关的占位帧（快照累积时被忽略，只用于验序号与缓冲）。</summary>
@@ -885,5 +928,183 @@ public class AgentRunHubUnitTest
         {
             await hub.DisposeAsync();
         }
+    }
+
+    [TestMethod]
+    public async Task 轮次失败补发带原因的error帧()
+    {
+        // 失败时只关通道的话，前端拿到的是一条没有终止帧的断流，表现为「对话静默结束」，
+        // 用户看不到任何原因：因此 Finish(Failed) 必须先补一条 error 帧再收尾。
+        var hub = NewHub();
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, _) =>
+            {
+                h.Publish(TextDelta("半成品正文"));
+                await gate.Task;
+                throw new InvalidOperationException("Specified method is not supported.");
+            });
+
+            var attach = handle.Subscribe(0);
+            Assert.IsNotNull(attach);
+
+            gate.SetResult();
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var frames = await DrainAsync(attach.Subscription);
+            Assert.AreEqual(AgentRunStage.Failed, handle.Stage);
+
+            // 已产出的正文不受影响：失败帧只是追加，不吞前面的事件
+            Assert.IsTrue(frames.Any(x => x.Name == AgentSseEventNames.TextDelta), "失败前已产出的正文必须保留");
+
+            var error = frames.SingleOrDefault(x => x.Name == AgentSseEventNames.Error);
+            Assert.IsNotNull(error, "失败轮次必须补发 error 帧，否则前端只看到断流");
+            StringAssert.Contains(error.Data, "本轮执行失败");
+            // 保留原始异常消息：这是排查时唯一能对号入座的线索
+            StringAssert.Contains(error.Data, "Specified method is not supported.");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 用户主动取消不补发error帧()
+    {
+        // 停止是用户的主动行为，不是故障：弹「本轮执行失败」会误导
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            var attach = handle.Subscribe(0);
+            Assert.IsNotNull(attach);
+
+            Assert.IsTrue(hub.Cancel("u", "s1", handle.RunId));
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            var frames = await DrainAsync(attach.Subscription);
+            Assert.AreEqual(AgentRunStage.Cancelled, handle.Stage);
+            Assert.IsFalse(
+                frames.Any(x => x.Name == AgentSseEventNames.Error),
+                "用户主动停止不是失败，不应补 error 帧");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 中断轮次补写用户输入与已产出内容()
+    {
+        // 中断轮次不走正常收尾落库：内容只活在前端气泡里，刷新即消失，重发时又会生成内容相同的新气泡。
+        // 收尾必须把用户输入与已产出的段落补进历史，助手消息带「已中断」状态。
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                h.SetPendingUserInput("继续");
+                h.Publish(TextDelta("构建成功（EXIT =0）。"));
+                h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                {
+                    callId = "c1",
+                    name = "RunShellAsync",
+                    arguments = "{\"cmd\":\"dotnet test\"}"
+                }));
+                await gate.Task.WaitAsync(ct);
+            });
+
+            Assert.IsTrue(hub.Cancel("u", "s1", handle.RunId));
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(AgentRunStage.Cancelled, handle.Stage);
+            Assert.AreEqual("继续", store.UserText, "用户输入必须补写，否则刷新后这一问就没了");
+            Assert.AreEqual(1, store.InterruptedCalls);
+            Assert.AreEqual("构建成功（EXIT =0）。", store.Content);
+            Assert.IsNotNull(store.Segments);
+            // 段落口径必须与历史接口一致（camelCase），前端才能按同一套逻辑回放
+            StringAssert.Contains(store.Segments, "\"kind\":\"text\"");
+            StringAssert.Contains(store.Segments, "\"kind\":\"tool\"");
+            StringAssert.Contains(store.Segments, "\"callId\":\"c1\"");
+            StringAssert.Contains(store.Segments, "dotnet test");
+            Assert.IsTrue(store.DurationMs >= 0);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 失败轮次同样补写已产出内容()
+    {
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", async (h, _) =>
+            {
+                h.Publish(TextDelta("半成品正文"));
+                await Task.Yield();
+                throw new InvalidOperationException("boom");
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(AgentRunStage.Failed, handle.Stage);
+            Assert.AreEqual("半成品正文", store.Content);
+            Assert.AreEqual(1, store.InterruptedCalls);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 正常完成不补写中断历史()
+    {
+        // 正常收尾由历史提供者落库：这里再写一次就会变成两条内容相同的助手消息
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", (h, _) =>
+            {
+                h.SetPendingUserInput("你好");
+                h.Publish(TextDelta("完整回答"));
+                return Task.CompletedTask;
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(AgentRunStage.Done, handle.Stage);
+            Assert.AreEqual(0, store.InterruptedCalls);
+            Assert.IsNull(store.UserText);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    /// <summary>把订阅通道里剩余的帧全部读出；通道完成后返回。</summary>
+    private static async Task<List<AgentSseFrame>> DrainAsync(AgentRunSubscription subscription)
+    {
+        var frames = new List<AgentSseFrame>();
+        while (await subscription.Reader.WaitToReadAsync())
+        {
+            while (subscription.Reader.TryRead(out var frame))
+            {
+                frames.Add(frame);
+            }
+        }
+
+        return frames;
     }
 }

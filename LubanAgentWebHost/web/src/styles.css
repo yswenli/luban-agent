@@ -2070,6 +2070,12 @@ button.attachment-chip:focus-visible {
   color: var(--warn);
 }
 
+/* 中断轮次落库的部分输出：内容是真的，但这一轮没跑完 */
+.status.interrupted {
+  background: var(--warn-soft);
+  color: var(--warn);
+}
+
 /* 长耗时工具明细：开始时刻 / 状态 / 参数 / 停止按钮（宿主是输入框上方的任务面板） */
 .tool-status-meta {
   display: flex;

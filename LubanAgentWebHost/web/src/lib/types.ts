@@ -119,6 +119,8 @@ export interface SessionMessage {
   tokens?: number | null;
   /** 本轮助手回复耗时（毫秒）。 */
   durationMs?: number | null;
+  /** 消息状态：`interrupted` 表示轮次被中断时落库的部分输出（仅回放，不进上下文）；空表示正常完成。 */
+  status?: string | null;
   createdAt: string;
 }
 
@@ -245,6 +247,8 @@ export interface McpFile {
   target: string;
   args: string[];
   enabled: boolean;
+  headers: Record<string, string>;
+  environment: Record<string, string>;
 }
 
 export interface ProviderListItem {

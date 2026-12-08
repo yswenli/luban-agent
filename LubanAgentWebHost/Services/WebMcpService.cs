@@ -101,7 +101,7 @@ public static class WebMcpService
         var target = input.Target.Trim();
 
         var service = requestScope.GetRequiredService<IMcpManagementService>();
-        // 表单不含 headers / environment：更新已有条目时沿用文件里的原值，避免保存一次就丢掉它们。
+        // 表单未提交 headers/environment 时沿用文件里的原值，兼容旧客户端。
         var previous = string.IsNullOrWhiteSpace(input.OriginalId) ? null : service.ReadFile(input.OriginalId.Trim(), root);
         service.SaveFile(
             input.OriginalId,
@@ -114,8 +114,8 @@ public static class WebMcpService
                 Url = transport == "stdio" ? "" : target,
                 Args = input.Args is null ? new List<string>() : input.Args.Where(a => !string.IsNullOrWhiteSpace(a)).Select(a => a.Trim()).ToList(),
                 Enabled = input.Enabled,
-                Headers = previous?.Headers ?? new Dictionary<string, string>(),
-                Environment = previous?.Environment ?? new Dictionary<string, string>(),
+                Headers = input.Headers ?? previous?.Headers ?? new Dictionary<string, string>(),
+                Environment = input.Environment ?? previous?.Environment ?? new Dictionary<string, string>(),
             },
             root);
 
@@ -202,6 +202,8 @@ public static class WebMcpService
             transport,
             target ?? "",
             transport == "stdio" ? config.Args : Array.Empty<string>(),
-            config.Enabled);
+            config.Enabled,
+            config.Headers,
+            config.Environment);
     }
 }

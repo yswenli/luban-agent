@@ -88,6 +88,8 @@ export type ChatItem =
       tokens?: number;
       /** 本轮回复耗时（毫秒，后端采集）。 */
       durationMs?: number;
+      /** 历史消息是否为「中断轮次」的部分输出：落库时标了 interrupted，只用于回放。 */
+      interrupted?: boolean;
     }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warn' | 'error' | 'ok' }
   | {
@@ -642,6 +644,8 @@ function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
         time,
         tokens: message.tokens ?? undefined,
         durationMs: message.durationMs ?? undefined,
+        // 中断轮次的部分输出：内容照常回放，但要标明「这一轮没跑完」，不能当成完整回答
+        interrupted: message.status === 'interrupted' || undefined,
       };
     }
 
@@ -1060,6 +1064,8 @@ export function createChat(sessionId: string) {
             item.blocks.push({ kind: 'divider', state: 'running', callId });
             return;
           }
+          // 待办清单是过程性进度，已由清单面板呈现，时间线上不再占一张工具卡
+          if (name === TODO_TOOL_NAME) return;
           item.blocks.push({
             kind: 'tool',
             tool: {
@@ -1462,6 +1468,27 @@ export function createChat(sessionId: string) {
         item.streaming = false;
         // 以思考收尾时也要落定耗时
         closeThinking(item.blocks);
+        // 没等到 done 就收尾（用户停止 / 断流 / 续流失败）：这一轮不会再走正常落库，
+        // 服务端会把已产出内容作为「已中断」补写进历史；本地气泡同步标注，避免看起来像完整回答。
+        // 续流让路（keepInteraction）时轮次仍在跑，不能标；正常跑完则要撤掉之前可能打上的标记。
+        if (done) item.interrupted = false;
+        else if (!keepInteraction) item.interrupted = true;
+        // 轮次已收尾（keepInteraction 表示续流让路，轮次仍在服务端跑）时，
+        // 残留的 running 工具卡不会再收到终态帧：就地收敛并停表，
+        // 否则状态条会一直显示「执行中」、计时无限增长。
+        if (!keepInteraction) {
+          const now = Date.now();
+          for (const block of item.blocks) {
+            if (block.kind !== 'tool' || block.tool.status !== 'running') continue;
+            block.tool.status = stoppedByUser ? 'cancelled' : 'failed';
+            block.tool.stopRequested = false;
+            block.tool.pausedAt = undefined;
+            block.tool.error = stoppedByUser ? t('chat.toolStopped') : t('chat.toolFailed');
+            if (block.tool.startedAt !== undefined) {
+              block.tool.durationMs = Math.max(0, now - block.tool.startedAt - (block.tool.pausedMs ?? 0));
+            }
+          }
+        }
       });
     }
     setStreaming(false);
@@ -1543,8 +1570,15 @@ export function createChat(sessionId: string) {
     if (!probe) return false;
 
     if (!probe.active) {
-      // 轮次已结束（跑完或被停止）：正文已入库，补历史即视为本轮收尾完成
-      if (!historyLoaded() || items().length === 0) await loadHistory(true);
+      // 轮次已结束（跑完 / 被停止 / 失败）：历史是唯一真值，必须回读。
+      // 本地若还留着这一轮的气泡（history=false），它要么已经入库（正常完成，或被标记为「已中断」），
+      // 要么是彻底没落库的残留；不回读就会和下一轮的输出叠成内容相同的重复气泡。
+      // 只认「有内容」的气泡：空气泡说明这一轮根本没产出，回读只会连用户那句一起抹掉（轮次没登记时用户消息也未入库）。
+      // 服务端在把轮次移出登记表之前已完成落库（中断轮次同样补写），因此回读不会丢掉刚跑完的内容。
+      const hasLocalBubble = items().some(
+        (item) => item.kind === 'assistant' && !item.history && item.blocks.length > 0,
+      );
+      if (hasLocalBubble || !historyLoaded() || items().length === 0) await loadHistory(true);
       // 轮次已不在服务端：重连过渡期保留的提问/确认已无从提交，一并收掉，避免留下答不上的弹窗
       setConfirmation(null);
       clearQuestion();
@@ -1565,9 +1599,11 @@ export function createChat(sessionId: string) {
     const streamController = controller;
     setStreaming(true);
     setRunId(probe.runId ?? null);
-    // 断线收尾时本地已把气泡落定为「非流式」；增量续传不会重建气泡，这里单独恢复进行中标记
+    // 断线收尾时本地已把气泡落定为「非流式」；增量续传不会重建气泡，这里单独恢复进行中标记。
+    // 轮次还活着：断线时可能打上的「已中断」要撤掉，否则会一直挂在气泡上。
     updateAssistant(targetId, (item) => {
       item.streaming = true;
+      item.interrupted = false;
     });
 
     for (let attempt = 0; ; attempt += 1) {
@@ -2003,7 +2039,13 @@ export function createChat(sessionId: string) {
         callId,
       });
       if (!result?.stopped) {
-        revert();
+        // 服务端判定工具已结束：不再把卡片留在 running（否则计时无限走），
+        // 直接按完成收敛；终态帧迟到时 updateTool 只会改同一张卡，不冲突。
+        markTool(callId, (tool) => {
+          tool.status = 'done';
+          tool.stopRequested = false;
+          tool.pausedAt = undefined;
+        });
         showToast(t('chat.toolStopMissed'), 'info');
       }
     } catch (error) {

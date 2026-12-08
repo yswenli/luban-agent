@@ -652,6 +652,20 @@ public class ContextCompactionUnitTest
         Assert.IsTrue(fed > 200, "窗口够时仍应覆盖多条归档消息");
     }
 
+    [TestMethod]
+    public async Task 释放阶段抛不支持异常_不影响已产出事件()
+    {
+        // 现场故障：下游枚举器 DisposeAsync 抛 NotSupportedException（Specified method is not supported.），
+        // 经 ContextGuard 的 DisposeAsync 冒到回合收尾，整轮被判失败 → 前端对话直接结束。
+        // 释放失败不代表本轮内容无效，守卫必须吞掉它并保留已产出事件。
+        var guard = NewGuard(new DisposeThrowingHost(), new RecordingSessionManager(), budget: null);
+
+        var events = await CollectAsync(guard.RunStreamingAsync(Request("继续")));
+
+        Assert.AreEqual(1, events.Count, "释放异常不应吞掉已产出的事件");
+        Assert.AreEqual("正文", events.OfType<TextDeltaEvent>().Single().Delta);
+    }
+
     // ---------------- 组装 ----------------
 
     private static AgentRunRequest Request(string input) => new() { Input = input, SessionId = "s1" };
@@ -876,6 +890,64 @@ public class ContextCompactionUnitTest
             if (attempt == 0 && ThrowAfterFirst is not null)
             {
                 throw ThrowAfterFirst;
+            }
+        }
+    }
+
+    /// <summary>释放阶段抛 <see cref="NotSupportedException"/> 的宿主桩：复现「枚举器不支持异步释放」现场。</summary>
+    private sealed class DisposeThrowingHost : IAgentHost
+    {
+        public bool IsInitialized => true;
+
+        public DiContainer Services => null!;
+
+        public string? CurrentSessionId => "s1";
+
+        public Task InitializeAsync(string sessionId, CancellationToken ct = default, AgentBuildOverrides? overrides = null)
+            => Task.CompletedTask;
+
+        public void Reset(string? sessionId = null)
+        {
+        }
+
+        public IAsyncEnumerable<AgentStreamEvent> RunStreamingAsync(
+            AgentRunRequest request, CancellationToken ct = default)
+            => new DisposeThrowingStream();
+    }
+
+    /// <summary>产出一条正文，随后在 <see cref="IAsyncEnumerator{T}.DisposeAsync"/> 抛出异常。</summary>
+    private sealed class DisposeThrowingStream : IAsyncEnumerable<AgentStreamEvent>
+    {
+        public IAsyncEnumerator<AgentStreamEvent> GetAsyncEnumerator(CancellationToken ct = default)
+            => new Enumerator();
+
+        private sealed class Enumerator : IAsyncEnumerator<AgentStreamEvent>
+        {
+            private int _index;
+            private bool _disposed;
+
+            public AgentStreamEvent Current { get; private set; } = new TextDeltaEvent("正文");
+
+            public ValueTask<bool> MoveNextAsync()
+            {
+                if (_index++ == 0)
+                {
+                    Current = new TextDeltaEvent("正文");
+                    return ValueTask.FromResult(true);
+                }
+
+                return ValueTask.FromResult(false);
+            }
+
+            public ValueTask DisposeAsync()
+            {
+                if (_disposed)
+                {
+                    return ValueTask.CompletedTask;
+                }
+
+                _disposed = true;
+                return ValueTask.FromException(new NotSupportedException());
             }
         }
     }

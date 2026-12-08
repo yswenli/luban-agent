@@ -457,6 +457,10 @@ const zhCN = {
   'mcp.urlPlaceholder': '如 http://127.0.0.1:3000/mcp',
   'mcp.args': '启动参数',
   'mcp.argsHint': '一行一个参数',
+  'mcp.headers': '请求头',
+  'mcp.headersHint': '一行一条，格式 KEY=VALUE',
+  'mcp.environment': '环境变量',
+  'mcp.environmentHint': '一行一条，格式 KEY=VALUE',
 
   // ── 规则（pages/settings/RuleTab.tsx） ───────────────────────────────────
   'rule.title': '规则',
@@ -842,6 +846,7 @@ const zhCN = {
   'chat.sending': '发送中…',
   'chat.notSent': '未发出',
   'chat.history': '历史记录',
+  'chat.interrupted': '本轮已中断',
   'chat.replyDuration': '本轮回复耗时',
   'chat.tokenUsage': '本轮 token 用量',
   'chat.attachment': '附件',

@@ -476,6 +476,10 @@ const az = {
   'mcp.urlPlaceholder': 'məs. http://127.0.0.1:3000/mcp',
   'mcp.args': 'Başlatma arqumentləri',
   'mcp.argsHint': 'Hər sətirdə bir arqument',
+  'mcp.headers': 'Request headers',
+  'mcp.headersHint': 'One per line, format KEY=VALUE',
+  'mcp.environment': 'Environment variables',
+  'mcp.environmentHint': 'One per line, format KEY=VALUE',
 
   // ── Qaydalar (pages/settings/RuleTab.tsx) ────────────────────────────────
   'rule.title': 'Qaydalar',
@@ -891,6 +895,7 @@ const az = {
   'chat.sending': 'Göndərilir…',
   'chat.notSent': 'Göndərilmədi',
   'chat.history': 'Tarixçə',
+  'chat.interrupted': 'Kəsildi',
   'chat.replyDuration': 'Bu cavabın müddəti',
   'chat.tokenUsage': 'Bu turun token istifadəsi',
   'chat.attachment': 'Əlavə',

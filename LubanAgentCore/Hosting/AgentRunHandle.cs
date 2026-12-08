@@ -115,6 +115,12 @@ public sealed class AgentRunHandle
     private int _attachmentsAdded;
     private int _attachmentsSkipped;
 
+    /// <summary>本轮用户原始输入；由宿主在起跑时设置，仅用于中断兜底落库。</summary>
+    private string? _pendingUserInput;
+
+    /// <summary>段落 JSON 传输口径：camelCase，与历史接口、前端字段一致。</summary>
+    private static readonly JsonSerializerOptions SegmentJsonOptions = new(JsonSerializerDefaults.Web);
+
     /// <summary>正文单一权威缓冲：流式阶段只追加，读取快照时才 <c>ToString()</c> 物化一次。</summary>
     private readonly StringBuilder _text = new();
 
@@ -229,6 +235,79 @@ public sealed class AgentRunHandle
 
     /// <summary>标记后台收尾已完成（作用域已释放、登记已移除）；重复调用无副作用。</summary>
     internal void MarkCompleted() => _completion.TrySetResult();
+
+    /// <summary>
+    /// 记录本轮用户原始输入，供中断兜底落库使用。
+    /// </summary>
+    /// <param name="input">用户原始输入；正常收尾时由历史提供者写库，这里只做中断兜底。</param>
+    public void SetPendingUserInput(string? input) => _pendingUserInput = input;
+
+    /// <summary>
+    /// 把非正常结束的本轮内容补进会话历史。
+    /// </summary>
+    /// <param name="stage">终态（取消 / 失败）。</param>
+    /// <param name="reason">失败原因；仅写日志。</param>
+    /// <remarks>
+    /// <para>
+    /// 中断轮次不走框架的正常收尾落库，内容原本只活在前端气泡里：刷新即消失，
+    /// 用户重发同一句时又会从同一份历史生成内容相同的新气泡。这里补写用户输入与已产出的部分输出。
+    /// </para>
+    /// <para>
+    /// 助手消息带「已中断」状态，只用于历史回放、不进模型上下文。
+    /// 落库失败不能影响收尾：订阅者通道还等着关闭，否则前端表现为对话静默卡住。
+    /// </para>
+    /// </remarks>
+    internal async Task PersistInterruptedAsync(AgentRunStage stage, string? reason)
+    {
+        string text;
+        string thinking;
+        List<AgentRunSegmentSnapshot> segments;
+        lock (_gate)
+        {
+            // 先落定活动缓冲与思考区间：落库内容与收尾瞬间的画面一致
+            CloseThinkingSegment();
+            CloseActiveTextSegment();
+            text = _text.ToString();
+            thinking = _thinking.ToString();
+            segments = BuildSegmentsSnapshot();
+        }
+
+        try
+        {
+            // 解析也放进 try：作用域若已释放，这里会抛 ObjectDisposedException，
+            // 不能让收尾流程连带失败（Finish 不执行 = 订阅者永远等不到通道完成）
+            var store = _services.GetService<IInterruptedMessageStore>();
+            if (store is null)
+            {
+                return;
+            }
+
+            if (!string.IsNullOrWhiteSpace(_pendingUserInput))
+            {
+                await store.SaveUserMessageAsync(SessionId, _pendingUserInput).ConfigureAwait(false);
+            }
+
+            if (string.IsNullOrWhiteSpace(text) && segments.Count == 0)
+            {
+                return;
+            }
+
+            var durationMs = (int)Math.Max(0, (DateTimeOffset.UtcNow - StartedAt).TotalMilliseconds);
+            await store.SaveInterruptedMessageAsync(
+                SessionId,
+                text,
+                string.IsNullOrWhiteSpace(thinking) ? null : thinking,
+                SerializeSegments(segments),
+                durationMs,
+                tokens: null).ConfigureAwait(false);
+
+            _log($"中断轮次已补写历史：run={RunId} stage={stage} chars={text.Length} segments={segments.Count} {reason}");
+        }
+        catch (Exception ex)
+        {
+            _log($"中断轮次补写历史失败：run={RunId} {ex.Message}");
+        }
+    }
 
     /// <summary>轮次取消；重复调用与已释放均不抛。</summary>
     internal void Cancel()
@@ -397,9 +476,20 @@ public sealed class AgentRunHandle
     /// 收尾：置终态、完成全部订阅者通道。
     /// </summary>
     /// <param name="stage">终态（不应传 <see cref="AgentRunStage.Running"/>）。</param>
-    /// <remarks>必须在释放作用域之前调用，让订阅者先拿到通道完成信号。</remarks>
-    internal void Finish(AgentRunStage stage)
+    /// <param name="errorMessage">失败原因；仅 <see cref="AgentRunStage.Failed"/> 时用于补发 error 帧。</param>
+    /// <remarks>
+    /// 必须在释放作用域之前调用，让订阅者先拿到通道完成信号。
+    /// 失败时先补一条 error 帧再关通道：否则订阅者只看到通道完成，前端表现为「对话静默结束」，
+    /// 用户拿不到任何失败原因。
+    /// </remarks>
+    internal void Finish(AgentRunStage stage, string? errorMessage = null)
     {
+        // 必须在置终态之前发布：Publish 只接收 Running 阶段的帧
+        if (stage == AgentRunStage.Failed && !string.IsNullOrWhiteSpace(errorMessage))
+        {
+            Publish(AgentSseFrame.ForError(errorMessage));
+        }
+
         List<ChannelWriter<AgentSseFrame>> writers;
         lock (_gate)
         {
@@ -886,6 +976,49 @@ public sealed class AgentRunHandle
     }
 
     private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>
+    /// 把快照段落转成历史消息的段落 JSON。
+    /// </summary>
+    /// <param name="segments">快照段落（思考 / 正文 / 工具按时间线顺序）。</param>
+    /// <returns>段落 JSON；没有段落时返回 <c>null</c>。</returns>
+    /// <remarks>
+    /// 形状对齐 <see cref="SessionMessageSegment"/>、口径对齐历史接口的 camelCase，
+    /// 前端回放与正常落库的消息走同一套解析。
+    /// </remarks>
+    internal static string? SerializeSegments(IReadOnlyList<AgentRunSegmentSnapshot> segments)
+    {
+        if (segments.Count == 0)
+        {
+            return null;
+        }
+
+        var list = new List<SessionMessageSegment>(segments.Count);
+        foreach (var segment in segments)
+        {
+            if (segment.Tool is { } tool)
+            {
+                list.Add(new SessionMessageSegment
+                {
+                    Kind = SegmentKinds.Tool,
+                    Name = tool.Name,
+                    CallId = tool.CallId,
+                    Arguments = tool.Arguments,
+                    DurationMs = tool.DurationMs
+                });
+                continue;
+            }
+
+            list.Add(new SessionMessageSegment
+            {
+                Kind = segment.Kind,
+                Text = segment.Text,
+                DurationMs = segment.DurationMs
+            });
+        }
+
+        return JsonSerializer.Serialize(list, SegmentJsonOptions);
+    }
 
     /// <summary>就地更新工具段落的状态；调用已不在时间线上时忽略。</summary>
     private void UpdateToolSegment(string callId, Func<AgentRunToolSnapshot, AgentRunToolSnapshot> mutate)

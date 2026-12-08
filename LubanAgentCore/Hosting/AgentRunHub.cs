@@ -126,6 +126,7 @@ public sealed class AgentRunHub : IAsyncDisposable
             _ = Task.Run(async () =>
             {
                 var stage = AgentRunStage.Done;
+                string? failureMessage = null;
                 try
                 {
                     await body(handle, handle.Token).ConfigureAwait(false);
@@ -137,12 +138,22 @@ public sealed class AgentRunHub : IAsyncDisposable
                 catch (Exception ex)
                 {
                     stage = AgentRunStage.Failed;
-                    _log($"轮次失败：session={sessionId} run={handle.RunId} {ex.Message}");
+                    failureMessage = BuildFailureMessage(ex);
+                    // 输出完整堆栈：仅记录 Message 时，来自 BCL/第三方库的异常无法定位抛出点
+                    _log($"轮次失败：session={sessionId} run={handle.RunId} {ex}");
                 }
                 finally
                 {
-                    // 顺序固定：完成订阅者通道 → 释放作用域（含宿主实例） → 移除登记 → 置位 Completion
-                    handle.Finish(stage);
+                    // 顺序固定：补写中断内容 → 完成订阅者通道 → 释放作用域（含宿主实例） → 移除登记 → 置位 Completion
+                    // 补写必须早于 Finish：Finish 之后轮次即被探活判为「已结束」，前端会立刻回读历史，
+                    // 此时若还没写完，半成品气泡会随历史覆盖而消失，内容就彻底丢了
+                    if (stage != AgentRunStage.Done)
+                    {
+                        await handle.PersistInterruptedAsync(stage, failureMessage).ConfigureAwait(false);
+                    }
+
+                    // 失败时 Finish 会先补发 error 帧，避免前端只看到断流、不知道失败原因
+                    handle.Finish(stage, failureMessage);
                     await handle.DisposeAsync().ConfigureAwait(false);
                     _runs.TryRemove(new KeyValuePair<string, AgentRunHandle>(key, handle));
                     handle.MarkCompleted();
@@ -302,4 +313,28 @@ public sealed class AgentRunHub : IAsyncDisposable
     }
 
     private static string RunKey(string userId, string sessionId) => $"{userId}\u0001{sessionId}";
+
+    /// <summary>
+    /// 把轮次异常整理成给用户看的失败原因：保留异常消息（便于对号入座），剥掉堆栈并截断。
+    /// </summary>
+    /// <param name="ex">轮次抛出的异常。</param>
+    /// <returns>可直接展示到前端的失败文案。</returns>
+    private static string BuildFailureMessage(Exception ex)
+    {
+        // AggregateException 的消息常是「One or more errors occurred」，内层才有真实原因
+        var source = ex is AggregateException { InnerException: { } inner } ? inner : ex;
+        var detail = source.Message?.Trim();
+        if (string.IsNullOrWhiteSpace(detail))
+        {
+            detail = source.GetType().Name;
+        }
+
+        const int MaxDetail = 200;
+        if (detail.Length > MaxDetail)
+        {
+            detail = detail[..MaxDetail] + "…";
+        }
+
+        return $"本轮执行失败：{detail}。可以重试，或查看服务端日志了解详情。";
+    }
 }

@@ -39,6 +39,8 @@ public class NormalAgentProfile : AgentProfileBase
 - **优先使用专用工具**：列出目录用 LS，读取文件用 Read，按文件名找文件用 Glob，按内容搜索用 Grep，而非 Bash
 - **脚本工具是最后手段**：仅当专用工具无法完成任务时才使用 Bash/RunPython
 - **Bash 按实际解释器语法编写**：Bash 在 Windows 上实际为 pwsh，按 pwsh 语法编写；收到 syntaxHint 时按提示改写
+- **工具失败先自纠，最多 3 轮**：任何工具返回失败（exitCode 非 0、stderr 有报错、结果里带 error/failure）时，先读 stderr、syntaxHint、message 定位原因，再调整参数（语法、引号转义、路径、工作目录、编码、命令拆分）重新调用；同一问题最多尝试 3 次，每次必须换一种改法，禁止原样重复同一条命令。3 次仍无法解决就停止重试，把「失败现象、已尝试的改法、建议用户怎么做」一并告诉用户，不要沉默、也不要假装成功
+- **工具失败不等于任务中止**：单个工具失败只是这一步没走通，继续推进其余步骤或换个方案；只有在用户明确要求停止时才中断
 - **长驻进程用后台模式**：本地服务、watcher 等不会自己结束的命令用 Bash 的 runInBackground=true 启动，拿到 shellId 后用 BashOutput 读日志、KillShell 结束；不要用前台命令干等
 - **视觉材料走视觉伴侣**：需要给用户看界面草图、架构图或方案对比时，用 StartVisualCompanion 打开浏览器面板，把 HTML 写到返回的 screen_dir；回到纯文字讨论时用 StopVisualCompanion 收掉
 - 在执行敏感操作前向用户确认

@@ -14,7 +14,26 @@ const empty = (): McpFile => ({
   target: '',
   args: [],
   enabled: true,
+  headers: {},
+  environment: {},
 });
+
+/** KEY=VALUE 逐行解析；忽略空行与无 = 的行。 */
+const parseEntries = (text: string): Record<string, string> => {
+  const result: Record<string, string> = {};
+  for (const line of text.split(/\r?\n/)) {
+    const trimmed = line.trim();
+    if (!trimmed) continue;
+    const eq = trimmed.indexOf('=');
+    if (eq <= 0) continue;
+    result[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
+  }
+  return result;
+};
+
+/** 反向序列化，供 AreaField 回显。 */
+const formatEntries = (entries: Record<string, string> | undefined): string =>
+  Object.entries(entries ?? {}).map(([k, v]) => `${k}=${v}`).join('\n');
 
 /** MCP 页：文件型条目（`mcps/<name>.json`）；不提供连接测试与工具列举。 */
 export function McpTab(props: { scope: string; readOnly?: boolean }) {
@@ -70,6 +89,9 @@ export function McpTab(props: { scope: string; readOnly?: boolean }) {
 
   const patch = <K extends keyof McpFile>(key: K, value: McpFile[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
+
+  const patchHeaders = (text: string) => patch('headers', parseEntries(text));
+  const patchEnvironment = (text: string) => patch('environment', parseEntries(text));
 
   const save = async () => {
     if (!form().name.trim()) {
@@ -161,6 +183,24 @@ export function McpTab(props: { scope: string; readOnly?: boolean }) {
             onInput={(v) => patch('args', v.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))}
           />
         </Show>
+        <AreaField
+          label={t('mcp.headers')}
+          value={formatEntries(form().headers)}
+          rows={3}
+          wide
+          mono
+          hint={t('mcp.headersHint')}
+          onInput={(v) => patchHeaders(v)}
+        />
+        <AreaField
+          label={t('mcp.environment')}
+          value={formatEntries(form().environment)}
+          rows={3}
+          wide
+          mono
+          hint={t('mcp.environmentHint')}
+          onInput={(v) => patchEnvironment(v)}
+        />
         <CheckField label={t('common.enabled')} checked={form().enabled} onChange={(v) => patch('enabled', v)} />
       </div>
       <FormActions>

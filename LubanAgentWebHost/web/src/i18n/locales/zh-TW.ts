@@ -450,6 +450,10 @@ const zhTW = {
   'mcp.urlPlaceholder': '如 http://127.0.0.1:3000/mcp',
   'mcp.args': '啟動參數',
   'mcp.argsHint': '一行一個參數',
+  'mcp.headers': '請求標頭',
+  'mcp.headersHint': '一行一條，格式 KEY=VALUE',
+  'mcp.environment': '環境變數',
+  'mcp.environmentHint': '一行一條，格式 KEY=VALUE',
 
   // ── 規則（pages/settings/RuleTab.tsx） ───────────────────────────────────
   'rule.title': '規則',
@@ -835,6 +839,7 @@ const zhTW = {
   'chat.sending': '傳送中…',
   'chat.notSent': '未送出',
   'chat.history': '歷史記錄',
+  'chat.interrupted': '本輪已中斷',
   'chat.replyDuration': '本輪回覆耗時',
   'chat.tokenUsage': '本輪 token 用量',
   'chat.attachment': '附件',

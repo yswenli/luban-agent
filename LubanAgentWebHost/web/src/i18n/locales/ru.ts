@@ -475,6 +475,10 @@ const ru = {
   'mcp.urlPlaceholder': 'например, http://127.0.0.1:3000/mcp',
   'mcp.args': 'Аргументы запуска',
   'mcp.argsHint': 'По одному аргументу в строке',
+  'mcp.headers': 'Request headers',
+  'mcp.headersHint': 'One per line, format KEY=VALUE',
+  'mcp.environment': 'Environment variables',
+  'mcp.environmentHint': 'One per line, format KEY=VALUE',
 
   // ── Правила (pages/settings/RuleTab.tsx) ────────────────────────────────
   'rule.title': 'Правила',
@@ -895,6 +899,7 @@ const ru = {
   'chat.sending': 'Отправка…',
   'chat.notSent': 'Не отправлено',
   'chat.history': 'История',
+  'chat.interrupted': 'Прервано',
   'chat.replyDuration': 'Время ответа в этом раунде',
   'chat.tokenUsage': 'Расход token в этом раунде',
   'chat.attachment': 'Вложение',

@@ -95,7 +95,10 @@ public sealed class ContextCompactor
     {
         var active = (await _sessions.GetActiveMessagesAsync(sessionId).ConfigureAwait(false)).ToList();
         var summaries = active.Where(m => m.Role == "summary").OrderByDescending(m => m.Id).ToList();
-        var messages = active.Where(m => m.Role != "summary").ToList();
+        // 中断轮次的部分输出只用于回放：不参与摘要归约（半截正文与没有配对的工具调用
+        // 混进摘要会污染后续上下文），但随本次归档一并标记已压缩，避免长期留在活跃集合里
+        var interrupted = active.Where(IsInterrupted).ToList();
+        var messages = active.Where(m => m.Role != "summary" && !IsInterrupted(m)).ToList();
 
         var before = EstimateMessagesTokens(active) + EstimateTokens(incoming);
 
@@ -219,6 +222,7 @@ public sealed class ContextCompactor
 
         var compactedIds = archived.Select(m => m.Id)
             .Concat(summaries.Select(s => s.Id))
+            .Concat(interrupted.Select(m => m.Id))
             .ToList();
         await _sessions.MarkMessagesCompactedAsync(sessionId, compactedIds).ConfigureAwait(false);
 
@@ -302,6 +306,12 @@ public sealed class ContextCompactor
 
         return total;
     }
+
+    /// <summary>是否为「仅展示」消息（被中断轮次的部分输出）：只回放，不参与摘要归约。</summary>
+    /// <param name="message">会话消息。</param>
+    /// <returns>中断轮次的部分输出返回 <c>true</c>。</returns>
+    private static bool IsInterrupted(SessionMessage message)
+        => string.Equals(message.Status, SessionMessageStatus.Interrupted, StringComparison.Ordinal);
 
     /// <summary>逐条估算 token，返回与入参下标一一对应的数组。</summary>
     /// <param name="messages">时间正序的消息集合。</param>

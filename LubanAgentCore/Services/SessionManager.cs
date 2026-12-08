@@ -20,7 +20,7 @@ namespace LubanAgentCore.Services;
 /// <summary>
 /// Session 管理服务实现 - 使用 SQLite 数据库
 /// </summary>
-public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSessionNotifier, IWorkspaceSessionCleaner
+public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSessionNotifier, IWorkspaceSessionCleaner, IInterruptedMessageStore
 {
     private readonly SessionRepository _sessionRepo;
     private readonly SessionMessageRepository _messageRepo;
@@ -156,7 +156,33 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
     /// <summary>
     /// 添加消息到会话
     /// </summary>
-    public async Task<SessionMessage> AddMessageAsync(string sessionId, string role, string content, int? tokens = null, string? thinking = null, string? attachments = null, string? toolCalls = null, string? segments = null, int? durationMs = null)
+    public Task<SessionMessage> AddMessageAsync(string sessionId, string role, string content, int? tokens = null, string? thinking = null, string? attachments = null, string? toolCalls = null, string? segments = null, int? durationMs = null)
+        => AddMessageCoreAsync(sessionId, role, content, tokens, thinking, attachments, toolCalls, segments, durationMs, status: null);
+
+    /// <summary>
+    /// 补写中断轮次的用户输入。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="content">用户原始输入。</param>
+    public Task SaveUserMessageAsync(string sessionId, string content)
+        => AddMessageCoreAsync(sessionId, "user", content, EstimateTokens(content), thinking: null, attachments: null, toolCalls: null, segments: null, durationMs: null, status: null);
+
+    /// <summary>
+    /// 写入中断轮次已产出的部分输出，状态标记为「已中断」。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="content">已产出的正文。</param>
+    /// <param name="thinking">已产出的思考内容。</param>
+    /// <param name="segments">有序段落 JSON。</param>
+    /// <param name="durationMs">本轮已运行的耗时（毫秒）。</param>
+    /// <param name="tokens">Token 估算值；为空时按正文估算。</param>
+    public Task SaveInterruptedMessageAsync(string sessionId, string content, string? thinking, string? segments, int? durationMs, int? tokens)
+        => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls: null, segments, durationMs, SessionMessageStatus.Interrupted);
+
+    /// <summary>
+    /// 添加消息到会话（带消息状态）。
+    /// </summary>
+    private async Task<SessionMessage> AddMessageCoreAsync(string sessionId, string role, string content, int? tokens, string? thinking, string? attachments, string? toolCalls, string? segments, int? durationMs, string? status)
     {
         // 越权防护：拒绝向非本用户会话写入。计数更新虽已按 userId 过滤，但消息行本身无用户列，
         // 若不前置拦截会向他人会话落库孤儿消息。命中时返回未持久化的消息（Id=0），不抛异常以保持框架运行链路稳定。
@@ -174,6 +200,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
                 Segments = segments,
                 Tokens = tokens,
                 DurationMs = durationMs,
+                Status = status,
                 CreatedAt = DateTime.Now
             };
         }
@@ -189,6 +216,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
             Attachments = attachments,
             ToolCalls = toolCalls,
             Segments = segments,
+            Status = status,
             CreateTime = DateTime.Now,
             IsDelete = false
         };
@@ -424,7 +452,11 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
             Attachments = message.Attachments,
             ToolCalls = message.ToolCalls,
             Segments = message.Segments,
+            Status = message.Status,
             CreatedAt = message.CreateTime
         };
     }
+
+    /// <summary>按正文估算 token 数，与框架落库口径一致。</summary>
+    private static int EstimateTokens(string text) => Math.Max(1, text.Length / 4);
 }

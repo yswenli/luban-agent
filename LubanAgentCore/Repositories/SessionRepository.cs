@@ -481,11 +481,13 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     /// <summary>
     /// 获取会话消息
     /// </summary>
+    /// <remarks>按创建时间正序，同一毫秒内按自增主键兜底：中断轮次的用户消息与助手消息是连写的，不能靠时间区分先后。</remarks>
     public async Task<List<DbSessionMessage>> GetSessionMessagesAsync(string sessionId, int? limit = null)
     {
         var query = AsQueryable()
             .Where(m => m.SessionId == sessionId)
-            .OrderBy(m => m.CreateTime, OrderByType.Asc);
+            .OrderBy(m => m.CreateTime, OrderByType.Asc)
+            .OrderBy(m => m.Id, OrderByType.Asc);
 
         if (limit.HasValue)
         {
@@ -503,6 +505,7 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
         var messages = await AsQueryable()
             .Where(m => m.SessionId == sessionId)
             .OrderBy(m => m.CreateTime, OrderByType.Desc)
+            .OrderBy(m => m.Id, OrderByType.Desc)
             .Take(count)
             .ToListAsync();
 
@@ -576,11 +579,13 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     /// <summary>
     /// 获取会话活跃消息（未压缩，含摘要消息）
     /// </summary>
+    /// <remarks>按创建时间正序，同一毫秒内按自增主键兜底：中断轮次的用户消息与助手消息是连写的，不能靠时间区分先后。</remarks>
     public async Task<List<DbSessionMessage>> GetActiveMessagesAsync(string sessionId)
     {
         return await AsQueryable()
             .Where(m => m.SessionId == sessionId && !m.IsCompacted)
             .OrderBy(m => m.CreateTime, OrderByType.Asc)
+            .OrderBy(m => m.Id, OrderByType.Asc)
             .ToListAsync();
     }
 

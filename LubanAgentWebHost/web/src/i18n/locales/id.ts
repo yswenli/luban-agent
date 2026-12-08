@@ -451,6 +451,10 @@ const id = {
   'mcp.urlPlaceholder': 'mis. http://127.0.0.1:3000/mcp',
   'mcp.args': 'Argumen mulai',
   'mcp.argsHint': 'Satu baris satu argumen',
+  'mcp.headers': 'Request headers',
+  'mcp.headersHint': 'One per line, format KEY=VALUE',
+  'mcp.environment': 'Environment variables',
+  'mcp.environmentHint': 'One per line, format KEY=VALUE',
 
   // ── Aturan (pages/settings/RuleTab.tsx) ────────────────────────────────
   'rule.title': 'Aturan',
@@ -837,6 +841,7 @@ const id = {
   'chat.sending': 'Mengirim…',
   'chat.notSent': 'Tidak terkirim',
   'chat.history': 'Riwayat',
+  'chat.interrupted': 'Terputus',
   'chat.replyDuration': 'Durasi balasan putaran ini',
   'chat.tokenUsage': 'Pemakaian token putaran ini',
   'chat.attachment': 'Lampiran',

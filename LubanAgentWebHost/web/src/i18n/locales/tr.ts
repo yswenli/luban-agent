@@ -450,6 +450,10 @@ const tr = {
   'mcp.urlPlaceholder': 'ör. http://127.0.0.1:3000/mcp',
   'mcp.args': 'Başlatma bağımsız değişkenleri',
   'mcp.argsHint': 'Her satıra bir bağımsız değişken',
+  'mcp.headers': 'Request headers',
+  'mcp.headersHint': 'One per line, format KEY=VALUE',
+  'mcp.environment': 'Environment variables',
+  'mcp.environmentHint': 'One per line, format KEY=VALUE',
 
   // ── Kurallar (pages/settings/RuleTab.tsx) ───────────────────────────────
   'rule.title': 'Kurallar',
@@ -836,6 +840,7 @@ const tr = {
   'chat.sending': 'Gönderiliyor…',
   'chat.notSent': 'Gönderilmedi',
   'chat.history': 'Geçmiş',
+  'chat.interrupted': 'Kesildi',
   'chat.replyDuration': 'Bu yanıtın süresi',
   'chat.tokenUsage': 'Bu turun token kullanımı',
   'chat.attachment': 'Ek',

@@ -451,6 +451,10 @@ const it = {
   'mcp.urlPlaceholder': 'es. http://127.0.0.1:3000/mcp',
   'mcp.args': 'Argomenti di avvio',
   'mcp.argsHint': 'Un argomento per riga',
+  'mcp.headers': 'Request headers',
+  'mcp.headersHint': 'One per line, format KEY=VALUE',
+  'mcp.environment': 'Environment variables',
+  'mcp.environmentHint': 'One per line, format KEY=VALUE',
 
   // ── Regole (pages/settings/RuleTab.tsx) ─────────────────────────────────
   'rule.title': 'Regole',
@@ -837,6 +841,7 @@ const it = {
   'chat.sending': 'Invio…',
   'chat.notSent': 'Non inviato',
   'chat.history': 'Cronologia',
+  'chat.interrupted': 'Interrotto',
   'chat.replyDuration': 'Durata della risposta',
   'chat.tokenUsage': 'Token usati in questo turno',
   'chat.attachment': 'Allegato',

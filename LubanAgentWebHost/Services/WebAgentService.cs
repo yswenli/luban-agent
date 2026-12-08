@@ -342,6 +342,10 @@ public static class WebAgentService
                 WebApi.Runtime.Settings.UseHttps);
             run = await WebApi.Runtime.Runs.StartAsync(userId, resolution.SessionId, async (handle, ct) =>
             {
+                // 用户原始输入：正常收尾由历史提供者写库，中断时由轮次收尾兜底补写，
+                // 否则刷新后用户消息会随未落库的助手气泡一起消失
+                handle.SetPendingUserInput(prompt);
+
                 using var linkScope = WebFileLinkScope.Begin(baseAddress);
                 var sideFrames = new ConcurrentQueue<AgentSseFrame>();
 
@@ -439,6 +443,10 @@ public static class WebAgentService
                     await foreach (var frame in StreamFramesAsync(handle.Host, request, resolution, sideFrames, handle.RunId, ct)
                         .ConfigureAwait(false))
                     {
+                        // null 是心跳占位帧（轮次中心 Publish 本就会丢弃），必须在判空前跳过：
+                        // 否则解引用 outgoing.Name 会抛 NRE，整条 SSE 流被中断，前端表现为对话静默结束。
+                        if (frame is null) continue;
+
                         // done 帧带上服务端权威待办：未刷新的页面据此收敛到最新清单，不必依赖中途的 tool.started 帧送达
                         var outgoing = frame;
                         if (string.Equals(outgoing.Name, AgentSseEventNames.Done, StringComparison.Ordinal))
@@ -891,7 +899,19 @@ public static class WebAgentService
         }
         finally
         {
-            await enumerator.DisposeAsync().ConfigureAwait(false);
+            try
+            {
+                await enumerator.DisposeAsync().ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                // 释放阶段异常（上游枚举器不支持异步释放，抛 NotSupportedException）不应把
+                // 已产出内容的回合判为失败：否则 done 帧与后续收尾全部丢失，前端表现为对话静默结束。
+                // 这里只记录类型与完整堆栈，便于定位具体是哪个枚举器。
+                AgentWebRuntime.Log(
+                    $"回合事件流释放失败（已忽略，不影响本轮收尾）：runId={runId} " +
+                    $"enumerator={enumerator.GetType().FullName} {ex}");
+            }
         }
 
         while (sideFrames.TryDequeue(out var tail))

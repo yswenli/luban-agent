@@ -148,4 +148,10 @@ public class DbSessionMessage : EntityBase
     /// </summary>
     [SugarColumn(ColumnDescription = "已压缩", IsNullable = false)]
     public bool IsCompacted { get; set; } = false;
+
+    /// <summary>
+    /// 消息状态：<c>null</c> 表示正常完成；<c>interrupted</c> 表示轮次中断时落库的部分输出（仅回放，不进上下文）。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "消息状态", Length = 32, IsNullable = true)]
+    public string? Status { get; set; }
 }

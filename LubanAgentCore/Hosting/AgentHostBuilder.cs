@@ -196,6 +196,10 @@ public static class AgentHostBuilder
             .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).ProviderRouter);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
             .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).SessionManager);
+        // 中断轮次兜底落库：本地会话管理器能写库；HTTP 客户端侧数据在服务端，注册空实现
+        services.AddScoped<IInterruptedMessageStore>(sp =>
+            sp.GetRequiredService<ISessionManager>() as IInterruptedMessageStore
+            ?? NullInterruptedMessageStore.Instance);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
             .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).WorkspaceManager);
         services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>());

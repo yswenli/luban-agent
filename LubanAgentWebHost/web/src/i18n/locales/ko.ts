@@ -448,6 +448,10 @@ const ko = {
   'mcp.urlPlaceholder': '예: http://127.0.0.1:3000/mcp',
   'mcp.args': '시작 매개변수',
   'mcp.argsHint': '한 줄에 하나의 매개변수',
+  'mcp.headers': 'Request headers',
+  'mcp.headersHint': 'One per line, format KEY=VALUE',
+  'mcp.environment': 'Environment variables',
+  'mcp.environmentHint': 'One per line, format KEY=VALUE',
 
   // ── 규칙(pages/settings/RuleTab.tsx) ────────────────────────────────────
   'rule.title': '규칙',
@@ -828,6 +832,7 @@ const ko = {
   'chat.sending': '전송 중…',
   'chat.notSent': '전송 안 됨',
   'chat.history': '기록',
+  'chat.interrupted': '중단됨',
   'chat.replyDuration': '이번 답변 소요 시간',
   'chat.tokenUsage': '이번 라운드 token 사용량',
   'chat.attachment': '첨부 파일',

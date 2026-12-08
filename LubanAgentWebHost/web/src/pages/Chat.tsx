@@ -22,6 +22,7 @@ import {
   isImageMediaType,
   truncate,
 } from '../lib/format';
+import { collapseFragmentedText } from '../lib/fragments';
 import { openSettings, openSessions, openWiki } from '../lib/router';
 import { settingsApi } from '../lib/settings';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
@@ -2388,7 +2389,8 @@ function ChatRow(props: {
                   <Switch>
                     <Match when={section().kind === 'text'}>
                       <div class="assistant-text">
-                        <Markdown text={section().text} workspaceId={props.workspaceId} />
+                        {/* 流式正文同样会被上游按帧补空行，渲染前收拢（历史干净数据经该函数原样返回） */}
+                        <Markdown text={collapseFragmentedText(section().text)} workspaceId={props.workspaceId} />
                       </div>
                     </Match>
 
@@ -2407,8 +2409,11 @@ function ChatRow(props: {
               </Index>
 
               <div class="msg-meta">
-                <Show when={item().history}>
+                <Show when={item().history && !item().interrupted}>
                   <span class="status history">{t('chat.history')}</span>
+                </Show>
+                <Show when={item().interrupted}>
+                  <span class="status interrupted" title={t('chat.interrupted')}>{t('chat.interrupted')}</span>
                 </Show>
                 <span>{formatMessageTime(item().time)}</span>
                 <Show when={formatDuration(item().durationMs)}>
@@ -2553,6 +2558,8 @@ function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: bool
  */
 function ThinkingBlockView(props: { text: string; durationMs?: number; live: boolean }) {
   const [open, setOpen] = createSignal(false);
+  // 思考过程按纯文本铺开（pre-wrap），上游按帧补出的空行会原样显示成碎行，渲染前先收拢
+  const body = createMemo(() => collapseFragmentedText(props.text));
 
   return (
     <div class="thinking" classList={{ 'is-live': props.live }}>
@@ -2571,7 +2578,7 @@ function ThinkingBlockView(props: { text: string; durationMs?: number; live: boo
         </Show>
       </button>
       <Show when={open()}>
-        <div class="thinking-body">{props.text}</div>
+        <div class="thinking-body">{body()}</div>
       </Show>
     </div>
   );

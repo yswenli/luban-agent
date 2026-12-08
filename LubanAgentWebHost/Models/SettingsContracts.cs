@@ -171,13 +171,17 @@ public sealed record UserSettingSaveRequest
 /// <param name="Target">启动命令（stdio）或端点 URL（http / sse）。</param>
 /// <param name="Args">启动参数。</param>
 /// <param name="Enabled">是否启用。</param>
+/// <param name="Headers">HTTP 请求头。</param>
+/// <param name="Environment">stdio 环境变量。</param>
 public sealed record McpFileDto(
     string Name,
     string Description,
     string Transport,
     string Target,
     IReadOnlyList<string> Args,
-    bool Enabled);
+    bool Enabled,
+    Dictionary<string, string> Headers,
+    Dictionary<string, string> Environment);
 
 /// <summary>保存 MCP 配置。</summary>
 public sealed record McpSaveRequest
@@ -205,4 +209,10 @@ public sealed record McpSaveRequest
 
     /// <summary>是否启用。</summary>
     public bool Enabled { get; init; } = true;
+
+    /// <summary>HTTP 请求头（可选；不传时沿用原配置）。</summary>
+    public Dictionary<string, string>? Headers { get; init; }
+
+    /// <summary>stdio 环境变量（可选；不传时沿用原配置）。</summary>
+    public Dictionary<string, string>? Environment { get; init; }
 }

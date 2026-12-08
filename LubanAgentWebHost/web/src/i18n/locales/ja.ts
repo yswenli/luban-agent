@@ -451,6 +451,10 @@ const ja = {
   'mcp.urlPlaceholder': '例：http://127.0.0.1:3000/mcp',
   'mcp.args': '起動引数',
   'mcp.argsHint': '1 行に 1 つの引数',
+  'mcp.headers': 'Request headers',
+  'mcp.headersHint': 'One per line, format KEY=VALUE',
+  'mcp.environment': 'Environment variables',
+  'mcp.environmentHint': 'One per line, format KEY=VALUE',
 
   // ── ルール（pages/settings/RuleTab.tsx） ─────────────────────────────────
   'rule.title': 'ルール',
@@ -836,6 +840,7 @@ const ja = {
   'chat.sending': '送信中…',
   'chat.notSent': '未送信',
   'chat.history': '履歴',
+  'chat.interrupted': '中断されました',
   'chat.replyDuration': 'この回の応答時間',
   'chat.tokenUsage': 'この回の token 使用量',
   'chat.attachment': '添付',
