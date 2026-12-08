@@ -267,7 +267,6 @@ const it = {
   'workspacePanel.todoProgress': '{done}/{total} completate',
   'workspacePanel.todoEmpty': 'Questa sessione non ha ancora attività',
   'workspacePanel.todoEmptyHint': 'L’agente elenca i passaggi automaticamente per le attività in più fasi',
-  'workspacePanel.todoAgentOnly': 'Gestito automaticamente dall’agente',
   'workspacePanel.todoStatusPending': 'In attesa',
   'workspacePanel.todoStatusInProgress': 'In corso',
   'workspacePanel.todoStatusCompleted': 'Completata',

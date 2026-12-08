@@ -267,7 +267,6 @@ const ko = {
   'workspacePanel.todoProgress': '{done}/{total} 완료',
   'workspacePanel.todoEmpty': '이 세션에는 아직 할 일이 없습니다',
   'workspacePanel.todoEmptyHint': '여러 단계 작업에서는 에이전트가 단계를 자동으로 나열합니다',
-  'workspacePanel.todoAgentOnly': '에이전트가 자동으로 관리합니다',
   'workspacePanel.todoStatusPending': '대기 중',
   'workspacePanel.todoStatusInProgress': '진행 중',
   'workspacePanel.todoStatusCompleted': '완료',

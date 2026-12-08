@@ -267,7 +267,6 @@ const pl = {
   'workspacePanel.todoProgress': '{done}/{total} ukończonych',
   'workspacePanel.todoEmpty': 'Ta sesja nie ma jeszcze zadań',
   'workspacePanel.todoEmptyHint': 'Przy zadaniach wieloetapowych agent automatycznie wypisuje kroki',
-  'workspacePanel.todoAgentOnly': 'Zarządzane automatycznie przez agenta',
   'workspacePanel.todoStatusPending': 'Oczekuje',
   'workspacePanel.todoStatusInProgress': 'W toku',
   'workspacePanel.todoStatusCompleted': 'Ukończone',

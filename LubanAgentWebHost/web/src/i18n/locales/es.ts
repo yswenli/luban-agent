@@ -280,7 +280,6 @@ const es = {
   'workspacePanel.todoProgress': '{done}/{total} completadas',
   'workspacePanel.todoEmpty': 'Esta sesión aún no tiene tareas',
   'workspacePanel.todoEmptyHint': 'El agente enumera los pasos automáticamente en tareas de varios pasos',
-  'workspacePanel.todoAgentOnly': 'Mantenido por el agente',
   'workspacePanel.todoStatusPending': 'Pendiente',
   'workspacePanel.todoStatusInProgress': 'En curso',
   'workspacePanel.todoStatusCompleted': 'Completada',

@@ -273,7 +273,6 @@ const zhCN = {
   'workspacePanel.todoProgress': '{done}/{total} 已完成',
   'workspacePanel.todoEmpty': '本会话还没有待办',
   'workspacePanel.todoEmptyHint': '多步骤任务时 Agent 会自动列清单',
-  'workspacePanel.todoAgentOnly': '由 Agent 自动维护',
   'workspacePanel.todoStatusPending': '待处理',
   'workspacePanel.todoStatusInProgress': '进行中',
   'workspacePanel.todoStatusCompleted': '已完成',

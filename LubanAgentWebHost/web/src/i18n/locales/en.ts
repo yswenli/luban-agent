@@ -279,7 +279,6 @@ const en = {
   'workspacePanel.todoProgress': '{done}/{total} done',
   'workspacePanel.todoEmpty': 'No todos in this session yet',
   'workspacePanel.todoEmptyHint': 'The agent lists steps automatically for multi-step tasks',
-  'workspacePanel.todoAgentOnly': 'Maintained by the agent',
   'workspacePanel.todoStatusPending': 'Pending',
   'workspacePanel.todoStatusInProgress': 'In progress',
   'workspacePanel.todoStatusCompleted': 'Completed',

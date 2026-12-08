@@ -267,7 +267,6 @@ const tr = {
   'workspacePanel.todoProgress': '{done}/{total} tamamlandı',
   'workspacePanel.todoEmpty': 'Bu oturumda henüz yapılacak iş yok',
   'workspacePanel.todoEmptyHint': 'Çok adımlı görevlerde ajan adımları otomatik olarak listeler',
-  'workspacePanel.todoAgentOnly': 'Ajan tarafından otomatik yönetilir',
   'workspacePanel.todoStatusPending': 'Bekliyor',
   'workspacePanel.todoStatusInProgress': 'Devam ediyor',
   'workspacePanel.todoStatusCompleted': 'Tamamlandı',

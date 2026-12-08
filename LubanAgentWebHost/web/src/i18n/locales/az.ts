@@ -278,7 +278,6 @@ const az = {
   'workspacePanel.todoProgress': '{done}/{total} tamamlanıb',
   'workspacePanel.todoEmpty': 'Bu sessiyada hələ tapşırıq yoxdur',
   'workspacePanel.todoEmptyHint': 'Çoxaddımlı tapşırıqlarda Agent addımları avtomatik sadalayır',
-  'workspacePanel.todoAgentOnly': 'Agent tərəfindən avtomatik idarə olunur',
   'workspacePanel.todoStatusPending': 'Gözləyir',
   'workspacePanel.todoStatusInProgress': 'İcradadır',
   'workspacePanel.todoStatusCompleted': 'Tamamlanıb',

@@ -2039,16 +2039,6 @@ export function WorkspacePanel(props: {
               </div>
             }
           >
-            <div
-              class="ws-todo-progress"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={todoTotal()}
-              aria-valuenow={todoDone()}
-              aria-label={t('workspacePanel.todoProgress', { done: todoDone(), total: todoTotal() })}
-            >
-              <span style={{ width: `${Math.round((todoDone() / todoTotal()) * 100)}%` }} />
-            </div>
             <div class="ws-todo-count">
               {t('workspacePanel.todoProgress', { done: todoDone(), total: todoTotal() })}
             </div>
@@ -2072,7 +2062,6 @@ export function WorkspacePanel(props: {
               </For>
             </ul>
           </Show>
-          <div class="ws-todo-note">{t('workspacePanel.todoAgentOnly')}</div>
         </div>
       </Show>
 

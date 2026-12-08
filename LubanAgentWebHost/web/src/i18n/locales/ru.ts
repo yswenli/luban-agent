@@ -277,7 +277,6 @@ const ru = {
   'workspacePanel.todoProgress': '{done}/{total} выполнено',
   'workspacePanel.todoEmpty': 'В этом сеансе пока нет задач',
   'workspacePanel.todoEmptyHint': 'Для многошаговых задач агент автоматически перечисляет шаги',
-  'workspacePanel.todoAgentOnly': 'Обслуживается агентом автоматически',
   'workspacePanel.todoStatusPending': 'Ожидает',
   'workspacePanel.todoStatusInProgress': 'В работе',
   'workspacePanel.todoStatusCompleted': 'Завершено',

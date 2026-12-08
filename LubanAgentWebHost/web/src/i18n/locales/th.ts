@@ -267,7 +267,6 @@ const th = {
   'workspacePanel.todoProgress': 'เสร็จแล้ว {done}/{total}',
   'workspacePanel.todoEmpty': 'เซสชันนี้ยังไม่มีงานที่ต้องทำ',
   'workspacePanel.todoEmptyHint': 'งานที่มีหลายขั้นตอน เอเจนต์จะจัดทำรายการขั้นตอนให้อัตโนมัติ',
-  'workspacePanel.todoAgentOnly': 'เอเจนต์ดูแลรายการนี้โดยอัตโนมัติ',
   'workspacePanel.todoStatusPending': 'รอดำเนินการ',
   'workspacePanel.todoStatusInProgress': 'กำลังดำเนินการ',
   'workspacePanel.todoStatusCompleted': 'เสร็จสิ้น',

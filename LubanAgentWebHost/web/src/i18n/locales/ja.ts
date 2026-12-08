@@ -267,7 +267,6 @@ const ja = {
   'workspacePanel.todoProgress': '{done}/{total} 完了',
   'workspacePanel.todoEmpty': 'このセッションにはまだ ToDo がありません',
   'workspacePanel.todoEmptyHint': '多段階のタスクではエージェントが自動で手順を列挙します',
-  'workspacePanel.todoAgentOnly': 'エージェントが自動で管理します',
   'workspacePanel.todoStatusPending': '未着手',
   'workspacePanel.todoStatusInProgress': '進行中',
   'workspacePanel.todoStatusCompleted': '完了',

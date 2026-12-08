@@ -267,7 +267,6 @@ const id = {
   'workspacePanel.todoProgress': '{done}/{total} selesai',
   'workspacePanel.todoEmpty': 'Sesi ini belum memiliki tugas',
   'workspacePanel.todoEmptyHint': 'Agen menyusun langkah secara otomatis untuk tugas bertahap',
-  'workspacePanel.todoAgentOnly': 'Dikelola otomatis oleh agen',
   'workspacePanel.todoStatusPending': 'Menunggu',
   'workspacePanel.todoStatusInProgress': 'Sedang berjalan',
   'workspacePanel.todoStatusCompleted': 'Selesai',
