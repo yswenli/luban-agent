@@ -141,6 +141,16 @@ const paths: Record<string, () => JSX.Element> = {
     </>
   ),
   check: () => <path d="m5 12.5 4.5 4.5L19 7" />,
+  // 待办页签：双行清单——上行圆圈内勾选、下行空圆圈，右侧各一条文本线
+  'todo-list': () => (
+    <>
+      <circle cx="5.5" cy="8.5" r="2.6" />
+      <path d="m4.4 8.6 0.8 0.8 1.7-1.8" />
+      <path d="M10.5 8.5H21.5" />
+      <circle cx="5.5" cy="16.5" r="2.6" />
+      <path d="M10.5 16.5H21.5" />
+    </>
+  ),
   play: () => <path d="M8 5.5v13l10.5-6.5Z" />,
   bell: () => (
     <>

@@ -26,6 +26,7 @@ import {
   setWorkspaceGitListDragging,
   setWorkspaceGitListWidth,
   WORKSPACE_GIT_LIST_MIN_WIDTH,
+  syncWorkspaceGitListWidth,
   workspaceGitListDragging,
   workspaceGitListPixelWidth,
   workspaceGitListWidth,
@@ -42,6 +43,8 @@ export interface WorkspaceGitPanelProps {
   workspaceName: string;
   /** 页签是否激活：false 时不发请求，首次激活才懒加载。 */
   active: boolean;
+  /** 面板宽度：变化时按新上限重新夹左列，避免把 diff 挤没。 */
+  width?: number;
   /** 汇总所有仓库的冲突数，供页签徽标使用。 */
   onConflictCount?: (count: number) => void;
 }
@@ -112,6 +115,9 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
     const width = workspaceGitListWidth();
     return width === null ? '54%' : `${width}px`;
   };
+
+  // 拖外面板接缝改变面板宽度后，左列按新容器上限重新夹一次，避免把右侧 diff 挤没
+  createEffect(on(() => props.width, () => syncWorkspaceGitListWidth()));
 
   // 代际序号：换工作区 / 重新扫描后，迟到的旧响应直接丢弃
   let generation = 0;
@@ -650,7 +656,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   }
 
   return (
-    <div class="ws-git-panel" style={{ '--ws-git-left-width': `${workspaceGitListWidth()}px` }}>
+    <div class="ws-git-panel" style={{ '--ws-git-left-width': listWidthCss() }}>
       <div class="ws-git-left">
         <div class="ws-git-bar">
           <button

@@ -1593,7 +1593,7 @@ export function WorkspacePanel(props: {
               onKeyDown={onModeTabKeyDown}
               onClick={() => pickTab('todo')}
             >
-              <Icon name="check" size={14} />
+              <Icon name="todo-list" size={14} />
               <Show when={todoTotal() > 0}>
                 <span class="ws-mode-count">
                   {todoDone()}/{todoTotal()}
@@ -2078,6 +2078,7 @@ export function WorkspacePanel(props: {
             workspaceId={props.workspaceId}
             workspaceName={gitWorkspaceName()}
             active={panelTab() === 'git'}
+            width={props.width}
             onConflictCount={setGitConflicts}
           />
         </div>
