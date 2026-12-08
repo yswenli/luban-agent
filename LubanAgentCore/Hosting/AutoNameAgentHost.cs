@@ -55,6 +55,9 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
         var budget = services.GetService<Configuration.TokenBudgetOptions>();
         var waitForFirstToken = budget?.AutoNameAfterFirstToken ?? true;
 
+        // 会话标识写进 AsyncLocal：ProviderRouter 创建的客户端也能把它记进审计
+        using var scope = Infrastructure.TokenBudgetScope.Enter(request.SessionId);
+
         // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
         var started = !waitForFirstToken;
         if (started) TryStartAutoName(request);

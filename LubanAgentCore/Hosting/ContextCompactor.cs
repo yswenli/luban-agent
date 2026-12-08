@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using System.Text.RegularExpressions;
+
 namespace LubanAgentCore.Hosting;
 
 /// <summary>
@@ -24,6 +26,31 @@ namespace LubanAgentCore.Hosting;
 /// </remarks>
 public sealed class ContextCompactor
 {
+    /// <summary>工具账本最多列出的条目数（文件 + 命令合计）。</summary>
+    private const int LedgerMaxEntries = 40;
+
+    /// <summary>工具账本单条最大字符数，避免超长路径挤占预算。</summary>
+    private const int LedgerEntryMaxChars = 120;
+
+    /// <summary>正文里可识别的「路径:行号」形态；限定常见源码/配置扩展名，减少误匹配。</summary>
+    private static readonly Regex LedgerFilePattern = new(
+        @"([\w./\\\-]+\.(?:cs|csproj|slnx|ts|tsx|js|jsx|json|md|py|java|go|rs|cshtml|razor|yml|yaml|xml|sql|sh|ps1|css|html|vue|toml|ini|cfg))[ \t]*:[ \t]*(\d+)",
+        RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+
+    /// <summary>反引号包裹的命令片段。</summary>
+    private static readonly Regex LedgerCommandPattern = new(
+        @"`([^`\r\n]{3,120})`",
+        RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
+
+    /// <summary>命令首词白名单：只把能复用的真实命令记进账本。</summary>
+    private static readonly HashSet<string> LedgerCommandHeads = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "dotnet", "git", "npm", "pnpm", "yarn", "npx", "node", "python", "python3", "pip",
+        "pwsh", "powershell", "bash", "sh", "curl", "docker", "kubectl", "rg", "grep",
+        "find", "ls", "dir", "cat", "type", "mkdir", "rm", "del", "mv", "move", "cp", "copy",
+        "msbuild", "nuget", "java", "mvn", "gradle", "go", "cargo", "make", "ssh", "scp"
+    };
+
     /// <summary>仅用于驱动摘要器的哨兵消息：摘要器保留末条不摘要，垫一条让全部真实消息都进摘要。</summary>
     private const string SummarizeSentinel = """
         （请把以上对话压缩成六段，保留事实、路径与命令，不要寒暄：
@@ -227,6 +254,14 @@ public sealed class ContextCompactor
             return null;
         }
 
+        // 工具账本：历史不落工具调用，改从归档正文里抽取「路径:行号」与命令，附在摘要之后。
+        // 目的是让压缩后的会话仍知道「碰过哪些文件、跑过什么命令」，减少重复读取与重复执行。
+        var ledger = BuildLedger(archived);
+        if (ledger.Length > 0)
+        {
+            summaryText = summaryText.TrimEnd() + "\n\n" + ledger;
+        }
+
         // 先写摘要、后归档：反序执行时归档成功而写摘要失败，历史会被永久裁掉且无摘要兜底
         await _sessions.AddMessageAsync(sessionId, "summary", summaryText, EstimateTokens(summaryText)).ConfigureAwait(false);
 
@@ -238,6 +273,63 @@ public sealed class ContextCompactor
 
         var after = keptTokens + EstimateTokens(summaryText) + EstimateTokens(incoming);
         return new ContextCompactionResult(archived.Count, kept.Count, before, after, budget);
+    }
+
+    /// <summary>
+    /// 从归档正文里抽取文件与命令索引，附在摘要之后当「工具账本」。
+    /// </summary>
+    /// <remarks>
+    /// 历史只回放 user/assistant 正文，工具调用与结果不落库，因此无法还原真实工具账本。
+    /// 这里用正文里的「路径:行号」与反引号命令做近似：只收白名单首词的真实命令，
+    /// 单条限长、总量限条，避免把账本变成新的噪音。
+    /// </remarks>
+    /// <param name="archived">被归档的消息。</param>
+    /// <returns>账本文本；没有可抽取内容时返回空串。</returns>
+    private static string BuildLedger(IReadOnlyList<SessionMessage> archived)
+    {
+        var files = new List<string>();
+        var commands = new List<string>();
+        var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+
+        foreach (var message in archived)
+        {
+            if (string.IsNullOrEmpty(message.Content)) continue;
+            if (!string.Equals(message.Role, "user", StringComparison.Ordinal)
+                && !string.Equals(message.Role, "assistant", StringComparison.Ordinal)) continue;
+
+            foreach (Match match in LedgerFilePattern.Matches(message.Content))
+            {
+                var path = match.Groups[1].Value.Trim('/', '\\');
+                var entry = path + ":" + match.Groups[2].Value;
+                if (entry.Length > LedgerEntryMaxChars) continue;
+                if (!seen.Add("f:" + entry)) continue;
+                files.Add(entry);
+                if (files.Count + commands.Count >= LedgerMaxEntries) break;
+            }
+            if (files.Count + commands.Count >= LedgerMaxEntries) break;
+
+            foreach (Match match in LedgerCommandPattern.Matches(message.Content))
+            {
+                var command = match.Groups[1].Value.Trim();
+                if (command.Length > LedgerEntryMaxChars) continue;
+
+                var head = command.Split(' ', StringSplitOptions.RemoveEmptyEntries).FirstOrDefault();
+                if (head is null || !LedgerCommandHeads.Contains(head)) continue;
+                if (!seen.Add("c:" + command)) continue;
+
+                commands.Add(command);
+                if (files.Count + commands.Count >= LedgerMaxEntries) break;
+            }
+            if (files.Count + commands.Count >= LedgerMaxEntries) break;
+        }
+
+        if (files.Count == 0 && commands.Count == 0) return string.Empty;
+
+        var builder = new System.Text.StringBuilder();
+        builder.AppendLine("[工具账本] 压缩前碰过的文件与命令（可直接复用，不必重新读取或重复执行）：");
+        foreach (var file in files) builder.Append("- 文件 ").AppendLine(file);
+        foreach (var command in commands) builder.Append("- 命令 ").AppendLine(command);
+        return builder.ToString().TrimEnd();
     }
 
     /// <summary>

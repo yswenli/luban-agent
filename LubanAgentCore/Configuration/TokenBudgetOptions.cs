@@ -38,8 +38,11 @@ public sealed class TokenBudgetOptions
     /// <summary>未显式设置思考强度时的默认值；空表示跟随模型。</summary>
     public string? DefaultReasoningEffort { get; set; } = "medium";
 
-    /// <summary>工具组预设：full / balanced / coding / office / minimal。</summary>
-    public string ToolPreset { get; set; } = "balanced";
+    /// <summary>
+    /// 工具组预设：full / balanced / coding / office / minimal。
+    /// 默认 full：不裁剪任何组，MCP / 连接器 / Skill 管理工具始终可用。
+    /// </summary>
+    public string ToolPreset { get; set; } = "full";
 
     /// <summary>是否启用工具结果预算（截断与旧结果清理）。</summary>
     public bool ToolResultBudgetEnabled { get; set; } = true;

@@ -64,8 +64,35 @@ public sealed class CoreAgentProfileResolver(DiContainer services) : IAgentProfi
         }
 
         var profile = ActivatorUtilities.CreateInstance<NormalAgentProfile>(services);
-        profile.ToolGroupsOverride = ToolPresets.Resolve(services.GetService<TokenBudgetOptions>()?.ToolPreset);
+        // 以注册表里实际存在的组为基准做排除，框架新增组不会被静默丢掉
+        profile.ToolGroupsOverride = ToolPresets.Resolve(
+            services.GetService<TokenBudgetOptions>()?.ToolPreset,
+            AvailableToolGroups());
         return profile;
+    }
+
+    /// <summary>
+    /// 注册表里的全部启用组名（不含 opt-in）；注册表不可用时返回 null，由预设使用内置兜底清单。
+    /// </summary>
+    private IReadOnlyList<string>? AvailableToolGroups()
+    {
+        try
+        {
+            var registry = services.GetService<ToolPluginRegistry>();
+            if (registry is null) return null;
+
+            var groups = registry.GetPlugins(null)
+                .Select(p => p.GroupName)
+                .Where(g => !string.IsNullOrWhiteSpace(g))
+                .Distinct(StringComparer.OrdinalIgnoreCase)
+                .ToList();
+            return groups.Count > 0 ? groups : null;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn("读取工具组清单失败，工具预设回退内置兜底清单", ex);
+            return null;
+        }
     }
 }
 

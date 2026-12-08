@@ -12,6 +12,7 @@
 
 using System.Text.Json;
 using System.Text.Json.Nodes;
+using System.Text.RegularExpressions;
 
 namespace LubanAgentCore.Infrastructure;
 
@@ -30,6 +31,13 @@ namespace LubanAgentCore.Infrastructure;
 public sealed class ToolResultBudgetChatClient : IChatClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// 文本结果的失败标记兜底匹配：容忍字段名大小写与冒号两侧空格。
+    /// </summary>
+    private static readonly Regex FailureFlagPattern = new(
+        "\"(isSuccess|success)\"\\s*:\\s*false|\"(userCancelled|stopped|canceled)\"\\s*:\\s*true",
+        RegexOptions.IgnoreCase | RegexOptions.NonBacktracking | RegexOptions.CultureInvariant);
 
     private readonly IChatClient _inner;
     private readonly TokenBudgetOptions _options;
@@ -90,8 +98,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             foreach (var content in messages[i].Contents)
             {
                 if (content is not FunctionResultContent functionResult) continue;
-                text += GetText(functionResult.Result);
-                failed |= IsFailure(functionResult);
+                var piece = GetText(functionResult.Result);
+                text += piece;
+                failed |= IsFailure(functionResult, piece);
             }
 
             texts[i] = text;
@@ -233,14 +242,67 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         }
     }
 
-    /// <summary>判断结果是否失败/取消；失败结果永不清理。</summary>
-    private static bool IsFailure(FunctionResultContent result)
+    /// <summary>
+    /// 判断结果是否失败/取消；失败结果永不清理。
+    /// </summary>
+    /// <remarks>
+    /// 先按 JSON 结构读 <c>isSuccess</c>/<c>userCancelled</c>/<c>stopped</c>，兼容字段名与空格差异；
+    /// 结果不是 JSON 或字段缺失时，再退回字面匹配。误判「失败」为成功会清掉错误上下文，
+    /// 所以两种判定只要有一处命中失败就按失败处理。
+    /// </remarks>
+    private static bool IsFailure(FunctionResultContent result, string text)
     {
         if (result.Exception is not null) return true;
 
-        var text = GetText(result.Result);
-        return text.Contains("\"isSuccess\":false", StringComparison.OrdinalIgnoreCase)
-               || text.Contains("\"userCancelled\":true", StringComparison.OrdinalIgnoreCase)
-               || text.Contains("\"stopped\":true", StringComparison.OrdinalIgnoreCase);
+        if (text.Length == 0) return false;
+
+        if (TryReadFailureFlags(text) is { } jsonFailure && jsonFailure) return true;
+
+        return FailureFlagPattern.IsMatch(text);
+    }
+
+    /// <summary>
+    /// 按 JSON 结构读失败标记；不是 JSON 对象或没有相关字段时返回 <c>null</c>。
+    /// </summary>
+    private static bool? TryReadFailureFlags(string text)
+    {
+        var trimmed = text.AsSpan().TrimStart();
+        if (trimmed.Length == 0 || trimmed[0] != '{') return null;
+
+        try
+        {
+            using var document = JsonDocument.Parse(text);
+            var root = document.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+
+            // 取消/停止优先：这类结果必须原样保留
+            if (ReadBoolean(root, true, "userCancelled", "stopped", "canceled") is true) return true;
+
+            // isSuccess=false 即失败
+            if (ReadBoolean(root, false, "isSuccess") is true) return true;
+            if (ReadBoolean(root, false, "success") is true) return true;
+
+            // 字段存在且为成功：明确不是失败
+            if (ReadBoolean(root, false, "isSuccess") is false) return false;
+            if (ReadBoolean(root, false, "success") is false) return false;
+
+            return null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>读取指定属性名下的布尔值（大小写不敏感）；不存在时返回 null。</summary>
+    private static bool? ReadBoolean(JsonElement root, bool expected, params string[] names)
+    {
+        foreach (var property in root.EnumerateObject())
+        {
+            if (!names.Contains(property.Name, StringComparer.OrdinalIgnoreCase)) continue;
+            if (property.Value.ValueKind is not (JsonValueKind.True or JsonValueKind.False)) continue;
+            return property.Value.GetBoolean() == expected;
+        }
+        return null;
     }
 }

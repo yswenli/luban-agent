@@ -202,7 +202,8 @@ public sealed class LlmCallAuditChatClient : IChatClient
             var line = JsonSerializer.Serialize(new
             {
                 ts = DateTimeOffset.Now,
-                session = _sessionId?.Invoke(),
+                // 优先用构造时注入的会话提供器；ProviderRouter 等长生命周期链路回退到回合作用域
+                session = _sessionId?.Invoke() ?? TokenBudgetScope.SessionId,
                 seq = snapshot.Sequence,
                 model = snapshot.Model,
                 stream,
@@ -223,7 +224,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
 
             lock (WriteLock)
             {
-                File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
+                AppendWithRetry(path, line + Environment.NewLine);
             }
         }
         catch (Exception ex)
@@ -231,6 +232,27 @@ public sealed class LlmCallAuditChatClient : IChatClient
             if (Interlocked.Exchange(ref _writeWarned, 1) == 0)
             {
                 Logger.Warn("LLM 审计写入失败（后续不再提示）", ex);
+            }
+        }
+    }
+
+    /// <summary>
+    /// 追加一行；多进程共用同一文件时按共享写打开，短暂冲突重试三次。
+    /// </summary>
+    private static void AppendWithRetry(string path, string content)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
+            try
+            {
+                using var stream = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.ReadWrite);
+                using var writer = new StreamWriter(stream, Encoding.UTF8);
+                writer.Write(content);
+                return;
+            }
+            catch (IOException) when (attempt < 3)
+            {
+                Thread.Sleep(20 * attempt);
             }
         }
     }

@@ -169,18 +169,47 @@ public class TokenBudgetUnitTest
         Assert.IsNull(ToolPresets.Resolve(null));
         Assert.IsNull(ToolPresets.Resolve(""));
         Assert.IsNull(ToolPresets.Resolve("full"));
+        Assert.IsNull(ToolPresets.Resolve("full", ["filesystem", "git"]));
     }
 
     [TestMethod]
-    public void 工具预设_office去掉Git且未知值回退balanced()
+    public void 工具预设_未知值回退为只去编排且保留管理组()
+    {
+        var all = new[] { "filesystem", "git", "mcpmanage", "connectormanage", "skillmanage", "orchestration" };
+
+        // 未知值按 balanced 处理：只去掉编排，管理组必须保留
+        var unknown = ToolPresets.Resolve("no-such-preset", all)!;
+        CollectionAssert.Contains(unknown, "mcpmanage");
+        CollectionAssert.Contains(unknown, "connectormanage");
+        CollectionAssert.Contains(unknown, "skillmanage");
+        CollectionAssert.DoesNotContain(unknown, "orchestration");
+
+        // 以注册表实际组为基准：清单里没出现的组不会被塞进来
+        Assert.AreEqual(5, unknown.Length);
+    }
+
+    [TestMethod]
+    public void 工具预设_office去掉Git但保留管理组()
     {
         var office = ToolPresets.Resolve("office")!;
         CollectionAssert.DoesNotContain(office, "git");
         CollectionAssert.Contains(office, "filesystem");
+        CollectionAssert.Contains(office, "mcpmanage");
+        CollectionAssert.Contains(office, "connectormanage");
+        CollectionAssert.Contains(office, "skillmanage");
+    }
 
-        var unknown = ToolPresets.Resolve("no-such-preset")!;
-        CollectionAssert.Contains(unknown, "filesystem");
-        CollectionAssert.DoesNotContain(unknown, "mcpmanage");
+    [TestMethod]
+    public void 工具预设_minimal是显式极省档且不为空()
+    {
+        var minimal = ToolPresets.Resolve("minimal")!;
+        Assert.IsTrue(minimal.Length > 0, "空数组会禁用全部工具");
+        CollectionAssert.Contains(minimal, "filesystem");
+        CollectionAssert.DoesNotContain(minimal, "git");
+        CollectionAssert.DoesNotContain(minimal, "mcpmanage");
+
+        // 全部组都被排除时退化为不裁剪，绝不能返回空数组
+        Assert.IsNull(ToolPresets.Resolve("minimal", ["git", "mcpmanage", "orchestration", "task"]));
     }
 
     // ---------------- 审计 ----------------
@@ -217,6 +246,183 @@ public class TokenBudgetUnitTest
         }
     }
 
+    [TestMethod]
+    public async Task 审计_未注入会话提供器时从回合作用域取会话()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-token-scope-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+            // 模拟 ProviderRouter 链路：构造时没有会话提供器
+            var client = new LlmCallAuditChatClient(new CapturingChatClient(), options);
+
+            using (TokenBudgetScope.Enter("s-scope"))
+            {
+                await client.GetResponseAsync([new ChatMessage(ChatRole.User, "hi")]);
+            }
+
+            var line = File.ReadAllText(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            StringAssert.Contains(line, "\"session\":\"s-scope\"");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void 回合作用域_释放后恢复上一层()
+    {
+        using (TokenBudgetScope.Enter("outer"))
+        {
+            Assert.AreEqual("outer", TokenBudgetScope.SessionId);
+            using (TokenBudgetScope.Enter("inner"))
+            {
+                Assert.AreEqual("inner", TokenBudgetScope.SessionId);
+            }
+            Assert.AreEqual("outer", TokenBudgetScope.SessionId);
+        }
+        Assert.IsNull(TokenBudgetScope.SessionId);
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_失败判定兼容字段空格与大小写()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 60_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        // 带空格的 JSON + 大写的字段名，仍要识别为失败并保留原样
+        var failed = new FunctionResultContent(
+            "c1",
+            "{\"IsSuccess\": false, \"message\": \"" + new string('y', 30_000) + "\"}");
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.Tool, [failed])
+        };
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages![0].Contents.OfType<FunctionResultContent>().Single();
+        Assert.AreEqual(failed.Result, sent.Result, "失败结果不能被截断");
+    }
+
+    [TestMethod]
+    public async Task 离线收益_长任务字符下降过半且短任务零改动()
+    {
+        // A 组：20 步、每步 15K 字符
+        var longMessages = BuildToolLoop(steps: 20, charsPerResult: 15_000);
+        var longOriginal = ToolChars(longMessages);
+
+        var options = new TokenBudgetOptions();
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        await client.GetResponseAsync(longMessages);
+
+        var longAfter = ToolChars(inner.LastMessages!);
+        Assert.IsTrue(longAfter < longOriginal * 0.5,
+            $"长任务应下降过半：{longOriginal} → {longAfter}");
+
+        // 最近 3 条必须原样保留
+        var tail = inner.LastMessages!
+            .Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .TakeLast(options.ToolResultKeepRecent)
+            .ToList();
+        Assert.IsTrue(tail.All(r => ((string)r.Result!).Length == 15_000), "最近结果不能被改动");
+
+        // B 组：5 步、每步 3K，低于阈值不改动
+        var shortMessages = BuildToolLoop(steps: 5, charsPerResult: 3_000);
+        var shortInner = new CapturingChatClient();
+        await new ToolResultBudgetChatClient(shortInner, options).GetResponseAsync(shortMessages);
+
+        Assert.AreEqual(
+            shortMessages.Where(m => m.Role == ChatRole.Tool).SelectMany(m => m.Contents).OfType<FunctionResultContent>().First(),
+            shortInner.LastMessages!.Where(m => m.Role == ChatRole.Tool).SelectMany(m => m.Contents).OfType<FunctionResultContent>().First(),
+            "低于阈值时应原样透传");
+        Assert.AreEqual(ToolChars(shortMessages), ToolChars(shortInner.LastMessages!));
+    }
+
+    private static List<ChatMessage> BuildToolLoop(int steps, int charsPerResult)
+    {
+        var messages = new List<ChatMessage>();
+        for (var i = 0; i < steps; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent($"call{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent($"call{i}", new string('x', charsPerResult))]));
+        }
+        return messages;
+    }
+
+    private static int ToolChars(IReadOnlyList<ChatMessage> messages)
+        => messages
+            .Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Sum(r => r.Result?.ToString()?.Length ?? 0);
+
+    [TestMethod]
+    public void 上下文档位_首选档位只收敛到窗口内合法值且不反转默认()
+    {
+        const int window1M = 1_048_576;
+
+        // 1M 窗口：300K 是合法档位，直接采用
+        Assert.AreEqual(300_000, ContextTiers.Normalize(window1M, 300_000));
+        // 会话已存 900K：尊重会话值
+        Assert.AreEqual(900_000, ContextTiers.Normalize(window1M, 900_000));
+        // 128K 窗口：300K 非法，回退到窗口本身，不会把模型抬超窗
+        Assert.IsNull(ContextTiers.Normalize(131_072, 300_000));
+        Assert.AreEqual(131_072, ContextTiers.DefaultTier(131_072));
+        // 默认仍取窗口末档：框架「默认不提前压缩」的设计不被反转
+        Assert.AreEqual(window1M, ContextTiers.DefaultTier(window1M));
+    }
+
+    [TestMethod]
+    public void 压缩阈值_取档位与窗口留白的较小值()
+    {
+        var options = new CompactionOptions();
+
+        // 1M 窗口选 300K：触发线就是 300K，而不是 85% 窗口
+        Assert.AreEqual(300_000, options.ResolveThreshold(1_048_576, 300_000));
+        // 小窗口选整窗：留白后取窗口减留白
+        Assert.IsTrue(options.ResolveThreshold(131_072, 131_072) < 131_072);
+
+        // 摘要输入硬上限默认 60K，1M 档位下不会喂入 80 万 token
+        Assert.AreEqual(60_000, options.SummarizeMaxTokens);
+    }
+
+    [TestMethod]
+    public async Task 审计_流式调用也记录usage与结束原因()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-token-stream-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+            var inner = new StreamingChatClient();
+            var client = new LlmCallAuditChatClient(inner, options, () => "s-stream");
+
+            await foreach (var _ in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "hi")]))
+            {
+            }
+
+            var line = File.ReadAllText(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            StringAssert.Contains(line, "\"stream\":true", line);
+            StringAssert.Contains(line, "\"session\":\"s-stream\"", line);
+            StringAssert.Contains(line, "\"input\":100", line);
+            StringAssert.Contains(line, "\"cached\":64", line);
+            StringAssert.Contains(line, "\"finish\":\"stop\"", line);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
     /// <summary>记录最终请求的假客户端。</summary>
     private sealed class CapturingChatClient : IChatClient
     {
@@ -240,6 +446,35 @@ public class TokenBudgetUnitTest
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose() { }
+    }
+
+    /// <summary>返回流式更新（含用量与结束原因）的假客户端。</summary>
+    private sealed class StreamingChatClient : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return new ChatResponseUpdate(ChatRole.Assistant, "ok");
+
+            var final = new ChatResponseUpdate(ChatRole.Assistant,
+                [new UsageContent(new UsageDetails { InputTokenCount = 100, OutputTokenCount = 10, CachedInputTokenCount = 64 })]);
+            final.FinishReason = ChatFinishReason.Stop;
+            yield return final;
+
+            await Task.CompletedTask.ConfigureAwait(false);
+        }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 

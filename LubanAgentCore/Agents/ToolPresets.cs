@@ -5,8 +5,9 @@
 *文件名： ToolPresets
 *版本号： V1.0.0.0
 *创建时间：2026/12/8
-*描述：按会话类型收敛工具组。工具定义是每轮固定开销，也是模型选错工具的来源；
-*      预设只裁剪低频管理组，保留日常读写、脚本、Git、Web 与待办能力。
+*描述：按会话类型收敛工具组。工具定义是每轮固定开销，也是模型选错工具的来源。
+*      预设采用「排除制」：以当前注册表里实际存在的全部组为基准，只剔除低频组，
+*      框架新增组或产品新增插件组不会被静默丢掉。
 *
 *****************************************************************************/
 
@@ -15,62 +16,94 @@ namespace LubanAgentCore.Agents;
 /// <summary>
 /// 工具组预设。
 /// </summary>
+/// <remarks>
+/// 排除制而不是白名单：白名单一旦与框架实际组名不一致（例如改名为 <c>connector</c>），
+/// 对应能力会无声消失；排除制拼错只意味着少省一点，不会丢能力。
+/// MCP / 连接器 / Skill 管理组在所有预设里都保留，用户需要随时自助开关能力。
+/// </remarks>
 public static class ToolPresets
 {
-    /// <summary>全部工具组（框架默认）。</summary>
+    /// <summary>全部工具组（框架默认，不做任何裁剪）。</summary>
     public const string Full = "full";
 
-    /// <summary>日常默认：去掉低频管理组。</summary>
+    /// <summary>日常默认：只去掉编排组（与子代理能力重叠、单次调用成本最高）。</summary>
     public const string Balanced = "balanced";
 
-    /// <summary>本地代码工作区：保留 Git/脚本，去掉浏览器与语义检索。</summary>
+    /// <summary>本地代码工作区：再去掉浏览器与语义检索。</summary>
     public const string Coding = "coding";
 
     /// <summary>文档/表格/网页调研：去掉 Git 与子代理。</summary>
     public const string Office = "office";
 
-    /// <summary>极省模式：只保留读写、脚本、Web、Skill、待办与交互。</summary>
+    /// <summary>极省模式：只留读写、脚本、Web、Skill、待办、交互与会话管理。</summary>
     public const string Minimal = "minimal";
 
-    private static readonly string[] BalancedGroups =
+    private static readonly string[] NoExclusions = [];
+
+    private static readonly string[] BalancedExcluded =
     [
-        "filesystem", "script", "git", "log", "web", "retrieval",
-        "localmemory", "skill", "task", "todo", "interaction", "context", "browser"
+        "orchestration"
     ];
 
-    private static readonly string[] CodingGroups =
+    private static readonly string[] CodingExcluded =
     [
-        "filesystem", "script", "git", "log", "web",
-        "localmemory", "skill", "task", "todo", "interaction", "context"
+        "orchestration", "browser", "retrieval"
     ];
 
-    private static readonly string[] OfficeGroups =
+    private static readonly string[] OfficeExcluded =
     [
-        "filesystem", "script", "log", "web", "browser", "retrieval",
-        "localmemory", "skill", "todo", "interaction", "context"
+        "orchestration", "git", "task"
     ];
 
-    private static readonly string[] MinimalGroups =
+    private static readonly string[] MinimalExcluded =
     [
-        "filesystem", "script", "web", "skill", "todo", "interaction"
+        "orchestration", "git", "task", "browser", "retrieval",
+        "context", "log", "localmemory", "mcpmanage", "connectormanage", "skillmanage"
     ];
 
     /// <summary>
-    /// 解析预设名；未知值回退 <see cref="Balanced"/>，空值等同 full。
+    /// 注册表不可用时的兜底组名（与框架 2026.12.8.x 的启用组对齐）。
+    /// 不含 opt-in 组（wiki）；opt-in 只会被显式开启，不在任何预设里默认带上。
+    /// </summary>
+    private static readonly string[] FallbackGroups =
+    [
+        "filesystem", "script", "git", "log", "web", "retrieval", "browser",
+        "localmemory", "skill", "skillmanage", "task", "todo", "interaction",
+        "context", "mcpmanage", "connectormanage", "orchestration",
+        "visual", "pet", "webfile", "mcp"
+    ];
+
+    /// <summary>
+    /// 解析预设名。
     /// </summary>
     /// <param name="preset">配置值（大小写不敏感）。</param>
-    /// <returns>工具组数组；null 表示全部非 opt-in 组。</returns>
-    public static string[]? Resolve(string? preset)
+    /// <param name="availableGroups">
+    /// 当前注册表里的全部启用组名；为 null 时使用内置兜底清单。
+    /// </param>
+    /// <returns>工具组数组；null 表示全部非 opt-in 组（不做裁剪）。</returns>
+    public static string[]? Resolve(string? preset, IReadOnlyList<string>? availableGroups = null)
     {
         if (string.IsNullOrWhiteSpace(preset)) return null;
 
-        return preset.Trim().ToLowerInvariant() switch
+        var excluded = preset.Trim().ToLowerInvariant() switch
         {
-            Full => null,
-            Coding => CodingGroups,
-            Office => OfficeGroups,
-            Minimal => MinimalGroups,
-            _ => BalancedGroups
+            Full => NoExclusions,
+            Coding => CodingExcluded,
+            Office => OfficeExcluded,
+            Minimal => MinimalExcluded,
+            _ => BalancedExcluded
         };
+
+        if (excluded.Length == 0) return null;
+
+        var groups = availableGroups is { Count: > 0 } ? availableGroups : FallbackGroups;
+        var result = groups
+            .Where(g => !string.IsNullOrWhiteSpace(g))
+            .Where(g => !excluded.Contains(g, StringComparer.OrdinalIgnoreCase))
+            .Distinct(StringComparer.OrdinalIgnoreCase)
+            .ToArray();
+
+        // 空数组在框架语义里等于「一个组都不选」，会把工具全关掉；退化为不裁剪
+        return result.Length > 0 ? result : null;
     }
 }
