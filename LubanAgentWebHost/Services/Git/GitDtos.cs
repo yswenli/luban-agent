@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Services.Git
 *文件名： GitDtos
-*描述：Git 管理页签读侧 DTO（仓库摘要/状态四分区/双行号 diff 行）
+*描述：Git 管理页签 DTO（读侧仓库摘要/状态四分区/双行号 diff 行；写侧入参与结果）
 *
 *****************************************************************************/
 
@@ -60,3 +60,72 @@ public sealed record GitDiffLineDto(int? OldNo, int? NewNo, string Kind, string 
 /// <param name="Added">新增行数（<c>Kind=add</c>）。</param>
 /// <param name="Removed">删除行数（<c>Kind=del</c>）。</param>
 public sealed record GitDiffDto(bool Binary, IReadOnlyList<GitDiffLineDto> Lines, int Added, int Removed);
+
+// ---- 写侧入参 / 结果 ----
+
+/// <summary>
+/// 勾选式统一提交入参。
+/// </summary>
+/// <param name="WorkspaceId">工作区标识；必填。</param>
+/// <param name="Repo">仓库相对工作区根的路径（根仓库为 <c>.</c>）。</param>
+/// <param name="Message">提交说明（不可空白）。</param>
+/// <param name="Paths">勾选的仓库内相对路径集合；为空表示不勾选任何项。</param>
+public sealed record GitCommitRequest(string? WorkspaceId, string? Repo, string? Message, IReadOnlyList<string>? Paths);
+
+/// <summary>
+/// 单仓库操作入参（push/pull 等只需定位仓库的动作）。
+/// </summary>
+/// <param name="WorkspaceId">工作区标识；必填。</param>
+/// <param name="Repo">仓库相对工作区根的路径。</param>
+public sealed record GitRepoRequest(string? WorkspaceId, string? Repo);
+
+/// <summary>
+/// 切分支入参。
+/// </summary>
+/// <param name="WorkspaceId">工作区标识；必填。</param>
+/// <param name="Repo">仓库相对工作区根的路径。</param>
+/// <param name="Branch">目标分支名（须已存在且字符集受限）。</param>
+public sealed record GitCheckoutRequest(string? WorkspaceId, string? Repo, string? Branch);
+
+/// <summary>
+/// 解决单个冲突块入参。
+/// </summary>
+/// <param name="WorkspaceId">工作区标识；必填。</param>
+/// <param name="Repo">仓库相对工作区根的路径。</param>
+/// <param name="Path">含冲突标记的文件相对路径。</param>
+/// <param name="BlockIndex">冲突块序号（0 基，按文件中出现顺序）。</param>
+/// <param name="Side">取舍方式：<c>ours</c>/<c>theirs</c>/<c>both</c>。</param>
+public sealed record GitConflictResolveRequest(string? WorkspaceId, string? Repo, string? Path, int BlockIndex, string? Side);
+
+/// <summary>
+/// 结束冲突（标记已解决 / 中止合并）入参。
+/// </summary>
+/// <param name="WorkspaceId">工作区标识；必填。</param>
+/// <param name="Repo">仓库相对工作区根的路径。</param>
+/// <param name="Path">已解决的文件相对路径（<c>mark</c> 用）。</param>
+/// <param name="Action">操作：<c>mark</c>（<c>add</c> 该文件）或 <c>abort</c>（中止 rebase/merge）。</param>
+public sealed record GitConflictFinishRequest(string? WorkspaceId, string? Repo, string? Path, string? Action);
+
+/// <summary>
+/// 生成提交信息入参。
+/// </summary>
+/// <param name="WorkspaceId">工作区标识；必填。</param>
+/// <param name="Repo">仓库相对工作区根的路径。</param>
+/// <param name="Paths">参与生成的文件相对路径集合；为空表示全部变更。</param>
+public sealed record GitGenerateMessageRequest(string? WorkspaceId, string? Repo, IReadOnlyList<string>? Paths);
+
+/// <summary>
+/// 分支条目。
+/// </summary>
+/// <param name="Name">分支短名。</param>
+/// <param name="Current">是否为当前分支（<c>%(HEAD)</c> 为 <c>*</c>）。</param>
+public sealed record GitBranchDto(string Name, bool Current);
+
+/// <summary>
+/// 仓库冲突总览。
+/// </summary>
+/// <param name="Total">冲突条目总数。</param>
+/// <param name="Resolved">已解决数（前端按本地进度回填）。</param>
+/// <param name="Files">冲突文件条目（状态形如 <c>UU</c>）。</param>
+public sealed record GitConflictStateDto(int Total, int Resolved, IReadOnlyList<GitFileEntryDto> Files);
+
