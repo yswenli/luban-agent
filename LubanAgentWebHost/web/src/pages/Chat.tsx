@@ -1341,7 +1341,11 @@ export function ChatPage(props: { sessionId: string }) {
               <Show when={subAgentsVisible()}>
                 <section
                   class="task-panel is-subagents"
-                  classList={{ 'is-open': subAgentsOpen(), 'is-detail': openSubAgent() !== null }}
+                  classList={{
+                    'is-open': subAgentsOpen(),
+                    'is-detail': openSubAgent() !== null,
+                    'is-live': subAgentsVisible(),
+                  }}
                 >
                   <Show when={subAgentsOpen()}>
                     <div class="task-list">
@@ -1354,6 +1358,7 @@ export function ChatPage(props: { sessionId: string }) {
                                 even: index() % 2 === 1,
                                 expanded: openSubAgent() === row.tool.callId,
                                 failed: row.tool.status === 'failed' || row.tool.status === 'cancelled',
+                                'is-running': row.tool.status === 'running',
                               }}
                               role="button"
                               tabIndex={0}
@@ -1446,6 +1451,7 @@ export function ChatPage(props: { sessionId: string }) {
                   classList={{
                     'is-open': longToolsOpen(),
                     'is-detail': openLongTool() !== null,
+                    'is-live': longTools().length > 0,
                   }}
                 >
                   <Show when={longToolsOpen()}>
@@ -1455,7 +1461,11 @@ export function ChatPage(props: { sessionId: string }) {
                           <>
                             <div
                               class="task-row"
-                              classList={{ even: index() % 2 === 1, expanded: openLongTool() === tool.callId }}
+                              classList={{
+                                even: index() % 2 === 1,
+                                expanded: openLongTool() === tool.callId,
+                                'is-running': tool.status === 'running',
+                              }}
                               role="button"
                               tabIndex={0}
                               aria-expanded={openLongTool() === tool.callId}
@@ -2521,7 +2531,7 @@ function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: bool
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        {countsText()}
+        <span class="fold-label">{countsText()}</span>
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.activityDuration')}>
             {formatCompactDuration(durationMs())}
@@ -2570,7 +2580,7 @@ function ThinkingBlockView(props: { text: string; durationMs?: number; live: boo
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        {t('chat.thinking')}
+        <span class="fold-label">{t('chat.thinking')}</span>
         <Show when={formatCompactDuration(props.durationMs)}>
           <span class="summary-time" title={t('chat.thinkingDuration')}>
             {formatCompactDuration(props.durationMs)}
@@ -2608,7 +2618,7 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        {t('chat.toolCalls')}
+        <span class="fold-label">{t('chat.toolCalls')}</span>
         <span class="faint">{t('chat.toolCount', { count: props.tools().length })}</span>
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.toolDuration')}>
@@ -2651,7 +2661,7 @@ function ToolCardView(props: { tool: () => ToolCard }) {
   });
 
   return (
-    <div class="tool-card">
+    <div class="tool-card" classList={{ 'is-running': props.tool().status === 'running' }}>
       <button class="tool-head" onClick={() => setOpen((value) => !value)}>
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
         <span class="tool-name">{props.tool().name}</span>
