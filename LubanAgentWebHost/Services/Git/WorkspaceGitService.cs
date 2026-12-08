@@ -89,6 +89,14 @@ public static class WorkspaceGitService
     public static Task<ActionResult> DiffAsync(string? workspaceId, string? repo, string? path, bool staged)
         => WebApi.RunGuardedAsync(() => DiffCoreAsync(workspaceId, repo, path, staged));
 
+    /// <summary>读取单文件冲突块（两侧行 + 两侧标签），供冲突解决视图按块左右对比。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="path">含冲突标记的文件相对路径。</param>
+    /// <returns><see cref="GitConflictDetailDto"/>；文件已无冲突标记时 <c>Blocks</c> 为空列表。</returns>
+    public static Task<ActionResult> ConflictAsync(string? workspaceId, string? repo, string? path)
+        => WebApi.RunGuardedAsync(() => ConflictCoreAsync(workspaceId, repo, path));
+
     /// <summary>勾选式统一提交：未勾选的已暂存路径先 <c>restore --staged</c>，再统一 <c>commit</c>。</summary>
     /// <param name="payload"><see cref="GitCommitRequest"/> 的 JSON。</param>
     /// <returns><c>{ committed: true }</c>；参数非法 400、存在未解决冲突 409。</returns>
@@ -293,6 +301,62 @@ public static class WorkspaceGitService
                 lines,
                 lines.Count(l => l.Kind == "add"),
                 lines.Count(l => l.Kind == "del")));
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 冲突块读取：<see cref="GitConflictParser.Parse"/> 切块，块内两侧行（OldNo/NewNo 为 null、
+    /// Kind=<c>ctx</c>）原样映射为 <see cref="GitConflictBlockDto"/>；两侧标签（当前分支 / 传入侧引用）
+    /// 由 git 命令探测，命令失败一律降级为 null，不影响读取成功；文件已无冲突标记时 <c>Blocks</c> 为空列表。
+    /// </summary>
+    internal static async Task<ActionResult> ConflictCoreAsync(string? workspaceId, string? repo, string? path)
+    {
+        var (repoRoot, failure) = await ResolveRepoAsync(workspaceId, repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var requestPath = path?.Trim();
+        if (string.IsNullOrEmpty(requestPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            return WebApi.FailJson(400, "文件不存在");
+        }
+
+        IReadOnlyList<ConflictBlock> blocks;
+        try
+        {
+            blocks = GitConflictParser.Parse(File.ReadAllText(fullPath));
+        }
+        catch (FormatException)
+        {
+            return WebApi.FailJson(400, "冲突标记不完整，请用中止合并或手动处理");
+        }
+
+        try
+        {
+            var oursBranch = await ReadCurrentBranchAsync(repoRoot).ConfigureAwait(false);
+            var theirsRef = await ReadTheirsRefAsync(repoRoot).ConfigureAwait(false);
+
+            return WebApi.OkJson(new GitConflictDetailDto(
+                requestPath,
+                oursBranch,
+                theirsRef,
+                blocks.Select(ToDto).ToList()));
         }
         catch (GitNotFoundException ex)
         {
@@ -698,6 +762,40 @@ public static class WorkspaceGitService
             : (string.Empty, WebApi.FailJson(400, "仓库路径不合法或不存在"));
     }
 
+    /// <summary>当前分支名；detached HEAD（空输出）或命令失败时为 null。</summary>
+    private static async Task<string?> ReadCurrentBranchAsync(string repoRoot)
+    {
+        var result = await Runner.RunAsync(repoRoot, new[] { "branch", "--show-current" }, GitTimeout).ConfigureAwait(false);
+        return result.ExitCode == 0 && !string.IsNullOrWhiteSpace(result.StdOut)
+            ? result.StdOut.Trim()
+            : null;
+    }
+
+    /// <summary>
+    /// 传入侧引用名：先 <c>MERGE_HEAD</c>（合并现场），再 <c>REBASE_HEAD</c>（变基现场），
+    /// 取首个非 0 且非空白的 <c>name-rev --name-only</c> 输出；都不可用为 null。
+    /// </summary>
+    private static async Task<string?> ReadTheirsRefAsync(string repoRoot)
+    {
+        foreach (var reference in new[] { "MERGE_HEAD", "REBASE_HEAD" })
+        {
+            var result = await Runner.RunAsync(repoRoot, new[] { "name-rev", "--name-only", reference }, GitTimeout).ConfigureAwait(false);
+            if (result.ExitCode == 0 && !string.IsNullOrWhiteSpace(result.StdOut))
+            {
+                return result.StdOut.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>冲突块 → DTO（两侧行按 <see cref="ConflictBlock"/> 的顺序原样映射）。</summary>
+    private static GitConflictBlockDto ToDto(ConflictBlock block)
+        => new(block.StartLine, block.Ours.Select(ToDto).ToList(), block.Theirs.Select(ToDto).ToList());
+
+    /// <summary>冲突块内单行 → 双行号 DTO（冲突行 OldNo/NewNo 为 null、Kind=<c>ctx</c>）。</summary>
+    private static GitDiffLineDto ToDto(DiffLine line) => new(line.OldNo, line.NewNo, line.Kind, line.Text);
+
     /// <summary>执行分支列表命令并解析；命令失败转 400。</summary>
     private static async Task<(List<GitBranchDto>? Branches, ActionResult? Failure)> LoadBranchesAsync(string repoRoot)
     {
@@ -944,14 +1042,8 @@ public static class WorkspaceGitService
             conflictCount = entries.Count(e => e.Unmerged);
         }
 
-        string? branch = null;
-        var branchResult = await Runner.RunAsync(repoRoot, new[] { "branch", "--show-current" }, GitTimeout).ConfigureAwait(false);
-        if (branchResult.ExitCode == 0)
-        {
-            // detached HEAD 时输出为空
-            var name = branchResult.StdOut.Trim();
-            branch = name.Length == 0 ? null : name;
-        }
+        // detached HEAD 时输出为空
+        var branch = await ReadCurrentBranchAsync(repoRoot).ConfigureAwait(false);
 
         int? ahead = null;
         int? behind = null;

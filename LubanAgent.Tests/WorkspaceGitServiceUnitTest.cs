@@ -623,6 +623,131 @@ public class WorkspaceGitServiceUnitTest
         StringAssert.Contains(envelope.Message!, "冲突标记不完整");
     }
 
+    // ---- ConflictAsync：冲突块读取（按块左右对比的数据源）----
+
+    [TestMethod]
+    public async Task ConflictAsync_TwoBlocks_ReturnsBothSidesAndLabels()
+    {
+        var repoRoot = CreateRepo("repo1");
+        await File.WriteAllTextAsync(
+            Path.Combine(repoRoot, "conf.txt"),
+            "head\n<<<<<<< HEAD\nours1\nours2\n=======\ntheirs1\n>>>>>>> feature\nmid\n<<<<<<< HEAD\nours3\n=======\ntheirs3\n>>>>>>> feature\ntail\n");
+        _runner.Responder = (_, args) => args switch
+        {
+            ["branch", "--show-current"] => new GitRunResult(0, "develop\n", "", false),
+            ["name-rev", "--name-only", "MERGE_HEAD"] => new GitRunResult(0, "origin/develop~2\n", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var dto = DataOf<GitConflictDetailDto>(await WorkspaceGitService.ConflictCoreAsync("ws", "repo1", "conf.txt"));
+
+        Assert.AreEqual("conf.txt", dto.Path);
+        Assert.AreEqual("develop", dto.OursBranch);
+        Assert.AreEqual("origin/develop~2", dto.TheirsRef);
+        Assert.AreEqual(2, dto.Blocks.Count);
+
+        // 第一块：第 2 行起，我们侧两行、传入侧一行
+        Assert.AreEqual(2, dto.Blocks[0].StartLine);
+        Assert.AreEqual(2, dto.Blocks[0].Ours.Count);
+        Assert.AreEqual("ours1", dto.Blocks[0].Ours[0].Text);
+        Assert.AreEqual("ours2", dto.Blocks[0].Ours[1].Text);
+        Assert.AreEqual("ctx", dto.Blocks[0].Ours[0].Kind);
+        Assert.IsNull(dto.Blocks[0].Ours[0].OldNo);
+        Assert.IsNull(dto.Blocks[0].Ours[0].NewNo);
+        Assert.AreEqual(1, dto.Blocks[0].Theirs.Count);
+        Assert.AreEqual("theirs1", dto.Blocks[0].Theirs[0].Text);
+        Assert.AreEqual("ctx", dto.Blocks[0].Theirs[0].Kind);
+
+        // 第二块：第 9 行起
+        Assert.AreEqual(9, dto.Blocks[1].StartLine);
+        Assert.AreEqual(1, dto.Blocks[1].Ours.Count);
+        Assert.AreEqual("ours3", dto.Blocks[1].Ours[0].Text);
+        Assert.AreEqual("theirs3", dto.Blocks[1].Theirs[0].Text);
+    }
+
+    [TestMethod]
+    public async Task ConflictAsync_NameRevFails_TheirsRefNullAndStillOk()
+    {
+        var repoRoot = CreateRepo("repo1");
+        await File.WriteAllTextAsync(
+            Path.Combine(repoRoot, "conf.txt"),
+            "<<<<<<< HEAD\nours\n=======\ntheirs\n>>>>>>> feature\n");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "branch" => new GitRunResult(0, "develop\n", "", false),
+            "name-rev" => new GitRunResult(128, "", "fatal: no such ref", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var dto = DataOf<GitConflictDetailDto>(await WorkspaceGitService.ConflictCoreAsync("ws", "repo1", "conf.txt"));
+
+        Assert.AreEqual("develop", dto.OursBranch);
+        Assert.IsNull(dto.TheirsRef);
+        Assert.AreEqual(1, dto.Blocks.Count);
+        // 两次 name-rev 都试过（MERGE_HEAD → REBASE_HEAD 兜底）
+        Assert.IsTrue(_runner.Calls.Any(c => c.Args.SequenceEqual(new[] { "name-rev", "--name-only", "MERGE_HEAD" })));
+        Assert.IsTrue(_runner.Calls.Any(c => c.Args.SequenceEqual(new[] { "name-rev", "--name-only", "REBASE_HEAD" })));
+    }
+
+    [TestMethod]
+    public async Task ConflictAsync_NoMarkers_ReturnsEmptyBlocks()
+    {
+        var repoRoot = CreateRepo("repo1");
+        await File.WriteAllTextAsync(Path.Combine(repoRoot, "plain.txt"), "no conflict here\n");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "branch" => new GitRunResult(0, "", "", false),
+            "name-rev" => new GitRunResult(128, "", "fatal: no such ref", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var dto = DataOf<GitConflictDetailDto>(await WorkspaceGitService.ConflictCoreAsync("ws", "repo1", "plain.txt"));
+
+        Assert.AreEqual(0, dto.Blocks.Count);
+        Assert.IsNull(dto.OursBranch);
+        Assert.IsNull(dto.TheirsRef);
+    }
+
+    [TestMethod]
+    public async Task ConflictAsync_BrokenMarkers_Fails400()
+    {
+        var repoRoot = CreateRepo("repo1");
+        // 缺结束标记 >>>>>>>
+        await File.WriteAllTextAsync(
+            Path.Combine(repoRoot, "conf.txt"),
+            "<<<<<<< HEAD\nours\n=======\ntheirs\n");
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.ConflictCoreAsync("ws", "repo1", "conf.txt"));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "冲突标记不完整");
+    }
+
+    [TestMethod]
+    public async Task ConflictAsync_PathEscapesRepo_Fails400()
+    {
+        CreateRepo("repo1");
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.ConflictCoreAsync("ws", "repo1", "../x.txt"));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "文件路径不合法");
+    }
+
+    [TestMethod]
+    public async Task ConflictAsync_MissingFile_Fails400()
+    {
+        CreateRepo("repo1");
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.ConflictCoreAsync("ws", "repo1", "nope.txt"));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "文件不存在");
+    }
+
     // ---- FinishConflictAsync：标记已解决 / 中止合并 ----
 
     [TestMethod]

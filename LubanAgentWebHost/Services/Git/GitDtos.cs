@@ -61,6 +61,24 @@ public sealed record GitDiffLineDto(int? OldNo, int? NewNo, string Kind, string 
 /// <param name="Removed">删除行数（<c>Kind=del</c>）。</param>
 public sealed record GitDiffDto(bool Binary, IReadOnlyList<GitDiffLineDto> Lines, int Added, int Removed);
 
+/// <summary>
+/// 一个冲突块（我们侧 / 传入侧内容行，供前端按块左右对比）。
+/// </summary>
+/// <param name="StartLine">1 基 <c>&lt;&lt;&lt;&lt;&lt;&lt;&lt;</c> 头行所在行号（与解决端点入参语义一致）。</param>
+/// <param name="Ours">我们侧内容行（OldNo/NewNo 为 null、Kind=<c>ctx</c>）。</param>
+/// <param name="Theirs">传入侧内容行（OldNo/NewNo 为 null、Kind=<c>ctx</c>）。</param>
+public sealed record GitConflictBlockDto(int StartLine, IReadOnlyList<GitDiffLineDto> Ours, IReadOnlyList<GitDiffLineDto> Theirs);
+
+/// <summary>
+/// 单文件冲突块详情（冲突解决视图的数据源）。
+/// </summary>
+/// <param name="Path">仓库内文件相对路径。</param>
+/// <param name="OursBranch">当前分支名；detached HEAD 或解析失败时为 null。</param>
+/// <param name="TheirsRef">传入侧引用（merge 取 <c>MERGE_HEAD</c>，rebase 取 <c>REBASE_HEAD</c>）；
+/// 无合并/变基现场或解析失败时为 null。</param>
+/// <param name="Blocks">冲突块列表（原文顺序）；文件已无冲突标记时为空列表。</param>
+public sealed record GitConflictDetailDto(string Path, string? OursBranch, string? TheirsRef, IReadOnlyList<GitConflictBlockDto> Blocks);
+
 // ---- 写侧入参 / 结果 ----
 
 /// <summary>

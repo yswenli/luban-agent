@@ -52,6 +52,15 @@ public sealed class GitController : Controller
     public Task<ActionResult> Branches(string? workspaceId, string? repo)
         => WorkspaceGitService.BranchesAsync(workspaceId, repo);
 
+    /// <summary>读取单文件冲突块（两侧行 + 两侧标签），供冲突解决视图按块左右对比。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="path">含冲突标记的文件相对路径。</param>
+    /// <returns>冲突块列表与两侧标签；文件已无冲突标记时 <c>blocks</c> 为空数组。</returns>
+    [HttpGet]
+    public Task<ActionResult> Conflict(string? workspaceId, string? repo, string? path)
+        => WorkspaceGitService.ConflictAsync(workspaceId, repo, path);
+
     /// <summary>勾选式统一提交（未勾选的已暂存路径先退回，再统一提交）。</summary>
     /// <param name="payload">包装后的 <see cref="GitCommitRequest"/> JSON。</param>
     /// <returns><c>{ committed: true }</c>；参数非法 400、存在未解决冲突 409。</returns>

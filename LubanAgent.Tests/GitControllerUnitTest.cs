@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgent.Tests
 *文件名： GitControllerUnitTest
-*描述：Git 管理接口路由（11 个动作的 HTTP 方法与参数名）+ staged 标记解析 + 提交信息生成默认接线
+*描述：Git 管理接口路由（12 个动作的 HTTP 方法与参数名）+ staged 标记解析 + 提交信息生成默认接线
 *
 *****************************************************************************/
 
@@ -24,6 +24,7 @@ public class GitControllerUnitTest
         ("Status", new[] { "workspaceId", "repo" }),
         ("Diff", new[] { "workspaceId", "repo", "path", "staged" }),
         ("Branches", new[] { "workspaceId", "repo" }),
+        ("Conflict", new[] { "workspaceId", "repo", "path" }),
     };
 
     /// <summary>POST 动作：全部单入参 <c>payload</c>。</summary>
@@ -55,9 +56,9 @@ public class GitControllerUnitTest
     }
 
     [TestMethod]
-    public void ControllerExposesExactlyElevenActions()
+    public void ControllerExposesExactlyTwelveActions()
     {
-        Assert.AreEqual(11, AllActions.Length, "git 管理页签约定 11 个端点。");
+        Assert.AreEqual(12, AllActions.Length, "git 管理页签约定 12 个端点（含冲突块读取）。");
 
         var actual = typeof(GitController)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)
@@ -66,7 +67,7 @@ public class GitControllerUnitTest
             .ToArray();
         var expected = AllActions.OrderBy(name => name, StringComparer.Ordinal).ToArray();
 
-        CollectionAssert.AreEqual(expected, actual, "动作集合必须与 11 端点表完全一致。");
+        CollectionAssert.AreEqual(expected, actual, "动作集合必须与 12 端点表完全一致。");
     }
 
     [TestMethod]
