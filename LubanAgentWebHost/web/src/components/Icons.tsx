@@ -29,6 +29,7 @@ const paths: Record<string, () => JSX.Element> = {
   ),
   plus: () => <path d="M12 5v14M5 12h14" />,
   'arrow-left': () => <path d="M19 12H5m0 0 6-6m-6 6 6 6" />,
+  'arrow-right': () => <path d="M5 12h14m0 0-6-6m6 6-6 6" />,
   'arrow-up': () => <path d="M12 19V5m0 0-6 6m6-6 6 6" />,
   'arrow-down': () => <path d="M12 5v14m0 0 6-6m-6 6-6-6" />,
   settings: () => (
