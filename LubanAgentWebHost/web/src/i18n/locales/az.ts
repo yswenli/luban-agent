@@ -906,7 +906,7 @@ const az = {
   'chat.viewLarge': 'Böyük ölçüdə görmək üçün klikləyin',
   'chat.uploading': 'Yüklənir…',
   'chat.optimizing': 'İşlənir…',
-  'chat.composerPlaceholder': 'Luban Agent-a mesaj göndərin (Enter göndərir, Shift+Enter yeni sətir)',
+  'chat.composerPlaceholder': 'Luban Agent-a mesaj göndərin · Ən çoxu {count} əlavə, sürüşdürmə və yapışdırma dəstəklənir · Enter göndərir / Shift+Enter yeni sətir',
   'chat.unassignedNotice': 'Bu sessiya heç bir layihəyə aid deyil. Tarixçə yalnız oxuna bilər; söhbətə davam etmək üçün layihədə yeni sessiya yaradın.',
   'chat.unassignedReadonly': 'Bu sessiya heç bir layihəyə aid deyil; tarixçə yalnız oxuna bilər',
   'chat.addFilesTitle': 'Şəkil və fayl / əmr əlavə et',
@@ -923,8 +923,6 @@ const az = {
   'chat.stopRound': 'Bu turu dayandır',
   'chat.send': 'Göndər',
   'chat.builtinSkill': 'Daxili',
-  'chat.attachmentsHint':
-    'Ən çoxu {count} əlavə · sürüşdürmə və yapışdırma dəstəklənir · Enter göndərir / Shift+Enter yeni sətir',
   'chat.resizeWorkspace': 'İş sahəsinin enini dəyiş',
   'chat.screenshotTitle':
     'Ekran sahəsini seçib işarələyin, təsdiqlədikdən sonra əlavə kimi əlavə olunur',

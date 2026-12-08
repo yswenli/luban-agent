@@ -1,0 +1,788 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>进行中光照效果 · 4 套方案对比</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   设计稿：会话页「正在处理中」跑马灯光照效果 · 4 套方案
+   落点（styles.css）：.thinking.is-live / .tool-group.is-live 的折叠头、
+   工具行（正在调用…）、.task-panel 子代理与长耗时工具面板
+   ═══════════════════════════════════════════════════════════════ */
+
+@property --ang { syntax: '<angle>'; initial-value: 0deg; inherits: false; }
+
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eef0f4;
+  --border: #e5e7eb;
+  --border-strong: #d5d9e0;
+  --text: #17191d;
+  --text-dim: #5f6670;
+  --text-faint: #9aa1ab;
+  --accent: #3d5afe;
+  --accent-soft: #eef1ff;
+  --ok: #067647;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  --font: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  /* 光照通用参数（4 套方案共用，便于统一对比） */
+  --fx-c: 61, 90, 254;          /* 光色 RGB（深色主题下换成 124,147,255） */
+  --fx-speed: 1;                /* 全局速度系数，滑条控制 */
+  --fx-a: 1;                    /* 强度系数 */
+}
+
+html[data-theme='dark'] {
+  --bg: #16181c;
+  --surface: #1c1f24;
+  --surface-2: #21252b;
+  --surface-3: #272c33;
+  --border: #31363f;
+  --border-strong: #3f4652;
+  --text: #e7e9ec;
+  --text-dim: #a2a8b3;
+  --text-faint: #727a86;
+  --accent: #7c93ff;
+  --accent-soft: #232a44;
+  --ok: #56d364;
+  --fx-c: 124, 147, 255;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.7 var(--font);
+  padding: 28px 20px 80px;
+}
+.page { max-width: 1180px; margin: 0 auto; }
+
+/* ── 页头 ─────────────────────────────────────────────── */
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 6px; }
+h1 { margin: 0; font-size: 21px; font-weight: 650; }
+.sub { color: var(--text-dim); font-size: 13px; margin: 4px 0 18px; }
+.sub code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); }
+
+.controls {
+  margin-left: auto;
+  display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 8px 10px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.controls button {
+  height: 28px; padding: 0 12px;
+  border: 1px solid var(--border-strong);
+  border-radius: 7px;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font: 12px var(--font);
+  cursor: pointer;
+}
+.controls button:hover { color: var(--text); border-color: var(--accent); }
+.controls label { font-size: 12px; color: var(--text-faint); display: inline-flex; align-items: center; gap: 6px; }
+.controls input[type='range'] { width: 90px; accent-color: var(--accent); }
+
+/* ── 章节通用 ─────────────────────────────────────────── */
+.scheme {
+  margin: 26px 0 34px;
+  padding: 20px 22px 24px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+}
+.scheme-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.scheme h2 { margin: 0; font-size: 16.5px; font-weight: 650; }
+.tag {
+  font-size: 11px; padding: 2px 9px; border-radius: 999px;
+  border: 1px solid var(--border-strong); color: var(--text-faint);
+}
+.tag.rec { color: var(--accent); border-color: var(--accent); background: var(--accent-soft); }
+.pitch { margin: 2px 0 10px; color: var(--text-dim); font-size: 13px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 16px; padding: 0; list-style: none; }
+.meta li {
+  font-size: 12px; color: var(--text-dim);
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  padding: 2px 11px;
+}
+.meta li b { color: var(--text); font-weight: 600; }
+
+/* ── 演示舞台 ─────────────────────────────────────────── */
+.stage {
+  display: grid;
+  grid-template-columns: 1.15fr 1fr;
+  gap: 18px;
+}
+@media (max-width: 980px) { .stage { grid-template-columns: 1fr; } }
+.stage-label {
+  font-size: 11.5px; letter-spacing: 0.04em; text-transform: uppercase;
+  color: var(--text-faint); margin: 0 0 8px;
+}
+.mock-chat {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+.mock-side {
+  background: var(--bg);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px;
+  display: flex; flex-direction: column; gap: 10px;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   组件仿制（对齐 web/src/styles.css 现状）
+   ═══════════════════════════════════════════════════════════════ */
+
+/* 消息文本行（已完成的叙述，不带效果，作对比基线） */
+.msg { font-size: 13.5px; color: var(--text); }
+.msg code {
+  font-family: var(--mono); font-size: 12px;
+  background: var(--surface-3); border-radius: 5px; padding: 1px 6px;
+}
+.msg .done { color: var(--text-faint); font-family: var(--mono); font-size: 12px; }
+
+/* 折叠按钮（思考过程 / 工具调用） */
+.fold {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; padding: 7px 12px;
+  border: 1px dashed transparent; border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--text-dim); font-size: 12.5px;
+  text-align: left; cursor: pointer;
+  position: relative; overflow: hidden;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.fold:hover { border-color: var(--border-strong); background: var(--surface-2); }
+.fold .ic { flex: none; opacity: .75; display: inline-flex; }
+.fold .t {
+  margin-left: auto; font-variant-numeric: tabular-nums;
+  white-space: nowrap; color: var(--text-faint); font-size: 12px;
+}
+.fold .pulse {
+  flex: none; width: 6px; height: 6px; border-radius: 999px;
+  background: var(--accent); animation: pulse 1.2s ease-in-out infinite;
+}
+@keyframes pulse { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+
+/* 工具行（正在调用子任务 …，截图红框那条） */
+.tool-row {
+  display: flex; align-items: center; gap: 9px;
+  padding: 7px 12px;
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text-dim); font-size: 12.5px;
+  position: relative; overflow: hidden;
+}
+.tool-row .name { font-family: var(--mono); font-size: 12px; font-weight: 600; color: var(--text); }
+.tool-row .sum {
+  flex: 1; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+  color: var(--text-faint); font-size: 12.5px;
+}
+.tool-row .state {
+  flex: none; display: inline-flex; align-items: center; gap: 5px;
+  height: 22px; padding: 0 8px; border-radius: 999px;
+  font-size: 11.5px; background: var(--accent-soft); color: var(--accent);
+}
+
+/* 子代理 / 长耗时工具面板 */
+.task-panel {
+  border: 1px solid var(--border); border-radius: var(--radius-sm);
+  background: var(--surface); overflow: hidden;
+  position: relative;
+  box-shadow: 0 2px 10px rgba(16,24,40,.05);
+  width: min(330px, 100%);
+}
+.task-list { display: flex; flex-direction: column; }
+.task-row {
+  display: flex; align-items: center; gap: 8px;
+  padding: 6px 8px 6px 10px;
+  color: var(--text-dim); font-size: 12.5px; line-height: 18px;
+  cursor: pointer; position: relative;
+}
+.task-row.even { background: var(--surface-2); }
+.task-dot {
+  flex: none; width: 6px; height: 6px; border-radius: 999px;
+  background: var(--text-faint);
+}
+.task-row.running .task-dot {
+  background: var(--accent); animation: pulse 1.2s ease-in-out infinite;
+}
+.task-title {
+  flex: 1; min-width: 0; overflow: hidden;
+  text-overflow: ellipsis; white-space: nowrap;
+}
+.task-time { flex: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.task-close {
+  flex: none; width: 18px; height: 18px; padding: 0;
+  border: 0; border-radius: 4px; background: transparent;
+  color: var(--text-faint); cursor: pointer; font-size: 11px; line-height: 1;
+}
+.task-close:hover { background: var(--surface-3); color: #d92d20; }
+.task-foot {
+  display: flex; align-items: center; gap: 6px;
+  width: 100%; padding: 6px 10px;
+  border: 0; border-top: 1px solid var(--border);
+  background: var(--surface-2); color: var(--text-dim);
+  font-size: 12px; text-align: left; cursor: pointer;
+}
+.task-detail {
+  padding: 8px 10px 10px; border-top: 1px solid var(--border);
+  background: var(--surface-2); font-size: 12px; color: var(--text-dim);
+}
+.task-detail .hint { color: var(--text-faint); font-size: 11.5px; }
+
+/* 输入框 mock */
+.composer {
+  border: 1px solid var(--border-strong); border-radius: var(--radius);
+  background: var(--surface);
+  padding: 10px 12px; color: var(--text-faint); font-size: 13px;
+  min-height: 44px; display: flex; align-items: center;
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   效果层通用：所有 running 元素共用一个 fx-layer 承载光点/光带
+   ═══════════════════════════════════════════════════════════════ */
+.fx-layer { position: absolute; inset: 0; pointer-events: none; overflow: hidden; border-radius: inherit; }
+.fx-layer i { position: absolute; display: none; }
+
+/* ───────────────────────────────────────────────────────────────
+   方案 A · 表面扫光带：高光斜带循环扫过元素表面（骨架屏 shimmer 升级版）
+   ─────────────────────────────────────────────────────────────── */
+[data-fx='sweep'] .run::after {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  pointer-events: none;
+  background: linear-gradient(
+    105deg,
+    transparent 30%,
+    rgba(var(--fx-c), .05) 42%,
+    rgba(var(--fx-c), .16) 50%,
+    rgba(255, 255, 255, calc(.14 * var(--fx-a))) 52%,
+    rgba(var(--fx-c), .06) 60%,
+    transparent 72%
+  );
+  background-size: 220% 100%;
+  background-repeat: no-repeat;
+  animation: fx-sweep calc(2.6s / var(--fx-speed)) ease-in-out infinite;
+}
+/* 面板级扫光：更柔，只提亮不盖内容 */
+[data-fx='sweep'] .task-panel.run::after {
+  background: linear-gradient(
+    105deg,
+    transparent 32%,
+    rgba(var(--fx-c), .06) 46%,
+    rgba(255, 255, 255, calc(.07 * var(--fx-a))) 50%,
+    rgba(var(--fx-c), .05) 55%,
+    transparent 70%
+  );
+}
+@keyframes fx-sweep {
+  0%   { background-position: 130% 0; }
+  100% { background-position: -130% 0; }
+}
+/* 面板整体微微提亮 */
+[data-fx='sweep'] .task-panel.run { box-shadow: 0 2px 14px rgba(var(--fx-c), .12); }
+
+/* ───────────────────────────────────────────────────────────────
+   方案 B · 跑马灯追逐光点：2–3 个辉光小圆点沿边框循环跑动
+   （百老汇跑马灯灯泡感，最贴「跑马灯」字面意象）
+   ─────────────────────────────────────────────────────────────── */
+[data-fx='dots'] .run .fx-layer i {
+  display: block;
+  width: 5px; height: 5px; border-radius: 999px;
+  background: rgba(var(--fx-c), .95);
+  box-shadow:
+    0 0 6px 2px rgba(var(--fx-c), .55),
+    0 0 14px 5px rgba(var(--fx-c), calc(.28 * var(--fx-a)));
+  offset-rotate: 0deg;
+  offset-path: inset(0 round 7px);
+  animation: fx-orbit calc(3.2s / var(--fx-speed)) linear infinite;
+}
+[data-fx='dots'] .task-panel.run .fx-layer i {
+  width: 6px; height: 6px;
+  offset-path: inset(0 round 8px);
+}
+[data-fx='dots'] .run .fx-layer i:nth-child(1) { animation-delay: 0s; }
+[data-fx='dots'] .run .fx-layer i:nth-child(2) { animation-delay: calc(-1.07s / var(--fx-speed)); opacity: .8; }
+[data-fx='dots'] .run .fx-layer i:nth-child(3) { animation-delay: calc(-2.13s / var(--fx-speed)); opacity: .6; }
+@keyframes fx-orbit {
+  0%   { offset-distance: 0%; }
+  100% { offset-distance: 100%; }
+}
+/* 灯泡感：同时给边框一圈很淡的呼吸光 */
+[data-fx='dots'] .run {
+  border-color: rgba(var(--fx-c), .38);
+}
+[data-fx='dots'] .fold.run { border-style: solid; }
+
+/* ───────────────────────────────────────────────────────────────
+   方案 C · 边框流光：一条柔和光束沿边框环绕划过 + 边框常亮描边
+   ─────────────────────────────────────────────────────────────── */
+[data-fx='beam'] .run .fx-layer i.orb {
+  display: block;
+  width: 46px; height: 3px;
+  left: 0; top: 0;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, rgba(var(--fx-c), .9), transparent);
+  box-shadow: 0 0 10px 3px rgba(var(--fx-c), calc(.45 * var(--fx-a)));
+  filter: blur(0.4px);
+  offset-rotate: auto;
+  offset-path: inset(-1px round 8px);
+  animation: fx-orbit calc(2.8s / var(--fx-speed)) linear infinite;
+}
+[data-fx='beam'] .task-panel.run .fx-layer i.orb {
+  width: 70px; height: 3.5px;
+  offset-path: inset(-1px round 9px);
+}
+/* conic 环形流光（无 offset-path 时的观感基线，始终存在） */
+[data-fx='beam'] .run::before {
+  content: '';
+  position: absolute; inset: 0;
+  border-radius: inherit;
+  padding: 1px;
+  background: conic-gradient(
+    from var(--ang),
+    transparent 0deg,
+    transparent 250deg,
+    rgba(var(--fx-c), .8) 305deg,
+    rgba(var(--fx-c), .15) 335deg,
+    transparent 360deg
+  );
+  -webkit-mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+  -webkit-mask-composite: xor;
+          mask: linear-gradient(#fff 0 0) content-box, linear-gradient(#fff 0 0);
+          mask-composite: exclude;
+  animation: fx-ang calc(2.8s / var(--fx-speed)) linear infinite;
+  pointer-events: none;
+}
+@keyframes fx-ang { to { --ang: 360deg; } }
+[data-fx='beam'] .run {
+  border-color: rgba(var(--fx-c), .3);
+}
+[data-fx='beam'] .fold.run { border-style: solid; }
+
+/* ───────────────────────────────────────────────────────────────
+   方案 D · 文字流光：光只扫过文字/图标本身，背景保持安静
+   ─────────────────────────────────────────────────────────────── */
+[data-fx='text'] .run .shine {
+  background: linear-gradient(
+    100deg,
+    var(--text-dim) 28%,
+    rgba(var(--fx-c), .95) 46%,
+    rgba(255, 255, 255, calc(.95 * var(--fx-a))) 50%,
+    rgba(var(--fx-c), .95) 54%,
+    var(--text-dim) 72%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+          background-clip: text;
+  color: transparent;
+  animation: fx-text calc(2.2s / var(--fx-speed)) linear infinite;
+}
+@keyframes fx-text {
+  0%   { background-position: 130% 0; }
+  100% { background-position: -130% 0; }
+}
+/* 背景只留极轻的明暗呼吸，不抢戏 */
+[data-fx='text'] .run {
+  background: var(--surface);
+}
+[data-fx='text'] .tool-row.run,
+[data-fx='text'] .task-panel.run {
+  animation: fx-breathe calc(2.8s / var(--fx-speed)) ease-in-out infinite;
+}
+[data-fx='text'] .fold.run {
+  border-color: var(--border-strong);
+  border-style: dashed;
+}
+@keyframes fx-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--fx-c), 0); }
+  50%      { box-shadow: 0 0 12px 0 rgba(var(--fx-c), .14); }
+}
+
+/* ═══════════════════════════════════════════════════════════════
+   页脚：组合建议
+   ═══════════════════════════════════════════════════════════════ */
+.advice {
+  margin-top: 8px; padding: 18px 22px;
+  border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface);
+}
+.advice h2 { margin: 0 0 10px; font-size: 15.5px; }
+.advice ol { margin: 0; padding-left: 20px; color: var(--text-dim); font-size: 13px; }
+.advice li { margin: 6px 0; }
+.advice b { color: var(--text); }
+
+/* 暂停所有动画 */
+body.fx-paused *,
+body.fx-paused *::before,
+body.fx-paused *::after {
+  animation-play-state: paused !important;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after { animation: none !important; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="head">
+    <div>
+      <h1>「正在处理中」跑马灯光照 · 4 套方案</h1>
+    </div>
+    <div class="controls">
+      <button id="btnTheme">切浅色</button>
+      <button id="btnPause">暂停动画</button>
+      <label>速度 <input type="range" id="speed" min="0.4" max="2" step="0.1" value="1"></label>
+    </div>
+  </div>
+  <p class="sub">
+    作用对象（对齐 <code>web/src/styles.css</code> 现状）：① 折叠的思考 / 工具调用按钮（<code>.thinking.is-live</code>、<code>.tool-group.is-live</code> 的 fold-head，styles.css:1965）；
+    ② 消息流里「正在调用子任务…」工具行；③ 子代理面板与长耗时工具面板（<code>.task-panel</code> / <code>.task-row</code>，styles.css:2432）。
+    每套方案下：左＝会话流里的折叠按钮，右＝输入框上方双面板。已完成的行保持原样，方便对比。
+  </p>
+
+  <!-- ══════════════ 方案 A ══════════════ -->
+  <section class="scheme" data-fx="sweep">
+    <div class="scheme-head">
+      <h2>方案 A · 表面扫光带</h2>
+      <span class="tag">含蓄</span>
+      <span class="tag">性能最省</span>
+    </div>
+    <p class="pitch">一条高光斜带从左到右循环扫过元素表面，像丝面反光划过。信息不被抢，长时间盯着不累，是「有在动」的最低调表达。</p>
+    <ul class="meta">
+      <li>速度 <b>2.6s</b>/趟</li>
+      <li>光强 <b>低</b>（白光 14% 峰值）</li>
+      <li>实现 <b>1 个 ::after + background-position 动画</b></li>
+      <li>风险 <b>面板面积大时扫光偏弱，可能注意不到</b></li>
+    </ul>
+
+    <div class="stage">
+      <div>
+        <p class="stage-label">会话流 · 折叠按钮（运行中）</p>
+        <div class="mock-chat">
+          <div class="msg">任务 2 完成（7 测试全绿，提交 <span class="done">dfc71a4</span>）。派任务 3（porcelain 解析）：</div>
+          <div class="tool-row">
+            <span class="ic">◆</span>
+            <span class="name">run_subagent</span>
+            <span class="sum">调用子任务 任务2 WorkspaceGit…</span>
+            <span class="t" style="color:var(--text-faint);font-size:12px">12s</span>
+          </div>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◔</span>
+            <span class="shine">正在思考 · 思考过程</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">⚙</span>
+            <span class="shine">工具调用 · 2 个工具</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <div class="tool-row run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◆</span>
+            <span class="shine" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在调用子任务 任务3 GitStatusPar…</span>
+            <span class="state">运行中</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="stage-label">输入框上方 · 双面板（含运行行）</p>
+        <div class="mock-side">
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot"></span><span class="task-title">任务1 GitPathGuard</span><span class="task-time">16s</span></div>
+              <div class="task-row even"><span class="task-dot"></span><span class="task-title">任务2 WorkspaceGit</span><span class="task-time">12s</span></div>
+              <div class="task-row running"><span class="task-dot"></span><span class="task-title"><span class="shine">任务3 GitStatusParser</span></span><span class="task-time">03s</span><button class="task-close">✕</button></div>
+            </div>
+            <button class="task-foot">▸ <span>3 个子任务</span></button>
+          </div>
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot" style="background:var(--accent)"></span><span class="task-title"><span class="shine">build_solution</span></span><span class="task-time">01:24</span></div>
+            </div>
+            <button class="task-foot">▸ <span>1 个工具运行中</span></button>
+          </div>
+          <div class="composer">输入消息…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ 方案 B ══════════════ -->
+  <section class="scheme" data-fx="dots">
+    <div class="scheme-head">
+      <h2>方案 B · 跑马灯追逐光点</h2>
+      <span class="tag">辨识度最高</span>
+      <span class="tag">最贴「跑马灯」</span>
+    </div>
+    <p class="pitch">3 个辉光小圆点沿元素边框循环追逐，像百老汇跑马灯灯泡一圈圈跑。一眼就能锁定「哪几条还在跑」，多个并行任务时指向性最强。</p>
+    <ul class="meta">
+      <li>速度 <b>3.2s</b>/圈</li>
+      <li>光强 <b>中</b>（辉光双层）</li>
+      <li>实现 <b>offset-path: inset() + 3 个动画点</b></li>
+      <li>风险 <b>元素多时画面偏热闹；低版本浏览器不支持 offset-path 需回退</b></li>
+    </ul>
+
+    <div class="stage">
+      <div>
+        <p class="stage-label">会话流 · 折叠按钮（运行中）</p>
+        <div class="mock-chat">
+          <div class="msg">任务 2 完成（7 测试全绿，提交 <span class="done">dfc71a4</span>）。派任务 3（porcelain 解析）：</div>
+          <div class="tool-row">
+            <span class="ic">◆</span>
+            <span class="name">run_subagent</span>
+            <span class="sum">调用子任务 任务2 WorkspaceGit…</span>
+            <span class="t" style="color:var(--text-faint);font-size:12px">12s</span>
+          </div>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◔</span>
+            <span class="shine">正在思考 · 思考过程</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">⚙</span>
+            <span class="shine">工具调用 · 2 个工具</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <div class="tool-row run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◆</span>
+            <span class="shine" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在调用子任务 任务3 GitStatusPar…</span>
+            <span class="state">运行中</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="stage-label">输入框上方 · 双面板（含运行行）</p>
+        <div class="mock-side">
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot"></span><span class="task-title">任务1 GitPathGuard</span><span class="task-time">16s</span></div>
+              <div class="task-row even"><span class="task-dot"></span><span class="task-title">任务2 WorkspaceGit</span><span class="task-time">12s</span></div>
+              <div class="task-row running"><span class="task-dot"></span><span class="task-title"><span class="shine">任务3 GitStatusParser</span></span><span class="task-time">03s</span><button class="task-close">✕</button></div>
+            </div>
+            <button class="task-foot">▸ <span>3 个子任务</span></button>
+          </div>
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot" style="background:var(--accent)"></span><span class="task-title"><span class="shine">build_solution</span></span><span class="task-time">01:24</span></div>
+            </div>
+            <button class="task-foot">▸ <span>1 个工具运行中</span></button>
+          </div>
+          <div class="composer">输入消息…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ 方案 C ══════════════ -->
+  <section class="scheme" data-fx="beam">
+    <div class="scheme-head">
+      <h2>方案 C · 边框流光</h2>
+      <span class="tag">科技感</span>
+      <span class="tag rec">综合推荐</span>
+    </div>
+    <p class="pitch">一条柔和光束贴着边框环绕划过，边框本身带一圈常亮的强调色描边。既有「跑马灯」的流动感，又把运行中的元素轮廓标出来——折叠按钮和面板都撑得住。</p>
+    <ul class="meta">
+      <li>速度 <b>2.8s</b>/圈</li>
+      <li>光强 <b>中</b>（光束 + 描边双重提示）</li>
+      <li>实现 <b>conic-gradient 边框 + 可选 offset-path 光束</b></li>
+      <li>风险 <b>描边常亮与现有虚线悬停态需要协调层级</b></li>
+    </ul>
+
+    <div class="stage">
+      <div>
+        <p class="stage-label">会话流 · 折叠按钮（运行中）</p>
+        <div class="mock-chat">
+          <div class="msg">任务 2 完成（7 测试全绿，提交 <span class="done">dfc71a4</span>）。派任务 3（porcelain 解析）：</div>
+          <div class="tool-row">
+            <span class="ic">◆</span>
+            <span class="name">run_subagent</span>
+            <span class="sum">调用子任务 任务2 WorkspaceGit…</span>
+            <span class="t" style="color:var(--text-faint);font-size:12px">12s</span>
+          </div>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◔</span>
+            <span class="shine">正在思考 · 思考过程</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">⚙</span>
+            <span class="shine">工具调用 · 2 个工具</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <div class="tool-row run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◆</span>
+            <span class="shine" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在调用子任务 任务3 GitStatusPar…</span>
+            <span class="state">运行中</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="stage-label">输入框上方 · 双面板（含运行行）</p>
+        <div class="mock-side">
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot"></span><span class="task-title">任务1 GitPathGuard</span><span class="task-time">16s</span></div>
+              <div class="task-row even"><span class="task-dot"></span><span class="task-title">任务2 WorkspaceGit</span><span class="task-time">12s</span></div>
+              <div class="task-row running"><span class="task-dot"></span><span class="task-title"><span class="shine">任务3 GitStatusParser</span></span><span class="task-time">03s</span><button class="task-close">✕</button></div>
+            </div>
+            <button class="task-foot">▸ <span>3 个子任务</span></button>
+          </div>
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot" style="background:var(--accent)"></span><span class="task-title"><span class="shine">build_solution</span></span><span class="task-time">01:24</span></div>
+            </div>
+            <button class="task-foot">▸ <span>1 个工具运行中</span></button>
+          </div>
+          <div class="composer">输入消息…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ 方案 D ══════════════ -->
+  <section class="scheme" data-fx="text">
+    <div class="scheme-head">
+      <h2>方案 D · 文字流光</h2>
+      <span class="tag">最安静</span>
+      <span class="tag">不改布局感</span>
+    </div>
+    <p class="pitch">光只在文字上流动：标题文字走过一道金属光泽渐变，背景与边框保持原样。整页最克制的方案，适合不希望界面「变花」的取向。</p>
+    <ul class="meta">
+      <li>速度 <b>2.2s</b>/趟</li>
+      <li>光强 <b>中</b>（只在文字像素上）</li>
+      <li>实现 <b>background-clip: text + 渐变位移</b></li>
+      <li>风险 <b>运行行与普通行的区分度弱于 A/B/C；短文字效果有限</b></li>
+    </ul>
+
+    <div class="stage">
+      <div>
+        <p class="stage-label">会话流 · 折叠按钮（运行中）</p>
+        <div class="mock-chat">
+          <div class="msg">任务 2 完成（7 测试全绿，提交 <span class="done">dfc71a4</span>）。派任务 3（porcelain 解析）：</div>
+          <div class="tool-row">
+            <span class="ic">◆</span>
+            <span class="name">run_subagent</span>
+            <span class="sum">调用子任务 任务2 WorkspaceGit…</span>
+            <span class="t" style="color:var(--text-faint);font-size:12px">12s</span>
+          </div>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◔</span>
+            <span class="shine">正在思考 · 思考过程</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <button class="fold run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">⚙</span>
+            <span class="shine">工具调用 · 2 个工具</span>
+            <span class="t">…</span>
+            <span class="pulse"></span>
+          </button>
+          <div class="tool-row run">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <span class="ic">◆</span>
+            <span class="shine" style="flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">正在调用子任务 任务3 GitStatusPar…</span>
+            <span class="state">运行中</span>
+          </div>
+        </div>
+      </div>
+      <div>
+        <p class="stage-label">输入框上方 · 双面板（含运行行）</p>
+        <div class="mock-side">
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot"></span><span class="task-title">任务1 GitPathGuard</span><span class="task-time">16s</span></div>
+              <div class="task-row even"><span class="task-dot"></span><span class="task-title">任务2 WorkspaceGit</span><span class="task-time">12s</span></div>
+              <div class="task-row running"><span class="task-dot"></span><span class="task-title"><span class="shine">任务3 GitStatusParser</span></span><span class="task-time">03s</span><button class="task-close">✕</button></div>
+            </div>
+            <button class="task-foot">▸ <span>3 个子任务</span></button>
+          </div>
+          <div class="task-panel run" style="width:min(330px,100%)">
+            <span class="fx-layer" aria-hidden="true"><i class="d1"></i><i class="d2"></i><i class="d3"></i><i class="orb"></i></span>
+            <div class="task-list">
+              <div class="task-row"><span class="task-dot" style="background:var(--accent)"></span><span class="task-title"><span class="shine">build_solution</span></span><span class="task-time">01:24</span></div>
+            </div>
+            <button class="task-foot">▸ <span>1 个工具运行中</span></button>
+          </div>
+          <div class="composer">输入消息…</div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════ 组合建议 ══════════════ -->
+  <section class="advice">
+    <h2>组合建议</h2>
+    <ol>
+      <li><b>混搭（推荐）</b>：折叠按钮与工具行用 <b>方案 C 边框流光</b>（元素小、要一眼锁定），面板用 <b>方案 A 表面扫光</b>（面积大、不宜太闹）。</li>
+      <li><b>统一热闹</b>：全部用 <b>方案 B 追逐光点</b>，视觉语言最统一、最像「跑马灯」，但并行任务多时建议把光点减到 2 个。</li>
+      <li><b>统一安静</b>：全部用 <b>方案 A</b> 或 <b>方案 D</b>；D 适合浅色主题为主的场景（深色下文字流光对比更明显）。</li>
+      <li>共性约定：效果<b>只加在 running 状态</b>，完成/失败立刻撤掉；沿用 <code>prefers-reduced-motion</code> 关动画；速度统一走一个 CSS 变量，方便全局调。</li>
+    </ol>
+  </section>
+
+</div>
+
+<script>
+  const root = document.documentElement;
+  const btnTheme = document.getElementById('btnTheme');
+  const btnPause = document.getElementById('btnPause');
+  const speed = document.getElementById('speed');
+
+  btnTheme.addEventListener('click', () => {
+    const dark = root.getAttribute('data-theme') === 'dark';
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+    btnTheme.textContent = dark ? '切深色' : '切浅色';
+  });
+
+  btnPause.addEventListener('click', () => {
+    const paused = document.body.classList.toggle('fx-paused');
+    btnPause.textContent = paused ? '继续动画' : '暂停动画';
+  });
+
+  speed.addEventListener('input', () => {
+    root.style.setProperty('--fx-speed', speed.value);
+  });
+</script>
+</body>
+</html>

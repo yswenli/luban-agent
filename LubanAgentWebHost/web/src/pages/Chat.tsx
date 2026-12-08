@@ -224,9 +224,16 @@ export function ChatPage(props: { sessionId: string }) {
     return Math.max(0, now - tool.startedAt - (tool.pausedMs ?? 0) - pausing);
   }
 
-  /** 正在执行中的工具（按调用先后排列）；只保留卡片本身，时长在渲染时按 `elapsedOf` 现算。 */
+  /**
+   * 正在执行中的工具（按调用先后排列）；只保留卡片本身，时长在渲染时按 `elapsedOf` 现算。
+   *
+   * 按 `callId` 去重：断线续流或切前台恢复时，同一助手气泡可能被追加出同 `id` 的第二份，
+   * 两份各持一张 `callId` 与 `startedAt` 都相同的工具卡，不去重会把同一个调用数两遍。
+   * 同一 `callId` 优先保留非历史气泡的那张——它是之后还会继续收帧的一份。
+   */
   const runningTools = createMemo(() => {
-    const list: ToolCard[] = [];
+    // Map 保持首次插入位置，替换已有键不改变顺序，因此结果仍是调用先后顺序
+    const picked = new Map<string, { tool: ToolCard; history: boolean }>();
     for (const item of chat.items()) {
       if (item.kind !== 'assistant') continue;
       for (const block of item.blocks) {
@@ -234,10 +241,15 @@ export function ChatPage(props: { sessionId: string }) {
         // 提问工具在等用户作答，不是执行中：不计时长、不进状态条
         if (block.tool.name === QUESTION_TOOL_NAME) continue;
         if (block.tool.status !== 'running' || block.tool.startedAt === undefined) continue;
-        list.push(block.tool);
+        // 缺 `callId` 时退化为「名字 + 起始时刻」，仍能拦住同源的两张卡
+        const key = block.tool.callId || `${block.tool.name}@${block.tool.startedAt}`;
+        const kept = picked.get(key);
+        if (!kept || (kept.history && !item.history)) {
+          picked.set(key, { tool: block.tool, history: item.history });
+        }
       }
     }
-    return list;
+    return [...picked.values()].map((entry) => entry.tool);
   });
 
   /** 超过 1 分钟仍未结束的工具：状态条标题按数量展示，浮层逐条列出。 */
@@ -1341,7 +1353,11 @@ export function ChatPage(props: { sessionId: string }) {
               <Show when={subAgentsVisible()}>
                 <section
                   class="task-panel is-subagents"
-                  classList={{ 'is-open': subAgentsOpen(), 'is-detail': openSubAgent() !== null }}
+                  classList={{
+                    'is-open': subAgentsOpen(),
+                    'is-detail': openSubAgent() !== null,
+                    'is-live': subAgentsVisible(),
+                  }}
                 >
                   <Show when={subAgentsOpen()}>
                     <div class="task-list">
@@ -1354,6 +1370,7 @@ export function ChatPage(props: { sessionId: string }) {
                                 even: index() % 2 === 1,
                                 expanded: openSubAgent() === row.tool.callId,
                                 failed: row.tool.status === 'failed' || row.tool.status === 'cancelled',
+                                'is-running': row.tool.status === 'running',
                               }}
                               role="button"
                               tabIndex={0}
@@ -1446,6 +1463,7 @@ export function ChatPage(props: { sessionId: string }) {
                   classList={{
                     'is-open': longToolsOpen(),
                     'is-detail': openLongTool() !== null,
+                    'is-live': longTools().length > 0,
                   }}
                 >
                   <Show when={longToolsOpen()}>
@@ -1455,7 +1473,11 @@ export function ChatPage(props: { sessionId: string }) {
                           <>
                             <div
                               class="task-row"
-                              classList={{ even: index() % 2 === 1, expanded: openLongTool() === tool.callId }}
+                              classList={{
+                                even: index() % 2 === 1,
+                                expanded: openLongTool() === tool.callId,
+                                'is-running': tool.status === 'running',
+                              }}
                               role="button"
                               tabIndex={0}
                               aria-expanded={openLongTool() === tool.callId}
@@ -1587,7 +1609,7 @@ export function ChatPage(props: { sessionId: string }) {
 
             <ComposerEditor
               api={(handle) => (composerApi = handle)}
-              placeholder={t('chat.composerPlaceholder')}
+              placeholder={t('chat.composerPlaceholder', { count: bootstrap()?.attachments.maxCount ?? 5 })}
               disabled={optimizing() || unassigned()}
               resolveSkill={(id) => {
                 const skill = mentionSkills().find((item) => item.id === id);
@@ -1827,10 +1849,6 @@ export function ChatPage(props: { sessionId: string }) {
                 </For>
               </div>
             </Show>
-          </div>
-
-          <div class="hint">
-            {t('chat.attachmentsHint', { count: bootstrap()?.attachments.maxCount ?? 5 })}
           </div>
         </div>
         </div>
@@ -2521,7 +2539,7 @@ function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: bool
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        {countsText()}
+        <span class="fold-label">{countsText()}</span>
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.activityDuration')}>
             {formatCompactDuration(durationMs())}
@@ -2570,7 +2588,7 @@ function ThinkingBlockView(props: { text: string; durationMs?: number; live: boo
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        {t('chat.thinking')}
+        <span class="fold-label">{t('chat.thinking')}</span>
         <Show when={formatCompactDuration(props.durationMs)}>
           <span class="summary-time" title={t('chat.thinkingDuration')}>
             {formatCompactDuration(props.durationMs)}
@@ -2608,7 +2626,7 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        {t('chat.toolCalls')}
+        <span class="fold-label">{t('chat.toolCalls')}</span>
         <span class="faint">{t('chat.toolCount', { count: props.tools().length })}</span>
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.toolDuration')}>
@@ -2651,7 +2669,7 @@ function ToolCardView(props: { tool: () => ToolCard }) {
   });
 
   return (
-    <div class="tool-card">
+    <div class="tool-card" classList={{ 'is-running': props.tool().status === 'running' }}>
       <button class="tool-head" onClick={() => setOpen((value) => !value)}>
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
         <span class="tool-name">{props.tool().name}</span>

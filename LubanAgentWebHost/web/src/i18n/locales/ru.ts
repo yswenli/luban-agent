@@ -909,8 +909,7 @@ const ru = {
   'chat.viewLarge': 'Нажмите, чтобы открыть крупно',
   'chat.uploading': 'Загрузка…',
   'chat.optimizing': 'Обработка…',
-  'chat.composerPlaceholder':
-    'Сообщение для Luban Agent (Enter — отправить, Shift+Enter — новая строка)',
+  'chat.composerPlaceholder': 'Сообщение для Luban Agent · Не более {count} вложений, перетаскивание и вставка поддерживаются · Enter — отправить / Shift+Enter — новая строка',
   'chat.unassignedNotice': 'Этот сеанс не принадлежит проекту. История доступна только для чтения; чтобы продолжить диалог, создайте новый сеанс в проекте.',
   'chat.unassignedReadonly': 'Этот сеанс не принадлежит проекту; история доступна только для чтения',
   'chat.addFilesTitle': 'Добавить изображения и файлы / команды',
@@ -927,8 +926,6 @@ const ru = {
   'chat.stopRound': 'Остановить раунд',
   'chat.send': 'Отправить',
   'chat.builtinSkill': 'Встроенный',
-  'chat.attachmentsHint':
-    'Не более {count} вложений · перетаскивание и вставка поддерживаются · Enter — отправить / Shift+Enter — новая строка',
   'chat.resizeWorkspace': 'Изменить ширину рабочей области',
   'chat.screenshotTitle':
     'Выделите область экрана и отметьте её; после подтверждения она добавится как вложение',

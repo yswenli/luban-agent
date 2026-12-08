@@ -862,7 +862,7 @@ const zhCN = {
   'chat.viewLarge': '点击查看大图',
   'chat.uploading': '上传中…',
   'chat.optimizing': '处理中…',
-  'chat.composerPlaceholder': '给 Luban Agent 发送消息（Enter 发送，Shift+Enter 换行）',
+  'chat.composerPlaceholder': '给 Luban Agent 发送消息 · 附件最多 {count} 个 · 支持拖放与粘贴 · Enter 发送 / Shift+Enter 换行',
   'chat.unassignedNotice': '该会话未归属项目，只能查看历史记录；如需继续对话，请在项目中新建会话。',
   'chat.unassignedReadonly': '该会话未归属项目，只能查看历史记录',
   'chat.addFilesTitle': '添加图片和文件 / 命令',
@@ -877,7 +877,6 @@ const zhCN = {
   'chat.stopRound': '停止本轮',
   'chat.send': '发送',
   'chat.builtinSkill': '内置',
-  'chat.attachmentsHint': '附件最多 {count} 个 · 支持拖放与粘贴 · Enter 发送 / Shift+Enter 换行',
   'chat.resizeWorkspace': '调整工作区宽度',
   'chat.screenshotTitle': '框选屏幕区域并标注，确认后作为附件加入',
   'chat.screenshotUnsupported':
