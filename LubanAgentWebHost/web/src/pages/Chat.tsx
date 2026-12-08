@@ -2267,6 +2267,7 @@ function CompactionDivider(props: { state: 'running' | 'done' | 'failed' }) {
       class="ctx-divider"
       classList={{ 'is-running': props.state === 'running', 'is-failed': props.state === 'failed' }}
       role="separator"
+      aria-label={label()}
     >
       <span class="ctx-divider-text">{label()}</span>
     </div>

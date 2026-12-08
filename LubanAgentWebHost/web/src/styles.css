@@ -2300,20 +2300,35 @@ button.attachment-chip:focus-visible {
 .ctx-divider {
   display: flex;
   align-items: center;
-  gap: 10px;
-  margin: 2px 0;
-  font-size: 12px;
-  line-height: 1;
-  color: var(--text-faint);
+  /* 与线的间距由标签内边距承担：gap 会让线贴着字边，间隙变成 flex 剩余空间的副产物 */
+  gap: 0;
+  /* 上下必须留出段落感：2px 时它只是一条误入正文的细线 */
+  margin: 16px 0;
+  /* 12.5px + text-dim（对比度 > 4.5:1）：线与字都要能看清，否则整条糊成背景 */
+  font-size: 12.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
   user-select: none;
+}
+
+/* 顶层项（历史回放）的上下留白由 .thread 的 gap 统一，避免与气泡内形态左右错位 */
+.thread > .ctx-divider {
+  margin: 0;
 }
 
 .ctx-divider::before,
 .ctx-divider::after {
   content: '';
-  flex: 1;
+  flex: 1 1 auto;
+  /* 线要有下限：窄屏或长文案时不被挤成 0，只剩一段浮空的字 */
+  min-width: 24px;
   height: 1px;
-  background: var(--border);
+  background: var(--border-strong);
+}
+
+/* 标签自己撑开与线的间距，让 12px 的留白是设计值而不是算出来的 */
+.ctx-divider-text {
+  padding: 0 12px;
 }
 
 .ctx-divider.is-failed {
@@ -2325,18 +2340,35 @@ button.attachment-chip:focus-visible {
   background: var(--warn-border);
 }
 
-/* 压缩中：文案脉冲，摘要调用可能持续十几秒，不能让界面看起来像卡住 */
+/* 压缩中：文案脉冲 + 线换成强调色，摘要调用可能持续十几秒，不能让界面看起来像卡住 */
+.ctx-divider.is-running {
+  color: var(--accent);
+}
+
+.ctx-divider.is-running::before,
+.ctx-divider.is-running::after {
+  background: var(--accent-border);
+}
+
 .ctx-divider.is-running .ctx-divider-text {
-  animation: ctx-divider-pulse 1.4s ease-in-out infinite;
+  animation: ctx-divider-pulse 1.6s ease-in-out infinite;
 }
 
 @keyframes ctx-divider-pulse {
   0%,
   100% {
-    opacity: 0.45;
+    opacity: 0.55;
   }
 
   50% {
+    opacity: 1;
+  }
+}
+
+/* 减弱动效：保留强调色，去掉呼吸 */
+@media (prefers-reduced-motion: reduce) {
+  .ctx-divider.is-running .ctx-divider-text {
+    animation: none;
     opacity: 1;
   }
 }
