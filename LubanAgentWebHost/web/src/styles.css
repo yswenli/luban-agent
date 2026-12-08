@@ -451,6 +451,44 @@ body.is-sorting .side-item {
   color: var(--text-dim);
 }
 
+/* 活动标签的标题跑马灯：两份文本横向排列，悬停时整段左移一份后循环 */
+.session-tab-title-track {
+  display: inline-flex;
+  /* 与 TopBar.tsx 的 TAB_TITLE_GAP 对齐，改一处要同步另一处 */
+  gap: 48px;
+}
+
+.session-tab-title-text {
+  flex: 0 0 auto;
+  display: inline-block;
+}
+
+/* 跑马灯标签由 track 自己决定截断，容器不再画省略号，否则标签末尾会多出一个「…」 */
+.session-tab.is-marquee .session-tab-title {
+  text-overflow: clip;
+}
+
+/* 只有放不下的活动标签才会挂 is-marquee；位移量与速度由 TopBar 量测后写入自定义属性 */
+.session-tab.is-marquee:hover .session-tab-title-text {
+  animation: session-tab-title-marquee var(--tab-title-marquee-duration, 8s) linear infinite;
+}
+
+@keyframes session-tab-title-marquee {
+  from {
+    transform: translateX(0);
+  }
+
+  to {
+    transform: translateX(calc(-1 * var(--tab-title-marquee-distance, 0px)));
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .session-tab.is-marquee:hover .session-tab-title-text {
+    animation: none;
+  }
+}
+
 .session-tab.active .session-tab-title {
   color: var(--text);
   font-weight: 500;

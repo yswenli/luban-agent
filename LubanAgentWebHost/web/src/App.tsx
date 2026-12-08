@@ -8,6 +8,7 @@ import { ToastStack } from './components/ToastStack';
 import { TopBar } from './components/TopBar';
 import { t } from './i18n';
 import { get } from './lib/api';
+import { useDocumentTitle } from './lib/documentTitle';
 import { hydrateNotifyFromServer } from './lib/notify';
 import { closePlugins, closeSettings, lastView, useRoute } from './lib/router';
 import { PetMount } from './pet/PetMount';
@@ -77,6 +78,9 @@ export function App() {
     const current = view();
     return current.name === 'plugin' ? current : null;
   });
+
+  // 标签页标题跟随当前视图（会话 / 工作区），浮层打开时不改变
+  useDocumentTitle(view);
 
   return (
     <>

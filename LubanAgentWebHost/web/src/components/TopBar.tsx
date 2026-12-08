@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 
 import { beginDragSort } from '../lib/dragSort';
 import { truncate } from '../lib/format';
@@ -14,6 +14,10 @@ import { forgetSession, moveSession, openSessionIds } from '../stores/tabs';
 import { Icon } from './Icons';
 import { LocaleMenu } from './LocaleMenu';
 import { menuAt, PopMenu } from './PopMenu';
+
+/** 跑马灯速度（px/s）与两份文本之间的空隙，用于把总位移换成动画时长。 */
+const TAB_TITLE_SPEED = 36;
+const TAB_TITLE_GAP = 48;
 
 /** 主题菜单项：图标只用于区分选项，按钮本身始终是调色板。 */
 const THEME_OPTIONS: { value: ThemePreference; label: MessageKey; icon: string }[] = [
@@ -34,6 +38,9 @@ export function TopBar(props: { activeSessionId: string | null }) {
   const [userMenu, setUserMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [draggingTab, setDraggingTab] = createSignal<string | null>(null);
   const [dropSlot, setDropSlot] = createSignal<number | null>(null);
+  // 活动标签标题放不下时开启跑马灯；非活动标签保持截断，短标题不动
+  const [titleOverflow, setTitleOverflow] = createSignal(false);
+  const [measureTick, setMeasureTick] = createSignal(0);
   let tabsEl: HTMLDivElement | undefined;
 
   /** 复制个人邀请链接：任意角色可用；链接里的码被用掉后，下次点击自动换新。 */
@@ -54,6 +61,41 @@ export function TopBar(props: { activeSessionId: string | null }) {
     if (!id || !tabsEl) return;
     tabsEl.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"]`)
       ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  });
+
+  // 活动标签标题是否放不下：只有一个标签可能滚，所以这里量一次就够
+  createEffect(() => {
+    const id = props.activeSessionId;
+    sessions(); // 会话改名后标称宽度会变，要重新量
+    measureTick(); // 窗口尺寸变化后重新量
+    if (!id || !tabsEl) return;
+    const frame = requestAnimationFrame(() => {
+      const tab = tabsEl?.querySelector<HTMLElement>(`[data-session-id="${CSS.escape(id)}"]`);
+      const clip = tab?.querySelector<HTMLElement>('.session-tab-title');
+      const text = clip?.querySelector<HTMLElement>('.session-tab-title-text');
+      if (!clip || !text) {
+        setTitleOverflow(false);
+        return;
+      }
+      // 容器有固定 max-width，所以 clientWidth 不受文本长度影响，比较结果稳定
+      const overflow = text.offsetWidth > clip.clientWidth + 1;
+      if (overflow) {
+        const distance = text.offsetWidth + TAB_TITLE_GAP;
+        clip.style.setProperty('--tab-title-marquee-distance', `${distance}px`);
+        clip.style.setProperty(
+          '--tab-title-marquee-duration',
+          `${Math.max(4, Math.round(distance / TAB_TITLE_SPEED))}s`,
+        );
+      }
+      setTitleOverflow(overflow);
+    });
+    onCleanup(() => cancelAnimationFrame(frame));
+  });
+
+  onMount(() => {
+    const onResize = () => setMeasureTick((tick) => tick + 1);
+    window.addEventListener('resize', onResize);
+    onCleanup(() => window.removeEventListener('resize', onResize));
   });
 
   // 鼠标滚轮只有纵向 delta，横向溢出容器不会自动滚动，这里把纵向滚动转成横向
@@ -142,6 +184,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
                 class="session-tab"
                 classList={{
                   active: props.activeSessionId === sessionId,
+                  'is-marquee': props.activeSessionId === sessionId && titleOverflow(),
                   dragging: draggingTab() === sessionId,
                   'drop-before': dropSlot() === index(),
                   'drop-after':
@@ -155,7 +198,22 @@ export function TopBar(props: { activeSessionId: string | null }) {
                   <span class="ws-badge sm" style={{ background: workspaceColor(workspaceId()) }}>
                     {workspaceInitial(project())}
                   </span>
-                  <span class="session-tab-title">{truncate(title(), 18)}</span>
+                  <span class="session-tab-title">
+                    <Show
+                      when={props.activeSessionId === sessionId}
+                      fallback={truncate(title(), 18)}
+                    >
+                      <span class="session-tab-title-track">
+                        <span class="session-tab-title-text">{title()}</span>
+                        {/* 第二份文本只在跑马灯开启时渲染，否则短标题尾部会露出重复内容 */}
+                        <Show when={titleOverflow()}>
+                          <span class="session-tab-title-text" aria-hidden="true">
+                            {title()}
+                          </span>
+                        </Show>
+                      </span>
+                    </Show>
+                  </span>
                   <Show when={chat.streaming()}>
                     <span class="tab-activity" title={t('topbar.running')} />
                   </Show>
