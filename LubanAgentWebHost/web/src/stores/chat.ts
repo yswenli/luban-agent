@@ -1633,20 +1633,37 @@ export function createChat(sessionId: string) {
               return;
             }
             if (!started) {
-              // 极端情况下快照帧之前先到实时帧：懒建一个空气泡，后续帧照常累积
+              // 极端情况下快照帧之前先到实时帧：缺气泡才补一个空的，后续帧照常累积。
+              // targetId 常常已经在列表里（调用方传入的 assistantId，或 findAssistantForRun 命中的复用气泡）：
+              // 无条件追加会造出第二条同 id 气泡，同一批帧被写进两条——工具状态条就把同一个调用数两遍。
               started = true;
-              setItems((list) => [
-                ...list,
-                {
-                  kind: 'assistant',
-                  id: targetId,
-                  blocks: [],
-                  streaming: true,
-                  history: false,
-                  time: new Date().toISOString(),
-                  runId: probe.runId,
-                },
-              ]);
+              setItems((list) => {
+                const existing = list.find((item) => item.kind === 'assistant' && item.id === targetId);
+                if (!existing) {
+                  const bubble: ChatItem = {
+                    kind: 'assistant',
+                    id: targetId,
+                    blocks: [],
+                    streaming: true,
+                    history: false,
+                    time: new Date().toISOString(),
+                    runId: probe.runId,
+                  };
+                  return [...list, bubble];
+                }
+                return list.map((item) =>
+                  item.kind === 'assistant' && item.id === targetId
+                    ? {
+                        ...item,
+                        // 命中的是历史气泡时不能留正文：这次按增量帧从头累积，留着会叠成重复内容
+                        blocks: item.history ? [] : item.blocks,
+                        history: false,
+                        streaming: true,
+                        interrupted: false,
+                      }
+                    : item,
+                );
+              });
             }
             if (applyFrame(targetId, event, data)) done = true;
           },
