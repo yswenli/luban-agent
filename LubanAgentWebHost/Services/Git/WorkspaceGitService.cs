@@ -60,11 +60,10 @@ public static class WorkspaceGitService
 
     /// <summary>
     /// 提交信息生成委托（入参为 diff 摘要，返回一行式提交信息）。
-    /// <b>仅测试用</b>替换；默认未接线（null）——真实实现
-    /// <see cref="GitCommitMessageGenerator"/> 由宿主在接线时注入，未接线时 <see cref="GenerateMessageAsync"/>
-    /// 回 503。
+    /// 默认接线到 <see cref="DefaultGenerateMessageAsync"/>（请求作用域里的 <see cref="GitCommitMessageGenerator"/>）；
+    /// <b>仅测试用</b>替换或置 null——置 null 时 <see cref="GenerateMessageAsync"/> 回 503。
     /// </summary>
-    internal static Func<string, CancellationToken, Task<string?>>? MessageGenerator { get; set; }
+    internal static Func<string, CancellationToken, Task<string?>>? MessageGenerator { get; set; } = DefaultGenerateMessageAsync;
 
     // ---- 公开入口（守卫 + 兜底）----
 
@@ -138,6 +137,14 @@ public static class WorkspaceGitService
     /// <returns><c>{ message }</c>；模型未接线 503、生成失败 502。</returns>
     public static Task<ActionResult> GenerateMessageAsync(string? payload)
         => WebApi.RunGuardedAsync(() => GenerateMessageCoreAsync(payload, CancellationToken.None));
+
+    /// <summary>
+    /// 解析查询串里的 <c>staged</c> 标记：<c>1</c>/<c>true</c>（忽略大小写与首尾空白）为 true，其余（含 null/空串）为 false。
+    /// </summary>
+    /// <param name="staged">前端查询串原值。</param>
+    /// <returns>true 取暂存区 diff（<c>--cached</c>），false 取工作区 diff。</returns>
+    internal static bool ParseStagedFlag(string? staged)
+        => staged?.Trim().ToLowerInvariant() is "1" or "true";
 
     // ---- 核心逻辑（单测入口）----
 
@@ -895,6 +902,31 @@ public static class WorkspaceGitService
             .GetWorkspaceAsync(workspaceId)
             .ConfigureAwait(false);
         return string.IsNullOrWhiteSpace(workspace?.RootPath) ? null : workspace.RootPath;
+    }
+
+    /// <summary>
+    /// 默认提交信息生成：在请求作用域里构造 <see cref="GitCommitMessageGenerator"/> 调模型（该类型从作用域解析
+    /// <c>IAgentModelSelection</c>/<c>IProviderRouter</c>，天然按用户隔离且不跨请求复用）。
+    /// 作用域或模型任一侧不可用（无请求上下文、未配置模型/供应商）都回 <c>null</c>，
+    /// 由 <see cref="GenerateMessageAsync"/> 转 503/502，不向上抛。
+    /// </summary>
+    /// <param name="diffSummary">diff 摘要（已截断）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>一行式提交信息；宿主未就绪或模型未配置时返回 <c>null</c>。</returns>
+    private static async Task<string?> DefaultGenerateMessageAsync(string diffSummary, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+            return await new GitCommitMessageGenerator(scope)
+                .GenerateAsync(diffSummary, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // 宿主未就绪（无运行时/请求上下文）不得炸到路由层：回 null，由上层转 503/502
+            return null;
+        }
     }
 
     /// <summary>

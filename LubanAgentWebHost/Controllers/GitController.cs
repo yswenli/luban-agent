@@ -1,0 +1,103 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentWebHost.Controllers
+*文件名： GitController
+*描述：工作区 git 管理接口
+*
+*****************************************************************************/
+
+using LubanAgentWebHost.Services.Git;
+
+namespace LubanAgentWebHost.Controllers;
+
+/// <summary>
+/// 工作区 git 管理接口（仓库 / 状态 / diff / 分支 / 提交 / 推送 / 拉取 / 切换 / 冲突 / 生成提交信息）。
+/// </summary>
+/// <remarks>
+/// 只做路由与参数透传，业务在 <see cref="WorkspaceGitService"/>（守卫、payload 解析与错误壳都在那里）。
+/// </remarks>
+public sealed class GitController : Controller
+{
+    /// <summary>列出工作区内全部仓库摘要。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <returns>仓库列表及其变更计数、当前分支、上游领先/落后数。</returns>
+    [HttpGet]
+    public Task<ActionResult> Repos(string? workspaceId)
+        => WorkspaceGitService.ReposAsync(workspaceId);
+
+    /// <summary>读取单仓库状态（按 Staged / Unstaged / Untracked / Conflicts 四分区）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径（根仓库为 <c>.</c>）。</param>
+    /// <returns>四分区的文件条目列表。</returns>
+    [HttpGet]
+    public Task<ActionResult> Status(string? workspaceId, string? repo)
+        => WorkspaceGitService.StatusAsync(workspaceId, repo);
+
+    /// <summary>读取单文件 diff（未跟踪文件自动转 <c>diff --no-index</c>）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="path">仓库内文件相对路径。</param>
+    /// <param name="staged">是否取暂存区 diff：<c>1</c>/<c>true</c>（忽略大小写）为暂存区，其余（含缺省）为工作区。</param>
+    /// <returns>带行号的 diff 行与增删计数；二进制文件只回标记。</returns>
+    [HttpGet]
+    public Task<ActionResult> Diff(string? workspaceId, string? repo, string? path, string? staged)
+        => WorkspaceGitService.DiffAsync(workspaceId, repo, path, WorkspaceGitService.ParseStagedFlag(staged));
+
+    /// <summary>列出本地分支及当前分支。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <returns>分支名与当前分支标记。</returns>
+    [HttpGet]
+    public Task<ActionResult> Branches(string? workspaceId, string? repo)
+        => WorkspaceGitService.BranchesAsync(workspaceId, repo);
+
+    /// <summary>勾选式统一提交（未勾选的已暂存路径先退回，再统一提交）。</summary>
+    /// <param name="payload">包装后的 <see cref="GitCommitRequest"/> JSON。</param>
+    /// <returns><c>{ committed: true }</c>；参数非法 400、存在未解决冲突 409。</returns>
+    [HttpPost]
+    public Task<ActionResult> Commit(string? payload)
+        => WorkspaceGitService.CommitAsync(payload);
+
+    /// <summary>推送当前分支到上游。</summary>
+    /// <param name="payload">包装后的 <see cref="GitRepoRequest"/> JSON。</param>
+    /// <returns><c>{ pushed: true }</c>；失败 400 带 stderr。</returns>
+    [HttpPost]
+    public Task<ActionResult> Push(string? payload)
+        => WorkspaceGitService.PushAsync(payload);
+
+    /// <summary>拉取上游（<c>--no-rebase</c>）；产生的冲突不算失败。</summary>
+    /// <param name="payload">包装后的 <see cref="GitRepoRequest"/> JSON。</param>
+    /// <returns><c>{ conflicts: [...] }</c>（未解决冲突的文件路径）；失败 400 带 stderr。</returns>
+    [HttpPost]
+    public Task<ActionResult> Pull(string? payload)
+        => WorkspaceGitService.PullAsync(payload);
+
+    /// <summary>切换到已存在的本地分支。</summary>
+    /// <param name="payload">包装后的 <see cref="GitCheckoutRequest"/> JSON。</param>
+    /// <returns><c>{ ok: true }</c>；分支名非法或不存在 400。</returns>
+    [HttpPost]
+    public Task<ActionResult> Checkout(string? payload)
+        => WorkspaceGitService.CheckoutAsync(payload);
+
+    /// <summary>解决文件中单个冲突块（其余块的标记原样保留）。</summary>
+    /// <param name="payload">包装后的 <see cref="GitConflictResolveRequest"/> JSON。</param>
+    /// <returns><c>{ remaining: 剩余冲突块数 }</c>。</returns>
+    [HttpPost]
+    public Task<ActionResult> ResolveConflict(string? payload)
+        => WorkspaceGitService.ResolveConflictAsync(payload);
+
+    /// <summary>结束冲突：<c>mark</c> 暂存已解决文件，<c>abort</c> 中止 rebase/merge。</summary>
+    /// <param name="payload">包装后的 <see cref="GitConflictFinishRequest"/> JSON。</param>
+    /// <returns><c>{ ok: true }</c>；未知操作 400。</returns>
+    [HttpPost]
+    public Task<ActionResult> FinishConflict(string? payload)
+        => WorkspaceGitService.FinishConflictAsync(payload);
+
+    /// <summary>按 diff 摘要生成一条提交信息。</summary>
+    /// <param name="payload">包装后的 <see cref="GitGenerateMessageRequest"/> JSON。</param>
+    /// <returns><c>{ message }</c>；模型未就绪 503、生成失败 502。</returns>
+    [HttpPost]
+    public Task<ActionResult> GenerateCommitMessage(string? payload)
+        => WorkspaceGitService.GenerateMessageAsync(payload);
+}
