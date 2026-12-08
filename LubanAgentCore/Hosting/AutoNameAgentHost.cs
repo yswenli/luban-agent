@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using System.Runtime.CompilerServices;
+
 namespace LubanAgentCore.Hosting;
 
 /// <summary>
@@ -46,10 +48,29 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
     public void Reset(string? sessionId = null) => inner.Reset(sessionId);
 
     /// <inheritdoc />
-    public IAsyncEnumerable<AgentStreamEvent> RunStreamingAsync(AgentRunRequest request, CancellationToken ct = default)
+    public async IAsyncEnumerable<AgentStreamEvent> RunStreamingAsync(
+        AgentRunRequest request,
+        [EnumeratorCancellation] CancellationToken ct = default)
     {
-        TryStartAutoName(request);
-        return inner.RunStreamingAsync(request, ct);
+        var budget = services.GetService<Configuration.TokenBudgetOptions>();
+        var waitForFirstToken = budget?.AutoNameAfterFirstToken ?? true;
+
+        // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
+        var started = !waitForFirstToken;
+        if (started) TryStartAutoName(request);
+
+        await foreach (var ev in inner.RunStreamingAsync(request, ct)
+                           .WithCancellation(ct)
+                           .ConfigureAwait(false))
+        {
+            if (!started && ev is TextDeltaEvent or ThinkingDeltaEvent)
+            {
+                started = true;
+                TryStartAutoName(request);
+            }
+
+            yield return ev;
+        }
     }
 
     /// <summary>

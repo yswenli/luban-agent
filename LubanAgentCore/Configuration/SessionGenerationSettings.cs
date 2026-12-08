@@ -32,6 +32,7 @@ public sealed class SessionGenerationSettings : ISessionGenerationSettings
     private readonly IAgentModelSelection _selection;
     private readonly IUserContext _userContext;
     private readonly CompactionOptions _compaction;
+    private readonly TokenBudgetOptions _budget;
 
     /// <summary>构造。</summary>
     /// <param name="config">用户配置（全局默认与模型档案）。</param>
@@ -39,18 +40,21 @@ public sealed class SessionGenerationSettings : ISessionGenerationSettings
     /// <param name="selection">会话实际使用的模型。</param>
     /// <param name="userContext">当前用户（会话归属过滤）。</param>
     /// <param name="compaction">压缩策略（窗口留白）。</param>
+    /// <param name="budget">token 预算（首选档位 / 默认思考强度）。</param>
     public SessionGenerationSettings(
         ConfigManager config,
         SessionRepository sessions,
         IAgentModelSelection selection,
         IUserContext userContext,
-        CompactionOptions compaction)
+        CompactionOptions compaction,
+        TokenBudgetOptions budget)
     {
         _config = config ?? throw new ArgumentNullException(nameof(config));
         _sessions = sessions ?? throw new ArgumentNullException(nameof(sessions));
         _selection = selection ?? throw new ArgumentNullException(nameof(selection));
         _userContext = userContext ?? throw new ArgumentNullException(nameof(userContext));
         _compaction = compaction ?? throw new ArgumentNullException(nameof(compaction));
+        _budget = budget ?? throw new ArgumentNullException(nameof(budget));
     }
 
     /// <inheritdoc />
@@ -125,7 +129,9 @@ public sealed class SessionGenerationSettings : ISessionGenerationSettings
     {
         if (allowed is not { Count: > 0 }) return null;
 
-        var canonical = Canonical(stored) ?? Canonical(_config.GetDefaults().ReasoningEffort);
+        var canonical = Canonical(stored)
+            ?? Canonical(_config.GetDefaults().ReasoningEffort)
+            ?? Canonical(_budget.DefaultReasoningEffort);
         if (canonical is null) return null;
 
         // 会话切过模型或手改过配置都可能留下发不出去的值，集合外一律当跟随模型
@@ -145,6 +151,7 @@ public sealed class SessionGenerationSettings : ISessionGenerationSettings
         // 两个来源都收敛到当前窗口的档位集合，换模型后残留的大档位不会超窗
         var tier = ContextTiers.Normalize(known, storedTier)
             ?? ContextTiers.Normalize(known, defaults)
+            ?? ContextTiers.Normalize(known, _budget.DefaultContextTier)
             ?? ContextTiers.DefaultTier(known);
         if (tier is not { } budget) return null;
 

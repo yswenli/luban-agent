@@ -1,0 +1,248 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentCore.Infrastructure
+*文件名： LlmCallAuditChatClient
+*版本号： V1.0.0.0
+*创建时间：2026/12/8
+*描述：每次模型调用落一行 JSONL 审计：输入/输出/缓存 token、工具数、各类字符数、
+*      前缀哈希。只记元数据，不记正文；用于量化省了多少、定位缓存失效原因。
+*
+*****************************************************************************/
+
+using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json;
+
+namespace LubanAgentCore.Infrastructure;
+
+/// <summary>
+/// 模型调用审计装饰器。
+/// </summary>
+/// <remarks>
+/// 放在预算/召回装饰器的最内层，看到的是最终发给供应商的消息，因此前缀哈希与
+/// 实际请求一致。写文件失败只告警一次，绝不影响主流程。
+/// </remarks>
+public sealed class LlmCallAuditChatClient : IChatClient
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+    private static readonly object WriteLock = new();
+    private static int _writeWarned;
+
+    private readonly IChatClient _inner;
+    private readonly TokenBudgetOptions _options;
+    private readonly Func<string?>? _sessionId;
+    private int _sequence;
+
+    /// <summary>
+    /// 创建审计装饰器。
+    /// </summary>
+    /// <param name="inner">被包装的聊天客户端。</param>
+    /// <param name="options">预算配置。</param>
+    /// <param name="sessionId">会话标识提供器（可空）。</param>
+    public LlmCallAuditChatClient(IChatClient inner, TokenBudgetOptions options, Func<string?>? sessionId = null)
+    {
+        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+        _sessionId = sessionId;
+    }
+
+    /// <inheritdoc />
+    public async Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        CancellationToken cancellationToken = default)
+    {
+        var list = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
+        var snapshot = Snapshot(list, options);
+        var stopwatch = Stopwatch.StartNew();
+        try
+        {
+            var response = await _inner.GetResponseAsync(list, options, cancellationToken).ConfigureAwait(false);
+            stopwatch.Stop();
+            Write(snapshot, response.Usage, response.FinishReason?.ToString(), stopwatch.ElapsedMilliseconds, stream: false);
+            return response;
+        }
+        catch (Exception ex)
+        {
+            stopwatch.Stop();
+            Write(snapshot, null, "error:" + ex.GetType().Name, stopwatch.ElapsedMilliseconds, stream: false);
+            throw;
+        }
+    }
+
+    /// <inheritdoc />
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var list = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
+        var snapshot = Snapshot(list, options);
+        var stopwatch = Stopwatch.StartNew();
+        UsageDetails? usage = null;
+        string? finish = null;
+
+        try
+        {
+            await foreach (var update in _inner
+                               .GetStreamingResponseAsync(list, options, cancellationToken)
+                               .WithCancellation(cancellationToken)
+                               .ConfigureAwait(false))
+            {
+                foreach (var content in update.Contents)
+                {
+                    if (content is UsageContent usageContent) usage = usageContent.Details;
+                }
+
+                if (update.FinishReason is { } reason) finish = reason.ToString();
+                yield return update;
+            }
+        }
+        finally
+        {
+            stopwatch.Stop();
+            Write(snapshot, usage, finish ?? "stream-ended", stopwatch.ElapsedMilliseconds, stream: true);
+        }
+    }
+
+    /// <inheritdoc />
+    public object? GetService(Type serviceType, object? serviceKey = null)
+        => _inner.GetService(serviceType, serviceKey);
+
+    /// <inheritdoc />
+    public void Dispose() => _inner.Dispose();
+
+    /// <summary>记录调用前的请求画像。</summary>
+    private RequestSnapshot Snapshot(IReadOnlyList<ChatMessage> messages, ChatOptions? options)
+    {
+        var systemChars = 0;
+        var historyChars = 0;
+        var toolChars = 0;
+
+        foreach (var message in messages)
+        {
+            if (message.Role == ChatRole.System) systemChars += message.Text?.Length ?? 0;
+            else if (message.Role == ChatRole.Tool)
+            {
+                foreach (var result in message.Contents.OfType<FunctionResultContent>())
+                {
+                    toolChars += result.Result?.ToString()?.Length ?? 0;
+                }
+            }
+            else historyChars += message.Text?.Length ?? 0;
+        }
+
+        var toolNames = options?.Tools?.Select(t => t.Name).Where(n => !string.IsNullOrEmpty(n)).ToList()
+                        ?? [];
+        return new RequestSnapshot(
+            Interlocked.Increment(ref _sequence),
+            options?.ModelId ?? string.Empty,
+            systemChars,
+            historyChars,
+            toolChars,
+            toolNames.Count,
+            PrefixHash(messages),
+            Hash(string.Join("|", toolNames)));
+    }
+
+    /// <summary>前缀哈希：排除最后一条 user（本轮提问/召回），只覆盖稳定前缀。</summary>
+    private static string PrefixHash(IReadOnlyList<ChatMessage> messages)
+    {
+        var lastUser = -1;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].Role == ChatRole.User)
+            {
+                lastUser = i;
+                break;
+            }
+        }
+
+        var builder = new StringBuilder();
+        var limit = 300_000;
+        for (var i = 0; i < messages.Count && builder.Length < limit; i++)
+        {
+            if (i == lastUser) continue;
+            builder.Append(messages[i].Role.Value).Append(':');
+            var text = messages[i].Text;
+            if (!string.IsNullOrEmpty(text))
+            {
+                var take = Math.Min(text.Length, Math.Max(0, limit - builder.Length));
+                builder.Append(text, 0, take);
+            }
+            builder.Append('\n');
+        }
+        return Hash(builder.ToString());
+    }
+
+    /// <summary>SHA256 前 12 位十六进制。</summary>
+    private static string Hash(string text)
+    {
+        if (string.IsNullOrEmpty(text)) return string.Empty;
+        var bytes = SHA256.HashData(Encoding.UTF8.GetBytes(text));
+        return Convert.ToHexString(bytes, 0, 6).ToLowerInvariant();
+    }
+
+    /// <summary>写一行 JSONL；失败只告警一次。</summary>
+    private void Write(RequestSnapshot snapshot, UsageDetails? usage, string? finish, long elapsedMs, bool stream)
+    {
+        if (!_options.Enabled || !_options.AuditEnabled) return;
+
+        try
+        {
+            var directory = Path.IsPathRooted(_options.AuditDirectory)
+                ? _options.AuditDirectory
+                : Path.Combine(AppContext.BaseDirectory, _options.AuditDirectory);
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, $"llm-audit-{DateTimeOffset.Now:yyyyMMdd}.jsonl");
+
+            var line = JsonSerializer.Serialize(new
+            {
+                ts = DateTimeOffset.Now,
+                session = _sessionId?.Invoke(),
+                seq = snapshot.Sequence,
+                model = snapshot.Model,
+                stream,
+                input = usage?.InputTokenCount,
+                output = usage?.OutputTokenCount,
+                cached = usage?.CachedInputTokenCount,
+                reasoning = usage?.ReasoningTokenCount,
+                total = usage?.TotalTokenCount,
+                tools = snapshot.ToolsCount,
+                systemChars = snapshot.SystemChars,
+                historyChars = snapshot.HistoryChars,
+                toolResultChars = snapshot.ToolResultChars,
+                prefix = snapshot.PrefixHash,
+                toolsHash = snapshot.ToolsHash,
+                ms = elapsedMs,
+                finish
+            }, JsonOptions);
+
+            lock (WriteLock)
+            {
+                File.AppendAllText(path, line + Environment.NewLine, Encoding.UTF8);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (Interlocked.Exchange(ref _writeWarned, 1) == 0)
+            {
+                Logger.Warn("LLM 审计写入失败（后续不再提示）", ex);
+            }
+        }
+    }
+
+    /// <summary>请求画像。</summary>
+    private readonly record struct RequestSnapshot(
+        int Sequence,
+        string Model,
+        int SystemChars,
+        int HistoryChars,
+        int ToolResultChars,
+        int ToolsCount,
+        string PrefixHash,
+        string ToolsHash);
+}

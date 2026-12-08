@@ -25,7 +25,10 @@ namespace LubanAgentCore.Hosting;
 public sealed class ContextCompactor
 {
     /// <summary>仅用于驱动摘要器的哨兵消息：摘要器保留末条不摘要，垫一条让全部真实消息都进摘要。</summary>
-    private const string SummarizeSentinel = "（请总结以上对话，保留关键事实、结论与未完成事项）";
+    private const string SummarizeSentinel = """
+        （请把以上对话压缩成六段，保留事实、路径与命令，不要寒暄：
+        1) 目标；2) 已完成；3) 关键文件与行号；4) 命令与结果；5) 未决问题；6) 风险）
+        """;
 
     /// <summary>预算未知时摘要输入的上限估算：按常见最小窗口（8k）的一半留出余量。</summary>
     private const int DefaultSummarizeCap = 4000;
@@ -159,6 +162,13 @@ public sealed class ContextCompactor
         {
             var windowCap = Math.Max(200, (int)((long)summarizerWindow * summarizePercent / 100));
             summarizeCap = Math.Min(summarizeCap, windowCap);
+        }
+
+        // 摘要只保留事实骨架，不吞全部原文：档位 1M 时 80% 可达 80 万 token，
+        // 加一个硬上限，避免一次压缩把整轮预算吃光。
+        if (_compaction.SummarizeMaxTokens > 0)
+        {
+            summarizeCap = Math.Min(summarizeCap, _compaction.SummarizeMaxTokens);
         }
         // 旧摘要会随后被归档，压缩时必须把它前置进摘要输入，否则新摘要只覆盖本轮归档正文，
         // 之前轮次的事实会随旧摘要一起丢失。旧摘要仍按归档处理，不重复保留在上下文里。

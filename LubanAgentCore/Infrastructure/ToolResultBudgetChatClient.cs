@@ -1,0 +1,246 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentCore.Infrastructure
+*文件名： ToolResultBudgetChatClient
+*版本号： V1.0.0.0
+*创建时间：2026/12/8
+*描述：请求侧工具结果预算。单条超长按头尾截断，旧的大结果按阈值清理为占位符；
+*      保留最近结果、失败结果与小结果，保证模型仍能定位问题、必要时重新读取。
+*
+*****************************************************************************/
+
+using System.Text.Json;
+using System.Text.Json.Nodes;
+
+namespace LubanAgentCore.Infrastructure;
+
+/// <summary>
+/// 工具结果预算装饰器。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 工具结果会随每一步工具调用不断累积，而每次往返都要重发全部历史结果，成本近似按步数平方增长。
+/// 这里在请求发出前做两件事：单条超限截断、旧结果清理。它不减少工具实际产出，只减少后续往返的重发量。
+/// </para>
+/// <para>
+/// 清理只发生在阈值处，且每次至少释放一段可观字符数，避免频繁改动前缀导致缓存反复失效。
+/// </para>
+/// </remarks>
+public sealed class ToolResultBudgetChatClient : IChatClient
+{
+    private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    private readonly IChatClient _inner;
+    private readonly TokenBudgetOptions _options;
+
+    /// <summary>
+    /// 创建工具结果预算装饰器。
+    /// </summary>
+    /// <param name="inner">被包装的聊天客户端。</param>
+    /// <param name="options">预算配置。</param>
+    public ToolResultBudgetChatClient(IChatClient inner, TokenBudgetOptions options)
+    {
+        _inner = inner ?? throw new ArgumentNullException(nameof(inner));
+        _options = options ?? throw new ArgumentNullException(nameof(options));
+    }
+
+    /// <inheritdoc />
+    public Task<ChatResponse> GetResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => _inner.GetResponseAsync(Transform(messages), options, cancellationToken);
+
+    /// <inheritdoc />
+    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+        IEnumerable<ChatMessage> messages,
+        ChatOptions? options = null,
+        CancellationToken cancellationToken = default)
+        => _inner.GetStreamingResponseAsync(Transform(messages), options, cancellationToken);
+
+    /// <inheritdoc />
+    public object? GetService(Type serviceType, object? serviceKey = null)
+        => _inner.GetService(serviceType, serviceKey);
+
+    /// <inheritdoc />
+    public void Dispose() => _inner.Dispose();
+
+    /// <summary>
+    /// 执行截断与清理；没有工具结果时原样返回。
+    /// </summary>
+    private IReadOnlyList<ChatMessage> Transform(IEnumerable<ChatMessage> source)
+    {
+        var messages = source as IReadOnlyList<ChatMessage> ?? source.ToList();
+        if (!_options.Enabled || !_options.ToolResultBudgetEnabled || messages.Count == 0) return messages;
+
+        var callNames = BuildCallNameMap(messages);
+        var toolIndexes = new List<int>();
+        var texts = new Dictionary<int, string>();
+        var failures = new HashSet<int>();
+        var total = 0;
+
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (messages[i].Role != ChatRole.Tool) continue;
+            toolIndexes.Add(i);
+
+            var text = string.Empty;
+            var failed = false;
+            foreach (var content in messages[i].Contents)
+            {
+                if (content is not FunctionResultContent functionResult) continue;
+                text += GetText(functionResult.Result);
+                failed |= IsFailure(functionResult);
+            }
+
+            texts[i] = text;
+            if (failed) failures.Add(i);
+            total += text.Length;
+        }
+
+        if (toolIndexes.Count == 0) return messages;
+
+        var replacements = new Dictionary<int, string>();
+
+        // 1) 单条超限：头尾保留。失败结果不动，避免把错误上下文截没。
+        var maxChars = Math.Max(2_000, _options.ToolResultMaxChars);
+        var headChars = Math.Clamp(_options.ToolResultHeadChars, 500, maxChars - 500);
+        var tailChars = Math.Clamp(_options.ToolResultTailChars, 0, maxChars - headChars);
+        foreach (var index in toolIndexes)
+        {
+            var text = texts[index];
+            if (failures.Contains(index) || text.Length <= maxChars) continue;
+
+            var omitted = text.Length - headChars - tailChars;
+            var builder = new System.Text.StringBuilder(maxChars + 200);
+            builder.Append(text.AsSpan(0, headChars));
+            builder.Append("\n\n[... 已截断 ")
+                .Append(omitted.ToString("N0"))
+                .Append(" 字符，原始 ")
+                .Append(text.Length.ToString("N0"))
+                .Append(" 字符；如需后续内容，请用 offset/limit 分页读取或重新调用该工具 ...]\n\n");
+            if (tailChars > 0) builder.Append(text.AsSpan(text.Length - tailChars));
+            replacements[index] = builder.ToString();
+            total -= omitted;
+        }
+
+        // 2) 总量超阈值：从最旧的大结果开始清理，保留最近 N 条、失败与小结果。
+        var trigger = Math.Max(maxChars, _options.ToolResultTriggerChars);
+        var clearAtLeast = Math.Max(0, _options.ToolResultClearAtLeastChars);
+        var keepRecent = Math.Max(1, _options.ToolResultKeepRecent);
+        var keepSmall = Math.Max(0, _options.ToolResultKeepSmallChars);
+
+        if (total > trigger)
+        {
+            var protectedIndexes = new HashSet<int>(toolIndexes.TakeLast(keepRecent));
+            var freed = 0;
+            foreach (var index in toolIndexes)
+            {
+                if (total <= trigger && freed >= clearAtLeast) break;
+                if (protectedIndexes.Contains(index) || failures.Contains(index)) continue;
+                if (texts[index].Length < keepSmall) continue;
+                if (replacements.ContainsKey(index)) continue;
+
+                var name = NameOf(messages[index], callNames);
+                var placeholder = $"[上下文预算：已清理 {name} 的旧结果，原始 {texts[index].Length:N0} 字符；如仍需要，请重新调用该工具。]";
+                total -= texts[index].Length - placeholder.Length;
+                freed += texts[index].Length;
+                replacements[index] = placeholder;
+            }
+        }
+
+        if (replacements.Count == 0) return messages;
+
+        var rebuilt = new List<ChatMessage>(messages.Count);
+        for (var i = 0; i < messages.Count; i++)
+        {
+            if (!replacements.TryGetValue(i, out var replacement))
+            {
+                rebuilt.Add(messages[i]);
+                continue;
+            }
+
+            var contents = new List<AIContent>(messages[i].Contents.Count);
+            foreach (var content in messages[i].Contents)
+            {
+                contents.Add(content is FunctionResultContent functionResult
+                    ? new FunctionResultContent(functionResult.CallId, replacement)
+                    : content);
+            }
+
+            rebuilt.Add(new ChatMessage(ChatRole.Tool, contents)
+            {
+                AuthorName = messages[i].AuthorName,
+                MessageId = messages[i].MessageId,
+                CreatedAt = messages[i].CreatedAt,
+                AdditionalProperties = messages[i].AdditionalProperties
+            });
+        }
+
+        return rebuilt;
+    }
+
+    /// <summary>从 assistant 的工具调用里收集 callId → 工具名。</summary>
+    private static Dictionary<string, string> BuildCallNameMap(IReadOnlyList<ChatMessage> messages)
+    {
+        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            foreach (var call in message.Contents.OfType<FunctionCallContent>())
+            {
+                if (!string.IsNullOrEmpty(call.CallId) && !string.IsNullOrEmpty(call.Name))
+                {
+                    map[call.CallId] = call.Name;
+                }
+            }
+        }
+        return map;
+    }
+
+    /// <summary>取工具消息对应的工具名；未知时返回“工具”。</summary>
+    private static string NameOf(ChatMessage message, IReadOnlyDictionary<string, string> map)
+    {
+        foreach (var result in message.Contents.OfType<FunctionResultContent>())
+        {
+            if (result.CallId is { Length: > 0 } id && map.TryGetValue(id, out var name)) return name;
+        }
+        return "工具";
+    }
+
+    /// <summary>把工具结果转成可计量的文本。</summary>
+    private static string GetText(object? result)
+    {
+        switch (result)
+        {
+            case null:
+                return string.Empty;
+            case string text:
+                return text;
+            case JsonElement element:
+                return element.GetRawText();
+            case JsonNode node:
+                return node.ToJsonString();
+            default:
+                try
+                {
+                    return JsonSerializer.Serialize(result, result.GetType(), JsonOptions);
+                }
+                catch
+                {
+                    return result.ToString() ?? string.Empty;
+                }
+        }
+    }
+
+    /// <summary>判断结果是否失败/取消；失败结果永不清理。</summary>
+    private static bool IsFailure(FunctionResultContent result)
+    {
+        if (result.Exception is not null) return true;
+
+        var text = GetText(result.Result);
+        return text.Contains("\"isSuccess\":false", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("\"userCancelled\":true", StringComparison.OrdinalIgnoreCase)
+               || text.Contains("\"stopped\":true", StringComparison.OrdinalIgnoreCase);
+    }
+}

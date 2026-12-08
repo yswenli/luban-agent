@@ -168,7 +168,7 @@ public sealed class UserContextRegistry
         capabilityCache.Initialize(config.ModelCapabilities, config.PersistModelCapability);
         var capabilityService = new ModelCapabilityService(capabilityCache);
 
-        var providerRouter = BuildProviderRouter(config);
+        var providerRouter = BuildProviderRouter(config, _root.GetService<TokenBudgetOptions>() ?? new TokenBudgetOptions());
 
         // 会话/工作区管理器：远程客户端用注入的工厂（数据在宿主侧，本进程没有数据库），
         // 本地宿主按本进程数据库构造
@@ -197,7 +197,7 @@ public sealed class UserContextRegistry
         };
     }
 
-    private static IProviderRouter BuildProviderRouter(ConfigManager config)
+    private static IProviderRouter BuildProviderRouter(ConfigManager config, TokenBudgetOptions tokenBudget)
     {
         var providers = new Dictionary<string, (OpenAI.OpenAIClient, OpenAI.OpenAIClientOptions?)>();
         foreach (var p in config.Providers)
@@ -217,7 +217,8 @@ public sealed class UserContextRegistry
             var credential = new System.ClientModel.ApiKeyCredential(p.ApiKey);
             providers[p.Name] = (new OpenAI.OpenAIClient(credential, clientOptions), clientOptions);
         }
-        // Provider 路由统一走框架实现；请求落盘能力由产品装饰器(RequestDumpChatClient)注入
-        return new LuBanChatClient(providers, decorateClient: c => new RequestDumpChatClient(c));
+        // Provider 路由统一走框架实现；请求落盘与 token 预算能力由产品装饰器注入。
+        return new LuBanChatClient(providers, decorateClient: c =>
+            TokenBudgetPipeline.Wrap(new RequestDumpChatClient(c), tokenBudget));
     }
 }

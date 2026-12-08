@@ -1,0 +1,57 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentCore.Infrastructure
+*文件名： TokenBudgetPipeline
+*版本号： V1.0.0.0
+*创建时间：2026/12/8
+*描述：把审计、工具结果预算、召回重排按固定顺序串成一条装饰器链。
+*      顺序要求：审计在最内层（看到最终发出的消息），召回在最外层（先重排再计量）。
+*
+*****************************************************************************/
+
+namespace LubanAgentCore.Infrastructure;
+
+/// <summary>
+/// token 预算装饰器链。
+/// </summary>
+public static class TokenBudgetPipeline
+{
+    /// <summary>
+    /// 包装聊天客户端。总开关关闭时原样返回，行为回到改动前。
+    /// </summary>
+    /// <param name="inner">原始客户端（通常已包含请求转储）。</param>
+    /// <param name="options">预算配置。</param>
+    /// <param name="sessionId">会话标识提供器；路由/压缩等无会话场景可传 null。</param>
+    /// <returns>包装后的客户端。</returns>
+    public static IChatClient Wrap(
+        IChatClient inner,
+        TokenBudgetOptions options,
+        Func<string?>? sessionId = null)
+    {
+        ArgumentNullException.ThrowIfNull(inner);
+        ArgumentNullException.ThrowIfNull(options);
+
+        if (!options.Enabled) return inner;
+
+        IChatClient client = inner;
+
+        // 内 → 外：审计看到的是预算/召回处理后的最终消息。
+        if (options.AuditEnabled)
+        {
+            client = new LlmCallAuditChatClient(client, options, sessionId);
+        }
+
+        if (options.ToolResultBudgetEnabled)
+        {
+            client = new ToolResultBudgetChatClient(client, options);
+        }
+
+        if (options.RecallRelocationEnabled)
+        {
+            client = new RecallRelocationChatClient(client, enabled: true);
+        }
+
+        return client;
+    }
+}

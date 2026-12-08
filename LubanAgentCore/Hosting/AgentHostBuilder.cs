@@ -145,6 +145,10 @@ public static class AgentHostBuilder
         // 压缩策略走产品侧配置（窗口留白 / 保留原文 / 摘要输入比例），缺省即内置默认。
         services.AddSingleton(
             configuration.GetSection("LuBanAgent:Compaction").Get<CompactionOptions>() ?? new CompactionOptions());
+
+        // token 预算：审计、工具结果裁剪、召回重排、默认档位等集中开关。
+        services.AddSingleton(
+            configuration.GetSection("LuBanAgent:TokenBudget").Get<TokenBudgetOptions>() ?? new TokenBudgetOptions());
         services.AddScoped<IModelContextWindowLookup, ConfigModelContextWindowLookup>();
         services.AddScoped<ICompactionChatClientFactory, CompactionChatClientFactory>();
         services.AddScoped<ContextCompactor>();
@@ -177,8 +181,12 @@ public static class AgentHostBuilder
         {
             var cm = sp.GetRequiredService<ConfigManager>();
             var opts = sp.GetRequiredService<IOptions<LuBanAgentOptions>>().Value;
-            return ChatClientResilience.Wrap(
-                new RequestDumpChatClient(cm.CreateChatClient()), opts);
+            var budget = sp.GetRequiredService<TokenBudgetOptions>();
+            var client = TokenBudgetPipeline.Wrap(
+                new RequestDumpChatClient(cm.CreateChatClient()),
+                budget,
+                () => sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>()?.SessionId);
+            return ChatClientResilience.Wrap(client, opts);
         });
 
         // 按用户隔离的 shared state：Scoped 门面转发到 UserContextRegistry 的 per-user 桶

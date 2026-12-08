@@ -27,7 +27,10 @@ public interface ISessionAutoNamer
 /// <summary>
 /// 会话自动命名实现：一次性非流式调用，不装配工具、关闭思考，与提示词改写（<c>/agent/optimize</c>）同口径。
 /// </summary>
-public sealed class SessionAutoNamer(IAgentModelSelection selection, IProviderRouter router) : ISessionAutoNamer
+public sealed class SessionAutoNamer(
+    IAgentModelSelection selection,
+    IProviderRouter router,
+    TokenBudgetOptions budget) : ISessionAutoNamer
 {
     /// <summary>主题字数上限（按 Unicode 字符计，中文一字算一，英文一个字母算一）。</summary>
     public const int MaxTitleChars = 15;
@@ -67,7 +70,7 @@ public sealed class SessionAutoNamer(IAgentModelSelection selection, IProviderRo
     /// <inheritdoc />
     public async Task<string?> AutoSessionNameAsync(string? sessionId, string text, CancellationToken ct = default)
     {
-        var prompt = NormalizeInput(text);
+        var prompt = NormalizeInput(text, budget.AutoNameMaxChars);
         if (prompt.Length == 0) return null;
 
         string model;
@@ -84,14 +87,29 @@ public sealed class SessionAutoNamer(IAgentModelSelection selection, IProviderRo
         if (string.IsNullOrWhiteSpace(model)) return null;
 
         IChatClient client;
+        var namingModel = string.IsNullOrWhiteSpace(budget.AutoNameModel) ? model : budget.AutoNameModel!;
         try
         {
-            client = router.CreateChatClient(model);
+            client = router.CreateChatClient(namingModel);
+        }
+        catch (Exception ex) when (!string.Equals(namingModel, model, StringComparison.OrdinalIgnoreCase))
+        {
+            // 专用命名模型不可用时回落到会话模型，不因为省 token 把标题丢了
+            Logger.Warn($"会话自动命名：专用模型不可用，回退会话模型。model={namingModel}, error={ex.Message}");
+            try
+            {
+                client = router.CreateChatClient(model);
+            }
+            catch (Exception fallbackEx)
+            {
+                Logger.Warn($"会话自动命名：模型不可用。model={model}, error={fallbackEx.Message}");
+                return null;
+            }
         }
         catch (Exception ex)
         {
             // 供应商被删/改名属于配置问题，不是服务故障：静默放弃，保留默认标题
-            Logger.Warn($"会话自动命名：模型不可用。model={model}, error={ex.Message}");
+            Logger.Warn($"会话自动命名：模型不可用。model={namingModel}, error={ex.Message}");
             return null;
         }
 
@@ -122,12 +140,13 @@ public sealed class SessionAutoNamer(IAgentModelSelection selection, IProviderRo
     /// <summary>
     /// 压缩输入：去首尾空白、把连续空白（含换行）压成单空格，超长截断。
     /// </summary>
-    public static string NormalizeInput(string? text)
+    public static string NormalizeInput(string? text, int maxChars = MaxInputChars)
     {
         if (string.IsNullOrWhiteSpace(text)) return string.Empty;
 
+        var limit = maxChars > 0 ? maxChars : MaxInputChars;
         var compact = Regex.Replace(text.Trim(), @"\s+", " ");
-        return compact.Length <= MaxInputChars ? compact : compact[..MaxInputChars];
+        return compact.Length <= limit ? compact : compact[..limit];
     }
 
     /// <summary>

@@ -45,12 +45,23 @@ public class NormalAgentProfile : AgentProfileBase
 - **视觉材料走视觉伴侣**：需要给用户看界面草图、架构图或方案对比时，用 StartVisualCompanion 打开浏览器面板，把 HTML 写到返回的 screen_dir；回到纯文字讨论时用 StopVisualCompanion 收掉
 - 在执行敏感操作前向用户确认
 
+## 上下文与输出约束
+- 不要复述文件内容；改动用「路径:行号 + 一句话」说明，避免整段贴回
+- 独立的读取/检索尽量在同一轮并发发起；并发一次只付一份前缀
+- 大文件先 Grep 定位，再用 Read 的 offset/limit 分段读，不要一上来整文件读
+
 请根据用户的输入，结合可用的工具，给出准确、有帮助的回复。";
 
     /// <summary>
     /// 启用的工具组列表，null 表示启用全部工具。
     /// </summary>
-    public override string[]? ToolGroups => null;
+    public override string[]? ToolGroups => ToolGroupsOverride;
+
+    /// <summary>
+    /// 工具组覆盖：由 <c>CoreAgentProfileResolver</c> 按 <c>TokenBudget:ToolPreset</c> 注入。
+    /// null 表示沿用框架默认（全部非 opt-in 组）。
+    /// </summary>
+    public string[]? ToolGroupsOverride { get; set; }
 
     /// <summary>
     /// 检索模式，null 表示不使用检索。

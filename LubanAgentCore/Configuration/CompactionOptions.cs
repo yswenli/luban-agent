@@ -48,6 +48,15 @@ public sealed class CompactionOptions
     public int SummarizePercent { get; set; } = 80;
 
     /// <summary>
+    /// 摘要输入 token 的硬上限。默认 60000；≤0 表示不额外限制，只受档位比例约束。
+    /// </summary>
+    /// <remarks>
+    /// 档位 1M 时「80%×档位」可达 80 万 token，一次摘要就会成为全系统最贵的调用。
+    /// 摘要只需要事实骨架，不必吞下全部原文；超出部分由摘要器自带的裁剪逻辑丢弃最老消息。
+    /// </remarks>
+    public int SummarizeMaxTokens { get; set; } = 60_000;
+
+    /// <summary>
     /// 生成摘要专用的模型（<c>provider:model</c>）。留空表示沿用会话当前模型。
     /// </summary>
     /// <remarks>

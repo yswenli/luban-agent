@@ -1,0 +1,76 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentCore.Configuration
+*文件名： TokenBudgetOptions
+*版本号： V1.0.0.0
+*创建时间：2026/12/8
+*描述：WebHost 等宿主共用的 token 预算开关。集中控制上下文档位、工具结果裁剪、
+*      召回重排、审计与辅助调用降本；全部可配置，出问题可单独关闭而不回滚代码。
+*
+*****************************************************************************/
+
+namespace LubanAgentCore.Configuration;
+
+/// <summary>
+/// token 预算配置（绑定 <c>LuBanAgent:TokenBudget</c>）。
+/// </summary>
+public sealed class TokenBudgetOptions
+{
+    /// <summary>总开关；关闭后所有装饰器原样透传，行为回到改动前。</summary>
+    public bool Enabled { get; set; } = true;
+
+    /// <summary>是否记录每次模型调用的 token 审计（只记元数据，不记正文）。</summary>
+    public bool AuditEnabled { get; set; } = true;
+
+    /// <summary>审计文件目录；相对路径按应用基目录解析。</summary>
+    public string AuditDirectory { get; set; } = "logs";
+
+    /// <summary>是否把 <c>[记忆上下文]</c> 从历史前部移到本轮用户消息之前。</summary>
+    public bool RecallRelocationEnabled { get; set; } = true;
+
+    /// <summary>
+    /// 未显式选择档位时的首选上下文档位（token）。0 表示沿用窗口末档。
+    /// 仅在模型档位集合包含该值时生效，避免把 128K 模型强行抬到 300K。
+    /// </summary>
+    public int DefaultContextTier { get; set; } = 300_000;
+
+    /// <summary>未显式设置思考强度时的默认值；空表示跟随模型。</summary>
+    public string? DefaultReasoningEffort { get; set; } = "medium";
+
+    /// <summary>工具组预设：full / balanced / coding / office / minimal。</summary>
+    public string ToolPreset { get; set; } = "balanced";
+
+    /// <summary>是否启用工具结果预算（截断与旧结果清理）。</summary>
+    public bool ToolResultBudgetEnabled { get; set; } = true;
+
+    /// <summary>单条工具结果保留的最大字符数；超出按头尾截断。</summary>
+    public int ToolResultMaxChars { get; set; } = 24_000;
+
+    /// <summary>单条结果截断时保留的头部字符数。</summary>
+    public int ToolResultHeadChars { get; set; } = 12_000;
+
+    /// <summary>单条结果截断时保留的尾部字符数。</summary>
+    public int ToolResultTailChars { get; set; } = 2_000;
+
+    /// <summary>工具结果总量超过该字符数时开始清理旧结果。</summary>
+    public int ToolResultTriggerChars { get; set; } = 60_000;
+
+    /// <summary>每次清理至少释放的字符数，避免频繁改动前缀导致缓存失效。</summary>
+    public int ToolResultClearAtLeastChars { get; set; } = 12_000;
+
+    /// <summary>无论总量多少都保留的最近工具结果条数。</summary>
+    public int ToolResultKeepRecent { get; set; } = 3;
+
+    /// <summary>小于该长度的工具结果不参与清理（保留细节的成本很低）。</summary>
+    public int ToolResultKeepSmallChars { get; set; } = 2_000;
+
+    /// <summary>自动命名输入截断字符数。</summary>
+    public int AutoNameMaxChars { get; set; } = 800;
+
+    /// <summary>自动命名专用模型（provider:model）；空表示沿用会话模型。</summary>
+    public string? AutoNameModel { get; set; }
+
+    /// <summary>是否等首个正文/思考增量出现后再触发自动命名（避免失败回合白付命名成本）。</summary>
+    public bool AutoNameAfterFirstToken { get; set; } = true;
+}

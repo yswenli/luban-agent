@@ -57,9 +57,16 @@ public sealed class CoreAgentProfileResolver(DiContainer services) : IAgentProfi
 {
     /// <inheritdoc />
     public IAgentProfile Resolve(WorkspaceDescriptor workspace)
-        => workspace.Type == WorkspaceTypes.LlmWiki
-            ? ActivatorUtilities.CreateInstance<LlmWikiAgentProfile>(services, workspace)
-            : ActivatorUtilities.CreateInstance<NormalAgentProfile>(services);
+    {
+        if (workspace.Type == WorkspaceTypes.LlmWiki)
+        {
+            return ActivatorUtilities.CreateInstance<LlmWikiAgentProfile>(services, workspace);
+        }
+
+        var profile = ActivatorUtilities.CreateInstance<NormalAgentProfile>(services);
+        profile.ToolGroupsOverride = ToolPresets.Resolve(services.GetService<TokenBudgetOptions>()?.ToolPreset);
+        return profile;
+    }
 }
 
 /// <summary>插件会话级贡献回放。</summary>
