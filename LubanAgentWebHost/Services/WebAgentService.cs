@@ -433,9 +433,9 @@ public static class WebAgentService
                             .ConfigureAwait(false)),
                     PermissionMode = ParsePermissionMode(input.PermissionMode),
                     OnPlannedAction = (toolName, arguments) => sideFrames.Enqueue(
-                        AgentSseFrame.Create(AgentSseEventNames.PlanItem, new { toolName, arguments })),
+                        AgentSseFrame.Create(AgentSseEventNames.PlanItem, new { toolName = DisplayToolName(toolName), arguments })),
                     OnUserDenied = (toolName, arguments) => sideFrames.Enqueue(
-                        AgentSseFrame.Create(AgentSseEventNames.ToolDenied, new { toolName, arguments }))
+                        AgentSseFrame.Create(AgentSseEventNames.ToolDenied, new { toolName = DisplayToolName(toolName), arguments }))
                 };
 
                 try
@@ -622,6 +622,12 @@ public static class WebAgentService
     /// <summary>空体响应（204）。</summary>
     /// <returns>空体结果。</returns>
     private static ActionResult NoContent() => new EmptyResult { Status = HttpStatusCode.NoContent };
+
+    /// <summary>
+    /// 展示名取 AIFunction.Name；框架回调传入的仍是内部方法名，直接下发会让计划条与拒绝提示显示 RunShellAsync。
+    /// </summary>
+    internal static string DisplayToolName(string internalName)
+        => ToolInvocationRegistry.CurrentToolName ?? internalName;
 
     /// <summary>读取 SSE 标准的 <c>Last-Event-ID</c> 头；缺失或非数字返回 <c>null</c>。</summary>
     /// <returns>已收到的最大帧序号。</returns>
