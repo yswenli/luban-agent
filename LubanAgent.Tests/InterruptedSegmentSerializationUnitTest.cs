@@ -27,7 +27,9 @@ public class InterruptedSegmentSerializationUnitTest
                 {
                     CallId = "call-1",
                     Name = "Write",
-                    Arguments = rawArguments
+                    Arguments = rawArguments,
+                    Status = "failed",
+                    Error = "未找到匹配内容"
                 }
             }
         };
@@ -38,6 +40,8 @@ public class InterruptedSegmentSerializationUnitTest
         StringAssert.Contains(json, "中文内容");
         Assert.IsFalse(json.Contains("\\u4e2d"), "工具参数里的中文不应被转义成 \\uXXXX");
         StringAssert.Contains(json, "\"kind\":\"tool\"", "字段名仍须是 camelCase");
+        StringAssert.Contains(json, "\"status\":\"failed\"", "工具结果状态必须落库，否则失败率无法统计");
+        StringAssert.Contains(json, "\"error\":\"未找到匹配内容\"", "失败原因必须落库");
     }
 
     [TestMethod]

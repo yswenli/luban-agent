@@ -74,11 +74,9 @@ public class NormalAgentProfile : AgentProfileBase
     /// <inheritdoc/>
     protected override ToolGroupOptions BuildToolOptions() => new()
     {
-        Browser = { Headless = false },
-        // 15 分钟：本产品的真实场景（前端 npm install / vite build）动辄 2~5 分钟，
-        // 沿用框架默认 120s 甚至旧的 30s 会在收尾阶段杀死进程：
-        // 装依赖被杀 → 留下「目录在、文件不全」的半装包；构建被杀 → 产物写完但返回 exitCode=-1 + EPIPE，
-        // 被误判成编译失败（真机现场见 2026-10-23 Step 5）。
-        Script = { DefaultTimeout = 900000 }
+        Browser = { Headless = false }
+        // Shell 超时走框架分层默认：普通命令 120s，npm/vite/mvn/dotnet build 等长命令自动放宽到 15 分钟
+        // （见 ScriptToolOptions.DefaultTimeout / LongRunningTimeout）。不再把默认值整体拉到 15 分钟：
+        // 那样一条被引号/管道卡住的命令也要白等 15 分钟才报错。
     };
 }

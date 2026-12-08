@@ -1007,7 +1007,10 @@ public sealed class AgentRunHandle
                     Name = tool.Name,
                     CallId = tool.CallId,
                     Arguments = tool.Arguments,
-                    DurationMs = tool.DurationMs
+                    DurationMs = tool.DurationMs,
+                    // 中断轮次同样落结果状态：否则「有多少工具失败」在库里永远查不到
+                    Status = string.IsNullOrEmpty(tool.Status) ? null : tool.Status,
+                    Error = tool.Error
                 });
                 continue;
             }
