@@ -3544,10 +3544,19 @@ button.attachment-chip:focus-visible {
 .q-steps {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
+  row-gap: 6px;
+  gap: 6px;
+}
+
+.q-dots {
+  display: flex;
+  align-items: center;
   gap: 6px;
 }
 
 .q-dot {
+  position: relative;
   flex: 0 0 auto;
   width: 8px;
   height: 8px;
@@ -3555,6 +3564,13 @@ button.attachment-chip:focus-visible {
   border: 1px solid var(--border-strong);
   background: var(--surface);
   transition: background 0.14s ease, border-color 0.14s ease, width 0.14s ease;
+}
+
+/* 圆点视觉只有 8px，用伪元素把点击热区扩到约 22px，方便点按 */
+.q-dot::after {
+  content: '';
+  position: absolute;
+  inset: -7px;
 }
 
 .q-dot:hover {
@@ -3582,11 +3598,28 @@ button.attachment-chip:focus-visible {
 
 .q-flag {
   margin-left: auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
   font-size: 11px;
   color: var(--text-dim);
   border: 1px solid var(--border-strong);
   border-radius: 999px;
   padding: 1px 7px;
+}
+
+.q-flag-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  color: var(--on-accent);
+  font-size: 11px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
 }
 
 .q-main {
@@ -3603,7 +3636,21 @@ button.attachment-chip:focus-visible {
 .q-text {
   font-size: 14px;
   font-weight: 600;
-  line-height: 1.55;
+  line-height: 1.6;
+  /* 长文件路径 / 标识符不断行时会撑破弹窗，允许在任意字符处换行 */
+  overflow-wrap: anywhere;
+}
+
+.q-inline-code {
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-weight: 500;
+  padding: 1px 6px;
+  border-radius: 6px;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--accent);
+  white-space: normal;
 }
 
 .q-opts {
@@ -3612,18 +3659,19 @@ button.attachment-chip:focus-visible {
   gap: 6px;
 }
 
-/* 选项整行可点，选中态靠描边与淡底，不再整块刷成实心蓝 */
+/* 选项整行可点，选中态靠描边、淡底与左侧强调条，不再整块刷成实心蓝 */
 .q-opt {
+  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 9px;
+  gap: 10px;
   width: 100%;
   text-align: left;
-  padding: 9px 11px;
-  border-radius: var(--radius-sm);
+  padding: 10px 12px;
+  border-radius: 10px;
   border: 1px solid var(--border);
   background: var(--surface);
-  transition: background 0.12s ease, border-color 0.12s ease;
+  transition: background 0.12s ease, border-color 0.12s ease, box-shadow 0.12s ease;
 }
 
 .q-opt:hover {
@@ -3634,6 +3682,7 @@ button.attachment-chip:focus-visible {
 .q-opt.on {
   border-color: var(--accent-border);
   background: var(--accent-soft);
+  box-shadow: inset 3px 0 0 var(--accent-fill);
 }
 
 .q-mark {
@@ -3727,6 +3776,7 @@ button.attachment-chip:focus-visible {
   height: 28px;
   padding: 0 10px;
   font-size: 12.5px;
+  white-space: nowrap;
   color: var(--warn);
   border-color: var(--warn-border);
   background: var(--warn-soft);
@@ -3734,6 +3784,212 @@ button.attachment-chip:focus-visible {
 
 .q-jump:hover {
   border-color: var(--warn);
+}
+
+/* 弹窗根节点：程序聚焦后不显示默认焦点框，键盘操作仍由内部按钮承接 */
+.q-dialog:focus {
+  outline: none;
+}
+
+/* 头部：图标锚点 + 标题区 + 右侧关闭 */
+.q-head {
+  align-items: center;
+  gap: 10px;
+  padding: 16px 20px 10px;
+}
+
+.q-head-icon {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: grid;
+  place-items: center;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  border: 1px solid var(--accent-border);
+  color: var(--accent);
+}
+
+.q-head-text {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.q-close {
+  flex: 0 0 auto;
+}
+
+/* 多题进度条：圆点 + 计数之下的细条，整体进度一眼可见 */
+.q-progress {
+  height: 3px;
+  margin-top: 2px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  overflow: hidden;
+}
+
+.q-progress-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  transition: width 0.2s ease;
+}
+
+/* 选项右侧的数字快捷键角标（仅选项 ≤9 时出现） */
+.q-kbd {
+  flex: 0 0 auto;
+  align-self: center;
+  min-width: 20px;
+  height: 20px;
+  padding: 0 5px;
+  display: inline-grid;
+  place-items: center;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  border: 1px solid var(--border-strong);
+  border-bottom-width: 2px;
+  border-radius: 6px;
+  background: var(--surface);
+}
+
+.q-opt.on .q-kbd {
+  color: var(--accent);
+  border-color: var(--accent-border);
+}
+
+/* 自定义答案行：输入框弹性占位，确认/清除按钮不被压缩 */
+.q-other-input {
+  flex: 1 1 180px;
+}
+
+.q-other-confirm,
+.q-other-clear {
+  flex: 0 0 auto;
+}
+
+/* 底部操作区：左侧状态（倒计时/缺题跳转），右侧动作按钮组 */
+.q-foot {
+  align-items: center;
+  gap: 10px;
+  padding-top: 14px;
+}
+
+.q-foot-status {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.q-foot-actions {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+/* 临期倒计时徽章：最后 10 秒转危险色并呼吸闪烁 */
+.q-countdown {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.q-countdown-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.q-countdown.urgent {
+  color: var(--danger);
+}
+
+.q-countdown.urgent .q-countdown-dot {
+  background: var(--danger);
+  animation: q-pulse 1s ease-in-out infinite;
+}
+
+@keyframes q-pulse {
+  50% {
+    opacity: 0.3;
+  }
+}
+
+/* 提交中按钮内的旋转指示 */
+.q-spinner {
+  width: 13px;
+  height: 13px;
+  border-radius: 999px;
+  border: 2px solid currentColor;
+  border-top-color: transparent;
+  animation: q-spin 0.7s linear infinite;
+}
+
+@keyframes q-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 窄屏：弹窗贴边、底部按钮均分、自定义答案行纵向堆叠 */
+@media (max-width: 560px) {
+  .overlay {
+    padding: 12px;
+  }
+
+  .dialog.q-dialog {
+    max-height: calc(100vh - 24px);
+    border-radius: 14px;
+  }
+
+  .q-head {
+    padding: 14px 14px 8px;
+  }
+
+  .q-body {
+    padding-left: 14px;
+    padding-right: 14px;
+  }
+
+  .q-foot {
+    padding: 12px 14px 14px;
+  }
+
+  .q-foot-status {
+    flex-basis: 100%;
+  }
+
+  .q-foot-actions {
+    width: 100%;
+  }
+
+  .q-foot-actions .btn {
+    flex: 1 1 auto;
+    justify-content: center;
+  }
+
+  .q-other {
+    flex-direction: column;
+    align-items: stretch;
+  }
+
+  .q-other .q-other-confirm,
+  .q-other .q-other-clear {
+    width: 100%;
+    height: 34px;
+    justify-content: center;
+  }
 }
 
 /* 帮助弹窗：直接渲染仓库 README（含表格、代码块与预览图） */

@@ -2797,6 +2797,18 @@ function ToolConfirmDialog(props: {
   );
 }
 
+/** 题目正文里的反引号片段渲染为行内代码；其余按纯文本节点输出，不引入 HTML 注入面。 */
+function renderQuestionText(text: string) {
+  const parts = text.split(/(`[^`\n]+`)/g);
+  return parts.map((part) =>
+    part.length > 2 && part.startsWith('`') && part.endsWith('`') ? (
+      <code class="q-inline-code">{part.slice(1, -1)}</code>
+    ) : (
+      <span>{part}</span>
+    ),
+  );
+}
+
 function QuestionDialog(props: {
   request: PendingQuestionRequest;
   /** 答案提交中：保持挂载，按钮禁用，避免失败后已填内容与倒计时被重置。 */
@@ -2822,8 +2834,11 @@ function QuestionDialog(props: {
   const [otherOpen, setOtherOpen] = createSignal<boolean[]>(questions.map(() => false));
 
   let bodyEl!: HTMLDivElement;
+  let dialogEl!: HTMLDivElement;
 
   onMount(() => {
+    // 打开即聚焦弹窗：Esc 与数字快捷键无需先点一下即可生效
+    dialogEl?.focus();
     const timer = window.setInterval(() => {
       const next = remaining() - 1;
       if (next <= 0) {
@@ -2858,6 +2873,34 @@ function QuestionDialog(props: {
   const isLast = createMemo(() => step() === total - 1);
   const headerText = createMemo(() => current().header?.trim() ?? '');
   const isMulti = createMemo(() => current().multiSelect === true);
+  /** 选项数 ≤9 时显示数字角标并支持 1–9 快捷选择；超过 9 项不展示，避免误导。 */
+  const showKbd = createMemo(() => current().options.length <= 9);
+  const selectedCount = createMemo(() => selected()[step()].length);
+
+  /** 弹窗内键盘操作：Esc 等同「跳过作答」；非输入态下 1–9 快速选择当前题选项。 */
+  function onDialogKeyDown(event: KeyboardEvent): void {
+    if (event.key === 'Escape') {
+      if (!props.submitting) {
+        event.preventDefault();
+        props.onCancel();
+      }
+      return;
+    }
+    // 带 Ctrl/Cmd/Alt 的组合键（如 Ctrl+1 切标签页）不拦截，避免抢走浏览器快捷键
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    const target = event.target as HTMLElement | null;
+    if (
+      target &&
+      (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA' || target.isContentEditable)
+    ) {
+      return;
+    }
+    const digit = /^[1-9]$/.test(event.key) ? Number(event.key) : 0;
+    if (digit > 0 && digit <= current().options.length) {
+      event.preventDefault();
+      choose(step(), current().options[digit - 1].label);
+    }
+  }
 
   /** 单选替换该项、多选切换该项。 */
   function choose(index: number, label: string): void {
@@ -2941,53 +2984,89 @@ function QuestionDialog(props: {
 
   return (
     <div class="overlay">
-      <div class="dialog" role="dialog" aria-modal="true">
-        <div class="dialog-head">
-          <div>
-            <div class="dialog-title">
+      <div
+        class="dialog q-dialog"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="q-dialog-title"
+        tabindex={-1}
+        ref={(element) => (dialogEl = element)}
+        onKeyDown={onDialogKeyDown}
+      >
+        <div class="dialog-head q-head">
+          <div class="q-head-icon" aria-hidden="true">
+            <Icon name="help" size={17} />
+          </div>
+          <div class="q-head-text">
+            <div class="dialog-title" id="q-dialog-title">
               {total > 1 ? t('chat.agentQuestions', { count: total }) : t('chat.agentConfirm')}
             </div>
             <div class="dialog-sub">{t('chat.answerHint')}</div>
             <Show when={originText()}>{(text) => <div class="dialog-sub">{text()}</div>}</Show>
           </div>
+          <button
+            type="button"
+            class="icon-btn q-close"
+            disabled={props.submitting}
+            title={t('chat.skip')}
+            aria-label={t('chat.skip')}
+            onClick={() => props.onCancel()}
+          >
+            <Icon name="close" size={16} />
+          </button>
         </div>
         <div class="dialog-body q-body" ref={(element) => (bodyEl = element)}>
           <Show when={total > 1 || isMulti()}>
             <div class="q-steps">
               <Show when={total > 1}>
-                <For each={spots}>
-                  {(index) => (
-                    <button
-                      type="button"
-                      class={`q-dot${answered(index) ? ' done' : ''}${step() === index ? ' now' : ''}`}
-                      aria-label={t('chat.questionNo', { index: index + 1 })}
-                      title={
-                        answered(index)
-                          ? t('chat.questionNoAnswered', { index: index + 1 })
-                          : t('chat.questionNoUnanswered', { index: index + 1 })
-                      }
-                      onClick={() => setStep(index)}
-                    />
-                  )}
-                </For>
+                <div class="q-dots">
+                  <For each={spots}>
+                    {(index) => (
+                      <button
+                        type="button"
+                        class={`q-dot${answered(index) ? ' done' : ''}${step() === index ? ' now' : ''}`}
+                        aria-label={t('chat.questionNo', { index: index + 1 })}
+                        title={
+                          answered(index)
+                            ? t('chat.questionNoAnswered', { index: index + 1 })
+                            : t('chat.questionNoUnanswered', { index: index + 1 })
+                        }
+                        onClick={() => setStep(index)}
+                      />
+                    )}
+                  </For>
+                </div>
                 <span class="q-counter">
                   {t('chat.questionCounter', { current: step() + 1, total })}
                 </span>
               </Show>
               <Show when={isMulti()}>
-                <span class="q-flag">{t('chat.multiSelect')}</span>
+                <span class="q-flag">
+                  {t('chat.multiSelect')}
+                  <Show when={selectedCount() > 0}>
+                    <span class="q-flag-count">{selectedCount()}</span>
+                  </Show>
+                </span>
               </Show>
             </div>
+            <Show when={total > 1}>
+              <div class="q-progress" aria-hidden="true">
+                <div
+                  class="q-progress-fill"
+                  style={{ width: `${((step() + 1) / total) * 100}%` }}
+                />
+              </div>
+            </Show>
           </Show>
           <div class="q-main">
             <Show when={headerText()}>
               <div class="q-tag">{headerText()}</div>
             </Show>
-            <div class="q-text">{current().question}</div>
+            <div class="q-text">{renderQuestionText(current().question)}</div>
           </div>
           <div class={isMulti() ? 'q-opts is-multi' : 'q-opts'} role={isMulti() ? 'group' : 'radiogroup'}>
             <For each={current().options}>
-              {(option) => {
+              {(option, optionIndex) => {
                 const active = () => selected()[step()].includes(option.label);
                 return (
                   <button
@@ -3004,6 +3083,11 @@ function QuestionDialog(props: {
                         <span class="q-opt-desc">{option.description}</span>
                       </Show>
                     </span>
+                    <Show when={showKbd()}>
+                      <kbd class="q-kbd" aria-hidden="true">
+                        {optionIndex() + 1}
+                      </kbd>
+                    </Show>
                   </button>
                 );
               }}
@@ -3019,9 +3103,10 @@ function QuestionDialog(props: {
           >
             <div class="q-other">
               <input
-                class="text-input"
+                class="text-input q-other-input"
                 placeholder={t('chat.customAnswerPlaceholder')}
                 value={other()[step()]}
+                autofocus
                 onInput={(event) => changeOther(step(), event.currentTarget.value)}
                 onKeyDown={(event) => {
                   if (event.key !== 'Enter') return;
@@ -3032,47 +3117,73 @@ function QuestionDialog(props: {
               />
               <button
                 type="button"
-                class="btn"
+                class="btn sm primary q-other-confirm"
+                disabled={props.submitting || !answered(step())}
+                onClick={() => {
+                  if (isLast()) submit();
+                  else goNext();
+                }}
+              >
+                {isLast() ? t('chat.submit') : t('chat.next')}
+              </button>
+              <button
+                type="button"
+                class="btn sm ghost q-other-clear"
                 onClick={() => clearOther(step())}
                 title={t('chat.clearOtherTitle')}
+                aria-label={t('chat.clearOtherTitle')}
               >
+                <Icon name="close" size={13} />
                 {t('chat.clear')}
               </button>
             </div>
           </Show>
         </div>
-        <div class="dialog-foot">
-          {/* 只在最后一分钟提示：长时间等待时秒数只会占位刷屏，临期才需要提醒 */}
-          <span class="countdown">
+        <div class="dialog-foot q-foot">
+          <div class="q-foot-status">
+            {/* 只在最后一分钟提示：长时间等待时秒数只会占位刷屏，临期才需要提醒 */}
             <Show when={remaining() <= 60}>
-              {t('chat.skipIn', { seconds: remaining() })}
+              <span class={`q-countdown${remaining() <= 10 ? ' urgent' : ''}`}>
+                <span class="q-countdown-dot" aria-hidden="true" />
+                {t('chat.skipIn', { seconds: remaining() })}
+              </span>
             </Show>
-          </span>
-          <Show when={missing().length > 0}>
-            <button type="button" class="btn q-jump" disabled={props.submitting} onClick={() => setStep(missing()[0])}>
-              {missingText()}
-            </button>
-          </Show>
-          <button class="btn ghost" disabled={props.submitting} onClick={() => props.onCancel()}>
-            {t('chat.skip')}
-          </button>
-          <Show when={step() > 0}>
-            <button class="btn" onClick={goPrev}>
-              {t('chat.previous')}
-            </button>
-          </Show>
-          <Show
-            when={!isLast()}
-            fallback={
-              <button class="btn primary" disabled={props.submitting || missing().length > 0} onClick={submit}>
-                {props.submitting ? t('chat.submitting') : t('chat.submit')}
+            <Show when={missing().length > 0}>
+              <button
+                type="button"
+                class="btn q-jump"
+                disabled={props.submitting || missing()[0] === step()}
+                onClick={() => setStep(missing()[0])}
+              >
+                {missingText()}
               </button>
-            }
-          >
-            <button class="btn primary" disabled={!answered(step())} onClick={goNext}>
-              {t('chat.next')}
+            </Show>
+          </div>
+          <div class="q-foot-actions">
+            <button class="btn ghost" disabled={props.submitting} onClick={() => props.onCancel()}>
+              {t('chat.skip')}
             </button>
-          </Show>
+            <Show when={step() > 0}>
+              <button class="btn" disabled={props.submitting} onClick={goPrev}>
+                {t('chat.previous')}
+              </button>
+            </Show>
+            <Show
+              when={!isLast()}
+              fallback={
+                <button class="btn primary" disabled={props.submitting || missing().length > 0} onClick={submit}>
+                  <Show when={props.submitting}>
+                    <span class="q-spinner" aria-hidden="true" />
+                  </Show>
+                  {props.submitting ? t('chat.submitting') : t('chat.submit')}
+                </button>
+              }
+            >
+              <button class="btn primary" disabled={props.submitting || !answered(step())} onClick={goNext}>
+                {t('chat.next')}
+              </button>
+            </Show>
+          </div>
         </div>
       </div>
     </div>
