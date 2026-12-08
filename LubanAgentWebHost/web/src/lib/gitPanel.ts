@@ -1,0 +1,239 @@
+import { get, post } from './api';
+
+/** 工作区内的一个仓库摘要：相对工作区根定位，附带分支与变更计数。 */
+export interface GitRepo {
+  /** 仓库相对工作区根的路径（`/` 分隔）；`"."` 表示工作区根即仓库。 */
+  root: string;
+  /** 当前分支名；游离 HEAD 时为 null。 */
+  branch: string | null;
+  /** 领先上游的提交数；无上游时为 null。 */
+  ahead: number | null;
+  /** 落后上游的提交数；无上游时为 null。 */
+  behind: number | null;
+  /** 是否配置了可比对的上游分支。 */
+  hasUpstream: boolean;
+  /** 变更条目数（含未跟踪与冲突）。 */
+  changeCount: number;
+  /** 合并冲突条目数。 */
+  conflictCount: number;
+}
+
+/** 单文件状态条目：同一复合态条目可能出现在多个分区。 */
+export interface GitFileEntry {
+  /** 仓库内相对路径（rename 取新路径）。 */
+  path: string;
+  /** 状态码：未跟踪为 `U`，冲突为双字母（如 `UU`），其余为 XY 中非空格者（`M`、`MM`）。 */
+  state: string;
+  /** 索引侧有变更。 */
+  staged: boolean;
+  /** 工作区侧有变更。 */
+  unstaged: boolean;
+  /** 未跟踪。 */
+  untracked: boolean;
+  /** 合并冲突。 */
+  unmerged: boolean;
+  /** 复合态：索引与工作区均有变更。 */
+  partial: boolean;
+}
+
+/** 单仓库状态的四分区；冲突条目只进 `conflicts`。 */
+export interface GitStatus {
+  /** 已暂存区（含复合态条目）。 */
+  staged: GitFileEntry[];
+  /** 未暂存区（含复合态条目）。 */
+  unstaged: GitFileEntry[];
+  /** 未跟踪区。 */
+  untracked: GitFileEntry[];
+  /** 合并冲突区。 */
+  conflicts: GitFileEntry[];
+}
+
+/** diff 中的一行（带新旧行号标注）。 */
+export interface GitDiffLine {
+  /** 旧行号；`add` / hunk 行为 null。 */
+  oldNo: number | null;
+  /** 新行号；`del` / hunk 行为 null。 */
+  newNo: number | null;
+  kind: 'hunk' | 'add' | 'del' | 'ctx';
+  /** 行内容（`add` / `del` / `ctx` 已去掉首字符标记）。 */
+  text: string;
+}
+
+/** 单文件 diff：二进制文件只回标记、不产出行。 */
+export interface GitDiff {
+  binary: boolean;
+  lines: GitDiffLine[];
+  /** 新增行数（`kind=add`）。 */
+  added: number;
+  /** 删除行数（`kind=del`）。 */
+  removed: number;
+}
+
+/** 本地分支条目。 */
+export interface GitBranch {
+  /** 分支短名。 */
+  name: string;
+  /** 是否为当前分支。 */
+  current: boolean;
+}
+
+/** 冲突块取舍方式：保留我方 / 保留对方 / 两边都保留。 */
+export type ConflictSide = 'ours' | 'theirs' | 'both';
+
+/**
+ * 列出工作区内全部仓库摘要。
+ *
+ * `workspaceId` 必传，后端据此定位项目根并扫描其下的仓库（根即仓库时 `root` 为 `"."`）；
+ * 参数缺失回 400，扫描失败回 500。
+ */
+export function listGitRepos(workspaceId: string | null | undefined): Promise<GitRepo[]> {
+  return get<GitRepo[]>('/git/repos', { workspaceId: workspaceId ?? undefined });
+}
+
+/**
+ * 读取单仓库状态（Staged / Unstaged / Untracked / Conflicts 四分区）。
+ *
+ * `repo` 必须是仓库相对工作区根的路径；越界或不存在回 400，`git status` 失败回 500。
+ */
+export function getGitStatus(workspaceId: string | null | undefined, repo: string): Promise<GitStatus> {
+  return get<GitStatus>('/git/status', { workspaceId: workspaceId ?? undefined, repo });
+}
+
+/**
+ * 读取单文件 diff。
+ *
+ * `staged` 为真取暂存区（`--cached`），否则取工作区；未跟踪文件后端自动转 `diff --no-index`，
+ * 二进制文件只回 `binary: true` 且 `lines` 为空。路径越界或不存在回 400。
+ */
+export function getGitDiff(
+  workspaceId: string | null | undefined,
+  repo: string,
+  path: string,
+  staged: boolean,
+): Promise<GitDiff> {
+  return get<GitDiff>('/git/diff', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    path,
+    staged: staged ? 1 : undefined,
+  });
+}
+
+/**
+ * 列出本地分支及当前分支标记。
+ *
+ * 仓库路径非法回 400，`git branch` 失败回 500。
+ */
+export function listGitBranches(workspaceId: string | null | undefined, repo: string): Promise<GitBranch[]> {
+  return get<GitBranch[]>('/git/branches', { workspaceId: workspaceId ?? undefined, repo });
+}
+
+/**
+ * 勾选式统一提交：只提交 `paths` 里的条目，未勾选的已暂存路径先退回索引。
+ *
+ * `message` 不可空白、`paths` 为空视为无可提交项，均回 400；
+ * 仓库仍有未解决冲突时回 409（`ApiError.code`），应先走冲突流程。
+ */
+export function commitGit(
+  workspaceId: string | null | undefined,
+  repo: string,
+  message: string,
+  paths: string[],
+): Promise<{ committed: boolean }> {
+  return post<{ committed: boolean }>('/git/commit', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    message,
+    paths,
+  });
+}
+
+/** 推送当前分支到上游；无上游或推送被拒绝时回 400，消息里带 git stderr。 */
+export function pushGit(workspaceId: string | null | undefined, repo: string): Promise<{ pushed: boolean }> {
+  return post<{ pushed: boolean }>('/git/push', { workspaceId: workspaceId ?? undefined, repo });
+}
+
+/**
+ * 拉取上游（`--no-rebase`）。
+ *
+ * 产生的合并冲突不算失败：后端回 200 并给出冲突文件路径清单；
+ * 网络或合并前置条件失败才回 400。
+ */
+export function pullGit(
+  workspaceId: string | null | undefined,
+  repo: string,
+): Promise<{ conflicts: string[] }> {
+  return post<{ conflicts: string[] }>('/git/pull', { workspaceId: workspaceId ?? undefined, repo });
+}
+
+/** 切换到已存在的本地分支；分支名非法或不存在回 400。 */
+export function checkoutGitBranch(
+  workspaceId: string | null | undefined,
+  repo: string,
+  branch: string,
+): Promise<{ ok: boolean }> {
+  return post<{ ok: boolean }>('/git/checkout', { workspaceId: workspaceId ?? undefined, repo, branch });
+}
+
+/**
+ * 解决文件中单个冲突块，其余块的标记原样保留。
+ *
+ * `blockIndex` 按文件中出现顺序 0 基；`side` 决定取舍。
+ * 块序号越界或文件无冲突标记时回 400，返回值里是剩余冲突块数。
+ */
+export function resolveGitConflict(
+  workspaceId: string | null | undefined,
+  repo: string,
+  path: string,
+  blockIndex: number,
+  side: ConflictSide,
+): Promise<{ remaining: number }> {
+  return post<{ remaining: number }>('/git/resolveConflict', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    path,
+    blockIndex,
+    side,
+  });
+}
+
+/**
+ * 结束冲突：`mark` 暂存已解决的文件，`abort` 中止进行中的 rebase / merge。
+ *
+ * 未知 `action` 或路径非法时回 400。
+ */
+export function finishGitConflict(
+  workspaceId: string | null | undefined,
+  repo: string,
+  path: string,
+  action: 'mark' | 'abort',
+): Promise<{ ok: boolean }> {
+  return post<{ ok: boolean }>('/git/finishConflict', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    path,
+    action,
+  });
+}
+
+/**
+ * 按 diff 摘要生成一条提交信息（`paths` 为空表示全部变更）。
+ *
+ * 模型未就绪回 503、生成失败回 502；返回的文本仅作草稿，由用户确认后再提交。
+ */
+export function generateGitCommitMessage(
+  workspaceId: string | null | undefined,
+  repo: string,
+  paths: string[],
+): Promise<{ message: string }> {
+  return post<{ message: string }>('/git/generateCommitMessage', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    paths,
+  });
+}
+
+/** 仓库分组标题：根仓库（`"."`）显示工作区名，其余直接用相对路径。 */
+export function gitRepoLabel(root: string, rootName: string): string {
+  return root === '.' ? rootName : root;
+}
