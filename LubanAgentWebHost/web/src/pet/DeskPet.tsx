@@ -774,6 +774,9 @@ export function DeskPet(props: DeskPetProps) {
     if (!props.settings.pointerInteract || pairScene()) return;
     event.preventDefault();
     event.stopPropagation();
+    // 贴边躲藏时干脆不弹菜单：菜单里的退出/设置/静音都会让躲藏态语义变得含糊。
+    // 拦截必须放在 preventDefault 之后，否则会漏出浏览器原生右键菜单，比弹自定义菜单更打扰。
+    if (peekEdge !== null) return;
     // 入退场途中不弹菜单，避免菜单跟着缩放一起飘
     if (entering() || exiting()) return;
     const x = Math.max(0, Math.min(event.clientX, window.innerWidth - MENU_W));
@@ -1058,6 +1061,34 @@ export function DeskPet(props: DeskPetProps) {
     setDocked(false);
     engine?.setPeekEdge('none');
     behavior?.setSuspended(false);
+  }
+
+  /**
+   * 临时退出贴边并挪进视口内，供「先出来再响应」的指令与换皮肤使用。
+   *
+   * 与 `showFromEdge` 的区别：不持久化 edge，不改变用户的长期贴边选择。
+   * 与 `leavePeekForPlay` 的区别：会把容器挪进屏内（否则演出仍被边缘裁切），
+   * 并清掉待回贴标记——指令响应完就留在外面，不再自动贴回边缘。
+   */
+  function leavePeekVisible(): void {
+    const edge = peekEdge;
+    if (edge === null) return;
+    if (commandPeekTimer !== null) {
+      window.clearTimeout(commandPeekTimer);
+      commandPeekTimer = null;
+    }
+    peekRestoreEdge = null;
+    peekEdge = null;
+    setDocked(false);
+    engine?.setPeekEdge('none');
+    behavior?.setSuspended(false);
+    const { w } = size();
+    const margin = EDGE_SNAP_PX + 24;
+    const nextX =
+      edge === 'left'
+        ? Math.max(0, Math.min(window.innerWidth - w, margin))
+        : Math.max(0, window.innerWidth - w - margin);
+    setPos({ x: nextX, y: pos().y });
   }
 
   /**
@@ -2101,15 +2132,25 @@ export function DeskPet(props: DeskPetProps) {
         const intent = parseIntent(tool.argumentsText);
         if (!intent) continue;
 
-        executeIntent(engine, behavior, intent, {
-          suspended: behavior.isSuspended,
-          openSettings,
-        });
+        // 贴边躲藏时先出来再响应：否则动作被边缘裁切，气泡也会贴着屏幕边弹出。
+        // 整段放进 untrack：本 effect 的依赖是 chat.items()，而气泡已经读了 pos()，
+        // 先出来那次 setPos 若留在追踪作用域内会让 effect 自己再跑一轮。
+        // 引擎/行为层先收进 const：untrack 回调里可变捕获变量的非空收窄会失效。
+        const petEngine = engine;
+        const petBehavior = behavior;
+        if (!petEngine || !petBehavior) continue;
+        untrack(() => {
+          leavePeekVisible();
+          executeIntent(petEngine, petBehavior, intent, {
+            suspended: petBehavior.isSuspended,
+            openSettings,
+          });
 
-        const meta = INTENT_META[intent];
-        if (meta.bubbleEmoji) {
-          pushBubble(pos().x + 10, pos().y - 20, meta.bubbleEmoji, meta.bubbleText);
-        }
+          const meta = INTENT_META[intent];
+          if (meta.bubbleEmoji) {
+            pushBubble(pos().x + 10, pos().y - 20, meta.bubbleEmoji, meta.bubbleText);
+          }
+        });
       }
     }
   });
@@ -2165,6 +2206,9 @@ export function DeskPet(props: DeskPetProps) {
         // 做客中换皮肤：本体不在屏幕上，静默换皮并保持离场，不能把入场动画吃掉
         swap();
       } else if (settings.visible && !exitStarted) {
+        // 换皮肤会「退场→换皮→入场」，贴边时先出来，否则三段动画都被边缘裁切。
+        // 包 untrack：leavePeekVisible 内部读写 pos/docked，不隔离会把它们变成设置 effect 的依赖
+        untrack(() => leavePeekVisible());
         untrack(() =>
           playExit(() => {
             swap();

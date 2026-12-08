@@ -5863,7 +5863,13 @@ export class KuroCatEngine3D {
       this.cursorOverCat = false;
       this.peekHoveredNow = false;
       if (!this.powerSave && edgeDelta > 0.0015) {
-        this.cursorNdc.set(clamp(relX * 2 - 1, -1.6, 1.6), clamp(1 - relY * 2, -1.4, 1.4));
+        // relX/relY 是相对 canvas 的比例，而贴边时 canvas 只是屏幕边缘的一条窄带；
+        // 若直接归一化，屏幕其余区域的光标会全部饱和到 ±1.6，瞳孔顶死在同一方向。
+        // 这里换算成整块视口的比例，瞳孔才随光标在屏幕上的真实位置转动。
+        const rect = this.canvas.getBoundingClientRect();
+        const vpX = (rect.left + relX * rect.width) / Math.max(1, window.innerWidth);
+        const vpY = (rect.top + relY * rect.height) / Math.max(1, window.innerHeight);
+        this.cursorNdc.set(clamp(vpX * 2 - 1, -1.6, 1.6), clamp(1 - vpY * 2, -1.4, 1.4));
         this.cursorActiveAt = this.elapsed;
         this.wakeRendering();
       }
