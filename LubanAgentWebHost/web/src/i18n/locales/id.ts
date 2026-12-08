@@ -329,6 +329,7 @@ const id = {
   'workspaceGit.conflictInvalid': 'Penanda konflik tidak lengkap; batalkan merge atau tangani manual',
   'workspaceGit.aborted': 'Merge dibatalkan',
   'workspaceGit.marked': 'Ditandai selesai',
+  'workspaceGit.abortConfirm': 'Membatalkan merge akan membuang progres yang sudah diselesaikan. Lanjutkan?',
 
   // ── Daftar sesi (pages/SessionList.tsx) ────────────────────────────────
   'sessionList.today': 'Hari ini',

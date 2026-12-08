@@ -340,6 +340,7 @@ const az = {
   'workspaceGit.conflictInvalid': 'Konflikt işarələri tam deyil; birləşdirməni dayandırın və ya əl ilə həll edin',
   'workspaceGit.aborted': 'Birləşdirmə dayandırıldı',
   'workspaceGit.marked': 'Həll edildi kimi işarələndi',
+  'workspaceGit.abortConfirm': 'Birləşdirməni dayandırmaq onun həll edilmiş irəliləyişini itirəcək. Davam edilsin?',
 
   // ── Sessiya siyahısı (pages/SessionList.tsx) ─────────────────────────────
   'sessionList.today': 'Bu gün',

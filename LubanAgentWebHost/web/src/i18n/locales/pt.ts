@@ -329,6 +329,7 @@ const pt = {
   'workspaceGit.conflictInvalid': 'Os marcadores de conflito estão incompletos; aborte o merge ou resolva manualmente',
   'workspaceGit.aborted': 'Merge abortado',
   'workspaceGit.marked': 'Marcado como resolvido',
+  'workspaceGit.abortConfirm': 'Abortar o merge descarta o progresso já resolvido nele. Continuar?',
 
   // ── Lista de sessões（pages/SessionList.tsx） ────────────────────────────
   'sessionList.today': 'Hoje',

@@ -21,6 +21,7 @@ import {
 import { showToast } from '../stores/app';
 
 import { Icon } from './Icons';
+import { WorkspaceGitConflict } from './WorkspaceGitConflict';
 import { WorkspaceGitDiff } from './WorkspaceGitDiff';
 
 export interface WorkspaceGitPanelProps {
@@ -50,6 +51,8 @@ interface SelectedFile {
   repo: string;
   path: string;
   staged: boolean;
+  /** 冲突条目：右栏走冲突解决视图而不是 diff。 */
+  unmerged: boolean;
 }
 
 /** 非冲突条目：已暂存 + 未暂存 + 未跟踪（同一路径可能因复合态出现两次）。 */
@@ -64,7 +67,7 @@ function failureText(cause: unknown): string {
 }
 
 /**
- * 右侧「git 管理」面板：左列按仓库分组展示变更，右列展示 diff / 冲突（本任务先占位）。
+ * 右侧「git 管理」面板：左列按仓库分组展示变更，右列展示 diff / 冲突解决视图。
  *
  * 仓库与状态都由后端扫描得出：工作区内可能有多个嵌套仓库，每个仓库独立拉状态，
  * 单个仓库失败只影响它自己的分组。勾选集合按「取消勾选」取反维护，
@@ -378,7 +381,12 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
           if ((event.target as HTMLElement).closest('.ws-git-file-check')) return;
           // label 默认会把点击转发给勾选框：拦掉，否则选中文件时顺带改了勾选
           event.preventDefault();
-          setSelected({ repo: row.repo, path: row.entry.path, staged: row.staged });
+          setSelected({
+            repo: row.repo,
+            path: row.entry.path,
+            staged: row.staged,
+            unmerged: row.conflict || row.entry.unmerged,
+          });
         }}
       >
         <Show when={!row.conflict}>
@@ -647,12 +655,28 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
           fallback={<div class="ws-git-empty">{t('workspaceGit.selectFile')}</div>}
         >
           {(file) => (
-            <WorkspaceGitDiff
-              workspaceId={props.workspaceId}
-              repo={file().repo}
-              path={file().path}
-              staged={file().staged}
-            />
+            <Show
+              when={file().unmerged}
+              fallback={
+                <WorkspaceGitDiff
+                  workspaceId={props.workspaceId}
+                  repo={file().repo}
+                  path={file().path}
+                  staged={file().staged}
+                />
+              }
+            >
+              <WorkspaceGitConflict
+                workspaceId={props.workspaceId}
+                repo={file().repo}
+                path={file().path}
+                onResolved={() => {
+                  // 冲突已结束：选中项可能已不在变更里，回到空态并重扫仓库与状态
+                  setSelected(null);
+                  void reloadAll();
+                }}
+              />
+            </Show>
           )}
         </Show>
       </div>

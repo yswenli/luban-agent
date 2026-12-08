@@ -329,6 +329,7 @@ const tr = {
   'workspaceGit.conflictInvalid': 'Çakışma işaretleri eksik; birleştirmeyi iptal edin veya elle çözün',
   'workspaceGit.aborted': 'Birleştirme iptal edildi',
   'workspaceGit.marked': 'Çözüldü olarak işaretlendi',
+  'workspaceGit.abortConfirm': 'Birleştirmeyi iptal etmek çözülen ilerlemeyi siler. Devam edilsin mi?',
 
   // ── Oturum listesi (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'Bugün',

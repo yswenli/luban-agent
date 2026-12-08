@@ -329,6 +329,7 @@ const zhTW = {
   'workspaceGit.conflictInvalid': '衝突標記不完整，請中止合併或手動處理',
   'workspaceGit.aborted': '已中止合併',
   'workspaceGit.marked': '已標記為已解決',
+  'workspaceGit.abortConfirm': '中止合併會捨棄本次合併中已解決的進度，確定繼續？',
 
   // ── 會話列表（pages/SessionList.tsx） ───────────────────────────────────
   'sessionList.today': '今天',

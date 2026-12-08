@@ -342,6 +342,7 @@ const es = {
   'workspaceGit.conflictInvalid': 'Los marcadores de conflicto están incompletos; aborta el merge o resuélvelo a mano',
   'workspaceGit.aborted': 'Merge abortado',
   'workspaceGit.marked': 'Marcado como resuelto',
+  'workspaceGit.abortConfirm': 'Abortar la fusión descarta el progreso ya resuelto en ella. ¿Continuar?',
 
   // ── Lista de conversaciones (pages/SessionList.tsx) ─────────────────────
   'sessionList.today': 'Hoy',

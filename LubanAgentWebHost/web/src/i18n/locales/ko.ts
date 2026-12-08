@@ -329,6 +329,7 @@ const ko = {
   'workspaceGit.conflictInvalid': '충돌 표시가 불완전합니다. 병합을 중단하거나 직접 처리하세요',
   'workspaceGit.aborted': '병합을 중단했습니다',
   'workspaceGit.marked': '해결됨으로 표시했습니다',
+  'workspaceGit.abortConfirm': '병합을 중단하면 해결한 진행 상황이 사라집니다. 계속할까요?',
 
   // ── 세션 목록(pages/SessionList.tsx) ────────────────────────────────────
   'sessionList.today': '오늘',

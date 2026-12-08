@@ -329,6 +329,7 @@ const th = {
   'workspaceGit.conflictInvalid': 'เครื่องหมายความขัดแย้งไม่ครบ ถอยการรวมหรือจัดการด้วยตนเอง',
   'workspaceGit.aborted': 'ยกเลิกการรวมแล้ว',
   'workspaceGit.marked': 'ทำเครื่องหมายว่าแก้ไขแล้ว',
+  'workspaceGit.abortConfirm': 'การยกเลิกการรวมจะทิ้งความคืบหน้าที่แก้ไขแล้ว ดำเนินการต่อหรือไม่',
 
   // ── รายการเซสชัน (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'วันนี้',

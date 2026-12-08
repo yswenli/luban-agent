@@ -329,6 +329,7 @@ const ja = {
   'workspaceGit.conflictInvalid': '競合マーカーが不完全です。マージを中止するか手動で解決してください',
   'workspaceGit.aborted': 'マージを中止しました',
   'workspaceGit.marked': '解決済みにしました',
+  'workspaceGit.abortConfirm': 'マージを中止すると、解決済みの進捗が失われます。続行しますか？',
 
   // ── セッション一覧（pages/SessionList.tsx） ─────────────────────────────
   'sessionList.today': '今日',

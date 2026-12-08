@@ -339,6 +339,7 @@ const ru = {
   'workspaceGit.conflictInvalid': 'Маркеры конфликта неполные: прервите слияние или разрешите вручную',
   'workspaceGit.aborted': 'Слияние прервано',
   'workspaceGit.marked': 'Отмечено как разрешённое',
+  'workspaceGit.abortConfirm': 'Прерывание слияния отменит уже разрешённые изменения. Продолжить?',
 
   // ── Список сеансов (pages/SessionList.tsx) ──────────────────────────────
   'sessionList.today': 'Сегодня',

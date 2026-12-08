@@ -80,6 +80,28 @@ export interface GitBranch {
 /** 冲突块取舍方式：保留我方 / 保留对方 / 两边都保留。 */
 export type ConflictSide = 'ours' | 'theirs' | 'both';
 
+/** 单个冲突块：我方与传入侧的内容行，行号字段均为 null、`kind` 恒为 `ctx`。 */
+export interface GitConflictBlock {
+  /** 1 基 `<<<<<<<` 头行所在行号（块索引按原文顺序 0 基）。 */
+  startLine: number;
+  /** 我方内容行。 */
+  ours: GitDiffLine[];
+  /** 传入侧内容行。 */
+  theirs: GitDiffLine[];
+}
+
+/** 单文件冲突块详情；文件已无冲突标记时 `blocks` 为空。 */
+export interface GitConflictDetail {
+  /** 仓库内文件相对路径。 */
+  path: string;
+  /** 当前分支名；游离 HEAD 或解析失败时为 null。 */
+  oursBranch: string | null;
+  /** 传入侧引用（merge 为 `MERGE_HEAD`、rebase 为 `REBASE_HEAD`）；无现场时为 null。 */
+  theirsRef: string | null;
+  /** 冲突块列表（原文顺序）。 */
+  blocks: GitConflictBlock[];
+}
+
 /**
  * 列出工作区内全部仓库摘要。
  *
@@ -173,6 +195,24 @@ export function checkoutGitBranch(
   branch: string,
 ): Promise<{ ok: boolean }> {
   return post<{ ok: boolean }>('/git/checkout', { workspaceId: workspaceId ?? undefined, repo, branch });
+}
+
+/**
+ * 读取单文件的冲突块详情（冲突解决视图的数据源）。
+ *
+ * 后端直接解析文件里的冲突标记，块索引按原文顺序 0 基，与 `resolveGitConflict` 的
+ * `blockIndex` 语义一致；文件已无冲突标记时 `blocks` 为空，标记不完整回 400。
+ */
+export function getGitConflict(
+  workspaceId: string | null | undefined,
+  repo: string,
+  path: string,
+): Promise<GitConflictDetail> {
+  return get<GitConflictDetail>('/git/conflict', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    path,
+  });
 }
 
 /**

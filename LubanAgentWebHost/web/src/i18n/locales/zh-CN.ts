@@ -335,6 +335,7 @@ const zhCN = {
   'workspaceGit.conflictInvalid': '冲突标记不完整，请中止合并或手动处理',
   'workspaceGit.aborted': '已中止合并',
   'workspaceGit.marked': '已标记为已解决',
+  'workspaceGit.abortConfirm': '中止合并会丢弃本次合并中已解决的进度，确定继续？',
 
   // ── 会话列表（pages/SessionList.tsx） ───────────────────────────────────
   'sessionList.today': '今天',

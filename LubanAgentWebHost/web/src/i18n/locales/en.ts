@@ -341,6 +341,7 @@ const en = {
   'workspaceGit.conflictInvalid': 'Conflict markers are incomplete; abort the merge or resolve manually',
   'workspaceGit.aborted': 'Merge aborted',
   'workspaceGit.marked': 'Marked as resolved',
+  'workspaceGit.abortConfirm': 'Aborting the merge discards progress already resolved in it. Continue?',
 
   // ── Session list (pages/SessionList.tsx) ────────────────────────────────
   'sessionList.today': 'Today',

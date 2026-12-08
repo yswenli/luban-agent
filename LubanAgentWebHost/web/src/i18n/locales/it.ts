@@ -329,6 +329,7 @@ const it = {
   'workspaceGit.conflictInvalid': 'I marcatori di conflitto sono incompleti: annulla il merge o risolvi a mano',
   'workspaceGit.aborted': 'Merge annullato',
   'workspaceGit.marked': 'Segnato come risolto',
+  'workspaceGit.abortConfirm': 'Annullare il merge scarta i progressi gia risolti. Continuare?',
 
   // ── Elenco conversazioni (pages/SessionList.tsx) ────────────────────────
   'sessionList.today': 'Oggi',

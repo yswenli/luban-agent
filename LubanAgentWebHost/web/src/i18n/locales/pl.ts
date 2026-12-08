@@ -329,6 +329,7 @@ const pl = {
   'workspaceGit.conflictInvalid': 'Znaczniki konfliktu są niekompletne — przerwij scalanie lub rozwiąż ręcznie',
   'workspaceGit.aborted': 'Scalanie przerwane',
   'workspaceGit.marked': 'Oznaczono jako rozwiązany',
+  'workspaceGit.abortConfirm': 'Przerwanie scalania odrzuci już rozwiązany postęp. Kontynuować?',
 
   // ── Lista sesji (pages/SessionList.tsx) ─────────────────────────────────
   'sessionList.today': 'Dzisiaj',
