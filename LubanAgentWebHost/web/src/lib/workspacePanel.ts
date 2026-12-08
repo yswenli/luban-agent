@@ -10,6 +10,7 @@ import { createSignal } from 'solid-js';
 
 const WIDTH_STORAGE_KEY = 'luban.web.workspaceWidth';
 const TREE_WIDTH_STORAGE_KEY = 'luban.web.workspaceTreeWidth';
+const GIT_LIST_WIDTH_STORAGE_KEY = 'luban.web.workspaceGitListWidth';
 const OPEN_STORAGE_KEY = 'luban.web.workspaceOpen';
 const IGNORED_STORAGE_KEY = 'luban.web.workspaceIgnored';
 
@@ -27,10 +28,21 @@ export const WORKSPACE_TREE_DEFAULT_WIDTH = 176;
 /** 文件树最宽占「树 + 预览」分栏的 60%，再往右拖不再生效，给预览留出可读宽度。 */
 export const WORKSPACE_TREE_MAX_RATIO = 0.6;
 
+/** git 管理左列（仓库与变更列表）宽度下限：再窄放不下分支选择与变更路径。 */
+export const WORKSPACE_GIT_LIST_MIN_WIDTH = 160;
+
+/** 左列未手动拖过时的宽度比例：占「列表 + diff」分栏的 54%，与分栏 CSS 的默认值一致。 */
+export const WORKSPACE_GIT_LIST_DEFAULT_RATIO = 0.54;
+
+/** git 左列最宽占「列表 + diff」分栏的 70%，给右栏 diff 留出可读宽度。 */
+export const WORKSPACE_GIT_LIST_MAX_RATIO = 0.7;
+
 /** 视口宽度信号：窗口缩放时同步；DOM 未渲染时作兜底分母，并驱动 aria 重算。 */
 const [viewportWidth, setViewportWidth] = createSignal(window.innerWidth);
 /** 上一次实测到的树/预览分栏宽度：文件区被隐藏（clientWidth=0）时继续沿用。 */
 let lastTreeSplitWidth = 0;
+/** 上一次实测到的 git 列表/diff 分栏宽度：git 页签未显示时继续沿用。 */
+let lastGitSplitWidth = 0;
 
 /** 分栏容器宽度 = 面板的父分栏（对话页 `.chat-body`、会话列表页 `.home-body`）的实际宽度。 */
 function splitContainerWidth(fallback: number): number {
@@ -84,6 +96,46 @@ function readStoredTreeWidth(): number {
   }
 }
 
+/** 分栏容器宽度 = git 面板 `.ws-git-panel` 的实际宽度；未渲染时用视口兜底。 */
+function gitSplitWidth(fallback: number): number {
+  const host = document.querySelector('.ws-git-panel');
+  if (host instanceof HTMLElement && host.clientWidth > 0) {
+    lastGitSplitWidth = host.clientWidth;
+    return host.clientWidth;
+  }
+  // 切到文件 / 待办页签后 git 面板 display:none，clientWidth 为 0：沿用上一次实测宽度，
+  // 否则窗口 resize 会按视口口径误夹列表
+  return lastGitSplitWidth > 0 ? lastGitSplitWidth : fallback;
+}
+
+/** 当前容器下 git 左列可拖到的最大宽度（不低于最小宽度）。 */
+export function maxWorkspaceGitListWidth(): number {
+  // 无条件读一次信号：窗口变化后 aria-valuemax 才会重算（容器宽度本身不是响应式的）
+  const viewport = viewportWidth();
+  return Math.max(
+    WORKSPACE_GIT_LIST_MIN_WIDTH,
+    Math.round(gitSplitWidth(viewport) * WORKSPACE_GIT_LIST_MAX_RATIO),
+  );
+}
+
+export function clampWorkspaceGitListWidth(value: number): number {
+  if (!Number.isFinite(value)) return WORKSPACE_GIT_LIST_MIN_WIDTH;
+  return Math.min(maxWorkspaceGitListWidth(), Math.max(WORKSPACE_GIT_LIST_MIN_WIDTH, Math.round(value)));
+}
+
+/** 读用户拖过的宽度；返回 null 表示没拖过，宽度跟随分栏比例（54%）。 */
+function readStoredGitListWidth(): number | null {
+  try {
+    const raw = window.localStorage.getItem(GIT_LIST_WIDTH_STORAGE_KEY);
+    if (raw === null) return null;
+    const value = Number(raw);
+    return Number.isFinite(value) ? clampWorkspaceGitListWidth(value) : null;
+  } catch {
+    /* 隐私模式读不到 localStorage：按未设置处理 */
+    return null;
+  }
+}
+
 function readStoredWidth(): number {
   try {
     const raw = window.localStorage.getItem(WIDTH_STORAGE_KEY);
@@ -114,11 +166,15 @@ function writeStoredFlag(key: string, value: boolean): void {
 let preferredWidth = readStoredWidth();
 /** 用户拖到的文件树宽度：同样只在显示时按容器上限压缩。 */
 let preferredTreeWidth = readStoredTreeWidth();
+/** 用户拖到的 git 左列宽度：null 表示未拖过，宽度按分栏比例跟随。 */
+let preferredGitListWidth = readStoredGitListWidth();
 
 const [workspaceWidth, setWorkspaceWidthSignal] = createSignal(clampWorkspaceWidth(preferredWidth));
 const [workspaceDragging, setWorkspaceDraggingSignal] = createSignal(false);
 const [workspaceTreeWidth, setWorkspaceTreeWidthSignal] = createSignal(clampWorkspaceTreeWidth(preferredTreeWidth));
 const [workspaceTreeDragging, setWorkspaceTreeDraggingSignal] = createSignal(false);
+const [workspaceGitListWidth, setWorkspaceGitListWidthSignal] = createSignal<number | null>(preferredGitListWidth);
+const [workspaceGitListDragging, setWorkspaceGitListDraggingSignal] = createSignal(false);
 const [workspaceOpen, setWorkspaceOpenSignal] = createSignal(readStoredFlag(OPEN_STORAGE_KEY));
 const [workspaceShowIgnored, setWorkspaceShowIgnoredSignal] = createSignal(readStoredFlag(IGNORED_STORAGE_KEY));
 
@@ -130,6 +186,7 @@ function syncWidthToViewport(): void {
     if (clamped !== workspaceWidth()) setWorkspaceWidthSignal(clamped);
   }
   syncWorkspaceTreeWidth();
+  syncWorkspaceGitListWidth();
 }
 
 window.addEventListener('resize', syncWidthToViewport);
@@ -138,7 +195,16 @@ requestAnimationFrame(syncWidthToViewport);
 // Vite HMR 重新执行本模块时摘掉旧监听，否则同一 resize 会叠加多个回调
 import.meta.hot?.dispose(() => window.removeEventListener('resize', syncWidthToViewport));
 
-export { workspaceDragging, workspaceOpen, workspaceShowIgnored, workspaceTreeDragging, workspaceTreeWidth, workspaceWidth };
+export {
+  workspaceDragging,
+  workspaceGitListDragging,
+  workspaceGitListWidth,
+  workspaceOpen,
+  workspaceShowIgnored,
+  workspaceTreeDragging,
+  workspaceTreeWidth,
+  workspaceWidth,
+};
 
 /** 拖动 / 键盘调整只改信号，松手才落盘（见 SideResizer），避免每帧写 localStorage。 */
 export function setWorkspaceWidth(value: number): void {
@@ -197,6 +263,52 @@ export function resetWorkspaceTreeWidth(): void {
   preferredTreeWidth = WORKSPACE_TREE_DEFAULT_WIDTH;
   setWorkspaceTreeWidthSignal(clampWorkspaceTreeWidth(preferredTreeWidth));
   persistWorkspaceTreeWidth();
+}
+
+/** 拖动 / 键盘调整只改信号，松手才落盘（见 SideResizer），避免每帧写 localStorage。 */
+export function setWorkspaceGitListWidth(value: number): void {
+  if (!Number.isFinite(value)) return;
+  preferredGitListWidth = Math.max(WORKSPACE_GIT_LIST_MIN_WIDTH, Math.round(value));
+  setWorkspaceGitListWidthSignal(clampWorkspaceGitListWidth(preferredGitListWidth));
+}
+
+export function setWorkspaceGitListDragging(value: boolean): void {
+  setWorkspaceGitListDraggingSignal(value);
+}
+
+/** 左列当前像素宽度：未拖过时按分栏比例估算，供接缝取拖拽基准与 aria 值。 */
+export function workspaceGitListPixelWidth(): number {
+  const value = workspaceGitListWidth();
+  if (value !== null) return value;
+  return Math.max(
+    WORKSPACE_GIT_LIST_MIN_WIDTH,
+    Math.round(gitSplitWidth(window.innerWidth) * WORKSPACE_GIT_LIST_DEFAULT_RATIO),
+  );
+}
+
+/** 容器宽度变化后按当前上限重算显示值：保留用户偏好，面板再放宽时能恢复。 */
+export function syncWorkspaceGitListWidth(): void {
+  // 未拖过（null）时宽度由分栏比例决定，不需要夹
+  if (workspaceGitListDragging() || preferredGitListWidth === null) return;
+  const clamped = clampWorkspaceGitListWidth(preferredGitListWidth);
+  if (clamped !== workspaceGitListWidth()) setWorkspaceGitListWidthSignal(clamped);
+}
+
+export function persistWorkspaceGitListWidth(): void {
+  try {
+    const value = workspaceGitListWidth();
+    if (value === null) window.localStorage.removeItem(GIT_LIST_WIDTH_STORAGE_KEY);
+    else window.localStorage.setItem(GIT_LIST_WIDTH_STORAGE_KEY, String(value));
+  } catch {
+    /* 隐私模式或配额满：只影响刷新后恢复，不影响本次拖拽 */
+  }
+}
+
+/** 双击或按 Home：宽度回到默认值（跟随分栏的 54%）。 */
+export function resetWorkspaceGitListWidth(): void {
+  preferredGitListWidth = null;
+  setWorkspaceGitListWidthSignal(null);
+  persistWorkspaceGitListWidth();
 }
 
 export function toggleWorkspacePanel(): void {

@@ -274,6 +274,7 @@ const ko = {
   // ── Git 관리(components/WorkspaceGitPanel.tsx) ───────────────────────────
   'workspaceGit.tab': 'Git 관리',
   'workspaceGit.tabHint': 'Git 관리: 커밋, 푸시, 풀 및 브랜치 전환',
+  'workspaceGit.resizeList': '저장소 목록 너비 조정',
   'workspaceGit.refresh': '저장소 다시 스캔',
   'workspaceGit.scanning': '저장소 스캔 중…',
   'workspaceGit.noRepo': '현재 작업 공간에 Git 저장소가 없습니다.',

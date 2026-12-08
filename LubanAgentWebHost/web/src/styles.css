@@ -5309,14 +5309,16 @@ a.nav-item {
   display: flex;
   flex: 1;
   min-height: 0;
+  /* 左列宽度：拖拽接缝写入的自定义属性（像素）；未拖过时按 54% 跟随分栏 */
+  --ws-git-left-width: 54%;
 }
 
 .ws-git-left {
-  flex: 0 0 54%;
+  flex: 0 0 var(--ws-git-left-width);
   min-width: 0;
   display: flex;
   flex-direction: column;
-  border-right: 1px solid var(--border);
+  /* 分界线由接缝自带的 1px 线承担，与文件页的树 / 预览分隔一致 */
 }
 
 .ws-git-right {
@@ -5334,9 +5336,14 @@ a.nav-item {
   }
 
   .ws-git-left {
+    /* 纵向排列时宽度铺满，忽略拖拽写入的像素宽度 */
     flex: 0 0 55%;
-    border-right: none;
     border-bottom: 1px solid var(--border);
+  }
+
+  /* 上下分栏没有左右接缝，隐藏拖拽条 */
+  .ws-git-panel > .side-resizer {
+    display: none;
   }
 }
 

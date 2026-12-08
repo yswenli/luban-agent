@@ -274,6 +274,7 @@ const pl = {
   // ── Panel Git (components/WorkspaceGitPanel.tsx) ─────────────────────────
   'workspaceGit.tab': 'Git',
   'workspaceGit.tabHint': 'Git: commit, push, pull i przełączanie gałęzi',
+  'workspaceGit.resizeList': 'Zmień szerokość listy repozytoriów',
   'workspaceGit.refresh': 'Skanuj repozytoria ponownie',
   'workspaceGit.scanning': 'Skanowanie repozytoriów…',
   'workspaceGit.noRepo': 'W tym obszarze roboczym nie ma repozytorium Git.',

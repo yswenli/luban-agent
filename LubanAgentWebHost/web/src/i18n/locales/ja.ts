@@ -274,6 +274,7 @@ const ja = {
   // ── Git 管理（components/WorkspaceGitPanel.tsx） ─────────────────────────
   'workspaceGit.tab': 'Git 管理',
   'workspaceGit.tabHint': 'Git 管理：コミット、プッシュ、プル、ブランチ切り替え',
+  'workspaceGit.resizeList': 'リポジトリ一覧の幅を調整',
   'workspaceGit.refresh': 'リポジトリを再スキャン',
   'workspaceGit.scanning': 'リポジトリをスキャン中…',
   'workspaceGit.noRepo': 'このワークスペースに Git リポジトリはありません。',

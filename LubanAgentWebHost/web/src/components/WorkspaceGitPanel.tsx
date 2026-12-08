@@ -19,8 +19,20 @@ import {
   type GitStatus,
 } from '../lib/gitPanel';
 import { showToast } from '../stores/app';
+import {
+  maxWorkspaceGitListWidth,
+  persistWorkspaceGitListWidth,
+  resetWorkspaceGitListWidth,
+  setWorkspaceGitListDragging,
+  setWorkspaceGitListWidth,
+  WORKSPACE_GIT_LIST_MIN_WIDTH,
+  workspaceGitListDragging,
+  workspaceGitListPixelWidth,
+  workspaceGitListWidth,
+} from '../lib/workspacePanel';
 
 import { Icon } from './Icons';
+import { SideResizer, type ResizeTarget } from './SideResizer';
 import { WorkspaceGitConflict } from './WorkspaceGitConflict';
 import { WorkspaceGitDiff } from './WorkspaceGitDiff';
 
@@ -82,6 +94,24 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   const [unchecked, setUnchecked] = createSignal<Record<string, ReadonlySet<string>>>({});
   const [selected, setSelected] = createSignal<SelectedFile | null>(null);
   const [scanning, setScanning] = createSignal(false);
+
+  /** 左列（仓库与变更列表）的拖拽接缝目标：宽度状态在 lib/workspacePanel 里，与文件树同款。 */
+  const listResizeTarget: ResizeTarget = {
+    width: workspaceGitListPixelWidth,
+    setWidth: setWorkspaceGitListWidth,
+    minWidth: WORKSPACE_GIT_LIST_MIN_WIDTH,
+    maxWidth: maxWorkspaceGitListWidth,
+    dragging: workspaceGitListDragging,
+    setDragging: setWorkspaceGitListDragging,
+    persist: persistWorkspaceGitListWidth,
+    reset: resetWorkspaceGitListWidth,
+  };
+
+  /** 左列宽度：拖过写像素值，没拖过交给 CSS 的 54% 比例（窄容器由容器查询改上下排列）。 */
+  const listWidthCss = () => {
+    const width = workspaceGitListWidth();
+    return width === null ? '54%' : `${width}px`;
+  };
 
   // 代际序号：换工作区 / 重新扫描后，迟到的旧响应直接丢弃
   let generation = 0;
@@ -620,7 +650,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   }
 
   return (
-    <div class="ws-git-panel">
+    <div class="ws-git-panel" style={{ '--ws-git-left-width': `${workspaceGitListWidth()}px` }}>
       <div class="ws-git-left">
         <div class="ws-git-bar">
           <button
@@ -649,6 +679,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
           </Show>
         </div>
       </div>
+      <SideResizer label={t('workspaceGit.resizeList')} target={listResizeTarget} />
       <div class="ws-git-right">
         <Show
           when={selected()}

@@ -284,6 +284,7 @@ const ru = {
   // ── Панель Git (components/WorkspaceGitPanel.tsx) ────────────────────────
   'workspaceGit.tab': 'Git',
   'workspaceGit.tabHint': 'Git: коммит, пуш, пул и переключение веток',
+  'workspaceGit.resizeList': 'Изменить ширину списка репозиториев',
   'workspaceGit.refresh': 'Пересканировать репозитории',
   'workspaceGit.scanning': 'Сканирование репозиториев…',
   'workspaceGit.noRepo': 'В этом рабочем пространстве нет репозиториев Git.',

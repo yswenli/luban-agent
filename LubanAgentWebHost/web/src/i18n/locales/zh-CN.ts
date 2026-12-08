@@ -280,6 +280,7 @@ const zhCN = {
   // ── git 管理（WorkspaceGitPanel）─────────────────────────────────────────
   'workspaceGit.tab': 'git 管理',
   'workspaceGit.tabHint': 'git 管理：提交、推送、拉取与分支切换',
+  'workspaceGit.resizeList': '调整仓库列表宽度',
   'workspaceGit.refresh': '重新扫描仓库',
   'workspaceGit.scanning': '正在扫描仓库…',
   'workspaceGit.noRepo': '当前工作区内没有 git 仓库。',

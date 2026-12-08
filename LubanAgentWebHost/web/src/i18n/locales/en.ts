@@ -286,6 +286,7 @@ const en = {
   // ── Git panel (components/WorkspaceGitPanel.tsx) ─────────────────────────
   'workspaceGit.tab': 'Git',
   'workspaceGit.tabHint': 'Git: commit, push, pull and switch branches',
+  'workspaceGit.resizeList': 'Resize repo list',
   'workspaceGit.refresh': 'Rescan repositories',
   'workspaceGit.scanning': 'Scanning repositories…',
   'workspaceGit.noRepo': 'No Git repository in this workspace.',

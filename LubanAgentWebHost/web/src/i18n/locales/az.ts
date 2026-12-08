@@ -285,6 +285,7 @@ const az = {
   // ── Git paneli (components/WorkspaceGitPanel.tsx) ────────────────────────
   'workspaceGit.tab': 'Git',
   'workspaceGit.tabHint': 'Git: commit, push, pull və budaq dəyişdirmə',
+  'workspaceGit.resizeList': 'Repo siyahısının enini tənzimlə',
   'workspaceGit.refresh': 'Repozitoriyaları yenidən skan et',
   'workspaceGit.scanning': 'Repozitoriyalar skan olunur…',
   'workspaceGit.noRepo': 'Bu iş sahəsində Git repozitoriyası yoxdur.',

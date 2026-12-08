@@ -274,6 +274,7 @@ const id = {
   // ── Panel Git (components/WorkspaceGitPanel.tsx) ─────────────────────────
   'workspaceGit.tab': 'Git',
   'workspaceGit.tabHint': 'Git: commit, push, pull, dan ganti branch',
+  'workspaceGit.resizeList': 'Ubah lebar daftar repositori',
   'workspaceGit.refresh': 'Pindai ulang repositori',
   'workspaceGit.scanning': 'Memindai repositori…',
   'workspaceGit.noRepo': 'Tidak ada repositori Git di ruang kerja ini.',

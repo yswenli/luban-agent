@@ -274,6 +274,7 @@ const tr = {
   // ── Git paneli (components/WorkspaceGitPanel.tsx) ────────────────────────
   'workspaceGit.tab': 'Git',
   'workspaceGit.tabHint': 'Git: commit, push, pull ve dal değiştirme',
+  'workspaceGit.resizeList': 'Depo listesi genişliğini ayarla',
   'workspaceGit.refresh': 'Depoları yeniden tara',
   'workspaceGit.scanning': 'Depolar taranıyor…',
   'workspaceGit.noRepo': 'Bu çalışma alanında Git deposu yok.',

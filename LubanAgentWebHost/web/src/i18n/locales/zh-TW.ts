@@ -274,6 +274,7 @@ const zhTW = {
   // ── Git 管理（WorkspaceGitPanel）─────────────────────────────────────────
   'workspaceGit.tab': 'Git 管理',
   'workspaceGit.tabHint': 'Git 管理：提交、推送、拉取與分支切換',
+  'workspaceGit.resizeList': '調整倉庫列表寬度',
   'workspaceGit.refresh': '重新掃描儲存庫',
   'workspaceGit.scanning': '正在掃描儲存庫…',
   'workspaceGit.noRepo': '目前工作區內沒有 Git 儲存庫。',

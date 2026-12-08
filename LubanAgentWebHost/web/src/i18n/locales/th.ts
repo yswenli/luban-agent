@@ -274,6 +274,7 @@ const th = {
   // ── แผง Git (components/WorkspaceGitPanel.tsx) ─────────────────────────
   'workspaceGit.tab': 'จัดการ Git',
   'workspaceGit.tabHint': 'จัดการ Git: คอมมิต พุช พูล และสลับสาขา',
+  'workspaceGit.resizeList': 'ปรับความกว้างของรายการที่เก็บ',
   'workspaceGit.refresh': 'สแกนคลังโค้ดใหม่',
   'workspaceGit.scanning': 'กำลังสแกนคลังโค้ด…',
   'workspaceGit.noRepo': 'พื้นที่ทำงานนี้ไม่มีคลังโค้ด Git',
