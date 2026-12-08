@@ -118,8 +118,11 @@ public sealed class AgentRunHandle
     /// <summary>本轮用户原始输入；由宿主在起跑时设置，仅用于中断兜底落库。</summary>
     private string? _pendingUserInput;
 
-    /// <summary>段落 JSON 传输口径：camelCase，与历史接口、前端字段一致。</summary>
-    private static readonly JsonSerializerOptions SegmentJsonOptions = new(JsonSerializerDefaults.Web);
+    /// <summary>段落 JSON 传输口径：camelCase、不转义中文，与历史接口、前端字段一致。</summary>
+    private static readonly JsonSerializerOptions SegmentJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     /// <summary>正文单一权威缓冲：流式阶段只追加，读取快照时才 <c>ToString()</c> 物化一次。</summary>
     private readonly StringBuilder _text = new();

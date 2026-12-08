@@ -1630,9 +1630,9 @@ body.is-sorting .side-sessions {
   width: 100%;
   max-width: 1120px;
   margin: 0 auto;
-  /* 底部 35px 是与输入区的间隔：留在滚动容器内部，只影响滚动到底时的留白，
+  /* 底部 52px 是与输入区的间隔：留在滚动容器内部，只影响滚动到底时的留白，
      不压缩正文可视高度、也不压到输入框，不干扰阅读与输入 */
-  padding: 26px 24px 35px;
+  padding: 26px 24px 52px;
   display: flex;
   flex-direction: column;
   gap: 22px;
@@ -3086,13 +3086,6 @@ button.attachment-chip:focus-visible {
   background: var(--surface-2);
 }
 
-.hint {
-  margin: 7px auto 0;
-  font-size: 11.5px;
-  color: var(--text-faint);
-  text-align: center;
-}
-
 /* 加号菜单 / 命令菜单 */
 .menu {
   position: fixed;
@@ -4179,7 +4172,7 @@ button.attachment-chip:focus-visible {
   }
 
   .thread {
-    padding: 18px 14px 6px;
+    padding: 18px 14px 16px;
   }
 
   .composer-wrap {
@@ -5267,6 +5260,573 @@ a.nav-item {
   flex-direction: column;
 }
 
+/* git 管理页：与文件页同层，常驻挂载只切显隐，避免每次切回都重扫仓库 */
+.ws-git-pane {
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  /* 面板宽度可拖到 280px：用容器查询让内部左右分栏在窄容器下降级为上下 */
+  container-type: inline-size;
+}
+
+/* ── git 管理面板（WorkspaceGitPanel / WorkspaceGitDiff / WorkspaceGitConflict）────────────── */
+
+/* 左右分栏：左列仓库分组 + 提交，右列 diff / 冲突解决 */
+.ws-git-panel {
+  display: flex;
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-git-left {
+  flex: 0 0 54%;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  border-right: 1px solid var(--border);
+}
+
+.ws-git-right {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+/* 窄容器（可拖到 280px）：左右改上下，给左列约半屏高度 */
+@container (max-width: 460px) {
+  .ws-git-panel {
+    flex-direction: column;
+  }
+
+  .ws-git-left {
+    flex: 0 0 55%;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+  }
+}
+
+/* 左列顶部操作条：刷新 + 扫描提示 */
+.ws-git-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+}
+
+.ws-git-repos {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.ws-git-repo {
+  flex: none;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.ws-git-repo-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  background: var(--surface-2);
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.ws-git-repo-name {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-weight: 600;
+}
+
+.ws-git-repo-name > svg {
+  flex: none;
+  margin-right: 5px;
+  vertical-align: -2px;
+}
+
+.ws-git-branch-badge {
+  flex: none;
+  margin-right: auto;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--surface-3);
+  color: var(--text-faint);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.ws-git-sync {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-git-sync.is-muted {
+  opacity: 0.7;
+}
+
+.ws-git-change-count {
+  flex: none;
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+/* 仓库工具栏：分支下拉 + 拉取 / 推送 */
+.ws-git-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 9px;
+  border-bottom: 1px solid var(--border);
+  flex-wrap: nowrap;
+}
+
+.ws-git-branch-select {
+  flex: 1;
+  min-width: 0;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  font-size: 12px;
+}
+
+/* 工具栏 / 冲突操作行里的按钮：不换行、不变形、统一紧凑尺寸 */
+.ws-git-toolbar .btn,
+.ws-git-commit-actions .btn,
+.ws-git-conflict-head .btn,
+.ws-git-conflict-actions .btn,
+.ws-git-conflict-block-actions .btn {
+  flex: none;
+  white-space: nowrap;
+  height: 28px;
+  padding: 0 10px;
+  font-size: 12px;
+}
+
+.ws-git-groups {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ws-git-group {
+  padding: 4px 0;
+  border-bottom: 1px solid var(--border);
+}
+
+.ws-git-group:last-child {
+  border-bottom: none;
+}
+
+.ws-git-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  font-size: 11px;
+  letter-spacing: 0.02em;
+  text-transform: uppercase;
+  color: var(--text-faint);
+}
+
+.ws-git-group.conflict .ws-git-group-head {
+  color: var(--danger);
+}
+
+.ws-git-group-count {
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-git-file {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 3px 10px;
+  font-size: 12px;
+  cursor: pointer;
+  min-width: 0;
+}
+
+.ws-git-file:hover {
+  background: var(--surface-2);
+}
+
+.ws-git-file.active {
+  background: var(--surface-3);
+}
+
+.ws-git-file-check {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  accent-color: var(--accent);
+}
+
+.ws-git-file-state {
+  flex: none;
+  width: 22px;
+  text-align: center;
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: var(--text-faint);
+}
+
+.ws-git-file-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-file-badge {
+  flex: none;
+  padding: 0 5px;
+  border-radius: 999px;
+  font-size: 10px;
+  background: var(--surface-3);
+  color: var(--text-faint);
+}
+
+/* 提交区 */
+.ws-git-commit {
+  flex: none;
+  padding: 8px 9px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.ws-git-commit-input-wrap {
+  position: relative;
+  display: flex;
+}
+
+.ws-git-commit-input {
+  width: 100%;
+  min-height: 54px;
+  max-height: 120px;
+  resize: vertical;
+  padding: 6px 30px 6px 8px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font: inherit;
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.ws-git-commit-generate {
+  position: absolute;
+  top: 4px;
+  right: 4px;
+  width: 24px;
+  height: 24px;
+  color: var(--text-faint);
+}
+
+.ws-git-commit-generate:hover {
+  color: var(--text);
+}
+
+.ws-git-commit-generate:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ws-git-commit-actions {
+  display: flex;
+  justify-content: flex-end;
+}
+
+/* 提示 / 空态 */
+.ws-git-note {
+  padding: 8px 10px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.ws-git-note.is-error {
+  color: var(--danger);
+}
+
+.ws-git-empty {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 16px;
+  text-align: center;
+  font-size: 12px;
+  color: var(--text-faint);
+  line-height: 1.6;
+}
+
+/* diff 视图（右栏） */
+.ws-git-diff {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+}
+
+.ws-git-diff-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+}
+
+.ws-git-diff-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-weight: 600;
+}
+
+.ws-git-diff-stat {
+  margin-left: auto;
+  font-variant-numeric: tabular-nums;
+  font-size: 11px;
+  white-space: nowrap;
+  color: var(--text-faint);
+}
+
+.ws-git-diff-body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.ws-git-diff-line {
+  display: flex;
+  align-items: flex-start;
+  min-width: max-content;
+}
+
+.ws-git-diff-no {
+  flex: none;
+  width: 40px;
+  padding-right: 6px;
+  text-align: right;
+  color: var(--text-faint);
+  user-select: none;
+  font-variant-numeric: tabular-nums;
+  opacity: 0.7;
+}
+
+.ws-git-diff-mark {
+  flex: none;
+  width: 12px;
+  text-align: center;
+  user-select: none;
+}
+
+.ws-git-diff-text {
+  flex: 1;
+  white-space: pre;
+  padding-right: 12px;
+}
+
+.ws-git-diff-line.is-add {
+  background: color-mix(in srgb, var(--ok) 14%, transparent);
+}
+
+.ws-git-diff-line.is-add .ws-git-diff-mark {
+  color: var(--ok);
+}
+
+.ws-git-diff-line.is-del {
+  background: color-mix(in srgb, var(--danger) 12%, transparent);
+}
+
+.ws-git-diff-line.is-del .ws-git-diff-mark {
+  color: var(--danger);
+}
+
+.ws-git-diff-line.is-hunk {
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+
+.ws-git-diff-loading {
+  padding: 16px;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+/* 冲突解决视图：整列滚动，工具行 / 底部操作行吸附固定 */
+.ws-git-conflict {
+  display: flex;
+  flex-direction: column;
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ws-git-conflict-head {
+  flex: none;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 10px;
+  border-bottom: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.ws-git-conflict-block {
+  flex: none;
+  margin: 8px;
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  overflow: hidden;
+  background: var(--surface);
+}
+
+.ws-git-conflict-block-head {
+  grid-column: 1 / -1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border-bottom: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-git-conflict-block-line {
+  color: var(--text-faint);
+}
+
+.ws-git-conflict-side {
+  min-width: 0;
+  overflow: hidden;
+}
+
+.ws-git-conflict-side.ours {
+  grid-column: 1;
+  border-right: 1px solid var(--border);
+  background: color-mix(in srgb, var(--ok) 6%, transparent);
+}
+
+.ws-git-conflict-side.theirs {
+  grid-column: 2;
+  background: color-mix(in srgb, var(--accent) 6%, transparent);
+}
+
+.ws-git-conflict-side-head {
+  padding: 4px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-git-conflict-side.ours .ws-git-conflict-side-head {
+  background: color-mix(in srgb, var(--ok) 14%, var(--surface));
+  color: var(--ok);
+}
+
+.ws-git-conflict-side.theirs .ws-git-conflict-side-head {
+  background: color-mix(in srgb, var(--accent) 12%, var(--surface));
+  color: var(--accent);
+}
+
+.ws-git-conflict-line {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  line-height: 1.55;
+  white-space: pre-wrap;
+  word-break: break-all;
+  padding: 0 8px;
+  min-height: 1.55em;
+}
+
+.ws-git-conflict-block-actions {
+  grid-column: 1 / -1;
+  display: flex;
+  gap: 6px;
+  padding: 6px 8px;
+  border-top: 1px solid var(--border);
+  justify-content: flex-end;
+  flex-wrap: wrap;
+}
+
+.ws-git-conflict-actions {
+  flex: none;
+  position: sticky;
+  bottom: 0;
+  z-index: 2;
+  margin-top: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  border-top: 1px solid var(--border);
+  background: var(--surface-2);
+}
+
+.ws-git-conflict-progress {
+  font-size: 11.5px;
+  color: var(--text-faint);
+  margin-right: auto;
+  font-variant-numeric: tabular-nums;
+}
+
+/* 图标页签：只显示图标时更紧凑；保持 hover / active 现状 */
+.ws-mode-tab > svg {
+  display: block;
+}
+
+.ws-mode-tabs .ws-mode-tab {
+  padding: 6px 10px;
+}
+
 .ws-todo {
   flex: 1;
   min-height: 0;
@@ -5276,31 +5836,10 @@ a.nav-item {
   overflow: hidden;
 }
 
-.ws-todo-progress {
-  flex: none;
-  height: 2px;
-  border-radius: 2px;
-  background: var(--surface-3);
-  overflow: hidden;
-}
-
-.ws-todo-progress span {
-  display: block;
-  height: 100%;
-  background: var(--accent);
-  transition: width 0.2s;
-}
-
-.ws-todo-count,
-.ws-todo-note {
+.ws-todo-count {
   flex: none;
   font-size: 11.5px;
   color: var(--text-faint);
-}
-
-.ws-todo-note {
-  border-top: 1px solid var(--border);
-  padding-top: 8px;
 }
 
 .ws-todo-list {

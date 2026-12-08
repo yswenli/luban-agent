@@ -19,13 +19,13 @@
 		     这四个包必须同版本（避免「新 AIAgent + 旧 Common」混装）。
 		     临时：本机存在框架源码时改用项目引用（便于联调 P2 项）；找不到源码时自动回退包引用。
 		     框架发版后，把 LuBanFrameworkRoot 置空或删除本节即可恢复纯包引用。 -->
-		<PackageReference Include="LuBan.AIAgent" Version="2026.12.8.1"
+		<PackageReference Include="LuBan.AIAgent" Version="2026.12.8.2"
 		                  Condition="!Exists('$(LuBanFrameworkRoot)\LuBan.AIAgent\LuBan.AIAgent.csproj')" />
-		<PackageReference Include="LuBan.Common" Version="2026.12.8.1"
+		<PackageReference Include="LuBan.Common" Version="2026.12.8.2"
 		                  Condition="!Exists('$(LuBanFrameworkRoot)\LuBan.AIAgent\LuBan.AIAgent.csproj')" />
-		<PackageReference Include="LuBan.Logging" Version="2026.12.8.1"
+		<PackageReference Include="LuBan.Logging" Version="2026.12.8.2"
 		                  Condition="!Exists('$(LuBanFrameworkRoot)\LuBan.AIAgent\LuBan.AIAgent.csproj')" />
-		<PackageReference Include="LuBan.Orm" Version="2026.12.8.1"
+		<PackageReference Include="LuBan.Orm" Version="2026.12.8.2"
 		                  Condition="!Exists('$(LuBanFrameworkRoot)\LuBan.AIAgent\LuBan.AIAgent.csproj')" />
 		<!-- 产品侧厂商连接器（云效）已并入本程序集（Connectors/AliyunDevOps/），不再独立成程序集；
 		     宿主仍显式注册（AgentHostBuilder → AddAliyunDevOpsConnector），ALC 回落语义不变。 -->

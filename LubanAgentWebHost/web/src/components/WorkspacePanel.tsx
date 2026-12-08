@@ -5,6 +5,7 @@ import { ApiError } from '../lib/api';
 import { beginDragSort } from '../lib/dragSort';
 import { filePreviewName, loadFilePreview, type FilePreviewContent } from '../lib/filePreview';
 import { formatServerDateTime } from '../lib/format';
+import { listGitRepos } from '../lib/gitPanel';
 import {
   activateTab,
   activeTabOf,
@@ -60,6 +61,7 @@ import { FilePreviewActions, previewPlainText } from './FilePreviewActions';
 import { Markdown } from './Markdown';
 import { menuAt, PopMenu } from './PopMenu';
 import { SideResizer, type ResizeTarget } from './SideResizer';
+import { WorkspaceGitPanel } from './WorkspaceGitPanel';
 import { t } from '../i18n';
 
 /** 按需加载的编辑器模块：CodeMirror 只在使用「编辑」后下载。 */
@@ -175,9 +177,43 @@ export function WorkspacePanel(props: {
   ready?: boolean;
 }) {
   /** 面板模式页签；会话列表页没有待办时固定为文件。 */
-  type PanelTab = 'files' | 'todo';
+  type PanelTab = 'files' | 'todo' | 'git';
 
   const hasTodoTab = () => props.todos !== undefined;
+  // git 页签由后台探测决定：工作区里一个仓库都没有时不出现。
+  // 探测在 workspaceId 变化时静默进行（失败一律视为「没有 git 页签」），
+  // 否则页签显隐要等用户切到 git 页才扫描，形成死锁。
+  const [gitRepoCount, setGitRepoCount] = createSignal(0);
+  const [gitConflicts, setGitConflicts] = createSignal(0);
+  const hasGitTab = () => gitRepoCount() > 0;
+  // 探测令牌：切工作区后丢弃迟到的响应
+  let gitProbeToken = 0;
+  createEffect(
+    on(
+      () => props.workspaceId,
+      (id) => {
+        const token = ++gitProbeToken;
+        setGitConflicts(0);
+        if (!id) {
+          setGitRepoCount(0);
+          return;
+        }
+        listGitRepos(id)
+          .then((repos) => {
+            if (token === gitProbeToken) setGitRepoCount(repos.length);
+          })
+          .catch(() => {
+            // git 不存在或不是仓库：静默降级，不打扰用户
+            if (token === gitProbeToken) setGitRepoCount(0);
+          });
+      },
+    ),
+  );
+  onCleanup(() => {
+    gitProbeToken += 1;
+  });
+  // 工作区显示名只在 workspaceId 变化时重算
+  const gitWorkspaceName = createMemo(() => workspaceName(props.workspaceId));
   const todoItems = () => props.todos ?? [];
   const todoDone = () => todoItems().filter((item) => item.status === 'completed').length;
   const todoTotal = () => todoItems().length;
@@ -201,21 +237,35 @@ export function WorkspacePanel(props: {
     if (ready || props.running === true) tabFrozen = true;
     setPanelTab(next);
   });
+  // 页签消失兜底：切到没有仓库的工作区时，别把用户留在空的 git 页
+  createEffect(() => {
+    if (panelTab() === 'git' && !hasGitTab()) setPanelTab('files');
+  });
+
+  /** 当前可见的模式页签，键盘导航按它循环（文件页恒在）。 */
+  const modeTabs = (): PanelTab[] => [
+    'files',
+    ...(hasTodoTab() ? (['todo'] as const) : []),
+    ...(hasGitTab() ? (['git'] as const) : []),
+  ];
 
   /** 模式页签的键盘切换：ARIA tabs 模式，焦点跟随选中项。 */
   function onModeTabKeyDown(event: KeyboardEvent): void {
+    const tabs = modeTabs();
+    const current = tabs.indexOf(panelTab());
     let next: PanelTab | null = null;
     if (event.key === 'ArrowLeft' || event.key === 'ArrowRight') {
-      next = panelTab() === 'files' ? 'todo' : 'files';
+      const delta = event.key === 'ArrowLeft' ? -1 : 1;
+      next = tabs[(Math.max(0, current) + delta + tabs.length) % tabs.length];
     } else if (event.key === 'Home') {
-      next = 'files';
+      next = tabs[0];
     } else if (event.key === 'End') {
-      next = 'todo';
+      next = tabs[tabs.length - 1];
     }
     if (!next) return;
     event.preventDefault();
     pickTab(next);
-    document.getElementById(next === 'files' ? 'ws-mode-files' : 'ws-mode-todo')?.focus();
+    document.getElementById(`ws-mode-${next}`)?.focus();
   }
 
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
@@ -1512,7 +1562,7 @@ export function WorkspacePanel(props: {
         )}
       </Show>
 
-      <Show when={hasTodoTab()}>
+      <Show when={hasTodoTab() || hasGitTab()}>
         <div class="ws-mode-tabs" role="tablist" aria-label={t('workspacePanel.title')}>
           <button
             id="ws-mode-files"
@@ -1522,37 +1572,63 @@ export function WorkspacePanel(props: {
             aria-selected={panelTab() === 'files'}
             aria-controls="ws-files-pane"
             tabIndex={panelTab() === 'files' ? 0 : -1}
+            title={t('workspacePanel.filesTab')}
+            aria-label={t('workspacePanel.filesTab')}
             onKeyDown={onModeTabKeyDown}
             onClick={() => pickTab('files')}
           >
-            {t('workspacePanel.filesTab')}
+            <Icon name="file" size={14} />
           </button>
-          <button
-            id="ws-mode-todo"
-            role="tab"
-            class="ws-mode-tab"
-            classList={{ active: panelTab() === 'todo' }}
-            aria-selected={panelTab() === 'todo'}
-            aria-controls="ws-todo-pane"
-            tabIndex={panelTab() === 'todo' ? 0 : -1}
-            onKeyDown={onModeTabKeyDown}
-            onClick={() => pickTab('todo')}
-          >
-            {t('workspacePanel.todoTab')}
-            <Show when={todoTotal() > 0}>
-              <span class="ws-mode-count">
-                {todoDone()}/{todoTotal()}
-              </span>
-            </Show>
-          </button>
+          <Show when={hasTodoTab()}>
+            <button
+              id="ws-mode-todo"
+              role="tab"
+              class="ws-mode-tab"
+              classList={{ active: panelTab() === 'todo' }}
+              aria-selected={panelTab() === 'todo'}
+              aria-controls="ws-todo-pane"
+              tabIndex={panelTab() === 'todo' ? 0 : -1}
+              title={t('workspacePanel.todoTab')}
+              aria-label={t('workspacePanel.todoTab')}
+              onKeyDown={onModeTabKeyDown}
+              onClick={() => pickTab('todo')}
+            >
+              <Icon name="check" size={14} />
+              <Show when={todoTotal() > 0}>
+                <span class="ws-mode-count">
+                  {todoDone()}/{todoTotal()}
+                </span>
+              </Show>
+            </button>
+          </Show>
+          <Show when={hasGitTab()}>
+            <button
+              id="ws-mode-git"
+              role="tab"
+              class="ws-mode-tab"
+              classList={{ active: panelTab() === 'git' }}
+              aria-selected={panelTab() === 'git'}
+              aria-controls="ws-git-pane"
+              tabIndex={panelTab() === 'git' ? 0 : -1}
+              title={t('workspaceGit.tabHint')}
+              aria-label={t('workspaceGit.tab')}
+              onKeyDown={onModeTabKeyDown}
+              onClick={() => pickTab('git')}
+            >
+              <Icon name="git" size={14} />
+              <Show when={gitConflicts() > 0}>
+                <span class="ws-mode-count">{gitConflicts()}</span>
+              </Show>
+            </button>
+          </Show>
         </div>
       </Show>
 
       <div
         class="ws-files-pane"
         id="ws-files-pane"
-        role={hasTodoTab() ? 'tabpanel' : undefined}
-        aria-label={hasTodoTab() ? t('workspacePanel.files') : undefined}
+        role={hasTodoTab() || hasGitTab() ? 'tabpanel' : undefined}
+        aria-label={hasTodoTab() || hasGitTab() ? t('workspacePanel.files') : undefined}
         style={{ display: panelTab() === 'files' ? undefined : 'none' }}
       >
       <div class="ws-filter">
@@ -1963,16 +2039,6 @@ export function WorkspacePanel(props: {
               </div>
             }
           >
-            <div
-              class="ws-todo-progress"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={todoTotal()}
-              aria-valuenow={todoDone()}
-              aria-label={t('workspacePanel.todoProgress', { done: todoDone(), total: todoTotal() })}
-            >
-              <span style={{ width: `${Math.round((todoDone() / todoTotal()) * 100)}%` }} />
-            </div>
             <div class="ws-todo-count">
               {t('workspacePanel.todoProgress', { done: todoDone(), total: todoTotal() })}
             </div>
@@ -1996,7 +2062,24 @@ export function WorkspacePanel(props: {
               </For>
             </ul>
           </Show>
-          <div class="ws-todo-note">{t('workspacePanel.todoAgentOnly')}</div>
+        </div>
+      </Show>
+
+      <Show when={hasGitTab()}>
+        <div
+          class="ws-git-pane"
+          id="ws-git-pane"
+          role="tabpanel"
+          tabIndex={0}
+          aria-labelledby="ws-mode-git"
+          style={{ display: panelTab() === 'git' ? 'flex' : 'none' }}
+        >
+          <WorkspaceGitPanel
+            workspaceId={props.workspaceId}
+            workspaceName={gitWorkspaceName()}
+            active={panelTab() === 'git'}
+            onConflictCount={setGitConflicts}
+          />
         </div>
       </Show>
       {/* 选项卡标题右键菜单：关闭 / 左侧 / 右侧 / 全部 */}

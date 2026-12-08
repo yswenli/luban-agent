@@ -1,0 +1,1101 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentWebHost.Services.Git
+*文件名： WorkspaceGitService
+*描述：Git 管理页签服务（读侧仓库列表/状态/diff；写侧提交/推送/拉取/分支/冲突解决/LLM 生成提交信息）
+*
+*****************************************************************************/
+
+using System.Runtime.InteropServices;
+using System.Text.RegularExpressions;
+
+namespace LubanAgentWebHost.Services.Git;
+
+/// <summary>
+/// Git 管理页签读侧：仓库列表、状态四分区与单文件 diff 标注。
+/// </summary>
+/// <remarks>
+/// <para>
+/// 公开入口走 <see cref="WebApi.RunGuardedAsync"/>；核心逻辑在 internal Core 方法中，
+/// 经 <see cref="Runner"/>（git 执行器）与 <see cref="WorkspaceRootResolver"/>（工作区根解析）
+/// 两个 internal 钩子供单测注入——不真跑 git、不依赖数据库。
+/// </para>
+/// <para>
+/// 仓库与文件路径一律经 <see cref="GitPathGuard"/> 防逃逸解析；仓库内单条 git 命令失败
+/// （非 0 退出）只让对应字段留默认，不炸整体；找不到 git 可执行文件
+/// （<see cref="GitNotFoundException"/>）转 503。
+/// </para>
+/// </remarks>
+public static class WorkspaceGitService
+{
+    /// <summary>单条 git 命令超时。</summary>
+    private static readonly TimeSpan GitTimeout = TimeSpan.FromSeconds(30);
+
+    /// <summary>远端网络命令（push/pull）超时。</summary>
+    private static readonly TimeSpan RemoteTimeout = TimeSpan.FromSeconds(120);
+
+    /// <summary>回传给前端的 stderr 截断长度。</summary>
+    private const int StderrLimit = 500;
+
+    /// <summary>生成提交信息时 diff 摘要上限（32KB）。</summary>
+    private const int DiffSummaryLimit = 32 * 1024;
+
+    /// <summary>允许切过去的分支名字符集（拒绝 shell 元字符等）。</summary>
+    private static readonly Regex BranchNamePattern = new(@"^[A-Za-z0-9._/\-]+$", RegexOptions.Compiled);
+
+    /// <summary>分支列表命令：短名 + 是否当前分支。</summary>
+    private static readonly string[] BranchListArgs = { "branch", "--format=%(refname:short)\t%(HEAD)" };
+
+    /// <summary>
+    /// git 命令执行器。<b>仅测试用</b>替换为假对象，不做公共抽象。
+    /// </summary>
+    internal static IGitRunner Runner { get; set; } = new GitRunner();
+
+    /// <summary>
+    /// 工作区根路径解析委托（入参为已 Trim 的 workspaceId，返回根绝对路径，无根返回 null）。
+    /// <b>仅测试用</b>替换；默认走 <c>WebApi.Runtime</c> 请求作用域里的 <c>IWorkspaceManager</c>。
+    /// </summary>
+    internal static Func<string, Task<string?>> WorkspaceRootResolver { get; set; } = ResolveWorkspaceRootAsync;
+
+    /// <summary>
+    /// 提交信息生成委托（入参为 diff 摘要，返回一行式提交信息）。
+    /// 默认接线到 <see cref="DefaultGenerateMessageAsync"/>（请求作用域里的 <see cref="GitCommitMessageGenerator"/>）；
+    /// <b>仅测试用</b>替换或置 null——置 null 时 <see cref="GenerateMessageAsync"/> 回 503。
+    /// </summary>
+    internal static Func<string, CancellationToken, Task<string?>>? MessageGenerator { get; set; } = DefaultGenerateMessageAsync;
+
+    // ---- 公开入口（守卫 + 兜底）----
+
+    /// <summary>列出工作区内全部仓库的摘要。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <returns><see cref="GitRepoDto"/> 列表。</returns>
+    public static Task<ActionResult> ReposAsync(string? workspaceId)
+        => WebApi.RunGuardedAsync(() => ReposCoreAsync(workspaceId));
+
+    /// <summary>读取单仓库状态并按 Staged/Unstaged/Untracked/Conflicts 四分区。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径（根仓库为 <c>.</c>）。</param>
+    /// <returns><see cref="GitStatusDto"/>。</returns>
+    public static Task<ActionResult> StatusAsync(string? workspaceId, string? repo)
+        => WebApi.RunGuardedAsync(() => StatusCoreAsync(workspaceId, repo));
+
+    /// <summary>读取单文件 diff（untracked 自动转 <c>diff --no-index</c>）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="path">仓库内文件相对路径。</param>
+    /// <param name="staged">true 取暂存区 diff（<c>--cached</c>），false 取工作区 diff。</param>
+    /// <returns><see cref="GitDiffDto"/>。</returns>
+    public static Task<ActionResult> DiffAsync(string? workspaceId, string? repo, string? path, bool staged)
+        => WebApi.RunGuardedAsync(() => DiffCoreAsync(workspaceId, repo, path, staged));
+
+    /// <summary>读取单文件冲突块（两侧行 + 两侧标签），供冲突解决视图按块左右对比。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="path">含冲突标记的文件相对路径。</param>
+    /// <returns><see cref="GitConflictDetailDto"/>；文件已无冲突标记时 <c>Blocks</c> 为空列表。</returns>
+    public static Task<ActionResult> ConflictAsync(string? workspaceId, string? repo, string? path)
+        => WebApi.RunGuardedAsync(() => ConflictCoreAsync(workspaceId, repo, path));
+
+    /// <summary>勾选式统一提交：未勾选的已暂存路径先 <c>restore --staged</c>，再统一 <c>commit</c>。</summary>
+    /// <param name="payload"><see cref="GitCommitRequest"/> 的 JSON。</param>
+    /// <returns><c>{ committed: true }</c>；参数非法 400、存在未解决冲突 409。</returns>
+    public static Task<ActionResult> CommitAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => CommitCoreAsync(payload));
+
+    /// <summary>推送当前分支到上游。</summary>
+    /// <param name="payload"><see cref="GitRepoRequest"/> 的 JSON。</param>
+    /// <returns><c>{ pushed: true }</c>；失败 400 带 stderr。</returns>
+    public static Task<ActionResult> PushAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => PushCoreAsync(payload));
+
+    /// <summary>拉取上游（<c>--no-rebase</c>）；产生的冲突不算失败。</summary>
+    /// <param name="payload"><see cref="GitRepoRequest"/> 的 JSON。</param>
+    /// <returns><c>{ conflicts: [...] }</c>（未解决冲突的文件路径）；失败 400 带 stderr。</returns>
+    public static Task<ActionResult> PullAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => PullCoreAsync(payload));
+
+    /// <summary>列出本地分支及当前分支。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <returns><see cref="GitBranchDto"/> 列表。</returns>
+    public static Task<ActionResult> BranchesAsync(string? workspaceId, string? repo)
+        => WebApi.RunGuardedAsync(() => BranchesCoreAsync(workspaceId, repo));
+
+    /// <summary>切换到已存在的本地分支（分支名先过字符集正则与存在性校验）。</summary>
+    /// <param name="payload"><see cref="GitCheckoutRequest"/> 的 JSON。</param>
+    /// <returns><c>{ ok: true }</c>；分支名非法/不存在 400。</returns>
+    public static Task<ActionResult> CheckoutAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => CheckoutCoreAsync(payload));
+
+    /// <summary>解决文件中单个冲突块（其余块的标记原样保留）。</summary>
+    /// <param name="payload"><see cref="GitConflictResolveRequest"/> 的 JSON。</param>
+    /// <returns><c>{ remaining: 剩余冲突块数 }</c>。</returns>
+    public static Task<ActionResult> ResolveConflictAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => ResolveConflictCoreAsync(payload));
+
+    /// <summary>结束冲突：<c>mark</c> 暂存已解决文件，<c>abort</c> 中止 rebase/merge。</summary>
+    /// <param name="payload"><see cref="GitConflictFinishRequest"/> 的 JSON。</param>
+    /// <returns><c>{ ok: true }</c>；未知操作 400。</returns>
+    public static Task<ActionResult> FinishConflictAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => FinishConflictCoreAsync(payload));
+
+    /// <summary>按 diff 摘要生成一条提交信息（真实 LLM 经 <see cref="MessageGenerator"/> 钩子接入）。</summary>
+    /// <param name="payload"><see cref="GitGenerateMessageRequest"/> 的 JSON。</param>
+    /// <returns><c>{ message }</c>；模型未接线 503、生成失败 502。</returns>
+    public static Task<ActionResult> GenerateMessageAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => GenerateMessageCoreAsync(payload, CancellationToken.None));
+
+    /// <summary>
+    /// 解析查询串里的 <c>staged</c> 标记：<c>1</c>/<c>true</c>（忽略大小写与首尾空白）为 true，其余（含 null/空串）为 false。
+    /// </summary>
+    /// <param name="staged">前端查询串原值。</param>
+    /// <returns>true 取暂存区 diff（<c>--cached</c>），false 取工作区 diff。</returns>
+    internal static bool ParseStagedFlag(string? staged)
+        => staged?.Trim().ToLowerInvariant() is "1" or "true";
+
+    // ---- 核心逻辑（单测入口）----
+
+    /// <summary>
+    /// 仓库列表：扫描工作区仓库，逐仓库取状态计数、当前分支与上游领先/落后数。
+    /// </summary>
+    internal static async Task<ActionResult> ReposCoreAsync(string? workspaceId)
+    {
+        var (root, failure) = await ResolveRootAsync(workspaceId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        try
+        {
+            var repos = new List<GitRepoDto>();
+            foreach (var relative in WorkspaceGitScanner.Discover(root))
+            {
+                // 扫描结果再过防逃逸校验；竞态下目录消失则跳过该仓库
+                if (!GitPathGuard.TryResolveRepo(root, relative, out var repoRoot))
+                {
+                    continue;
+                }
+
+                repos.Add(await BuildRepoAsync(relative, repoRoot).ConfigureAwait(false));
+            }
+
+            return WebApi.OkJson(repos);
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 单仓库状态四分区：复合态（MM 等）在 Staged 与 Unstaged 各出一条，冲突只进 Conflicts。
+    /// </summary>
+    internal static async Task<ActionResult> StatusCoreAsync(string? workspaceId, string? repo)
+    {
+        var (root, failure) = await ResolveRootAsync(workspaceId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        if (!GitPathGuard.TryResolveRepo(root, repo, out var repoRoot))
+        {
+            return WebApi.FailJson(400, "仓库路径不合法或不存在");
+        }
+
+        try
+        {
+            var result = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain" }, GitTimeout).ConfigureAwait(false);
+            if (result.ExitCode != 0)
+            {
+                return WebApi.FailJson(500, "git status 执行失败");
+            }
+
+            var entries = GitStatusParser.Parse(result.StdOut);
+            return WebApi.OkJson(new GitStatusDto(
+                entries.Where(e => e.Staged && !e.Unmerged).Select(ToDto).ToList(),
+                entries.Where(e => e.Unstaged && !e.Unmerged).Select(ToDto).ToList(),
+                entries.Where(e => e.Untracked).Select(ToDto).ToList(),
+                entries.Where(e => e.Unmerged).Select(ToDto).ToList()));
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 单文件 diff：先探未跟踪（<c>status --porcelain -- &lt;path&gt;</c> 首条 <c>??</c>），
+    /// 未跟踪走 <c>diff --no-index -- &lt;空设备&gt; &lt;全路径&gt;</c>，否则 <c>diff [--cached] -- &lt;path&gt;</c>；
+    /// 二进制输出回 <see cref="GitDiffDto.Binary"/>，文本输出走 <see cref="GitDiffAnnotator.Annotate"/>。
+    /// </summary>
+    internal static async Task<ActionResult> DiffCoreAsync(string? workspaceId, string? repo, string? path, bool staged)
+    {
+        var (root, failure) = await ResolveRootAsync(workspaceId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        if (!GitPathGuard.TryResolveRepo(root, repo, out var repoRoot))
+        {
+            return WebApi.FailJson(400, "仓库路径不合法或不存在");
+        }
+
+        var requestPath = path?.Trim();
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        try
+        {
+            // 未跟踪探测：首条 ?? 才按未跟踪处理（rename 等形态不会误判）
+            var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", requestPath! }, GitTimeout).ConfigureAwait(false);
+            var untracked = probe.ExitCode == 0
+                && GitStatusParser.Parse(probe.StdOut) is { Count: > 0 } probed
+                && probed[0].Untracked;
+
+            string stdout;
+            if (untracked)
+            {
+                // git diff --no-index 对有差异/无差异返回 1/0，>1 才是失败
+                var nullDevice = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "NUL" : "/dev/null";
+                var diff = await Runner.RunAsync(repoRoot, new[] { "diff", "--no-index", "--", nullDevice, fullPath }, GitTimeout).ConfigureAwait(false);
+                if (diff.ExitCode > 1)
+                {
+                    return WebApi.FailJson(500, "git diff 执行失败");
+                }
+
+                stdout = diff.StdOut;
+            }
+            else
+            {
+                var args = staged
+                    ? new[] { "diff", "--cached", "--", requestPath! }
+                    : new[] { "diff", "--", requestPath! };
+                var diff = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
+                if (diff.ExitCode > 1)
+                {
+                    return WebApi.FailJson(500, "git diff 执行失败");
+                }
+
+                stdout = diff.StdOut;
+            }
+
+            // git 输出以换行结尾，去掉尾部换行避免 Split 伪空行被按 hunk 畸形 ctx 行计入
+            stdout = stdout.TrimEnd('\r', '\n');
+
+            if (stdout.Contains("Binary files") || stdout.Contains("GIT binary patch"))
+            {
+                return WebApi.OkJson(new GitDiffDto(true, Array.Empty<GitDiffLineDto>(), 0, 0));
+            }
+
+            var lines = GitDiffAnnotator.Annotate(stdout)
+                .Select(l => new GitDiffLineDto(l.OldNo, l.NewNo, l.Kind, l.Text))
+                .ToList();
+            return WebApi.OkJson(new GitDiffDto(
+                false,
+                lines,
+                lines.Count(l => l.Kind == "add"),
+                lines.Count(l => l.Kind == "del")));
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 冲突块读取：<see cref="GitConflictParser.Parse"/> 切块，块内两侧行（OldNo/NewNo 为 null、
+    /// Kind=<c>ctx</c>）原样映射为 <see cref="GitConflictBlockDto"/>；两侧标签（当前分支 / 传入侧引用）
+    /// 由 git 命令探测，命令失败一律降级为 null，不影响读取成功；文件已无冲突标记时 <c>Blocks</c> 为空列表。
+    /// </summary>
+    internal static async Task<ActionResult> ConflictCoreAsync(string? workspaceId, string? repo, string? path)
+    {
+        var (repoRoot, failure) = await ResolveRepoAsync(workspaceId, repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var requestPath = path?.Trim();
+        if (string.IsNullOrEmpty(requestPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            return WebApi.FailJson(400, "文件不存在");
+        }
+
+        IReadOnlyList<ConflictBlock> blocks;
+        try
+        {
+            blocks = GitConflictParser.Parse(File.ReadAllText(fullPath));
+        }
+        catch (FormatException)
+        {
+            return WebApi.FailJson(400, "冲突标记不完整，请用中止合并或手动处理");
+        }
+
+        try
+        {
+            var oursBranch = await ReadCurrentBranchAsync(repoRoot).ConfigureAwait(false);
+            var theirsRef = await ReadTheirsRefAsync(repoRoot).ConfigureAwait(false);
+
+            return WebApi.OkJson(new GitConflictDetailDto(
+                requestPath,
+                oursBranch,
+                theirsRef,
+                blocks.Select(ToDto).ToList()));
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    // ---- 核心逻辑：写侧（单测入口）----
+
+    /// <summary>
+    /// 勾选式统一提交：<c>status --porcelain</c> → <see cref="GitCommitPlanner.Plan"/> → 逐条执行；
+    /// 任一条非 0 即中止并回传该条 stderr。
+    /// </summary>
+    internal static async Task<ActionResult> CommitCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitCommitRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        // planner 的文案是「提交说明不能为空」，此处给出面向页签的「提交信息」口径
+        if (string.IsNullOrWhiteSpace(request.Message))
+        {
+            return WebApi.FailJson(400, "提交信息不能为空");
+        }
+
+        try
+        {
+            var status = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain" }, GitTimeout).ConfigureAwait(false);
+            if (status.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(status.StdErr));
+            }
+
+            var entries = GitStatusParser.Parse(status.StdOut);
+            IReadOnlyList<string[]> plan;
+            try
+            {
+                plan = GitCommitPlanner.Plan(entries, request.Paths ?? Array.Empty<string>(), request.Message);
+            }
+            catch (ArgumentException ex)
+            {
+                return WebApi.FailJson(400, ex.Message);
+            }
+            catch (InvalidOperationException)
+            {
+                return WebApi.FailJson(409, "存在未解决冲突，无法提交");
+            }
+
+            foreach (var args in plan)
+            {
+                var step = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
+                if (step.ExitCode != 0)
+                {
+                    return WebApi.FailJson(400, $"git {args[0]} 失败：{TruncateStderr(step.StdErr)}");
+                }
+            }
+
+            return WebApi.OkJson(new { committed = true });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>推送当前分支。</summary>
+    internal static async Task<ActionResult> PushCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitRepoRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        try
+        {
+            var push = await Runner.RunAsync(repoRoot, new[] { "push" }, RemoteTimeout).ConfigureAwait(false);
+            if (push.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, "git push 失败：" + TruncateStderr(push.StdErr));
+            }
+
+            return WebApi.OkJson(new { pushed = true });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>拉取上游（<c>--no-rebase</c>），成功后回传未解决冲突的文件路径。</summary>
+    internal static async Task<ActionResult> PullCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitRepoRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        try
+        {
+            var pull = await Runner.RunAsync(repoRoot, new[] { "pull", "--no-rebase" }, RemoteTimeout).ConfigureAwait(false);
+            if (pull.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, "git pull 失败：" + TruncateStderr(pull.StdErr));
+            }
+
+            // pull 成功也可能带冲突：冲突不是失败，转成列表交给前端引导解决
+            var conflicts = new List<string>();
+            var status = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain" }, GitTimeout).ConfigureAwait(false);
+            if (status.ExitCode == 0)
+            {
+                conflicts.AddRange(GitStatusParser.Parse(status.StdOut)
+                    .Where(entry => entry.Unmerged)
+                    .Select(entry => entry.Path)
+                    .Distinct(StringComparer.Ordinal));
+            }
+
+            return WebApi.OkJson(new { conflicts });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>本地分支列表（当前分支按 <c>%(HEAD)</c> 标记）。</summary>
+    internal static async Task<ActionResult> BranchesCoreAsync(string? workspaceId, string? repo)
+    {
+        var (repoRoot, failure) = await ResolveRepoAsync(workspaceId, repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var (branches, branchFailure) = await LoadBranchesAsync(repoRoot).ConfigureAwait(false);
+        return branchFailure ?? WebApi.OkJson(branches);
+    }
+
+    /// <summary>切分支：先校验名字符集，再校验分支存在，最后 <c>checkout</c>。</summary>
+    internal static async Task<ActionResult> CheckoutCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitCheckoutRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var branch = request!.Branch?.Trim();
+        if (string.IsNullOrEmpty(branch) || !BranchNamePattern.IsMatch(branch))
+        {
+            return WebApi.FailJson(400, "分支名不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        try
+        {
+            var (branches, branchFailure) = await LoadBranchesAsync(repoRoot).ConfigureAwait(false);
+            if (branchFailure is not null)
+            {
+                return branchFailure;
+            }
+
+            if (!branches!.Any(item => string.Equals(item.Name, branch, StringComparison.Ordinal)))
+            {
+                return WebApi.FailJson(400, $"分支不存在：{branch}");
+            }
+
+            var checkout = await Runner.RunAsync(repoRoot, new[] { "checkout", branch }, GitTimeout).ConfigureAwait(false);
+            if (checkout.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, "git checkout 失败：" + TruncateStderr(checkout.StdErr));
+            }
+
+            return WebApi.OkJson(new { ok = true });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 解决文件中单个冲突块：裁出该块文本交 <see cref="GitConflictParser.Apply"/>（它按 StartLine
+    /// 整段替换且要求块数与原文一致），再把结果拼回原文，其余块的标记原样保留。
+    /// </summary>
+    internal static async Task<ActionResult> ResolveConflictCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitConflictResolveRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, request.Path, out var fullPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        if (!File.Exists(fullPath))
+        {
+            return WebApi.FailJson(400, "文件不存在");
+        }
+
+        var side = ParseSide(request.Side);
+        if (side is null)
+        {
+            return WebApi.FailJson(400, "未知的取舍方式");
+        }
+
+        string content;
+        IReadOnlyList<ConflictBlock> blocks;
+        try
+        {
+            content = File.ReadAllText(fullPath);
+            blocks = GitConflictParser.Parse(content);
+        }
+        catch (FormatException)
+        {
+            return WebApi.FailJson(400, "冲突标记不完整，请用中止合并或手动处理");
+        }
+
+        if (request.BlockIndex < 0 || request.BlockIndex >= blocks.Count)
+        {
+            return WebApi.FailJson(400, "冲突块序号越界");
+        }
+
+        var updated = ResolveSingleBlock(content, blocks[request.BlockIndex], side.Value);
+        File.WriteAllText(fullPath, updated);
+
+        var remaining = GitConflictParser.Parse(updated).Count;
+        return WebApi.OkJson(new { remaining });
+    }
+
+    /// <summary>结束冲突：<c>mark</c> 暂存文件；<c>abort</c> 按 rebase/merge 现场选择中止命令。</summary>
+    internal static async Task<ActionResult> FinishConflictCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitConflictFinishRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        string[] args;
+        switch (request.Action?.Trim().ToLowerInvariant())
+        {
+            case "mark":
+                if (!GitPathGuard.TryResolveFilePath(repoRoot, request.Path, out _))
+                {
+                    return WebApi.FailJson(400, "文件路径不合法");
+                }
+
+                // git 侧只认仓库相对路径（分隔符归一为 /）
+                args = new[] { "add", "--", request.Path!.Trim().Replace('\\', '/') };
+                break;
+
+            case "abort":
+                var gitDir = Path.Combine(repoRoot, ".git");
+                var rebasing = Directory.Exists(Path.Combine(gitDir, "rebase-merge"))
+                    || Directory.Exists(Path.Combine(gitDir, "rebase-apply"));
+                args = rebasing ? new[] { "rebase", "--abort" } : new[] { "merge", "--abort" };
+                break;
+
+            default:
+                return WebApi.FailJson(400, "未知操作");
+        }
+
+        try
+        {
+            var result = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
+            if (result.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, $"git {args[0]} 失败：{TruncateStderr(result.StdErr)}");
+            }
+
+            return WebApi.OkJson(new { ok = true });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 生成提交信息：未勾选时取全部变更路径，拼 <c>--stat</c> + 明细 diff（未跟踪走 <c>--no-index</c>）
+    /// 为摘要（超 32KB 截断），交 <see cref="MessageGenerator"/>。
+    /// </summary>
+    internal static async Task<ActionResult> GenerateMessageCoreAsync(string? payload, CancellationToken ct)
+    {
+        if (!WebApi.TryReadPayload<GitGenerateMessageRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var generator = MessageGenerator;
+        if (generator is null)
+        {
+            return WebApi.FailJson(503, "模型能力未就绪：请先在设置里完成模型配置");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        try
+        {
+            var status = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain" }, GitTimeout).ConfigureAwait(false);
+            if (status.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(status.StdErr));
+            }
+
+            var entries = GitStatusParser.Parse(status.StdOut);
+            var knownPaths = new HashSet<string>(entries.Select(entry => entry.Path), StringComparer.Ordinal);
+
+            var paths = (request.Paths ?? Array.Empty<string>())
+                .Where(path => !string.IsNullOrWhiteSpace(path))
+                .Select(path => path.Trim())
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (paths.Count == 0)
+            {
+                // 未勾选即取全部变更（未跟踪 + 已暂存 + 未暂存 + 冲突）
+                paths = entries.Select(entry => entry.Path).Distinct(StringComparer.Ordinal).ToList();
+            }
+
+            var unknown = paths.FirstOrDefault(path => !knownPaths.Contains(path));
+            if (unknown is not null)
+            {
+                return WebApi.FailJson(400, $"路径不在变更列表中：{unknown}");
+            }
+
+            var summary = await BuildDiffSummaryAsync(repoRoot, paths, entries).ConfigureAwait(false);
+
+            string? message;
+            try
+            {
+                message = await generator(summary, ct).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                return WebApi.FailJson(502, "生成失败：" + ex.Message);
+            }
+
+            return string.IsNullOrWhiteSpace(message)
+                ? WebApi.FailJson(502, "生成失败：模型未返回内容")
+                : WebApi.OkJson(new { message });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    // ---- 内部工具 ----
+
+    /// <summary>
+    /// 解析工作区根并定位仓库根：任一环失败回对应失败壳。
+    /// </summary>
+    private static async Task<(string RepoRoot, ActionResult? Failure)> ResolveRepoAsync(string? workspaceId, string? repo)
+    {
+        var (root, failure) = await ResolveRootAsync(workspaceId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return (string.Empty, failure);
+        }
+
+        return GitPathGuard.TryResolveRepo(root, repo, out var repoRoot)
+            ? (repoRoot, null)
+            : (string.Empty, WebApi.FailJson(400, "仓库路径不合法或不存在"));
+    }
+
+    /// <summary>当前分支名；detached HEAD（空输出）或命令失败时为 null。</summary>
+    private static async Task<string?> ReadCurrentBranchAsync(string repoRoot)
+    {
+        var result = await Runner.RunAsync(repoRoot, new[] { "branch", "--show-current" }, GitTimeout).ConfigureAwait(false);
+        return result.ExitCode == 0 && !string.IsNullOrWhiteSpace(result.StdOut)
+            ? result.StdOut.Trim()
+            : null;
+    }
+
+    /// <summary>
+    /// 传入侧引用名：先 <c>MERGE_HEAD</c>（合并现场），再 <c>REBASE_HEAD</c>（变基现场），
+    /// 取首个非 0 且非空白的 <c>name-rev --name-only</c> 输出；都不可用为 null。
+    /// </summary>
+    private static async Task<string?> ReadTheirsRefAsync(string repoRoot)
+    {
+        foreach (var reference in new[] { "MERGE_HEAD", "REBASE_HEAD" })
+        {
+            var result = await Runner.RunAsync(repoRoot, new[] { "name-rev", "--name-only", reference }, GitTimeout).ConfigureAwait(false);
+            if (result.ExitCode == 0 && !string.IsNullOrWhiteSpace(result.StdOut))
+            {
+                return result.StdOut.Trim();
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>冲突块 → DTO（两侧行按 <see cref="ConflictBlock"/> 的顺序原样映射）。</summary>
+    private static GitConflictBlockDto ToDto(ConflictBlock block)
+        => new(block.StartLine, block.Ours.Select(ToDto).ToList(), block.Theirs.Select(ToDto).ToList());
+
+    /// <summary>冲突块内单行 → 双行号 DTO（冲突行 OldNo/NewNo 为 null、Kind=<c>ctx</c>）。</summary>
+    private static GitDiffLineDto ToDto(DiffLine line) => new(line.OldNo, line.NewNo, line.Kind, line.Text);
+
+    /// <summary>执行分支列表命令并解析；命令失败转 400。</summary>
+    private static async Task<(List<GitBranchDto>? Branches, ActionResult? Failure)> LoadBranchesAsync(string repoRoot)
+    {
+        GitRunResult result;
+        try
+        {
+            result = await Runner.RunAsync(repoRoot, BranchListArgs, GitTimeout).ConfigureAwait(false);
+        }
+        catch (GitNotFoundException ex)
+        {
+            return (null, WebApi.FailJson(503, ex.Message));
+        }
+
+        return result.ExitCode != 0
+            ? (null, WebApi.FailJson(400, "git branch 失败：" + TruncateStderr(result.StdErr)))
+            : (ParseBranches(result.StdOut), null);
+    }
+
+    /// <summary>
+    /// 解析 <c>branch --format</c> 的 <c>shortName\t*</c> 输出；无短名的行（detached HEAD）跳过。
+    /// </summary>
+    private static List<GitBranchDto> ParseBranches(string? output)
+    {
+        var branches = new List<GitBranchDto>();
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return branches;
+        }
+
+        foreach (var rawLine in output.Split('\n'))
+        {
+            var line = rawLine.TrimEnd('\r');
+            var tab = line.IndexOf('\t');
+            if (tab < 0)
+            {
+                continue;
+            }
+
+            var name = line[..tab].Trim();
+            if (name.Length == 0)
+            {
+                continue;
+            }
+
+            branches.Add(new GitBranchDto(name, line[(tab + 1)..].Trim() == "*"));
+        }
+
+        return branches;
+    }
+
+    /// <summary>取舍方式文案 → <see cref="ConflictSide"/>；未知返回 null。</summary>
+    private static ConflictSide? ParseSide(string? side) => side?.Trim().ToLowerInvariant() switch
+    {
+        "ours" => ConflictSide.Ours,
+        "theirs" => ConflictSide.Theirs,
+        "both" => ConflictSide.Both,
+        _ => null,
+    };
+
+    /// <summary>
+    /// 只解决一个冲突块：裁出该块文本（含起止标记）交 <see cref="GitConflictParser.Apply"/> 整段替换，
+    /// 再把结果拼回原文——未处理的块标记保持原样。
+    /// </summary>
+    private static string ResolveSingleBlock(string content, ConflictBlock block, ConflictSide side)
+    {
+        var lines = content.Split('\n');
+        var startIndex = block.StartLine - 1;
+        var endIndex = FindBlockEndIndex(lines, startIndex);
+        if (endIndex < 0)
+        {
+            throw new FormatException("冲突标记不完整：缺少结束标记 >>>>>>>。");
+        }
+
+        var segment = string.Join('\n', lines[startIndex..(endIndex + 1)]);
+        var segmentBlocks = GitConflictParser.Parse(segment);
+        var replaced = GitConflictParser.Apply(segment, segmentBlocks, new[] { side });
+
+        return string.Join('\n', lines[..startIndex].Concat(replaced.Split('\n')).Concat(lines[(endIndex + 1)..]));
+    }
+
+    /// <summary>从块起始行向下找结束标记行（7 个 <c>&gt;</c>，其后可为行尾或空格 + 标签）。</summary>
+    private static int FindBlockEndIndex(string[] lines, int startIndex)
+    {
+        for (var i = startIndex + 1; i < lines.Length; i++)
+        {
+            var line = lines[i].TrimEnd('\r');
+            if (line.Length >= 7
+                && line.AsSpan(0, 7).SequenceEqual(">>>>>>>")
+                && (line.Length == 7 || line[7] == ' '))
+            {
+                return i;
+            }
+        }
+
+        return -1;
+    }
+
+    /// <summary>
+    /// 拼生成提交信息用的 diff 摘要：<c>--stat</c> + 明细（均限 paths），未跟踪文件逐个走
+    /// <c>--no-index</c>（0/1 都算成功）；总量超 32KB 截断并标注。
+    /// </summary>
+    private static async Task<string> BuildDiffSummaryAsync(
+        string repoRoot,
+        IReadOnlyList<string> paths,
+        IReadOnlyList<GitStatusEntry> entries)
+    {
+        var builder = new StringBuilder();
+        var pathArgs = paths as string[] ?? paths.ToArray();
+
+        // 单次调用，路径参数整批展开；非 0 直接忽略该段
+        var stat = await Runner.RunAsync(repoRoot, new[] { "diff", "--stat", "--" }.Concat(pathArgs).ToArray(), GitTimeout).ConfigureAwait(false);
+        if (stat.ExitCode == 0)
+        {
+            AppendSection(builder, stat.StdOut);
+        }
+
+        var detail = await Runner.RunAsync(repoRoot, new[] { "diff", "--" }.Concat(pathArgs).ToArray(), GitTimeout).ConfigureAwait(false);
+        if (detail.ExitCode == 0)
+        {
+            AppendSection(builder, detail.StdOut);
+        }
+
+        // 未跟踪文件不在 diff 视野内，需以空设备为基准做 --no-index
+        var nullDevice = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "NUL" : "/dev/null";
+        var untracked = new HashSet<string>(
+            entries.Where(entry => entry.Untracked).Select(entry => entry.Path),
+            StringComparer.Ordinal);
+        foreach (var path in pathArgs.Where(untracked.Contains))
+        {
+            if (!GitPathGuard.TryResolveFilePath(repoRoot, path, out var fullPath))
+            {
+                continue;
+            }
+
+            var noIndex = await Runner.RunAsync(repoRoot, new[] { "diff", "--no-index", "--", nullDevice, fullPath }, GitTimeout).ConfigureAwait(false);
+            if (noIndex.ExitCode <= 1)
+            {
+                AppendSection(builder, noIndex.StdOut);
+            }
+        }
+
+        var summary = builder.ToString();
+        return summary.Length <= DiffSummaryLimit
+            ? summary
+            : summary[..DiffSummaryLimit] + "\n...(diff 已截断)";
+    }
+
+    /// <summary>追加一段 diff 文本（空段跳过，段间以换行分隔）。</summary>
+    private static void AppendSection(StringBuilder builder, string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return;
+        }
+
+        if (builder.Length > 0)
+        {
+            builder.Append('\n');
+        }
+
+        builder.Append(text.TrimEnd('\r', '\n')).Append('\n');
+    }
+
+    /// <summary>stderr 单行化并截断到 <see cref="StderrLimit"/>，供失败文案回传。</summary>
+    private static string TruncateStderr(string? stderr)
+    {
+        var text = (stderr ?? string.Empty).Trim();
+        if (text.Length == 0)
+        {
+            return "（无错误输出）";
+        }
+
+        return text.Length <= StderrLimit ? text : text[..StderrLimit] + "…";
+    }
+
+    /// <summary>
+    /// 解析工作区根：空 workspaceId 回 400，无根路径回 404，成功回根绝对路径。
+    /// </summary>
+    private static async Task<(string? Root, ActionResult? Failure)> ResolveRootAsync(string? workspaceId)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId))
+        {
+            return (null, WebApi.FailJson(400, "workspaceId 不能为空"));
+        }
+
+        var root = await WorkspaceRootResolver(workspaceId.Trim()).ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(root))
+        {
+            return (null, WebApi.FailJson(404, "未找到工作区"));
+        }
+
+        return (root, null);
+    }
+
+    /// <summary>
+    /// 默认工作区根解析：请求作用域里的 <c>IWorkspaceManager</c> 取 <c>RootPath</c>。
+    /// </summary>
+    private static async Task<string?> ResolveWorkspaceRootAsync(string workspaceId)
+    {
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
+            .GetWorkspaceAsync(workspaceId)
+            .ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(workspace?.RootPath) ? null : workspace.RootPath;
+    }
+
+    /// <summary>
+    /// 默认提交信息生成：在请求作用域里构造 <see cref="GitCommitMessageGenerator"/> 调模型（该类型从作用域解析
+    /// <c>IAgentModelSelection</c>/<c>IProviderRouter</c>，天然按用户隔离且不跨请求复用）。
+    /// 作用域或模型任一侧不可用（无请求上下文、未配置模型/供应商）都回 <c>null</c>，
+    /// 由 <see cref="GenerateMessageAsync"/> 转 503/502，不向上抛。
+    /// </summary>
+    /// <param name="diffSummary">diff 摘要（已截断）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>一行式提交信息；宿主未就绪或模型未配置时返回 <c>null</c>。</returns>
+    private static async Task<string?> DefaultGenerateMessageAsync(string diffSummary, CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+            return await new GitCommitMessageGenerator(scope)
+                .GenerateAsync(diffSummary, ct)
+                .ConfigureAwait(false);
+        }
+        catch (Exception)
+        {
+            // 宿主未就绪（无运行时/请求上下文）不得炸到路由层：回 null，由上层转 503/502
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 汇总单仓库摘要：状态计数/分支/上游领先落后；单条命令失败该字段留默认。
+    /// </summary>
+    private static async Task<GitRepoDto> BuildRepoAsync(string relative, string repoRoot)
+    {
+        var changeCount = 0;
+        var conflictCount = 0;
+        var status = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain" }, GitTimeout).ConfigureAwait(false);
+        if (status.ExitCode == 0)
+        {
+            var entries = GitStatusParser.Parse(status.StdOut);
+            changeCount = entries.Count;
+            conflictCount = entries.Count(e => e.Unmerged);
+        }
+
+        // detached HEAD 时输出为空
+        var branch = await ReadCurrentBranchAsync(repoRoot).ConfigureAwait(false);
+
+        int? ahead = null;
+        int? behind = null;
+        var hasUpstream = false;
+        var revList = await Runner.RunAsync(repoRoot, new[] { "rev-list", "--left-right", "--count", "@{u}...HEAD" }, GitTimeout).ConfigureAwait(false);
+        if (revList.ExitCode == 0 && TryParseLeftRightCount(revList.StdOut, out var left, out var right))
+        {
+            // left=upstream 侧=behind，right=HEAD 侧=ahead
+            hasUpstream = true;
+            behind = left;
+            ahead = right;
+        }
+
+        return new GitRepoDto(relative, branch, ahead, behind, hasUpstream, changeCount, conflictCount);
+    }
+
+    /// <summary>
+    /// 解析 <c>rev-list --left-right --count</c> 的 <c>a\tb</c> 输出。
+    /// </summary>
+    private static bool TryParseLeftRightCount(string? output, out int left, out int right)
+    {
+        left = 0;
+        right = 0;
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return false;
+        }
+
+        var parts = output.Trim().Split('\t');
+        return parts.Length == 2
+            && int.TryParse(parts[0], out left)
+            && int.TryParse(parts[1], out right);
+    }
+
+    /// <summary>
+    /// <see cref="GitStatusEntry"/> → <see cref="GitFileEntryDto"/>：
+    /// 未跟踪取 <c>U</c>、冲突取 XY 双字母且其余标记置 false，其余取 XY 非空格字符拼接。
+    /// </summary>
+    private static GitFileEntryDto ToDto(GitStatusEntry entry)
+    {
+        if (entry.Unmerged)
+        {
+            return new GitFileEntryDto(entry.Path, $"{entry.X}{entry.Y}", false, false, false, true, false);
+        }
+
+        if (entry.Untracked)
+        {
+            return new GitFileEntryDto(entry.Path, "U", false, false, true, false, false);
+        }
+
+        var state = (entry.X == ' ' ? string.Empty : entry.X.ToString())
+            + (entry.Y == ' ' ? string.Empty : entry.Y.ToString());
+        return new GitFileEntryDto(entry.Path, state, entry.Staged, entry.Unstaged, false, false, entry.Partial);
+    }
+}
