@@ -25,7 +25,6 @@
 	<ItemGroup>
 		<!-- SAEA.MVC 只按 /{controller}/{action} 派发，控制器必须与宿主同程序集 -->
 		<PackageReference Include="SAEA.MVC" Version="26.12.4.1" />
-		<PackageReference Include="System.Security.Cryptography.Pkcs" Version="11.0.0" />
 	</ItemGroup>
 
 	<ItemGroup>
