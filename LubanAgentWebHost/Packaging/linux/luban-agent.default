@@ -1,0 +1,11 @@
+# Luban Agent WebHost 运行参数（deb 包安装为 /etc/default/luban-agent，属 conffile，升级不会覆盖）
+#
+# 默认以 HTTP 提供服务，TLS 交给外层反向代理（Nginx/Caddy/Traefik）。
+# 需要宿主自己跑自签 HTTPS：把 --http 去掉即可，证书落 /var/lib/luban-agent/webhost-cert.pfx，
+# 且需要宿主进程有权限把证书装进系统受信任根（本包以普通用户 luban-agent 运行，装不了，
+# 这种场景请改用 root 运行或外部证书 + 反代）。
+LUBAN_WEBHOST_ARGS=--http --port 18080
+
+# 首次启动会在 journalctl 里打印内置管理员初始密码（只打印一次）
+# 也可在这里固定初始密码（明文落在 /etc，仅建议内网测试）：
+# LUBAN_WEB_HOST_PASSWORD=change-me

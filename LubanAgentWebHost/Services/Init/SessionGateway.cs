@@ -93,7 +93,9 @@ public sealed class SessionGateway : ISessionGateway
             throw new InvalidOperationException("LuBan Agent 未启用：工作区会话通路不可用");
         }
 
-        var frames = new List<AgentSseFrame> { AgentSseFrame.ForSession(sessionId.Trim(), false) };
+        // 逐帧折叠回执：不再把整轮帧（含所有 text.delta）留在内存里。
+        var receipt = new SessionFrameParser.SessionReceiptAccumulator();
+        receipt.Add(AgentSseFrame.ForSession(sessionId.Trim(), false));
         var request = new AgentRunRequest
         {
             Input = instruction,
@@ -113,7 +115,7 @@ public sealed class SessionGateway : ISessionGateway
                 }
 
                 var frame = AgentSseFrame.Create(eventFrame.Name, eventFrame.Payload);
-                frames.Add(frame);
+                receipt.Add(frame);
 
                 if (string.Equals(frame.Name, AgentSseEventNames.ToolConfirm, StringComparison.Ordinal)
                     && SessionFrameParser.TryReadToolConfirm(frame, out var call))
@@ -123,21 +125,21 @@ public sealed class SessionGateway : ISessionGateway
                 }
             }
 
-            frames.Add(AgentSseFrame.ForDone(sessionId));
+            receipt.Add(AgentSseFrame.ForDone(sessionId));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            frames.Add(AgentSseFrame.ForError("本轮已取消"));
-            _receipts[sessionId] = SessionFrameParser.Fold(frames);
+            receipt.Add(AgentSseFrame.ForError("本轮已取消"));
+            _receipts[sessionId] = receipt.Build();
             throw;
         }
         catch (Exception ex)
         {
             // 不向调用方抛出：失败细节进回执（脱敏），由调用方按回执失败该库
-            frames.Add(AgentSseFrame.ForError(WebApi.SafeErrorMessage(ex)));
+            receipt.Add(AgentSseFrame.ForError(WebApi.SafeErrorMessage(ex)));
         }
 
-        _receipts[sessionId] = SessionFrameParser.Fold(frames);
+        _receipts[sessionId] = receipt.Build();
     }
 
     /// <inheritdoc />
@@ -329,67 +331,97 @@ internal static class SessionFrameParser
     {
         ArgumentNullException.ThrowIfNull(frames);
 
-        string? sessionId = null;
-        string? runId = null;
-        string? error = null;
-        var denied = false;
-        var done = false;
-        var summary = new StringBuilder();
-        var toolErrors = new List<string>();
-
+        var accumulator = new SessionReceiptAccumulator();
         foreach (var frame in frames)
         {
+            accumulator.Add(frame);
+        }
+
+        return accumulator.Build();
+    }
+
+    /// <summary>
+    /// 逐帧折叠回执：只累计终态、错误与正文，不保留整轮帧列表。
+    /// </summary>
+    /// <remarks>
+    /// 初始化会话可能输出大量文本；把每帧都留在 <c>List&lt;AgentSseFrame&gt;</c> 里，
+    /// 等于把整轮正文额外存一份。这里与 <see cref="Fold"/> 共用同一套判定口径。
+    /// </remarks>
+    internal sealed class SessionReceiptAccumulator
+    {
+        private string? _sessionId;
+        private string? _runId;
+        private string? _error;
+        private bool _denied;
+        private bool _done;
+        private readonly StringBuilder _summary = new();
+        private readonly List<string> _toolErrors = new();
+
+        /// <summary>追加一帧。</summary>
+        public void Add(AgentSseFrame frame)
+        {
+            if (frame is null)
+            {
+                return;
+            }
+
             switch (frame.Name)
             {
                 case AgentSseEventNames.Session:
-                    sessionId ??= ReadPayloadString(frame, "sessionId");
-                    runId ??= ReadPayloadString(frame, "runId");
+                    _sessionId ??= ReadPayloadString(frame, "sessionId");
+                    _runId ??= ReadPayloadString(frame, "runId");
                     break;
 
                 case AgentSseEventNames.Done:
-                    done = true;
-                    sessionId ??= ReadPayloadString(frame, "sessionId");
+                    _done = true;
+                    _sessionId ??= ReadPayloadString(frame, "sessionId");
                     break;
 
                 case AgentSseEventNames.TextDelta:
-                    summary.Append(ReadPayloadString(frame, "delta"));
+                    _summary.Append(ReadPayloadString(frame, "delta"));
                     break;
 
                 case AgentSseEventNames.Error:
-                    error ??= ReadPayloadString(frame, "message");
+                    _error ??= ReadPayloadString(frame, "message");
                     break;
 
                 case AgentSseEventNames.ToolFailed:
                     if (ReadPayloadString(frame, "error") is { Length: > 0 } toolError)
                     {
-                        toolErrors.Add(toolError);
+                        _toolErrors.Add(toolError);
                     }
 
                     break;
 
                 case AgentSseEventNames.ToolDenied:
-                    denied = true;
+                    _denied = true;
                     break;
             }
         }
 
-        if (!done && error is null)
+        /// <summary>生成回执。</summary>
+        public SessionReceipt Build()
         {
-            error = "事件流未正常收尾（缺少 done 终态帧）";
+            var error = _error;
+            if (!_done && error is null)
+            {
+                error = "事件流未正常收尾（缺少 done 终态帧）";
+            }
+
+            var toolErrors = new List<string>(_toolErrors);
+            if (_denied)
+            {
+                toolErrors.Add("存在被预批策略拒绝的工具调用");
+            }
+
+            var ok = _done && error is null && toolErrors.Count == 0;
+            var mergedError = error is not null && toolErrors.Count > 0
+                ? error + "；" + string.Join("；", toolErrors)
+                : error ?? (toolErrors.Count > 0 ? string.Join("；", toolErrors) : null);
+
+            var text = _summary.ToString().Trim();
+            return new SessionReceipt(ok, text.Length > 0 ? text : null, mergedError, _sessionId, _runId, _denied);
         }
-
-        if (denied)
-        {
-            toolErrors.Add("存在被预批策略拒绝的工具调用");
-        }
-
-        var ok = done && error is null && toolErrors.Count == 0;
-        var mergedError = error is not null && toolErrors.Count > 0
-            ? error + "；" + string.Join("；", toolErrors)
-            : error ?? (toolErrors.Count > 0 ? string.Join("；", toolErrors) : null);
-
-        var text = summary.ToString().Trim();
-        return new SessionReceipt(ok, text.Length > 0 ? text : null, mergedError, sessionId, runId, denied);
     }
 
     /// <summary>读帧载荷里的字符串字段（缺失/非法返回 null）。</summary>

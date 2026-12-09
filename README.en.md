@@ -7,8 +7,8 @@
 [![NuGet](https://img.shields.io/nuget/v/LuBan.AIAgent.svg)](https://www.nuget.org/packages/LuBan.AIAgent/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
-[![Terminal.Gui](https://img.shields.io/badge/Terminal.Gui-2.6.0--develop.61-blue.svg)](https://gui-cs.github.io/Terminal.Gui/)
-[![Avalonia](https://img.shields.io/badge/Avalonia-12.2.0-blue.svg)](https://avaloniaui.net/)
+[![Terminal.Gui](https://img.shields.io/badge/Terminal.Gui-2.6.0-blue.svg)](https://gui-cs.github.io/Terminal.Gui/)
+[![Avalonia](https://img.shields.io/badge/Avalonia-12.2.1-blue.svg)](https://avaloniaui.net/)
 
 English | [中文](README.md)
 
@@ -20,15 +20,16 @@ Imagine this: you simply say "Show me what directories are on drive D", and the 
 
 This isn't science fiction—this is **LuBan Agent**.
 
-This repository is the complete LuBan Agent solution, containing a shared core library (with its transport protocol and client SDK), two client forms, a unified local Agent service (WebHost), and an automated test project:
+This repository is the complete LuBan Agent solution, containing a shared core library (with its transport protocol and client SDK), two client forms, a unified local Agent service (WebHost), a Yunxiao web plugin project, and an automated test project:
 
 | Project | Form | Description |
 |---------|------|-------------|
 | **[LubanAgentCore](LubanAgentCore/)** | Core Library | Agent runtime, tool system, skill system, session storage, LLM Wiki retrieval, workspace management, connectors (including Aliyun DevOps), plugin hosting, transport protocol (DTOs/routes/SSE frames), client SDK (HTTP implementations + child-process launcher) |
 | **[LubanAgentCli](LubanAgentCli/)** | Command-line TUI | Full-screen terminal UI based on Terminal.Gui v2 (Claude Code style), installable as a dotnet tool |
 | **[LubanAgentCodex](LubanAgentCodex/)** | Desktop Shell | Avalonia + WebView thin shell: shows the WebHost-served web workbench in a native window, so the UI exists once |
-| **[LubanAgentWebHost](LubanAgentWebHost/)** | Local Agent Service | Lightweight, high-performance HTTP/SSE host on SAEA.MVC: IOCP completion ports, self-hosted, no ASP.NET Core / Kestrel dependency; exposes chat, session and workspace capabilities as local endpoints |
-| **[LubanAgent.Tests](LubanAgent.Tests/)** | Test Project | MSTest automated tests (connectors, Skill/Rule backends, transport protocol, desktop shell navigation checks, etc.) |
+| **[LubanAgentWebHost](LubanAgentWebHost/)** | Local Agent Service | Lightweight, high-performance HTTP/SSE host on SAEA.MVC: IOCP completion ports, self-hosted, no ASP.NET Core / Kestrel dependency; exposes chat, session, workspace, Git, knowledge-base, plugin and desk-pet capabilities as local endpoints and also serves the web workbench |
+| **[LubanAgent.Plugin.YunXiao](LubanAgent.Plugin.YunXiao/)** | Web Plugin | Yunxiao DevOps workbench plugin: connection settings, project list, project bootstrap, PRD splitting, sprint board and task workspace; staged into the web plugin root at build time and appears in the left sidebar once enabled |
+| **[LubanAgent.Tests](LubanAgent.Tests/)** | Test Project | MSTest automated tests (connectors, Skill/Rule backends, transport protocol, Git management, token budget, session projection, desk pet and the Yunxiao plugin, desktop shell navigation checks, etc.) |
 
 > 📖 For detailed usage of each project, see: [LubanAgentCli README](LubanAgentCli/README.en.md) | [LubanAgentCodex README](LubanAgentCodex/README.en.md)
 
@@ -47,19 +48,19 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 ![LuBan Agent web workspace overview: project-grouped working directories with expandable session sub-lists and feature entries on the left, and the selected project's session timeline on the right](lubanagent.png)
 
-*First thing you see: the left rail lists working directories by project, each row showing its session count and expanding in place to recent sessions; below them are knowledge base, settings, help, about and plugins. The right side is the selected project's session timeline, grouped into Today / Yesterday / Earlier with a count on each group header and "time · N msgs" on every row, plus a one-click new-session button up top.*
+*First thing you see: the left rail lists working directories by project — searchable, drag-sortable, expanding in place to recent sessions; below them are knowledge base, settings, help, about, plugins and any pages contributed by plugins. The right side is the selected project's session timeline, grouped into Today / Yesterday / Earlier with a count on each group header and "time · N msgs" on every row, plus refresh, project file manager and new session up top.*
 
 ### Chat: empty state
 
 ![Chat empty state: centered start prompt, composer at the bottom with attachment entry and model, permission, reasoning and context budget controls](lubanagent-chat1.png)
 
-*New session empty state: the "+" button adds images and files; the model, permission mode, reasoning strength and context budget can be switched per session. Enter sends, Shift+Enter wraps.*
+*New session empty state: the top bar keeps a tab for every open session (activity dot while a turn runs, attention dot while waiting for confirmation); the composer offers attachments and commands plus per-session model, permission mode, reasoning strength and context budget. Enter sends, Shift+Enter wraps.*
 
 ### Chat: history and Markdown rendering
 
 ![Chat page: agent reply rendered as Markdown with lists and formatting, back button on the left of the title, token count on the top right](lubanagent-chat2.png)
 
-*Chat page: replies render as Markdown (lists, code and tables format cleanly); the back button returns to the session list, and the top right opens the project file manager and shows token usage.*
+*Chat page: replies render as Markdown (lists, code and tables format cleanly); the back button returns to the session list, and the top right shows the token window ring (hover for window and cumulative usage), the project file manager and more actions.*
 
 ### Knowledge base
 
@@ -67,23 +68,17 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 *Knowledge base page: wiki pages, indexed files and indexed chunks at a glance; index, rebuild, lint, clear and semantic search are available, and the "Chat" button opens the session bound to this library.*
 
-### Settings
-
-![Settings page: scope switch at the top, tab list on the left, provider configuration form on the right](lubanagent-settings.png)
-
-*Settings page: twelve tabs — Account, Providers, Models, Skills, Rules, MCP servers, Workspace, Notifications, Users, Invites, Workspace roots and Data & usage, where Users, Invites and Workspace roots are administrator-only; the scope can be switched between global and the current workspace at the top.*
-
 ### Help
 
 ![Help dialog: renders the repository README in place, including badges, project table and previews](lubanagent-help.png)
 
-*Help: the repository README is rendered inside the dialog, so commands, configuration and endpoints stay in sync with the host build — no need to leave the UI to look them up.*
+*Help: the repository README is rendered inside the dialog, so commands, configuration and endpoints stay in sync with the host build — no need to leave the UI to look them up; when the host is unreachable it falls back to built-in troubleshooting steps.*
 
 ### About
 
-![About dialog: LAN entry QR code in the center, then version, repository, author and license](lubanagent-about.png)
+![About dialog: LAN entry QR code in the center, then version, framework, runtime, OS, listening address, data directory, repository, author and license](lubanagent-about.png)
 
-*About: scan the QR code on a phone in the same LAN to open this instance; version, repository, author and license follow below.*
+*About: scan the QR code on a phone in the same LAN to open this instance; host version, LuBan.AIAgent framework version, .NET runtime, operating system, listening address, data directory, repository, author and license follow below.*
 
 ---
 
@@ -97,76 +92,105 @@ No separate web client to install — a browser pointed at `LubanAgentWebHost` i
 - **Login and registration**: sign in as the built-in administrator `yswenli` first (take the initial password from the terminal, or pin it with `LubanAgentWeb:AdminPassword`) and change it under "Settings → Account". New members can get an invite link from any signed-in user via "Share invite link" in the user menu (administrators can also generate codes under "Settings → Invites") and use it on the "Register" tab of the login page; registration also accepts an optional desk pet name (2–10 characters, globally unique — filling it in adopts a pet right away), and when you arrive through an invite link the invite code is pre-filled and read-only. Registration without an invite code is not available.
 - **Scan the QR code on a phone**: both the terminal (below the entry address) and the About dialog show a LAN QR code; on a phone joined to the same LAN you can scan it to reach the same instance. The code encodes only the short link (~40 characters), so the matrix is far smaller than encoding the token: 33 columns × 17 rows in the terminal.
 - **Certificate notice**: the local self-signed cert is installed only into the current user's trusted root, so a phone or a first-visit browser may warn that the certificate is untrusted — trust it or bypass the warning. See "[WebHost Access Token and Security](#-webhost-access-token-and-security)" below for details.
-- **Interface language**: the globe button between the theme and user buttons switches the UI among 14 languages (Simplified/Traditional Chinese, English, Japanese, Korean, Spanish, Portuguese, Italian, Russian, Polish, Turkish, Thai, Azerbaijani and Indonesian). The choice is stored on your account and follows you across devices; while signed out it only affects the current browser.
+- **Interface language**: the globe button left of the palette switches the UI among 14 languages (Simplified/Traditional Chinese, English, Japanese, Korean, Spanish, Portuguese, Italian, Russian, Polish, Turkish, Thai, Azerbaijani and Indonesian). The choice is stored on your account and follows you across devices; while signed out it only affects the current browser.
+- **Theme**: the palette button cycles Follow system / Dark / Light; the choice lives in the current browser only.
 
-### ② Home: projects and sessions
+### ② Top bar: session tabs and global entries
+
+From left to right the top bar holds home, search, session tabs and new session; the user menu, language and theme sit on the right.
+
+- **Home and search**: the house returns to the session list; the magnifier also goes home and drops the caret straight into the left-rail project / session search box.
+- **Session tabs**: open sessions stay as tabs and are decoupled from the route — switch to home, knowledge base or settings and the turn keeps running, and clicking a tab brings it back. Tabs show an activity dot for "turn running" and an attention dot for "waiting for tool confirmation". Tabs can be dragged to reorder and the row scrolls horizontally with the wheel; the active tab's title scrolls like a marquee when it does not fit. Closing a tab is only a local leave — the server-side turn continues and reopening the session reattaches; only deleting the session (or the tab pool exceeding 8 and evicting the least recently used instance that has no turn in flight) really ends the flow.
+- **New session**: `+` opens a session in the currently selected project; it is disabled when no project is selected.
+- **User menu**: your display name and login name, then "Share invite link" (copies your personal invite link, refreshed automatically the next time after it is used), "Change password" (jumps to Settings → Account) and "Sign out".
+- **Language and theme**: the globe picks the interface language, the palette picks the theme (see the previous section).
+
+### ③ Home: projects and sessions
 
 You start on the session list: the first project is selected by default and the right side lists its sessions by time.
 
-- **Left rail · Projects**: working directories are grouped by project, and the search box at the top filters by project name or session title; pick a project to see its sessions on the right. Each project row shows its session count — click the chevron (or click the selected project again) to expand its recent sessions in place, with a "View all" link once there are more than 8. The "More" button beside a project offers new session, rename and delete. Opening a session auto-selects and expands its project in the rail, and tints that session's row with a filled timeline dot until you go back to the session list. The rail can be dragged wider, collapses to icons only, and turns into a horizontal strip on narrow phone screens.
-- **New project**: two sources — an existing local directory, or a git URL cloned into `~/.luban-agent/repositories/<project-name>`. If the target directory already exists you are first asked whether to reuse it (with the risk spelled out) rather than silently overwriting; if the directory is already registered by another user you are asked "this workspace is in use — share it?" and, once confirmed, both users work in the same physical directory (separate sessions and config, but file changes are visible to each other). Where new projects may live is limited by the machine-wide workspace-roots allowlist (default `~/.luban-agent`, maintained by an administrator under Settings → Workspace roots).
-- **Right side · Session list**: the header carries the project badge, name, path and total session count, followed by a refresh button, a "Project file manager" button (left of "New session") that slides the project's file panel out on the current page, and "New session". Sessions are grouped into Today / Yesterday / Earlier, each group header showing its count and each row showing the title plus "time · N msgs"; the "More" menu offers rename and delete.
-- **Top bar tabs**: running conversations stay as tabs in the top bar; a turn keeps streaming when you switch to home or settings, with an activity dot on the tab showing its state. An instance is disposed of and its stream aborted only when its tab is closed, its session is deleted, or the pool exceeds 8 instances and evicts the least recently used one; instances with a running turn or pending interaction are never evicted.
+- **Left rail · Projects**: working directories are grouped by project, and the search box at the top filters by project name or session title; pick a project to see its sessions on the right. Each project row shows its session count — click the chevron (or click the selected project again) to expand its recent sessions in place, with a "View all" link once there are more than 8. The "More" button beside a project offers new session, rename and delete. Projects can be dragged into your preferred order, stored on this machine. Opening a session auto-selects and expands its project in the rail, and tints that session's row with a filled timeline dot until you go back to the session list. The rail can be dragged wider (double-click the splitter to reset), collapses to icons only, and turns into a horizontal strip on narrow phone screens.
+- **Unassigned sessions**: history that belongs to no project sits in a separate "Unassigned" group; it is read-only and cannot be continued.
+- **New project**: a three-step wizard — pick a source (existing local directory or git repository), choose the location and credentials (pick a subdirectory under the administrator-configured root, browsing level by level, and for git sources enter an HTTPS URL, "Verify" it and optionally save the username and token into Git credentials), then confirm source, root, target path and credentials. If the target directory already exists you are first asked whether to reuse it (with the risk spelled out) rather than silently overwriting; if the directory is already registered by another user you are asked "this workspace is in use — share it?" and, once confirmed, both users work in the same physical directory (separate sessions and config, but file changes are visible to each other). Where new projects may live is limited by the machine-wide workspace-roots allowlist (default `~/.luban-agent`, maintained by an administrator under Settings → Workspace roots); regular users can only choose, not edit the roots. SSH URLs are not supported yet.
+- **Right side · Session list**: the header carries the project badge, name, path (with a git marker), total session count, then refresh, the project file manager and "New session". Sessions are grouped into Today / Yesterday / Earlier, each group header showing its count and each row showing the title plus "time · N msgs"; the "More" menu offers rename and delete (unassigned sessions only offer delete).
+- **Project file manager**: the home page can also slide out the current project's file panel, sharing the same panel and width as the chat page (see "Chat and workspace side by side" below).
 
-### ③ Chat: hand your idea to the Agent
+### ④ Chat: hand your idea to the Agent
 
 Open a session to reach the chat page; the composer sits at the bottom.
 
-- **Send and wrap**: type your question and press `Enter` to send, `Shift+Enter` for a line break; the "+" button adds images and files (up to 5 attachments per message).
-- **Per-session toggles**: above the composer you can switch the model, permission mode (default / follow-model), reasoning strength and context budget (a lower budget compresses earlier); these affect only the current session and leave other conversations untouched.
-- **Skills and commands**: type `@` to bring up the available skill picker; slash commands offer quick actions. Tool calls needing confirmation show a confirmation dialog, and interactive questions are listed one by one — the flow continues once you answer.
-- **Page actions**: the back button by the title returns to the session list; "Project file manager" opens the current project directory (see the next section); more session actions sit on the top right.
+- **Send and wrap**: press `Enter` to send and `Shift+Enter` for a line break; drag-and-drop and paste are supported. `↑` / `↓` recall your local send history and `Esc` leaves history browsing.
+- **Left of the composer**: the "+" menu offers three items with shortcuts — "Screenshot" `Ctrl+Shift+C`, "Images and files" `Ctrl+Shift+F`, "Commands" `Ctrl+Shift+/`.
+- **Screenshot annotation**: picking "Screenshot" captures the screen, and once you drag a region you can annotate it — rectangle, ellipse, three arrow styles (thin tail, wedge tail, double-headed), pen, mosaic and text, with colour, stroke, fill, font size and mosaic block size, plus undo (`Ctrl+Z`), cancel (`Esc`) and done (`Enter`); the composite PNG joins the current turn as an attachment. Screen capture requires a secure context (https or localhost); otherwise the item is marked "needs https" and disabled.
+- **Draft optimisation**: the sparkle button at the top-right of the composer rewrites the current draft into a clearer request (via `/agent/optimize`, no tools and no session history) and puts the result back in the box.
+- **Per-session toggles**: below the composer you can switch the session's model, permission mode, reasoning strength and context budget tier; the context control only appears when the model window is known, and single-tier models just show the window size. These affect only the current session.
+- **Three states of the send button**: idle it sends; while a turn is running with text in the box it becomes "Add to send queue" (sent automatically when the turn ends, marked "Queued" in the thread, with retry / cancel on failure); while a turn is running with an empty box it becomes "Stop this turn".
+- **Skills and commands**: type `@` to bring up the available skill picker (enabled items only, filtered by id / name / description / category, `↑`/`↓` to choose, `Tab`/`Enter` to insert); type `/` for the slash-command menu with descriptions and usage. The inserted `@skill` text is only text — the model decides whether to invoke it.
+- **Attachments**: up to 5 per turn; upload progress and failures are listed above the composer and images can be opened full size; over-limit or unsupported types are reported, and large images are downscaled in the browser first.
+- **Process visibility**: reasoning and tool calls appear as collapsible blocks with a shimmer while running, and each turn ends with a summary of reasoning count, tool count and elapsed time. Tool cards show arguments, result summary, status and duration, and are marked "waiting for confirmation" when applicable. Code blocks can be copied in one click or previewed in a dialog (`Ctrl+click` opens a new tab), and automatic retries are reported in place (attempt number and the maximum).
+- **Long-running tool panel**: when a tool in the current turn runs longer than a minute, a "N tools running" panel appears; expand it to see start times and arguments and stop individual tools — only that call stops, the turn continues and the model receives a "stopped by the user" result.
+- **Sub-agent progress**: orchestration shows a sub-agent panel with per-subtask status and activity, and each sub-agent can be ended on its own while the rest continue.
+- **Plan and compaction**: plan mode adds a plan strip at the top; automatic context compaction inserts a divider marked "compacting / compacted / compaction had no effect".
+- **Interaction confirmations**: tool calls that need approval show a dialog with "Allow / Allow for this turn / Allow for this session / Deny" and a countdown (timeout counts as deny); confirmations raised by an orchestration sub-agent are labelled "From orchestration node".
+- **Interactive questions**: questions appear step by step (x of y) with single choice, multi-select and a custom "Other answer", plus previous / next / submit on the last step, skip, and an auto-skip countdown; the turn continues after you answer.
+- **History and page actions**: long sessions offer "Load earlier" at the top; the back button returns to the session list, and the top right holds token usage, the project file manager and "More" (rename session, clear messages, delete session). Clearing messages cancels the running turn first and asks for confirmation.
 
-### ④ Chat and workspace side by side
+### ⑤ Chat and workspace side by side
 
-![Chat plus workspace side by side: the conversation flow and composer on the left, the workspace file tree and selected file preview on the right](lubanagent-chat-workspace.png)
+The chat page can sit beside the workspace: keep reading the Agent's replies, reasoning and tool calls on the left while browsing or editing workspace files, todos and Git changes on the right.
 
-*The chat page can sit beside the workspace: keep reading the Agent's replies, reasoning and tool calls on the left, while browsing workspace files and checking code or docs on the right.*
-
-- **Open and collapse**: click "Project file manager" in the title bar to slide the "Project manager" panel out on the right; close it with the × in the panel or "Close workspace", and drag the splitter to resize the two columns.
-- **File tree**: folders expand and collapse by level; the filter box at the top narrows files by name; you can toggle "Show ignored directories", and the refresh button reloads the current tree.
-- **File preview**: pick any file to view its raw content on the right (text and images render in place); the preview area supports copying the file content and downloading the file.
+- **Open and collapse**: click "Project file manager" in the title bar to slide the "Project manager" panel out on the right; close it with the × in the panel or "Close workspace", and drag the splitter to resize (double-click to reset). Once opened, the panel stays mounted, so collapsing and reopening keeps the tree and open tabs.
+- **Tabs**: "Files / Todos / Git" appear on demand — Todos is always present in normal sessions (knowledge-base sessions do not have the tool, so it is hidden) and is selected automatically while a turn runs or the list is incomplete; Git appears only when repositories are found in the workspace. Tabs use an icon plus a hover tooltip and support left/right arrow switching; the Git tab carries a badge when conflicts remain.
+- **File tree**: folders expand and collapse by level; the filter box does a fuzzy search across the whole workspace (triggered by Enter or the search button, up to one million files, with a total count and an "too many entries" hint); you can toggle "Show ignored directories" and refresh the current tree; the tree width is draggable. Toolbar actions create files and folders, rename, move up one level and delete (deleting moves entries into the workspace temp directory, so they can be recovered), and files can be dragged into a folder to move them.
+- **Preview and editing**: text, images, audio and video preview in place (text up to 2 MB, images up to 10 MB; anything larger or unsupported is reported with a hint to open it locally); text files open in the editor (lazily loaded) with multiple tabs, unsaved markers, find / replace (match case, previous / next / replace all, match count) and save confirmation; if the file changed on disk you are warned and can reload or overwrite; tabs can be closed individually or to the left / right / all, with a confirmation when anything is unsaved. Images toggle between fit-to-window and actual size, and the preview area can copy content (or the path for non-text files) and download the file.
+- **Todos**: list the session's task items by Pending / In progress / Completed with completion counts, read-only and converging on the server-side truth in real time.
+- **Git management**: group staged, unstaged, untracked and conflicted files by repository, showing branch, detached HEAD and ahead / behind counts; open a file for a dual-line-number diff with added / removed counts, tick files and write a commit message (or let the model draft one from the diff), then commit, pull, push or switch branches; the conflict view resolves block by block (take left / take right / keep both) or takes one side for all, marks resolved or aborts the merge, each with a confirmation. The repository list width is draggable.
 - **Two-pane sync**: while the conversation runs on the left, related files can be looked up on the right; relative links and images in a session also open in this panel.
 
-### ⑤ Knowledge base: let the Agent read your docs
+### ⑥ Knowledge base: let the Agent read your docs
 
 Feed your scattered documents into a library, and the Agent retrieves relevant passages before answering.
 
-- **Manage libraries**: create, rename or delete libraries in the left rail; the top shows three counters — wiki pages, indexed files and indexed chunks.
-- **Index and maintenance**: optionally enter a file match pattern (e.g. `**/*.md`) and click "Index"; "Rebuild" re-ingests from the current state, "Lint" checks index health, and "Clear index" removes all indexed content.
-- **Search and chat**: run a semantic search in the search box; the "Chat" button at the bottom right opens a session bound to this library, with retrieval augmentation applied automatically.
+- **Manage libraries**: create, rename (display name only) or delete libraries in the left rail; deleting also clears that library's sessions, index and `.luban-agent` config, while the files on disk are untouched.
+- **Stats and authorization**: the top shows wiki pages, indexed files and indexed chunks; if the directory is not authorized yet, click "Authorize directory access" first, otherwise the Agent cannot read or write it.
+- **Index and maintenance**: optionally enter a file match pattern (e.g. `**/*.md`) and click "Index"; "Rebuild" re-ingests from the current state, "Lint" reports scanned pages and findings, and "Clear index" removes the file and chunk index (files on disk remain and can be re-indexed).
+- **Search and chat**: run a semantic search in the search box and see the hit count; once indexing is done the "Chat" button at the bottom right opens a session bound to this library (disabled before that) with retrieval augmentation applied automatically.
 
-### ⑥ Plugins: extend the workspace
+### ⑦ Plugins: extend the workspace
 
-The plugins page manages extensions under the web plugin root, which is separate from the desktop client's plugin directory.
+The plugins page manages extensions under the web plugin root (separate from the desktop client's plugin directory) and is an overlay closed with `Esc` or the × in the corner.
 
-- **Install**: click "Install plugin" and upload the selected ZIP from the browser; it enables automatically once installed.
-- **Manage**: installed plugins can be disabled or re-enabled; "Upgrade" picks a new ZIP to install over the old one; "Uninstall" removes the plugin directory and state record.
-- **Details**: the detail area shows the plugin's ID, version, author and status, along with the skills, MCP services and page entries it provides; a plugin with a page entry appears at the bottom of the left rail once enabled.
+- **Install**: click "Install plugin" and upload the selected ZIP; the page shows the package layout, a minimal `plugin.json` example and the limits (manifest at the archive root or a single top-level folder, ≤ 32 MB per package, ≤ 128 MB unpacked, `webPage` must live under the package's `web/`). It enables automatically once installed; use "Upgrade" when the same ID already exists.
+- **Manage**: installed plugins can be disabled or re-enabled; "Upgrade" installs a new ZIP over the old one; "Uninstall" removes the plugin directory and state record (files still locked by a loaded assembly are cleaned up on the next host start). Built-in plugins cannot be upgraded or uninstalled.
+- **Details**: the detail area shows the plugin's ID, version, author, status and last enable error, along with the skills, MCP services and page entries it provides; a plugin with a page entry appears at the bottom of the left rail once enabled (served in a same-origin iframe, only entries whose page is available are listed).
+- **Isolation**: skills contributed by a plugin are written into the current workspace (the desktop client sees them too when it opens the same workspace), MCP only lives in the current Web process, and plugin pages are same-origin with the host — install only trusted packages.
 
-### ⑦ Settings: thirteen tabs for global and workspace config
+### ⑧ Settings: fourteen tabs for global and workspace config
 
-Settings is an overlay above the current view; close it with ×, `Esc`, or a backdrop click to return to where you were. The scope at the top switches between **global** and the **current workspace**, and the configuration below applies to that scope.
+Settings is an overlay above the current view; close it with ×, `Esc`, or a backdrop click to return to where you were. The left navigation has two groups, **Global** and **Mine**, with a "Search settings" box filtering tabs by name; tabs that need a scope show a selector in the header where you can switch between **★ Global** and each workspace, and non-administrators get a read-only view when the scope is Global.
 
 | Tab | What you can do |
 |-----|-----------------|
-| **Account** | Change your display name, interface language and password; changing the password invalidates old logins on other devices immediately and re-issues the cookie for the current browser |
-| **Providers** | Configure built-in or custom OpenAI-compatible providers: ID, display name, API key, base URL, network timeout and custom models |
-| **Models** | Browse available models per provider, inspect capability details, or set a model as the default for new sessions |
-| **Skills** | Create skills or import a ZIP, managed per global / workspace scope; edit name, category, description, trigger words and body on the right |
+| **Users** (admins only) | List every account with last login and lock state (5 consecutive wrong passwords lock it for 30 minutes); reset a member's password (one-time new password), unlock manually, delete users; the built-in administrator and yourself are excluded — use the Account tab to change your own password |
+| **Invites** (admins only) | Generate one-time registration invite codes (1–30 days, default 7), inspect usage and who redeemed them, revoke unused codes, delete records, and copy the code or invite link |
+| **Workspace roots** (admins only) | Maintain the machine-wide allowlist of absolute paths where new projects may be created (shared by every user); add, edit or remove entries, each must be an existing absolute path, and at least one must remain; removing one does not affect already-registered workspaces |
+| **Skills** | Create skills or import a ZIP, managed per global / workspace scope; the left side groups by category and the right edits name, category, description, trigger words and body — saving only rewrites frontmatter and never moves the directory |
 | **Rules** | Add file-based rules: action type / target glob, allow or deny, priority and enabled state, with an optional guidance body |
-| **MCP servers** | Add an MCP server, pick a transport such as stdio, fill in the launch command and arguments, and enable it per scope |
-| **Workspace** | View and authorize the current workspace's config directory, initialize AGENTS.md, and fill in the business scenario and capability list |
+| **MCP servers** | Add an MCP server with transport stdio (local process), http (Streamable HTTP) or sse (legacy HTTP+SSE); stdio takes a launch command and arguments, http/sse take a server URL, and both accept headers and environment variables (one KEY=VALUE per line) |
+| **Account** | Change your display name, interface language and password (changing it invalidates old logins on other devices); the danger zone deletes your account (current password required, Git credentials removed, workspaces and files on disk kept) |
+| **Git credentials** | Store the HTTPS username and password / access token per repository host for clones and pulls; one record per user per host, saving again overwrites it; the password is stored in plaintext in the local database, and administrators can view and delete every user's credentials |
+| **Providers** | Configure built-in or custom OpenAI-compatible providers: a built-in preset fixes the ID and base URL (a few need an endpoint entered manually), while "Custom" lets you fill in ID, display name, API key, base URL, network timeout and custom models; keys are only ever returned masked |
+| **Models** | Browse models per provider, refresh the list, set the default for new sessions, and add / rename / delete custom models; each model keeps a capability profile — reasoning tiers (unknown / not supported / explicit tiers) and context window (which derives the budget tiers in the composer) |
+| **Workspace** | Authorize the workspace directory, generate its config directory, and initialise `AGENTS.md`: agent name, output mode (full / lite), business scenario (required), capability list, tools / APIs and extra notes, with an overwrite switch; the result can be edited and saved again or its verification prompt copied |
 | **Notifications** | Toggle the three sound cues — task complete, action needed, chat error — with a preview; preferences sync per account (local cache for first paint) |
-| **Users** (admins only) | List every account with its last login time; reset a member's password and get a one-time new password (the built-in administrator and yourself are excluded — use the Account tab to change your own) |
-| **Invites** (admins only) | Generate one-time registration invite codes (1/3/7/14/30 days), inspect usage and who redeemed them, and revoke unused codes; any role can also copy their own invite link from "Share invite link" in the user menu (valid for 7 days, one unused code per user at a time) |
-| **Workspace roots** (admins only) | Maintain the machine-wide allowlist of absolute paths where new projects may be created (shared by every user); at least one entry must remain, and removing one does not affect already-registered workspaces |
-| **Data & usage** | Review session count, message count, cumulative / daily-token stats filtered by time range; clear session data by scope (knowledge base content is not deleted) |
+| **Desk pet** | Adoption and rename (globally unique), species and breed, size, sound and volume, power saving, autonomous behaviour and rotation rate, idle timeline, click / eye-tracking / petting / tail / drag / edge-snap switches, reaction strength, landing shadow and frame rate; the online pet list can send a "play together" invite |
+| **Data & usage** | Review session count, message count, cumulative and daily-token stats for all time / last 7 days / last 30 days; clear session data for all workspaces or one workspace (knowledge base content is not deleted); a workspace cache cleaner reports temp files, unreferenced and referenced attachments per workspace by retention period (1 / 7 / 30 days or none), leaves referenced attachments untouched by default (explicitly ticking them is irreversible), and previews reclaimable space before cleaning |
 
-### ⑧ Help and About
+### ⑨ Help and About
 
 - **Help**: open "Help" in the side bar to render the repository README inside a dialog; commands, configuration and endpoints stay in sync with the host build.
-- **About**: shows the LAN QR code along with the version, repository URL, author and license.
+- **About**: shows the LAN QR code along with the host version, LuBan.AIAgent framework version, .NET runtime, operating system, listening address, data directory, repository URL, author and license.
+- **When the host is unreachable**: the boot-failure screen also offers Help and About; the README cannot be fetched then, so built-in steps (reprint the entry, restart the host, reset the password, stop the instance, change the port) and a security note take its place.
 
 ---
 
@@ -229,7 +253,8 @@ Operate through natural language—zero learning curve:
 
 ### 📎 Attachment Support (Images + Text Files)
 - **Two attachment kinds**: images (PNG/JPEG/GIF/WebP/BMP/TIFF/HEIC, requires a vision model) and text files (code, config, logs, etc.)
-- **Multiple input paths**: CLI supports `@path` references, the `Ctrl+O` file picker, and terminal drag-and-drop; the web workbench (also what the desktop shell shows) uses the "+" button at the bottom left of the composer to pick images and files
+- **Multiple input paths**: CLI supports `@path` references, the `Ctrl+O` file picker, and terminal drag-and-drop; the web workbench (also what the desktop shell shows) uses the composer's "+" menu for images and files, and also accepts drag-and-drop and paste
+- **Screenshot annotation**: in the web workbench, "+ → Screenshot" (`Ctrl+Shift+C`) captures the screen, lets you mark it up with rectangles, ellipses, three arrow styles, a pen, mosaic and text, and adds the result as an image attachment (requires https or localhost)
 - **Size tiers**: up to 5 attachments per message; text ≤50KB is inlined into the message, >50KB injects only a path hint so the model can read it on demand with file tools; **`.log` attachments (50KB–1GB) are streamed into an aggregated overview** (level distribution/time range/top error signatures), and the model then drills down on demand with the `log` tool
 - **Image preprocessing**: locally resized (max edge 2000px) then sent as base64 `DataContent`; automatically blocked with a prompt when the current model lacks vision
 - **Lightweight persistence**: sessions store only paths and metadata (no base64); history replays rebuild from disk or show placeholders
@@ -283,31 +308,62 @@ Operate through natural language—zero learning curve:
 
 ## 🚀 Quick Start
 
-### Prerequisites
+Two paths: **install a package** (for end users — the .NET runtime is bundled, ready to run) or **run from source** (to hack on the code). Packages currently cover the local service host, WebHost; the CLI and desktop shell run from source, see Path 2.
+
+### Path 1: Installer Packages (Recommended)
+
+Grab the package for your platform from [Releases](https://github.com/yswenli/luban-agent/releases). All three are self-contained .NET 10 builds — no SDK required — and bundle the 52 MB retrieval model (`bge-small-zh-v1.5`), so the first launch needs no download.
+
+| Platform | Package | Install |
+|---|---|---|
+| Windows 10/11 x64 | `LubanAgentWebHost-<version>-win-x64.msi` | Double-click, or `msiexec /i LubanAgentWebHost-<version>-win-x64.msi` |
+| Ubuntu 20.04+ / Debian 11+ x64 | `luban-agent-webhost_<version>_amd64.deb` | `sudo apt install ./luban-agent-webhost_<version>_amd64.deb` |
+| macOS 12+ (Apple Silicon) | `LubanAgentWebHost-<version>-osx-arm64.tar.gz` | Unpack, then `sudo ./install.sh` (`PREFIX=~/.local ./install.sh` avoids sudo) |
+
+Where things land:
+
+- **Windows**: per-user install into `%LOCALAPPDATA%\Programs\LubanAgent`, no UAC prompt, with a Start-menu entry "Luban Agent WebHost".
+- **Linux**: program in `/opt/luban-agent`, data in `/var/lib/luban-agent`, registered as `luban-agent-webhost.service` under a dedicated `luban-agent` system user; runtime flags live in `/etc/default/luban-agent` (`--http --port 18080` by default). `apt remove` keeps data, `apt purge` deletes it.
+- **macOS**: program in `/usr/local/lib/luban-agent`, launcher at `/usr/local/bin/luban-agent-webhost`; add `--agent` to also register a LaunchAgent so it starts at login.
+- **Data root**: the Windows/macOS packages do not override `LUBAN_AGENT_HOME` — database, certificates and plugins stay in `~/.luban-agent`, shared with the CLI and desktop shell, and survive uninstall.
+
+#### First start and sign-in
+
+Windows: open the Start-menu entry. Linux: `systemctl start luban-agent-webhost`. macOS: run `luban-agent-webhost --http --port 18080`.
+
+The host prints the browser entry and the built-in administrator `yswenli`'s initial password (printed once only; on Linux find it in `sudo journalctl -u luban-agent-webhost | tail -50`). Open the entry and sign in. Forgotten the password? Stop the instance and run `LubanAgentWebHost --reset-password yswenli`.
+
+Transport depends on the launch arguments: the Linux service always runs `--http` and leaves TLS to a reverse proxy; on Windows/macOS the default is self-signed HTTPS (certificate at `~/.luban-agent/webhost-cert.pfx`, installed into the current user's trusted root on startup — `--no-trust-cert` disables that, `--cert-path` relocates it), and `--http` switches to plain HTTP. Login tokens renew every 15 minutes and a single sign-in lasts at most 24 hours; registration requires an invite code (any user can fetch one from "Share invite link" in the user menu).
+
+> Package layout, uninstall steps and known limitations (unsigned builds, x64/arm64 only) are documented in [`docs/发布手册-WebHost三平台安装包.md`](docs/发布手册-WebHost三平台安装包.md) (Chinese).
+
+### Path 2: Run from Source
+
+#### Prerequisites
 
 - [.NET 10.0 SDK](https://dotnet.microsoft.com/download) or later
 - The desktop shell (LubanAgentCodex) additionally needs a browser engine: WebView2 Runtime on Windows, WebKitGTK 4.1 or WPE on Linux, system WKWebView on macOS (see the [LubanAgentCodex README](LubanAgentCodex/README.en.md))
 
-### 1. Clone the Repository
+#### 1. Clone the Repository
 
 ```bash
 git clone https://github.com/yswenli/luban-agent.git
 cd luban-agent
 ```
 
-### 2. Prepare the Playwright Browser (Installed Automatically on First Use)
+#### 2. Prepare the Playwright Browser (Installed Automatically on First Use)
 
 Browser drivers are installed on demand into `~/.luban-agent/playwright-driver/{version}`; the version is taken from the `Microsoft.Playwright` package declaration, so no manual version pinning is needed. If automatic installation fails, run the command returned by `PlaywrightDriverResolver.GetInstallBrowsersHint()`.
 
-### 3. Build the Solution
+#### 3. Build the Solution
 
 ```bash
 dotnet build LubanAgent.slnx
 ```
 
-### 4. Choose Your Client
+#### 4. Choose Your Client
 
-#### Option 1: Command-line TUI (LubanAgentCli)
+##### Client 1: Command-line TUI (LubanAgentCli)
 
 ```bash
 # Run directly
@@ -323,7 +379,7 @@ luban-agent-cli
 
 On launch, it enters the Terminal.Gui full-screen interface. Type plain text to chat with the Agent; prefix with `/` to open the command panel.
 
-#### Option 2: Desktop Shell (LubanAgentCodex)
+##### Client 2: Desktop Shell (LubanAgentCodex)
 
 ```bash
 dotnet run --project LubanAgentCodex/LubanAgentCodex.csproj
@@ -331,18 +387,11 @@ dotnet run --project LubanAgentCodex/LubanAgentCodex.csproj
 
 It shows a splash, adopts or spawns the local `LubanAgentWebHost`, then loads the same web workbench in an embedded browser — login, sessions, settings and plugins all happen in the page; the shell carries no business UI. How to obtain the initial admin password, host residency and stopping, and per-platform browser engine requirements are covered in the [LubanAgentCodex README](LubanAgentCodex/README.en.md).
 
-#### Option 3: Local Agent Service (LubanAgentWebHost)
+##### Client 3: Local Agent Service (LubanAgentWebHost)
 
 ```bash
-# Start manually (port comes from LubanAgentWeb:Port in appsettings.json, default 18080)
-# HTTPS is on by default: a self-signed cert (CN=LuBanAgent Local) lives at ~/.luban-agent/webhost-cert.pfx
-# and is installed into the current user's trusted root on startup; pass --http to drop TLS (entry and health check become http://)
-# Cert maintenance: --trust-cert installs it separately, --no-trust-cert skips the install, --cert-path moves the pfx
-# When ready, the terminal prints the browser entry: https://<lan-ip>:18080/e/<short code> (valid only inside this host process)
-# On first start it also prints the built-in administrator yswenli's initial password (once only; pin it with LubanAgentWeb:AdminPassword)
-# A QR code for the same address is printed below it: scan it on a phone in the same LAN (skipped when a client launches the host with redirected output)
-# A phone will warn about the untrusted cert on first visit (the trusted root only covers this machine) — trust it or bypass the warning
-# The login token renews every 15 minutes by default (open pages renew automatically), but a sign-in lasts at most 24 hours; registration needs an invite code (any user can get one via "Share invite link" in the user menu)
+# Start manually: port comes from LubanAgentWeb:Port in appsettings.json (default 18080), self-signed HTTPS by default
+# Pass --http for plain HTTP; certificates, entries and tokens are covered by the notes below
 dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj
 
 # Health check (token-free so the launcher can probe the port; add -k to curl when the cert is not trusted)
@@ -358,13 +407,21 @@ dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --stop
 dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --reset-password yswenli
 ```
 
-Opening `https://<lan-ip>:18080/` directly lands on the login page; business endpoints return 401 until you sign in. An entry address carrying `?t=` exchanges the token for a cookie and then 302s back to a clean URL; once the login expires or a configured session ceiling is reached you must sign in again, or use `LubanAgentWebHost --token` to fetch an administrator entry.
+Key points:
+
+- Self-signed HTTPS by default: the certificate (CN=LuBanAgent Local) lands at `~/.luban-agent/webhost-cert.pfx` and is installed into the current user's trusted root on startup. `--trust-cert` installs it separately, `--no-trust-cert` skips the install, `--cert-path` relocates the pfx. With `--http`, both the entry and the health check become `http://`.
+- On startup the host prints the browser entry `https://<lan-ip>:18080/e/<short code>` (the code is valid only inside this process), with a QR code for the same address below it — scan it on a phone in the same LAN. Nothing is printed when a client launches the host with redirected output.
+- A phone warns about the untrusted certificate on first visit (the trusted root only covers this machine); trust it or bypass the warning. Pin the initial password with `LubanAgentWeb:AdminPassword` if you prefer.
+- Business endpoints return 401 until you sign in; an entry carrying `?t=` exchanges the token for a cookie and then 302s back to a clean URL.
+- Login tokens renew every 15 minutes, but a single sign-in lasts at most 24 hours; registration requires an invite code (any user can get one via "Share invite link" in the user menu).
+
+Opening `https://<lan-ip>:18080/` directly lands on the login page; once the login expires or the session ceiling is reached you must sign in again, or use `LubanAgentWebHost --token` to fetch an administrator entry.
 
 The WebHost is a standalone service, so clients don't have to start it manually: when no service address is configured, the client SDK inside `LubanAgentCore` (`Client/`) first adopts an instance that is already running (via the discovery file) and only launches a child process when none exists. Port, timeout and user identity come from the host's `LubanAgentWeb` configuration; the host token is generated by the host on every start and written to the discovery file, so clients only read it. A launched host stays resident after the client exits; stop it with `--stop` (or by ending the host process).
 
 > 🔐 How browser login (JWT cookie) and the client host token are split, the built-in administrator and invite-only registration, how to recover from a 401, renewal and the optional session ceiling, multi-device and post-restart behaviour, and the risk boundaries you must know are covered in "[WebHost Access Token and Security](#-webhost-access-token-and-security)" below.
 
-#### Option 4: Container Deployment (Docker)
+##### Container Deployment (Docker)
 
 `LubanAgentWebHost/Docker/` holds the Linux container setup. Images are built locally: the .NET output is published first and then used as the build context, so the Dockerfile never restores or compiles.
 
@@ -385,7 +442,7 @@ docker compose logs -f        # the first start prints the built-in administrato
 
 See [`LubanAgentWebHost/Docker/README.md`](LubanAgentWebHost/Docker/README.md) for build flags, ARM hosts, HTTPS and volume backups.
 
-### 5. Configure an AI Provider and Start Chatting
+### Configure an AI Provider and Start Chatting
 
 Configure your first Provider in either client:
 
@@ -428,6 +485,8 @@ You: Show me what directories are on drive D
 ## 📦 Cross-Platform Build & Publish
 
 The project supports building into **single-file executables** that run directly on target machines without requiring .NET runtime installation.
+
+To ship end-user installers for all three platforms (Windows MSI / Ubuntu deb / macOS tar.gz), run `LubanAgentWebHost/Packaging/pack.ps1` — one command produces the full set. Pipeline details and pitfalls live in [`docs/发布手册-WebHost三平台安装包.md`](docs/发布手册-WebHost三平台安装包.md) (Chinese); the section below covers the manual single-file approach.
 
 ### Prerequisites
 
@@ -517,12 +576,15 @@ luban-agent/
 │   ├── Hosting/              # Hosting integration
 │   ├── Infrastructure/       # Infrastructure
 │   ├── Models/               # Data models
+│   ├── PetSocial/            # Desk pet social protocol (presence heartbeat / visit invites)
 │   ├── Plugins/              # Plugin host
 │   ├── Protocol/             # Transport protocol (routes / DTOs / SSE frames / event translation)
 │   ├── Repositories/         # Data access layer
 │   ├── Retrieval/            # Semantic retrieval
 │   ├── Security/             # Credential storage and protection
 │   ├── Services/             # Core services (Agent host / session / workspace)
+│   ├── Skills/               # Built-in skills and the superpowers skill pack
+│   ├── Tools/                # Product-side tool groups (visual companion / pet reactions)
 │   └── Utils/                # Utilities
 │
 ├── LubanAgentCli/            # Command-line TUI (Terminal.Gui v2 · net10.0)
@@ -544,8 +606,8 @@ luban-agent/
 │   └── Program.cs            # Entry point
 │
 ├── LubanAgentWebHost/        # Local Agent service (SAEA.MVC · net10.0) + browser site
-│   ├── Controllers/          # 12 endpoint controllers (one per route group, routing only)
-│   ├── Services/             # Endpoint business logic (sessions, chat, workspaces, wiki, settings…)
+│   ├── Controllers/          # 24 endpoint controllers (one per route group, routing only)
+│   ├── Services/             # Endpoint business logic (sessions, chat, workspaces, Git, wiki, plugins, desk pet, settings…)
 │   ├── Models/               # Request / response models for the browser endpoints
 │   ├── Hosting/              # Process runtime, SSE writer, startup settings, shared guards
 │   ├── Docker/               # Container deployment (Dockerfile / compose / .env template / build script)
@@ -557,8 +619,13 @@ luban-agent/
 │   │       └── engine/core/  # 3D rendering core (KuroCatEngine3D, fur, audio, camera props)
 │   └── wwwroot/              # Web UI build output (copied into the build output by dotnet build)
 │
+├── LubanAgent.Plugin.YunXiao/ # Yunxiao DevOps workbench web plugin (staged into the web plugin root at build time)
+│   ├── web/                  # Plugin pages (served through a same-origin iframe by the host)
+│   ├── plugin.json           # Plugin manifest (ID / entry / page contribution)
+│   └── YunXiaoPlugin.cs      # Plugin entry (page data always goes through the host REST API)
+│
 ├── LubanAgent.Tests/         # MSTest automated tests
-├── smoke/                    # Plugin system smoke projects (intentionally outside the slnx)
+├── tools/                    # Helper scripts (e.g. token audit summary)
 └── docs/                     # Design & planning documents
 ```
 
@@ -605,17 +672,24 @@ luban-agent/
 | `POST /agent/confirm` | Return a tool confirmation result |
 | `POST /agent/answer` | Return answers for an interactive question (`cancelled:true` = the user cancelled the question) |
 | `POST /agent/cancel` | Cancel the round currently running for that session |
+| `POST /agent/stopTool` | Stop one tool call in the current round (the round continues; the model receives a "stopped by the user" result) |
 | `POST /agent/active` | Probe whether the session has a round in progress |
 | `POST /agent/attach` | Attach to the round in progress (SSE, snapshot first); `204` when there is none |
+| `POST /agent/optimize` | Rewrite the composer text into a clearer request (no tools, no session history) |
+| `POST /agent/autoSessionName` | Summarise a conversation into a session title of at most 15 characters |
+| `GET` / `POST` `/agent/sessionSettings`, `/agent/saveSessionSettings` | Read / write the reasoning tier and context budget tier effective for a session (global defaults when no session is given) |
 | `POST /agent/reset` | Drop the server-cached Agent for a session |
-| `/session/*` | Session CRUD, messages, statistics, switching |
-| `/workspace/*` | Workspace list/create/switch/delete/rename, authorization and config directory |
+| `/session/*` | Session CRUD, messages, statistics, switching, todo truth |
+| `/workspace/*` | Workspace list/create/switch/delete/rename, authorization and config directory, cache scanning |
+| `GET /system/cache`, `POST /system/cacheClean` | Scan temp files and uploaded attachments per workspace, and clean them by retention period |
+| `/git/*` | Workspace repository management: repository discovery, status, diff, branches, commit, push, pull, checkout, conflict read/resolve, commit message generated from the diff |
 | `/llmwiki/*` | Knowledge base create/delete, list files, index, search, stats, lint, rebuild, ingest, clear |
 | `GET /e/{code}` | Entry short link (no login required; the code itself is the credential): 302 to `/?t=<login token>`, after which the gate exchanges it for a cookie and lands on the login page; an unknown or expired code returns a 410 notice page |
 | `/auth/*` | Public login-page endpoints: `status` / `login` / `register` / `logout`; once signed in: `me` / `changePassword` / `updateProfile` / `shareInvite` (any role), plus `users` / `resetPassword` / `invites` / `createInvite` / `revokeInvite` for administrators |
 | `GET /system/health` | Health check (token-free, used by the launcher) |
-| `GET /system/bootstrap` | Browser first-screen data (workspaces, providers and models, permission modes, attachment policy, version) |
+| `GET /system/bootstrap` | Browser first-screen data (workspaces, providers and models, permission modes, attachment policy, version and runtime info) |
 | `GET /system/commands` | Slash-command catalogue for the browser client |
+| `GET /system/readme` | Raw repository README (rendered directly in the Help dialog) |
 | `GET /system/entryQr` | LAN entry QR code as PNG (shown in the About dialog; scan it on a phone to open this instance — each request registers a short code that expires together with the login token) |
 | `GET /system/session` | Renewal and expiry times of the current login (used by the frontend heartbeat; once less than half the lifetime remains the gate issues a new token and rewrites the cookie) |
 | `GET /system/entryUrl` | Current entry address and expiry (host token only; lets `LubanAgentWebHost --token` reprint it and reopens the login once expired) |
@@ -623,7 +697,13 @@ luban-agent/
 | `GET` / `POST` `/provider/*` | Read/switch the global model selection, pull a provider's models, read/write providers (keys are returned masked only) |
 | `GET` / `POST` `/skill/*`, `/rule/*`, `/mcp/*` | List/read/save/delete file-based skills, rules and MCP servers (scoped to `global` or a workspace); `GET /skill/loaded` returns the skills offered by the `@` picker (session workspace, enabled only) |
 | `GET` / `POST` `/model/*` | List a provider's models and add/rename/delete custom models |
-| `GET /file/read` | Read a workspace file's raw content (what relative links and images in a session open; text and images only, out-of-workspace paths and other formats get a notice page) |
+| `/file/*` | Workspace files: read raw content / download / list / search / read-write text, plus create file or directory, rename, move and delete (paths outside the workspace and binary files get a notice page) |
+| `/agentsMd/*` | Read, generate and save the workspace `AGENTS.md` |
+| `/setting/*` | Read/write the current user's preferences (language, theme, notifications, desk pet, data cleanup, etc.) |
+| `/pet/*`, `/petPresence/*`, `/petSocial/*`, `/petAsset/*` | Desk pet profile and renaming, presence heartbeat and visit invites/pairing, pet assets |
+| `/visualCompanion/*` | Visual companion panel assets and user event reporting |
+| `/plugin/*`, `/plugin-web/*` | Web plugin install / upgrade / enable / disable / uninstall and plugin page entries |
+| `/yunxiao/*` | Yunxiao DevOps workbench host data: connection settings, project list, bootstrap preflight and execution, task state, pipeline preview and submission |
 
 Constraints and known limitations:
 
@@ -656,7 +736,7 @@ npm run build          # output goes to LubanAgentWebHost/wwwroot
 - **Development loop**: start the WebHost first (`--port` to choose the port) and put the **host token** into `VITE_HOST_TOKEN` — take `token` from `~/.luban-agent/webhost.json`, or the value you passed with `--host-token` (the `?t=` in the browser entry is a login token: it can only be exchanged for a cookie and cannot be used as a Bearer token; the terminal entry itself carries only a short code that resolves to that login token); then run `npm run dev` in `LubanAgentWebHost/web/`; `VITE_HOST_PORT` sets the upstream port (default 18080, matching the host default) and `VITE_HOST_PROTOCOL` sets the upstream protocol (default `https`, matching the host default; set it to `http` when the host runs with `--http`; the proxy accepts the self-signed cert for https); `server.proxy` forwards `/agent`, `/session`, `/workspace`, `/system`, `/attachment`, `/provider`, `/skill`, `/rule`, `/mcp`, `/model`, `/llmwiki`, `/plugin` and `/plugin-web` with an added `Authorization` header, while Vite keeps serving the static assets.
 - **Global top bar and SSE**: session state lives in a frontend-wide chat pool, so tabs are decoupled from routing — a running turn keeps streaming when you switch to the home page or settings, signalled by an activity dot on its tab. An instance is disposed of and its stream aborted only when its tab is closed, its session is deleted, or the pool exceeds 8 instances and evicts the least recently used one; instances with a running turn or pending interaction are never evicted.
 - **Settings is an overlay**: `#/settings/<tab>` covers the current view; closing it with ×, Esc or a backdrop click returns to where you were. There is no separate settings page and no "back to app" link.
-- **Scope**: the web UI covers the global top bar (home entry + session tabs), the two-column home (project filter plus create/rename/delete project on the left, session list with create/rename/delete session on the right), chat (attachments, `@` skill picker, slash commands, tool confirmation dialog, back button on the left of a tab title), the knowledge-base page (create/rename/index/rebuild/search, with a "Chat" button at the bottom that opens a session for that library), the plugin management overlay (install / upgrade / enable / disable / uninstall for web plugins only), plugin pages (a same-origin iframe; a plugin with a page shows an entry at the bottom of the left sidebar once enabled) and the twelve-tab settings overlay (account / provider / model / skill / rule / MCP / workspace / notifications / users / invites / workspace roots / data & usage, where users, invites and workspace roots are administrator-only); up to 5 attachments per message, a 10MB per-file limit for text attachments, and a 20MB / 50-megapixel cap for images (images over 2000px or 5MB are downscaled and re-encoded in the browser before upload). Connectors, `@` file-path context and the Shell command entry point are out of scope for the web UI.
+- **Scope**: the web UI covers the global top bar (home / search / session tabs / new session / user menu / language / theme), the two-column home (project search, drag-sort, expand and create/rename/delete on the left; project header and session list with create/rename/delete session on the right), chat (attachments and screenshot annotation, draft optimisation, `@` skill picker, slash commands, send queue, stop this turn and stop individual tools, long-running tool and sub-agent panels, tool confirmations, step-by-step questions, compaction divider, token usage, load earlier), the project manager (file tree with whole-workspace search, code editor / session todos / workspace Git management), the knowledge-base page (create/rename/authorize/index/rebuild/lint/search, with a "Chat" button at the bottom that opens a session for that library), the plugin management overlay (install / upgrade / enable / disable / uninstall for web plugins only), plugin pages (a same-origin iframe; a plugin with a page shows an entry at the bottom of the left sidebar once enabled) and the fourteen-tab settings overlay (grouped into Global / Mine, searchable, where users, invites and workspace roots are administrator-only); up to 5 attachments per message, a 10MB per-file limit for text attachments, and a 20MB / 50-megapixel cap for images (images over 2000px or 5MB are downscaled and re-encoded in the browser before upload). Connectors, `@` file-path context and the Shell command entry point are out of scope for the web UI.
 
 ---
 
@@ -756,6 +836,8 @@ The host binds its listening socket to `0.0.0.0` (SAEA.MVC exposes no bind-addre
 
 > Retrieval uses the `EmbeddingModels/bge-small-zh-v1.5.zip` shipped with the published output by default; when the bundle is missing (as in the container image) it is downloaded from `DownloadUrl` into `models/` under the data root — set `AutoDownload=false` or leave the URL empty to skip. A failed download only disables retrieval (LLM Wiki Q&A); startup is unaffected.
 
+> Context and token budgets are centralised in `LuBanAgent:Compaction` and `LuBanAgent:TokenBudget`: the former derives the compaction trigger from the model window headroom and keeps the most recent raw text; the latter controls auditing (token / character counts / hashes only, never message bodies), tool-result pruning, recall placement, the default context tier and reasoning effort, and the tool-group preset `full` / `balanced` / `coding` / `office` / `minimal`. Defaults and available options are defined by `LubanAgentWebHost/appsettings.json`.
+
 ### User Configuration (~/.luban-agent/users/<userId>/config.json)
 
 User configurations (Providers, custom Skills, rules, connector declarations, etc.) are automatically saved locally, shared by both clients, and loaded on restart. `userId` comes from the `LUBAN_USER_ID` environment variable and defaults to `yswenli`; the legacy single-user config at `~/.luban-agent/config.json` is copied to seed the first per-user configuration. Data that older versions wrote under `%LOCALAPPDATA%\LuBan\AIAgent` and `%LOCALAPPDATA%\luban-agent` (config, models, plugin state) is **not** moved automatically — merge it into `~/.luban-agent` manually when upgrading.
@@ -777,8 +859,10 @@ User configurations (Providers, custom Skills, rules, connector declarations, et
 | **.NET 10.0** | Target framework |
 | **LuBan.AIAgent** | Agent runtime framework (multi-model routing / MCP / orchestration) |
 | **Microsoft.Extensions.AI** | Unified chat client abstraction |
-| **Terminal.Gui 2.6.0-develop.61** | CLI full-screen TUI framework (24-bit TrueColor, alt-screen) |
-| **Avalonia 12.2.0** | Desktop shell UI framework (embedded `Avalonia.Controls.WebView`) |
+| **Terminal.Gui 2.6.0** | CLI full-screen TUI framework (24-bit TrueColor, alt-screen) |
+| **Avalonia 12.2.1** | Desktop shell UI framework (embedded `Avalonia.Controls.WebView`) |
+| **SAEA.MVC** | HTTP/SSE host for WebHost (IOCP, self-hosted, no ASP.NET Core) |
+| **SolidJS + TypeScript + Vite** | Web workbench frontend |
 | **CommunityToolkit.Mvvm** | MVVM framework |
 | **Microsoft.Playwright** | Browser automation engine |
 | **Microsoft.ML.OnnxRuntime** | ONNX model inference (semantic retrieval) |
@@ -790,6 +874,8 @@ User configurations (Providers, custom Skills, rules, connector declarations, et
 
 - 🖥️ **Multiple Clients, One Core**: the CLI suits terminal lovers and server environments; the desktop shell shows the same web workbench in a native window for people who prefer clicking; the browser can also hit the WebHost directly; configuration and sessions are fully shared
 - ⌨️ **CLI Shortcuts**: `Esc` cancel task, `Shift+Tab` cycle permission modes, `Tab` toggle task view, `Ctrl+Q` quit, `Ctrl+O` add attachments
+- ⌨️ **Web shortcuts**: `Ctrl+Shift+C` screenshot annotation, `Ctrl+Shift+F` pick images and files, `Ctrl+Shift+/` command palette; inside the composer `↑`/`↓` recall send history and `Esc` leaves history browsing
+- 🔎 **Session search**: the magnifier in the top bar returns home and drops the caret into the left-rail search box, filtering by project name or session title; open sessions stay as tabs in the top bar with dots for running and waiting-for-confirmation states
 - 🧠 **`@` skill picker**: in the CLI and the web UI (desktop shell included), typing `@` (or `@prefix`) in the composer lists the currently available skills — enabled ones only, including built-in, custom and workspace skills; `↑`/`↓` to move, `Tab`/`Enter` to insert `@skill`, `Esc` to close. It only inserts text; the model decides whether to call `Skill` based on the skill catalog in its system prompt
 - 🛡️ **Four Permission Modes**: Default / Plan / AcceptEdits / BypassPermissions — in-workspace operations need no confirmation, while out-of-workspace and sensitive operations require user confirmation (this-time/turn/session grant tiers)
 - 💬 Model routing uses `provider:model` format, supporting 20+ AI providers

@@ -84,18 +84,30 @@ public sealed class SessionController : Controller
     /// <summary>会话消息。</summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="limit">限制条数；缺省取全部。</param>
+    /// <param name="view">视图口径：<c>web</c> 时启用投影；缺省为旧口径。</param>
     /// <returns>消息列表。</returns>
     [HttpGet]
-    public Task<ActionResult> Messages(string? sessionId, string? limit)
-        => WebSessionService.MessagesAsync(sessionId, limit);
+    public Task<ActionResult> Messages(string? sessionId, string? limit, string? view)
+        => WebSessionService.MessagesAsync(sessionId, limit, view);
+
+    /// <summary>会话历史分页（Web 首屏 30 条，向上翻页 30 条）。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="limit">单页条数；缺省 30。</param>
+    /// <param name="beforeId">游标：取严格早于该消息 Id 的更早一页。</param>
+    /// <param name="view">视图口径：<c>web</c> 默认，<c>legacy</c> 返回旧字段。</param>
+    /// <returns>分页结果。</returns>
+    [HttpGet]
+    public Task<ActionResult> History(string? sessionId, string? limit, string? beforeId, string? view)
+        => WebSessionService.HistoryAsync(sessionId, limit, beforeId, view);
 
     /// <summary>会话最近 N 条消息。</summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="count">条数；缺省 20。</param>
+    /// <param name="view">视图口径：<c>web</c> 时启用投影；缺省为旧口径。</param>
     /// <returns>消息列表（时间正序）。</returns>
     [HttpGet]
-    public Task<ActionResult> LatestMessages(string? sessionId, string? count)
-        => WebSessionService.LatestMessagesAsync(sessionId, count);
+    public Task<ActionResult> LatestMessages(string? sessionId, string? count, string? view)
+        => WebSessionService.LatestMessagesAsync(sessionId, count, view);
 
     /// <summary>会话活跃消息（未压缩）。</summary>
     /// <param name="sessionId">会话标识。</param>

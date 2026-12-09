@@ -113,6 +113,8 @@ export const settingsApi = {
     modelId: string;
     reasoningEfforts?: string[] | null;
     contextWindow?: number | null;
+    /** `null` / 省略 = 清除图片登记（回到未知）；布尔值 = 登记该能力。 */
+    supportsImage?: boolean | null;
     reset?: boolean;
   }): Promise<ModelProfile> => post<ModelProfile>('/model/saveProfile', body),
   selectModel: (providerId: string, modelId: string): Promise<void> =>

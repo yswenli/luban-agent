@@ -128,13 +128,18 @@ public static class WebModelService
             var hasOverride = requestScope.GetRequiredService<ConfigManager>()
                 .HasModelProfileOverride($"{provider}:{model}");
 
+            // 图片能力单独登记在 AppConfig.ModelCapabilities，需与档案一并回读，否则弹窗永远显示「未知」
+            var supportsImage = requestScope.GetModelCapabilityService()
+                .TryGetVision($"{provider}:{model}");
+
             return WebApi.OkJson(new ModelProfileDto(
                 provider,
                 model,
                 profile?.Reasoning,
                 profile?.ContextWindow,
                 ContextTiers.FromWindow(profile?.ContextWindow),
-                hasOverride));
+                hasOverride,
+                supportsImage));
         });
 
     /// <summary>写入模型能力档案。</summary>
@@ -175,9 +180,21 @@ public static class WebModelService
                     })
             .ConfigureAwait(false);
 
+        // Reset 表示恢复内置默认，须同时清除图片能力登记；未带该字段（null）则不动现有登记。
+        var capabilityService = requestScope.GetModelCapabilityService();
+        var modelKey = $"{provider}:{model}";
+        if (input.Reset)
+        {
+            capabilityService.ClearVision(modelKey);
+        }
+        else if (input.SupportsImage is { } supportsImage)
+        {
+            capabilityService.SetVision(modelKey, supportsImage);
+        }
+
         var profile = await service.GetModelProfileAsync(provider, model).ConfigureAwait(false);
         var hasOverride = requestScope.GetRequiredService<ConfigManager>()
-            .HasModelProfileOverride($"{provider}:{model}");
+            .HasModelProfileOverride(modelKey);
 
         return WebApi.OkJson(new ModelProfileDto(
             provider,
@@ -185,7 +202,8 @@ public static class WebModelService
             profile?.Reasoning,
             profile?.ContextWindow,
             ContextTiers.FromWindow(profile?.ContextWindow),
-            hasOverride));
+            hasOverride,
+            capabilityService.TryGetVision(modelKey)));
     });
 
     /// <summary>删除自定义模型。</summary>

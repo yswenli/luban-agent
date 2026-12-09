@@ -17,6 +17,8 @@
 *
 *****************************************************************************/
 
+using System.Text.Json;
+
 namespace LubanAgentCli.App.ViewModels;
 
 /// <summary>
@@ -417,17 +419,43 @@ internal sealed class ConversationViewModel : IDisposable, IAgentReloadTrigger
                 }
                 else if (msg.Role == "assistant")
                 {
-                    if (!string.IsNullOrWhiteSpace(msg.Thinking))
+                    // 远程宿主用 Web 投影：assistant 有 segments 时 content/thinking 不再下发，
+                    // 历史回放必须按段落顺序还原；本地宿主/旧宿主没有 segments，继续走旧字段。
+                    var segments = ParseHistorySegments(msg.Segments);
+                    if (segments.Count > 0)
                     {
-                        var tBlock = new ThinkingBlock();
-                        tBlock.AppendContent(msg.Thinking);
-                        tBlock.MarkComplete();
-                        _doc.AppendBlock(tBlock);
+                        foreach (var segment in segments)
+                        {
+                            if (string.Equals(segment.Kind, "thinking", StringComparison.Ordinal))
+                            {
+                                var thinkingBlock = new ThinkingBlock();
+                                thinkingBlock.AppendContent(segment.Text);
+                                thinkingBlock.MarkComplete();
+                                _doc.AppendBlock(thinkingBlock);
+                            }
+                            else
+                            {
+                                var textBlock = new AssistantMessageBlock();
+                                textBlock.AppendContent(segment.Text);
+                                textBlock.MarkComplete();
+                                _doc.AppendBlock(textBlock);
+                            }
+                        }
                     }
-                    var block = new AssistantMessageBlock();
-                    block.AppendContent(msg.Content);
-                    block.MarkComplete();
-                    _doc.AppendBlock(block);
+                    else
+                    {
+                        if (!string.IsNullOrWhiteSpace(msg.Thinking))
+                        {
+                            var tBlock = new ThinkingBlock();
+                            tBlock.AppendContent(msg.Thinking);
+                            tBlock.MarkComplete();
+                            _doc.AppendBlock(tBlock);
+                        }
+                        var block = new AssistantMessageBlock();
+                        block.AppendContent(msg.Content);
+                        block.MarkComplete();
+                        _doc.AppendBlock(block);
+                    }
                 }
                 else if (msg.Role == "summary")
                 {
@@ -438,6 +466,61 @@ internal sealed class ConversationViewModel : IDisposable, IAgentReloadTrigger
                 }
             }
         });
+    }
+
+    /// <summary>
+    /// 解析历史消息的有序段落，只保留思考与正文（CLI 历史不展示工具卡）。
+    /// </summary>
+    /// <param name="raw">片段 JSON；空/损坏/非数组时返回空列表，由调用方回退旧字段。</param>
+    /// <returns>按发生顺序排列的思考/正文段落。</returns>
+    private static List<(string Kind, string Text)> ParseHistorySegments(string? raw)
+    {
+        var result = new List<(string Kind, string Text)>();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return result;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            if (document.RootElement.ValueKind != JsonValueKind.Array)
+            {
+                return result;
+            }
+
+            foreach (var item in document.RootElement.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var kind = item.TryGetProperty("kind", out var kindElement)
+                           && kindElement.ValueKind == JsonValueKind.String
+                    ? kindElement.GetString()
+                    : null;
+                if (kind is not ("thinking" or "text"))
+                {
+                    continue;
+                }
+
+                var text = item.TryGetProperty("text", out var textElement)
+                           && textElement.ValueKind == JsonValueKind.String
+                    ? textElement.GetString()
+                    : null;
+                if (!string.IsNullOrEmpty(text))
+                {
+                    result.Add((kind, text));
+                }
+            }
+        }
+        catch (JsonException)
+        {
+            result.Clear();
+        }
+
+        return result;
     }
 
     /// <summary>

@@ -47,7 +47,7 @@ export const PET_VOICES: Record<PetSpecies, Record<PetVoiceEmotion, PetVoiceSet>
     yawn: { oneShot: ['cat-scared-mew'] },
   },
   dog: {
-    happy: { oneShot: ['dog-happy-bark1', 'dog-happy-bark2', 'dog-happy-bark3'], loop: 'dog-sleep-snore' },
+    happy: { oneShot: ['dog-happy-bark1', 'dog-happy-bark2', 'dog-happy-bark3'] },
     angry: { oneShot: ['dog-angry-growl', 'dog-angry-grumble'] },
     scared: { oneShot: ['dog-scared-whine'] },
     fight: { oneShot: ['dog-fight-snarl'] },

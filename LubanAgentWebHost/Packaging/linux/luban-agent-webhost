@@ -1,0 +1,16 @@
+#!/bin/sh
+# Luban Agent WebHost 命令行包装：把工作目录切到数据根，让 ./luban-ai-agent.db 与 logs 落在可写位置。
+# 程序目录保持只读，数据目录独立，卸载包不会删数据。
+set -e
+
+DATA_DIR="${LUBAN_AGENT_HOME:-/var/lib/luban-agent}"
+
+if [ ! -d "$DATA_DIR" ]; then
+    echo "数据目录不存在: $DATA_DIR" >&2
+    echo "服务方式运行请用: systemctl start luban-agent-webhost" >&2
+    echo "个人方式运行可先: mkdir -p \"\$HOME/.luban-agent\" 并设置 LUBAN_AGENT_HOME" >&2
+    exit 1
+fi
+
+cd "$DATA_DIR"
+exec /opt/luban-agent/LubanAgentWebHost "$@"

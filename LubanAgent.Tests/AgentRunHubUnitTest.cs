@@ -40,6 +40,7 @@ public class AgentRunHubUnitTest
     private static AgentRunHub NewHub(
         int backlog = 16,
         int subscriber = 4,
+        int backlogMaxBytes = 8 * 1024 * 1024,
         TimeSpan? preemptTimeout = null,
         TimeSpan? shutdownTimeout = null,
         IInterruptedMessageStore? store = null)
@@ -58,6 +59,7 @@ public class AgentRunHubUnitTest
             new AgentRunHubOptions
             {
                 BacklogCapacity = backlog,
+                BacklogMaxBytes = backlogMaxBytes,
                 SubscriberCapacity = subscriber,
                 PreemptTimeout = preemptTimeout ?? TimeSpan.FromSeconds(10),
                 ShutdownTimeout = shutdownTimeout ?? TimeSpan.FromSeconds(10)
@@ -743,6 +745,30 @@ public class AgentRunHubUnitTest
             Assert.IsNotNull(first);
             Assert.AreEqual(16, first.Pending.Count);
             Assert.IsFalse(first.Pending.Any(x => x.Name == AgentSseEventNames.RunSnapshot));
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 尾帧缓冲按字节上限淘汰()
+    {
+        // 帧数没超，但载荷总量超限：最旧帧必须被淘汰，否则大工具入参会长期占住内存。
+        var hub = NewHub(backlog: 100, backlogMaxBytes: 256);
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            for (var i = 1; i <= 10; i++)
+            {
+                handle.Publish(new AgentSseFrame("test.frame", $"{{\"tag\":\"t{i}\",\"pad\":\"{new string('x', 100)}\"}}"));
+            }
+
+            // 最早的帧已滑出窗口：从 0 续传会缺口，只能退回快照。
+            var attach = handle.Subscribe(0);
+            Assert.IsNotNull(attach);
+            Assert.AreEqual(AgentSseEventNames.RunSnapshot, attach.Pending[0].Name);
         }
         finally
         {

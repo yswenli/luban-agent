@@ -1251,6 +1251,15 @@ export class KuroCatEngine3D {
   private dogWagUntil = -100;
   private dogWagAmt = 0;
   private dogWagBoost = 0;
+  /**
+   * 开心窗口内的叫声调度（猫狗共用）。
+   *
+   * 以前开心时是持续循环的喘气/呼噜，一旦素材错绑或长时间未交互就会一直响；
+   * 现在改成窗口内间歇叫几声（狗「汪汪」、猫「喵」），叫完即静，不再有持续声。
+   */
+  private happyCallUntil = -100;
+  private nextHappyCallAt = 0;
+  private happyCallsLeft = 0;
   private dogSniffUntil = -100;
   private dogSniffAmt = 0;
   /** 狗翻肚皮：持续目标 + 限时演示（点肚子）；侧躺角由 AMT 平滑。 */
@@ -3479,6 +3488,31 @@ export class KuroCatEngine3D {
     }));
   }
 
+  /**
+   * 开一个「开心会叫」的窗口：窗口内每隔一两秒补叫一声，最多叫 `maxCalls` 声。
+   *
+   * 狗摇尾、猫被摸头 / 打招呼都走这里，取代原先的持续喘气与持续呼噜。
+   */
+  private armHappyCalls(durSec: number, maxCalls: number): void {
+    this.happyCallUntil = Math.max(this.happyCallUntil, this.elapsed + durSec);
+    this.happyCallsLeft = Math.max(this.happyCallsLeft, maxCalls);
+    // 起手那声已经由各自的演示播过，这里把补叫推迟半拍，避免两声粘在一起
+    if (this.nextHappyCallAt < this.elapsed) {
+      this.nextHappyCallAt = this.elapsed + 0.7 + Math.random() * 0.4;
+    }
+  }
+
+  /** 每帧推进：窗口到了就叫一声，叫满或窗口结束即静。 */
+  private tickHappyCalls(t: number): void {
+    if (this.happyCallsLeft <= 0 || t >= this.happyCallUntil) return;
+    // 睡着、隐私模式下不补叫（petted 呼噜也不该在睡觉时叠叫）
+    if (this.sleepAmt > 0.45 || this.privacyMode) return;
+    if (t < this.nextHappyCallAt) return;
+    this.happyCallsLeft -= 1;
+    this.nextHappyCallAt = t + 1.3 + Math.random() * 0.8;
+    this.playMoodVoice('happy', 0.34);
+  }
+
   public triggerHappyDemo(durSec = 2.6): void {
     if (this.privacyMode) return;
     this.wake('gentle');
@@ -3494,15 +3528,17 @@ export class KuroCatEngine3D {
         gain: 0.4,
         rate: 0.96 + Math.random() * 0.1,
       }));
+      // 摸头开心：起手一声「喵」，窗口内再补一声
+      this.armHappyCalls(durSec, 1);
     } else {
-      // 狗没有呼噜：摸头用极轻短吠回应，随后由摇尾通道接上轻喘。
-      // 先开 0.55 秒的吠叫窗口，让喘气把开头让给叫声，避免两层叠在一起。
+      // 狗没有呼噜：摸头用短吠回应，窗口内再补一两声「汪汪」，不再叠持续喘气
       this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.55);
       this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
       this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
         gain: 0.25,
         rate: 1.04 + Math.random() * 0.05,
       }));
+      this.armHappyCalls(durSec, 2);
     }
     this.wakeRendering();
   }
@@ -3649,7 +3685,7 @@ export class KuroCatEngine3D {
     this.wakeRendering();
   }
 
-  /** 摇尾：原地站着飞快摇尾巴；高兴时先叫一声再轻喘（喘气由渲染循环起停）。 */
+  /** 摇尾：原地站着飞快摇尾巴；高兴时先叫一声，窗口内再补叫几声（不再持续喘气）。 */
   public triggerWagDemo(durSec = 2.6): void {
     if (this.species !== 'dog') return;
     this.wake('gentle');
@@ -3657,13 +3693,13 @@ export class KuroCatEngine3D {
     this.isCross = false;
     this.annoy = 0;
     this.dogSitTarget = 0;
-    // 先开吠叫窗口再摇尾：否则喘气与开头那声短吠重叠，听上去像边叫边喘
     this.dogBarkUntil = Math.max(this.dogBarkUntil, this.elapsed + 0.55);
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + durSec);
     this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
       gain: 0.5,
       onFallback: () => catAudio.playBark(),
     }));
+    this.armHappyCalls(durSec, 2);
     this.wakeRendering();
   }
 
@@ -3694,6 +3730,7 @@ export class KuroCatEngine3D {
         gain: 0.45,
         onFallback: () => catAudio.playBark(),
       }));
+      this.armHappyCalls(durSec, 2);
     } else {
       this.petting = true;
       this.petUntil = Math.max(this.petUntil, this.elapsed + durSec);
@@ -3702,6 +3739,7 @@ export class KuroCatEngine3D {
         gain: 0.4,
         rate: 0.96 + Math.random() * 0.1,
       }));
+      this.armHappyCalls(durSec, 1);
       this.triggerTailRaise(durSec);
     }
     this.wakeRendering();
@@ -7328,6 +7366,8 @@ export class KuroCatEngine3D {
       this.feedAmt < 0.02 &&
       this.huntAmt < 0.02 &&
       this.gait.amt < 0.02;
+    // 开心窗口内的补叫（狗「汪汪」/ 猫「喵」）：不再依赖循环声槽
+    this.tickHappyCalls(t);
     if (this.quiet) {
       // 访客实例不碰全局持续声槽：连 0 都不写（写 0 也会停掉本体的呼噜）。
       // 一次性叫声与拟音已由 this.sfx 在调用点跳过。
@@ -7336,19 +7376,10 @@ export class KuroCatEngine3D {
       catAudio.setPurrIntensity(0);
       catAudio.setLoopVoice(null, 0);
     } else if (dogVoice) {
-      // 狗没有呼噜：睡着打鼾，摇尾（高兴）时轻喘，长时间无交互也轻喘
+      // 狗没有呼噜：只有睡着打鼾；开心改由 happyCall 间歇叫，其余时间安静
       catAudio.setPurrIntensity(0);
-      if (sleepingVoice) {
-        if (sleepVoiceOn) {
-          catAudio.setLoopVoice(loopVoice('dog', 'sleep'), this.sleepAmt * 0.55);
-        } else {
-          catAudio.setLoopVoice(null, 0);
-        }
-      } else if (t < this.dogWagUntil && t >= this.dogBarkUntil) {
-        // 摇尾（高兴）时轻喘；正在吠叫时让位给叫声
-        catAudio.setLoopVoice(loopVoice('dog', 'happy'), 0.55);
-      } else if (idleSec > 30 && restVoice) {
-        catAudio.setLoopVoice(loopVoice('dog', 'happy'), Math.min(0.45, ((idleSec - 30) / 30) * 0.45));
+      if (sleepingVoice && sleepVoiceOn) {
+        catAudio.setLoopVoice(loopVoice('dog', 'sleep'), this.sleepAmt * 0.55);
       } else {
         catAudio.setLoopVoice(null, 0);
       }
@@ -7369,7 +7400,8 @@ export class KuroCatEngine3D {
       } else if (this.kneadAmt > 0.25) {
         catAudio.setPurrIntensity(this.kneadAmt * 0.72, 'knead');
       } else if (idleSec > 30 && restVoice) {
-        catAudio.setPurrIntensity(0.4, 'idle');
+        // 空闲呼噜只在刚静下来的一小段里响，12 秒内淡出，不再无限循环
+        catAudio.setPurrIntensity(0.4 * Math.max(0, 1 - (idleSec - 30) / 12), 'idle');
       } else {
         catAudio.setPurrIntensity(0);
       }

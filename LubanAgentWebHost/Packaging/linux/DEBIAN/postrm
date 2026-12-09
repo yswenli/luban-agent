@@ -1,0 +1,19 @@
+#!/bin/sh
+set -e
+
+if [ -d /run/systemd/system ]; then
+    systemctl daemon-reload >/dev/null 2>&1 || true
+fi
+
+# 只有 purge 才删数据；remove 保留 /var/lib/luban-agent（数据库、工作区、证书、日志）
+if [ "$1" = "purge" ]; then
+    rm -rf /var/lib/luban-agent
+    if getent passwd luban-agent >/dev/null 2>&1; then
+        deluser --system luban-agent >/dev/null 2>&1 || true
+    fi
+    if getent group luban-agent >/dev/null 2>&1; then
+        delgroup --system luban-agent >/dev/null 2>&1 || true
+    fi
+fi
+
+exit 0

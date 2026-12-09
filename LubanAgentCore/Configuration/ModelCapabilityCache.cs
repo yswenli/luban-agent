@@ -31,14 +31,14 @@ namespace LubanAgentCore.Configuration;
 public sealed class ModelCapabilityCache
 {
     private readonly ConcurrentDictionary<string, bool> _capabilities = new(StringComparer.OrdinalIgnoreCase);
-    private Action<string, bool>? _persist;
+    private Action<string, bool?>? _persist;
 
     /// <summary>
     /// 由配置初始化登记表，并注册持久化回调。
     /// </summary>
     /// <param name="capabilities">已有能力记录，可为空。</param>
-    /// <param name="persist">写入回调（更新配置并保存），可为空（仅内存登记）。</param>
-    public void Initialize(IReadOnlyDictionary<string, bool>? capabilities, Action<string, bool>? persist)
+    /// <param name="persist">写入回调（更新配置并保存；<c>null</c> 值表示删除登记），可为空（仅内存登记）。</param>
+    public void Initialize(IReadOnlyDictionary<string, bool>? capabilities, Action<string, bool?>? persist)
     {
         _capabilities.Clear();
         if (capabilities != null)
@@ -79,6 +79,22 @@ public sealed class ModelCapabilityCache
 
         _capabilities[key] = supportsVision;
         _persist?.Invoke(key, supportsVision);
+    }
+
+    /// <summary>
+    /// 删除模型的多模态能力登记，使其回到「未知」，并持久化删除。
+    /// </summary>
+    /// <param name="modelId">模型标识（格式：providerName:modelName）。</param>
+    public void Remove(string modelId)
+    {
+        if (string.IsNullOrWhiteSpace(modelId))
+            return;
+
+        var key = Normalize(modelId);
+        if (!_capabilities.TryRemove(key, out _))
+            return;
+
+        _persist?.Invoke(key, null);
     }
 
     private static string Normalize(string modelId) => modelId.Trim().ToLowerInvariant();

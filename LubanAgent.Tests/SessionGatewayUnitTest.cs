@@ -232,6 +232,33 @@ public class SessionGatewayUnitTest
     }
 
     [TestMethod]
+    public void Accumulator_逐帧折叠与Fold一致()
+    {
+        var frames = new[]
+        {
+            Frame(AgentSseEventNames.Session, """{"sessionId":"sess-a","created":true,"runId":"run-a"}"""),
+            Frame(AgentSseEventNames.TextDelta, """{"delta":"先","llmRound":1}"""),
+            Frame(AgentSseEventNames.TextDelta, """{"delta":"后","llmRound":1}"""),
+            Frame(AgentSseEventNames.Done, """{"sessionId":"sess-a"}"""),
+        };
+
+        var folded = SessionFrameParser.Fold(frames);
+        var accumulator = new SessionFrameParser.SessionReceiptAccumulator();
+        foreach (var frame in frames)
+        {
+            accumulator.Add(frame);
+        }
+        var streamed = accumulator.Build();
+
+        Assert.AreEqual(folded.Ok, streamed.Ok);
+        Assert.AreEqual(folded.Summary, streamed.Summary);
+        Assert.AreEqual(folded.Error, streamed.Error);
+        Assert.AreEqual(folded.SessionId, streamed.SessionId);
+        Assert.AreEqual(folded.RunId, streamed.RunId);
+        Assert.AreEqual(folded.Denied, streamed.Denied);
+    }
+
+    [TestMethod]
     public void Fold_空序列_未收尾失败()
     {
         var receipt = SessionFrameParser.Fold(Array.Empty<AgentSseFrame>());

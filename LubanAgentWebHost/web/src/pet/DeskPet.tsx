@@ -2519,7 +2519,10 @@ export function DeskPet(props: DeskPetProps) {
             behavior?.recordActivity('happy');
           } else {
             engine?.play('yawn');
-            behavior?.recordActivity('bored');
+            // 打呵欠只是「有点困」的即时反应，不写 bored 情绪：
+            // 写入 bored 会被 engineAdapter 映射成打盹演示（点一下就瞌睡），
+            // 且会把呵欠概率从 1/4 抬到 3/6，形成越点越困的自我强化。
+            behavior?.recordActivity();
           }
           return;
         }

@@ -182,12 +182,10 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
     /// <returns>完整 HTML。</returns>
     private static string BuildUnauthorizedHtml(bool expired)
     {
-        var assembly = typeof(GatedHttpContext).Assembly;
-        // InformationalVersion 形如 1.0.0+<commit>，页面只显示语义版本
-        var informational = assembly.GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion;
-        var version = informational?.Split('+')[0]
-                      ?? assembly.GetName().Version?.ToString()
-                      ?? "unknown";
+        var version = HostRuntimeInfo.HostVersion;
+        var framework = HostRuntimeInfo.FrameworkVersion;
+        var dotnet = HostRuntimeInfo.DotnetVersion;
+        var os = HostRuntimeInfo.OsDescription;
 
         var favicon = BuildFaviconLink();
         var heading = expired ? "会话已过期" : "需要访问令牌";
@@ -248,6 +246,9 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
     <p>LuBan Agent——基于 Microsoft Agent Framework 的 AI Agent 解决方案：一套核心运行时，命令行 TUI、跨平台桌面客户端与本地 Agent 服务三端统一。</p>
     <ul>
       <li>版本：v{{version}}</li>
+      <li>框架：LuBan.AIAgent {{framework}}</li>
+      <li>运行时：{{dotnet}}</li>
+      <li>系统：{{os}}</li>
       <li>仓库：<a href="https://github.com/yswenli/luban-agent" target="_blank" rel="noreferrer">github.com/yswenli/luban-agent</a></li>
       <li>作者：yswenli · <a href="https://github.com/yswenli" target="_blank" rel="noreferrer">@yswenli</a> · <a href="mailto:yswenli@outlook.com">yswenli@outlook.com</a></li>
       <li>许可：MIT License</li>

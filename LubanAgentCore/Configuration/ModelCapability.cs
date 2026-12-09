@@ -68,6 +68,15 @@ public static class ModelCapability
         cache.Set(modelId, supportsVision);
     }
 
+    /// <summary>删除模型视觉能力登记，使其回到未知状态。</summary>
+    /// <param name="modelId">模型标识（providerName:modelName）。</param>
+    /// <param name="cache">按用户隔离的能力缓存实例。</param>
+    public static void ClearVision(string modelId, ModelCapabilityCache cache)
+    {
+        ArgumentNullException.ThrowIfNull(cache);
+        cache.Remove(modelId);
+    }
+
     /// <summary>获取模型能力信息（未知模型返回默认能力）。</summary>
     /// <param name="modelId">模型标识（providerName:modelName）。</param>
     /// <param name="cache">按用户隔离的能力缓存实例。</param>

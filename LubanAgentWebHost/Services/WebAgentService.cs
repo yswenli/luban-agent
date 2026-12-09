@@ -1079,7 +1079,8 @@ public static class WebAgentService
             WebSystemService.BuildReasoningEfforts(profile?.Reasoning),
             ContextTiers.FromWindow(profile?.ContextWindow),
             profile?.ContextWindow,
-            state.Budget?.Selected));
+            state.Budget?.Selected,
+            modelKey is null ? null : scope.GetModelCapabilityService().TryGetVision(modelKey)));
     });
 
     /// <summary>

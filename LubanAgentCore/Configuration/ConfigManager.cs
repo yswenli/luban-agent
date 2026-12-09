@@ -283,15 +283,33 @@ public class ConfigManager : IAppConfigReader, IConnectorConfigWriter
     public IReadOnlyDictionary<string, bool> ModelCapabilities => _config.ModelCapabilities;
 
     /// <summary>
-    /// 持久化模型能力记录（更新内存配置并保存到磁盘）。
+    /// 持久化模型能力记录（更新内存配置并保存到磁盘）；值为 <c>null</c> 时删除该模型的登记。
     /// </summary>
     /// <param name="modelId">模型标识（已归一化为小写）。</param>
-    /// <param name="supportsVision">是否支持图片输入。</param>
-    public void PersistModelCapability(string modelId, bool supportsVision)
+    /// <param name="supportsVision">是否支持图片输入；<c>null</c> 表示删除该模型的登记。</param>
+    public void PersistModelCapability(string modelId, bool? supportsVision)
     {
-        _config.ModelCapabilities[modelId] = supportsVision;
+        if (string.IsNullOrWhiteSpace(modelId))
+            return;
+
         try
         {
+            if (supportsVision is { } value)
+            {
+                _config.ModelCapabilities[modelId] = value;
+            }
+            else
+            {
+                // 字典比较器为默认（大小写敏感），而登记键在写侧已是小写；
+                // 磁盘上若存在历史的大小写不一致键，必须做一次不敏感匹配，否则删除会静默失效
+                var key = NormalizeModelKey(modelId);
+                var existingKey = _config.ModelCapabilities.Keys
+                    .FirstOrDefault(k => string.Equals(k, key, StringComparison.OrdinalIgnoreCase));
+                if (existingKey is null)
+                    return;
+                _config.ModelCapabilities.Remove(existingKey);
+            }
+
             Save();
         }
         catch (Exception ex)

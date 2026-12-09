@@ -1,0 +1,201 @@
+# 发布手册 - WebHost 三平台安装包（Windows / Ubuntu / macOS）
+
+> 记录 2026-12-09 实际发布 3.0.11.28 的全过程。下次发布照做即可；第 9 节是已知可优化项。
+> 相关文件：`LubanAgentWebHost/Packaging/`（脚本与安装器定义）、`artifacts/release/`（产物）。
+
+## 1. 产出一览
+
+| 平台 | 文件名 | 大小（3.0.11.28 实测） | 安装形态 |
+|---|---|---|---|
+| Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 123.5 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
+| Ubuntu 20.04+/Debian 11+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 119.3 MB | `/opt/luban-agent` + systemd 服务 |
+| macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 150.5 MB | 解包执行 `install.sh` |
+| 校验 | `SHA256SUMS` | — | `sha256sum -c` |
+| Release 正文 | `GitHub-Release-<ver>.md` | — | 直接粘贴到 Release 描述 |
+
+命名规则：Windows/macOS 用 `LubanAgentWebHost-<ver>-<rid>.<ext>`，Linux 遵循 Debian 规范 `包名_版本_架构.deb`。
+`<ver>` 是 csproj 的四段版本（当前 `3.0.11.28`）。
+
+## 2. 下次发布：五步
+
+```powershell
+# 0. 前置（只需一次）
+dotnet tool install --global wix --version 5.0.2   # 不要装 7.x，见 §8.1
+
+# 1. 改版本：只改 LubanAgentWebHost.csproj 的 <Version>，全站（页面「关于」、401 页、包名）随之生效
+# 2. 构建三平台包（自动读版本号）
+pwsh -File LubanAgentWebHost/Packaging/pack.ps1
+
+# 3. 抽查（§6 有完整清单，最少跑这三条）
+Get-FileHash artifacts/release/*.msi
+wsl -d Ubuntu-20.04 -- dpkg-deb -I /mnt/d/.../artifacts/release/luban-agent-webhost_<ver>_amd64.deb
+wsl -d Ubuntu-20.04 -- tar -tzf /mnt/d/.../artifacts/release/LubanAgentWebHost-<ver>-osx-arm64.tar.gz | head
+
+# 4. 上传 Release（§7）
+# 5. 更新 GitHub-Release-<ver>.md 里的版本号、大小与说明
+```
+
+单平台调试：`-Rids win-x64` 只出 Windows，`-SkipUnix` 跳过 WSL，`-KeepStage` 保留中间发布目录排查问题。
+
+## 3. 构建链路
+
+```
+dotnet publish（每 RID 一次，自包含）
+        │  499 MB → 剔除 pdb / lib / 语言包 / Playwright 驱动
+        ▼
+artifacts/release/stage/<rid>            ≈ 270 MB（win-x64）
+        ├─ WiX 5  ────────────────►  .msi（cabd，LZX）
+        ├─ dpkg-deb（WSL）────────►  .deb（xz）
+        └─ GNU tar（WSL）─────────►  .tar.gz（保留 0755 执行位）
+                                     ▼
+                               SHA256SUMS
+```
+
+发布参数统一（`Packaging/pack.ps1` 内固定，勿在别处另写一套）：
+
+```powershell
+dotnet publish LubanAgentWebHost/LubanAgentWebHost.csproj -c Release -r <rid> --self-contained true `
+  -p:DebugType=None -p:DebugSymbols=false `
+  -p:SatelliteResourceLanguages=none -p:PlaywrightPlatform=none `
+  -p:PublishSingleFile=false `
+  [-p:PlatformTarget=AnyCPU]      # 仅 osx-* / linux-arm* 需要
+```
+
+体积构成（3.0.11.28 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
+Playwright 驱动 109 MB（含 node.exe 95 MB）、嵌入模型 52 MB、onnxruntime `.lib` 21 MB；
+剔除后 270 MB，MSI 压缩到 123 MB。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
+
+## 4. 三平台安装包内部结构
+
+**Windows（WiX 5，`windows/LubanAgentWebHost.wxs`）**
+
+| 项 | 值 |
+|---|---|
+| Scope | `perUser`，无 UAC |
+| 安装目录 | `%LOCALAPPDATA%\Programs\LubanAgent` |
+| 快捷方式 | 开始菜单 `Luban Agent` → `Luban Agent WebHost.lnk`（`Directory="AppMenuFolder"` 必写） |
+| ARP | 图标取自 `favicon.ico`，含 HelpLink，禁止修改/修复 |
+| 升级 | `MajorUpgrade AllowSameVersionUpgrades="yes"`（三段版本号粒度粗） |
+| 版本 | `ProductVersion` 只接受三段 → `3.0.11`；文件名与程序集仍 `3.0.11.28` |
+
+**Ubuntu（`linux/build-deb.sh` + `DEBIAN/`）**
+
+| 路径 | 说明 |
+|---|---|
+| `/opt/luban-agent/` | 程序（root:root 755/644，`LubanAgentWebHost` 0755） |
+| `/usr/bin/luban-agent-webhost` | 包装脚本：`cd $LUBAN_AGENT_HOME` 后 exec |
+| `/lib/systemd/system/luban-agent-webhost.service` | `User=luban-agent`，`ExecStart=... $LUBAN_WEBHOST_ARGS`，`Restart=on-failure` |
+| `/etc/default/luban-agent` | conffile，默认 `--http --port 18080` |
+| `/var/lib/luban-agent` | 数据根（库、工作区、证书、日志），postinst 建目录并 chown |
+| 依赖 | `libc6, libssl3|libssl1.1, libicu74|…|libicu66, zlib1g, ca-certificates`；建议 `git, python3` |
+
+生命周期：postinst 建系统用户 + `daemon-reload` + `enable` + `restart`；`apt remove` 停服但保留数据，`apt purge` 才删 `/var/lib/luban-agent` 与用户。
+
+**macOS（`macos/`）**
+
+```
+LubanAgentWebHost-<ver>-osx-arm64/
+├── app/                  # 自包含程序，LubanAgentWebHost 0755
+├── install.sh            # 默认 /usr/local，PREFIX=~/.local 免 sudo，--agent 注册 LaunchAgent
+├── uninstall.sh          # 只删程序与 LaunchAgent
+├── com.yswenli.luban-agent.webhost.plist
+└── README.txt
+```
+
+`install.sh` 会 `xattr -dr com.apple.quarantine`（未公证，不去隔离属性会被 Gatekeeper 拦）。
+
+## 5. 设计决定（改之前先读）
+
+1. **不覆盖 `LUBAN_AGENT_HOME`**。实测宿主把连接串里的相对 `DataSource` 重写到数据根，与 CWD 无关：
+   建库落在 `~/.luban-agent`（Linux 服务为 `/var/lib/luban-agent`），所以安装器不设该变量，
+   保证与 `luban-agent-cli`、桌面外壳共用同一份数据（证书、`webhost.json` 发现文件、插件）。
+2. **Linux 用系统服务、Windows 用 perUser、macOS 用用户级脚本**。宿主是本地单用户服务，
+   前两者都不需要提权即可写数据；Linux 走系统服务是为了开机自启与日志归集。
+3. **Linux 默认 `--http`**，TLS 交给外层反代；容器外的自签 HTTPS 场景本包不支持（服务以普通用户跑，装不了受信任根）。
+4. **Windows 不做服务注册**：目前只有 `--stop`/`--token`，没有 SCM 支持；要开机自启得等 `--install-service`。
+
+## 6. 验证清单
+
+发布前至少过一遍（3.0.11.28 全部通过）：
+
+```powershell
+# ① MSI 安装/卸载/快捷方式
+msiexec /i artifacts\release\LubanAgentWebHost-3.0.11.28-win-x64.msi /qn /norestart
+Test-Path "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe"
+Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Luban Agent"
+msiexec /x artifacts\release\LubanAgentWebHost-3.0.11.28-win-x64.msi /qn /norestart
+
+# ② 打包产物能否真跑（用临时数据根，不污染 ~/.luban-agent）
+$env:LUBAN_AGENT_HOME="$env:TEMP\luban-smoke\home"
+& "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe" --http --port 18099 --no-trust-cert
+Invoke-WebRequest http://127.0.0.1:18099/system/health -UseBasicParsing   # 期望 200 且 version 匹配
+& "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe" --stop
+
+# ③ deb 结构与脚本
+wsl -d Ubuntu-20.04 -- dpkg-deb -I /mnt/d/.../luban-agent-webhost_<ver>_amd64.deb
+wsl -d Ubuntu-20.04 -- dpkg-deb -x /mnt/d/.../luban-agent-webhost_<ver>_amd64.deb /tmp/debx
+wsl -d Ubuntu-20.04 -- bash -n /mnt/d/.../LubanAgentWebHost/Packaging/linux/build-deb.sh
+
+# ④ macOS 包权限
+wsl -d Ubuntu-20.04 -- tar -tvzf /mnt/d/.../LubanAgentWebHost-<ver>-osx-arm64.tar.gz | grep -E "install.sh|app/LubanAgentWebHost$"
+```
+
+macOS 安装脚本目前只能在真机验证（无 mac 构建机），至少保证 `bash -n` 通过、执行位 0755。
+
+## 7. 发到 GitHub Release
+
+仓库：`https://github.com/yswenli/luban-agent`（本机到 github.com 常被重置，需要换网络）。
+
+```bash
+git tag -a v3.0.11.28 -m "Luban Agent WebHost 3.0.11.28" && git push origin v3.0.11.28
+
+gh release create v3.0.11.28 \
+  artifacts/release/LubanAgentWebHost-3.0.11.28-win-x64.msi \
+  artifacts/release/luban-agent-webhost_3.0.11.28_amd64.deb \
+  artifacts/release/LubanAgentWebHost-3.0.11.28-osx-arm64.tar.gz \
+  artifacts/release/SHA256SUMS \
+  --title "Luban Agent WebHost 3.0.11.28" \
+  --notes-file artifacts/release/GitHub-Release-3.0.11.28.md
+```
+
+手动替代：网页端新建 tag → 拖入四个文件 → 正文粘贴 `GitHub-Release-<ver>.md`。
+注意 GitHub 单文件上限 2 GB，当前三包都在 150 MB 以内。
+
+## 8. 踩过的坑（按出现频率排）
+
+1. **WiX 7 需要 OSMF 订阅**：`wix build` 直接报 `WIX7015` 要求接受 EULA。已钉 `dotnet tool install --global wix --version 5.0.2`
+   （5.x 免订阅）；升级前先确认许可证，不要随手 `dotnet tool update wix`。
+2. **MSI ProductVersion 只吃三段**：四段会报错。当前策略是截三段 + `AllowSameVersionUpgrades`，ARP 里看不到小版本号。
+3. **`PlatformTarget=x64` 挡住跨平台发布**：csproj 钉了 x64，`-r osx-arm64` 报 `NETSDK1032`。命令行加 `-p:PlatformTarget=AnyCPU` 即可。
+4. **PDB 与 `.lib` 藏在 `runtimes/**`**：csproj 的 `StripNativeDebugArtifacts` 只删 `$(OutDir)` 顶层，`runtimes/win-x64/native/libSkiaSharp.pdb`（96 MB）和 `onnxruntime_providers_*.lib`（21 MB）会照进包。`pack.ps1` 里按扩展名递归删。
+5. **`PlaywrightPlatform=none` 必须显式传**：否则 109 MB 驱动（含 `node.exe`）进包，而浏览器驱动本来就是首用按需下载。
+6. **MSI 快捷方式默认落在组件目录**：`<Shortcut>` 不写 `Directory="AppMenuFolder"` 会生成在安装目录里，开始菜单没有入口。
+7. **deb 从 Windows 拷来的权限不可信**：`drvfs` 下全是 777，`build-deb.sh` 里统一 `find -type d 755 / -type f 644`，再单独 `chmod 755` 主程序。
+8. **tar 必须在 Linux 侧打**：Windows 的 `tar.exe` 保留不了 0755，macOS 的 `install.sh` 会失效；统一在 WSL 里 `chmod` 后 `tar -czf`。
+9. **PowerShell 往 `wsl bash -lc` 传带 `$VAR` 的命令会被提前展开**：表现为 `tar (child): : Cannot open`。规避方式是脚本文件 + 位置参数，别在内联字符串里用 `$`。
+10. **未签名**：Windows SmartScreen「未知发布者」、macOS 需手动放行；这是当前最大的转化损耗（见 §9）。
+
+## 9. 后续可优化（按收益排序）
+
+| 优先级 | 事项 | 说明 |
+|---|---|---|
+| P0 | GitHub Actions `release.yml` | tag 触发，`windows-latest` 出 MSI、`ubuntu-latest` 出 deb、`macos-14` 出 tar.gz，自动挂 Release；`.wxs`/脚本已就绪，只差矩阵 |
+| P0 | Authenticode 签名 | Azure Trusted Signing（月付约 $10）或 OV 证书；同时解决 SmartScreen 与 WinGet 可信度 |
+| P1 | WinGet 提交 | 有签名 MSI 后 `wingetcreate new <msi url>` → PR 到 `microsoft/winget-pkgs` |
+| P1 | Scoop bucket | `bucket/lubanagent-webhost.json` + `checkver`/`autoupdate`，成本最低的开发者入口 |
+| P2 | 补齐架构 | `win-arm64`、`linux-arm64`（`-p:PlatformTarget=AnyCPU`）、`osx-x64`（Intel Mac） |
+| P2 | macOS 原生格式 | 在 mac 构建机上出 `.pkg`（productbuild）或 `.dmg`，并做 notarization |
+| P2 | Windows 服务化 | 补 `--install-service` 后，安装器可选注册 SCM 或计划任务，替代手工启动 |
+| P3 | 体积 | MSI 分「完整版/精简版（不含 52 MB 模型）」两个变体；Linux 服务同样支持首启下载 |
+| P3 | 自动更新 | 宿主加 `--check-update` 读 GitHub latest；包管理器渠道靠 `upgrade` |
+| P3 | 供应链 | `packages.lock.json` + CycloneDX SBOM，随 Release 一起发 |
+
+## 10. 版本升级检查表
+
+- [ ] `LubanAgentWebHost.csproj` 的 `<Version>` 已改，`git tag v<ver>` 一致
+- [ ] CSProj 版本在页面「关于」与 `/system/health` 里能对上
+- [ ] 密钥/证书类文件未进包（`~/.luban-agent` 不在 payload 内）
+- [ ] `SHA256SUMS` 已重新生成且与上传文件一致
+- [ ] `GitHub-Release-<ver>.md` 里的版本号、体积、限制说明已更新
+- [ ] 三平台抽查通过（§6）
+- [ ] README「快速开始」里的安装命令与新包一致（目前仍写 `dotnet run`，待补包管理器入口）

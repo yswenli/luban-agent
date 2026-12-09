@@ -81,6 +81,13 @@ public sealed record KnowledgeTaskInfo(
 public sealed class KnowledgeTaskService
 {
     private const string TempConfigDir = ".luban-agent";
+
+    /// <summary>终态任务保留时长；超时后从内存表移除（文件/索引结果不受影响）。</summary>
+    private static readonly TimeSpan FinishedRetention = TimeSpan.FromDays(1);
+
+    /// <summary>内存中最多保留的任务条数（含运行中）。</summary>
+    private const int MaxRetainedTasks = 100;
+
     private readonly DiContainer _scopeFactory;
 
     private readonly ConcurrentDictionary<string, KnowledgeTaskInfo> _tasks = new(StringComparer.Ordinal);
@@ -103,7 +110,13 @@ public sealed class KnowledgeTaskService
 
     /// <summary>全部任务快照（按开始时间倒序）</summary>
     public IReadOnlyList<KnowledgeTaskInfo> Snapshot
-        => _tasks.Values.OrderByDescending(t => t.StartedAt).ToList();
+    {
+        get
+        {
+            PruneFinishedTasks();
+            return _tasks.Values.OrderByDescending(t => t.StartedAt).ToList();
+        }
+    }
 
     /// <summary>按ID取任务快照；不存在返回 null</summary>
     public KnowledgeTaskInfo? Get(string taskId)
@@ -250,6 +263,8 @@ public sealed class KnowledgeTaskService
     private KnowledgeTaskInfo Start(KnowledgeTaskKind kind, string workspaceId, string root, string label,
         Func<string, CancellationToken, Task<(string Detail, string? ArtifactPath)>> body)
     {
+        PruneFinishedTasks();
+
         var id = Guid.NewGuid().ToString("N");
         var info = new KnowledgeTaskInfo(id, kind, workspaceId, label, KnowledgeTaskState.Running,
             0, 0, "已转入后台，等待执行…", DateTime.Now, null);
@@ -293,6 +308,42 @@ public sealed class KnowledgeTaskService
         });
 
         return info;
+    }
+
+    /// <summary>
+    /// 清理终态任务：超过保留时长或总数超限时移除最旧项，避免进程长期运行时任务表只增不减。
+    /// </summary>
+    private void PruneFinishedTasks()
+    {
+        var cutoff = DateTime.Now - FinishedRetention;
+        foreach (var pair in _tasks)
+        {
+            if (IsTerminal(pair.Value.State)
+                && pair.Value.EndedAt is { } endedAt
+                && endedAt < cutoff)
+            {
+                _tasks.TryRemove(pair.Key, out _);
+                _completions.TryRemove(pair.Key, out _);
+            }
+        }
+
+        var overflow = _tasks.Count - MaxRetainedTasks;
+        if (overflow <= 0)
+        {
+            return;
+        }
+
+        var oldest = _tasks.Values
+            .Where(task => IsTerminal(task.State))
+            .OrderBy(task => task.EndedAt ?? task.StartedAt)
+            .Take(overflow)
+            .Select(task => task.Id)
+            .ToList();
+        foreach (var id in oldest)
+        {
+            _tasks.TryRemove(id, out _);
+            _completions.TryRemove(id, out _);
+        }
     }
 
     private void Finish(string id, KnowledgeTaskState state, string detail, string? artifactPath = null)

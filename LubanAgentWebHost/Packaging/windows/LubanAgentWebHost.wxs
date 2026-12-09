@@ -1,0 +1,79 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Luban Agent WebHost —— Windows MSI（WiX 5，免 OSMF；WiX 7 需订阅 OSMF EULA，不要升）。
+
+  构建：见 ../pack.ps1 的 Build-WindowsInstaller，等价命令：
+    wix build LubanAgentWebHost.wxs -bindpath payload=<publish 目录> -arch x64 `
+        -d ProductVersion=3.0.11 -d PayloadRoot=<publish 目录> -o out.msi
+
+  设计要点：
+  * perUser 安装到 %LOCALAPPDATA%\Programs\LubanAgent，全程不弹 UAC，程序目录本身可写。
+  * 不覆盖 LUBAN_AGENT_HOME：数据根仍是 %USERPROFILE%\.luban-agent（SQLite 库、证书、
+    发现文件、插件），与 CLI / Codex 外壳共用，卸载不会碰它——这是产品既有语义，
+    实测宿主把连接串里的相对 DataSource 重写到 AgentHome 下，与 CWD 无关。
+  * MSI 的 ProductVersion 只接受三段（3.0.11），四段版本号体现在文件名与 ARP 显示名上。
+-->
+<Wix xmlns="http://wixtoolset.org/schemas/v4/wxs">
+
+  <Package Name="Luban Agent WebHost $(var.ProductVersion)"
+           Manufacturer="yswenli"
+           Version="$(var.ProductVersion)"
+           UpgradeCode="8B0C7D51-6D2B-4C4E-9E4A-5A1F3B2C7D10"
+           Scope="perUser"
+           Compressed="yes"
+           Language="2052">
+
+    <SummaryInformation Description="Luban Agent WebHost — 本地 AI Agent 服务" />
+
+    <!-- 同版本覆盖安装也允许（三段版本号粒度粗，四段小版本升级必须靠这个） -->
+    <MajorUpgrade AllowSameVersionUpgrades="yes"
+                  DowngradeErrorMessage="已安装更新版本的 Luban Agent WebHost，请先卸载。" />
+
+    <MediaTemplate EmbedCab="yes" CompressionLevel="high" />
+
+    <Icon Id="AppIcon" SourceFile="$(var.IconPath)" />
+    <Property Id="ARPPRODUCTICON" Value="AppIcon" />
+    <Property Id="ARPNOMODIFY" Value="1" />
+    <Property Id="ARPNOREPAIR" Value="1" />
+    <Property Id="ARPPUBLISHER" Value="yswenli" />
+    <Property Id="ARPHELPLINK" Value="https://github.com/yswenli/luban-agent" />
+    <Property Id="ARPCOMMENTS" Value="本地 Agent 服务，默认端口 18080" />
+
+    <StandardDirectory Id="LocalAppDataFolder">
+      <Directory Id="ProgramsFolder" Name="Programs">
+        <Directory Id="INSTALLFOLDER" Name="LubanAgent" />
+      </Directory>
+    </StandardDirectory>
+
+    <StandardDirectory Id="ProgramMenuFolder">
+      <Directory Id="AppMenuFolder" Name="Luban Agent" />
+    </StandardDirectory>
+
+    <Feature Id="Main" Title="Luban Agent WebHost" Level="1">
+      <ComponentGroupRef Id="Payload" />
+      <ComponentRef Id="StartMenuShortcut" />
+    </Feature>
+  </Package>
+
+  <Fragment>
+    <!-- 整个 publish 目录按通配收进来，子目录（wwwroot / EmbeddingModels）自动建 -->
+    <ComponentGroup Id="Payload" Directory="INSTALLFOLDER">
+      <Files Include="!(bindpath.payload)\**" />
+    </ComponentGroup>
+  </Fragment>
+
+  <Fragment>
+    <Component Id="StartMenuShortcut" Directory="INSTALLFOLDER" Guid="2E4F9A63-8C1D-4B77-A2F5-9D3E6C1B0A41">
+      <Shortcut Id="AppShortcut"
+                Directory="AppMenuFolder"
+                Name="Luban Agent WebHost"
+                Description="启动本地 Agent 服务（默认端口 18080）"
+                Target="[INSTALLFOLDER]LubanAgentWebHost.exe"
+                Icon="AppIcon" />
+      <RemoveFolder Id="RemoveAppMenuFolder" Directory="AppMenuFolder" On="uninstall" />
+      <RegistryValue Root="HKCU" Key="Software\yswenli\LubanAgent\WebHost"
+                     Name="InstallDir" Type="string" Value="[INSTALLFOLDER]" KeyPath="yes" />
+    </Component>
+  </Fragment>
+
+</Wix>

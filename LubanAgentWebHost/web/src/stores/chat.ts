@@ -9,6 +9,7 @@ import type {
   AttachmentPolicy,
   AttachmentUploadResult,
   PendingAttachment,
+  SessionHistoryPage,
   SessionMessage,
   StoredAttachment,
   StoredSegment,
@@ -628,7 +629,7 @@ function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
       return {
         kind: 'user',
         id: `msg-${message.id}`,
-        text: message.content,
+        text: message.content ?? '',
         attachments: parseAttachments(message.attachments),
         time,
       };
@@ -662,7 +663,7 @@ function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
     return {
       kind: 'notice',
       id: `msg-${message.id}`,
-      text: message.content,
+      text: message.content ?? '',
       tone: 'info',
     };
   });
@@ -738,6 +739,12 @@ export function createChat(sessionId: string) {
   const [loadingHistory, setLoadingHistory] = createSignal(true);
   const [historyLoaded, setHistoryLoaded] = createSignal(false);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
+  /** 是否还有更早消息（/session/history 的 hasMore）。 */
+  const [hasMoreHistory, setHasMoreHistory] = createSignal(false);
+  /** 下一页游标；null 表示没有更早消息。 */
+  const [nextHistoryBeforeId, setNextHistoryBeforeId] = createSignal<number | null>(null);
+  /** 正在加载更早消息。 */
+  const [loadingEarlier, setLoadingEarlier] = createSignal(false);
   const [streaming, setStreaming] = createSignal(false);
   const [runId, setRunId] = createSignal<string | null>(null);
   const [confirmation, setConfirmation] = createSignal<ToolConfirmRequest | null>(null);
@@ -806,6 +813,32 @@ export function createChat(sessionId: string) {
   let deltaFrame: number | null = null;
   let deltaByTimeout = false;
 
+  /** Web 历史单页条数：首屏与向上翻页同口径。 */
+  const HISTORY_PAGE_SIZE = 30;
+
+  /**
+   * 拉一页历史消息。
+   *
+   * 新宿主走分页接口；旧宿主（404）回退一次旧口径，保证滚动发布期间页面还能打开。
+   */
+  async function fetchHistoryPage(
+    limit: number,
+    beforeId?: number | null,
+  ): Promise<SessionHistoryPage> {
+    try {
+      return await get<SessionHistoryPage>('/session/history', {
+        sessionId,
+        limit,
+        beforeId: beforeId ?? undefined,
+        view: 'web',
+      });
+    } catch (error) {
+      if (!(error instanceof ApiError) || error.code !== 404) throw error;
+      const messages = await get<SessionMessage[]>('/session/messages', { sessionId });
+      return { items: messages ?? [], hasMore: false, nextBeforeId: null };
+    }
+  }
+
   /**
    * 拉取历史消息。
    *
@@ -817,8 +850,8 @@ export function createChat(sessionId: string) {
     setLoadingHistory(true);
     setHistoryError(null);
     try {
-      const messages = await get<SessionMessage[]>('/session/messages', { sessionId });
-      const history = toHistoryItems(messages ?? []);
+      const page = await fetchHistoryPage(HISTORY_PAGE_SIZE);
+      const history = toHistoryItems(page.items ?? []);
       // 还没落到服务端的前端气泡（排队中 / 发送失败）不能被历史覆盖掉，否则消息会凭空消失
       setItems((list) => {
         const unsent = list.filter(
@@ -827,6 +860,9 @@ export function createChat(sessionId: string) {
         );
         return unsent.length > 0 ? [...history, ...unsent] : history;
       });
+      const nextBeforeId = page.nextBeforeId ?? null;
+      setHasMoreHistory(page.hasMore === true && nextBeforeId != null);
+      setNextHistoryBeforeId(nextBeforeId);
       setHistoryLoaded(true);
       // 待办清单随历史还原：取最后一条带 TodoWrite 调用的助手消息（历史段不含工具结果，只能靠参数）
       let restoredTodos: TodoEntry[] | null = null;
@@ -841,6 +877,36 @@ export function createChat(sessionId: string) {
       setHistoryError((error as Error).message);
     } finally {
       setLoadingHistory(false);
+    }
+  }
+
+  /**
+   * 加载更早的一页历史（向上翻页）。
+   *
+   * 只允许在首屏已就绪、没有流式回合时触发；流式期间插入旧消息会让气泡顺序错乱。
+   */
+  async function loadEarlier(): Promise<void> {
+    if (loadingEarlier() || streaming()) return;
+    const beforeId = nextHistoryBeforeId();
+    if (!hasMoreHistory() || beforeId == null) return;
+
+    setLoadingEarlier(true);
+    try {
+      const page = await fetchHistoryPage(HISTORY_PAGE_SIZE, beforeId);
+      const older = toHistoryItems(page.items ?? []);
+      setItems((list) => {
+        // 流式消息可能已经落库并出现在下一页里：按 id 去重，避免同一气泡出现两次。
+        const existing = new Set(list.map((item) => item.id));
+        const prepend = older.filter((item) => !existing.has(item.id));
+        return prepend.length > 0 ? [...prepend, ...list] : list;
+      });
+      const nextBeforeId = page.nextBeforeId ?? null;
+      setHasMoreHistory(page.hasMore === true && nextBeforeId != null);
+      setNextHistoryBeforeId(nextBeforeId);
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setLoadingEarlier(false);
     }
   }
 
@@ -2399,6 +2465,9 @@ export function createChat(sessionId: string) {
     todos,
     subAgentActivities,
     loadHistory,
+    hasMoreHistory,
+    loadingEarlier,
+    loadEarlier,
     resume,
     send,
     stop,

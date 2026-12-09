@@ -514,6 +514,30 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     }
 
     /// <summary>
+    /// 获取会话的一页历史消息：按 Id 倒序取 <paramref name="take"/> 条后反转为正序。
+    /// </summary>
+    /// <remarks>
+    /// 游标用 Id（Snowflake，落库顺序与时间一致）：<paramref name="beforeId"/> 为空表示取最近一页，
+    /// 否则取严格早于该 Id 的更早一页。调用方传 <c>limit + 1</c> 判断是否还有更早消息。
+    /// </remarks>
+    public async Task<List<DbSessionMessage>> GetMessagePageAsync(string sessionId, long? beforeId, int take)
+    {
+        var query = AsQueryable().Where(m => m.SessionId == sessionId);
+        if (beforeId.HasValue)
+        {
+            query = query.Where(m => m.Id < beforeId.Value);
+        }
+
+        var messages = await query
+            .OrderBy(m => m.Id, OrderByType.Desc)
+            .Take(take)
+            .ToListAsync();
+
+        messages.Reverse();
+        return messages;
+    }
+
+    /// <summary>
     /// 清除会话消息
     /// </summary>
     public async Task ClearMessagesAsync(string sessionId)

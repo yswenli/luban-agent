@@ -21,6 +21,12 @@ namespace LubanAgentWebHost.Services;
 /// </remarks>
 public static class WebSessionService
 {
+    /// <summary>Web 历史首屏/翻页条数。</summary>
+    private const int DefaultHistoryPageSize = 30;
+
+    /// <summary>Web 历史单页条数上限。</summary>
+    private const int MaxHistoryPageSize = 100;
+
     /// <summary>当前用户的会话列表。</summary>
     /// <returns>会话列表。</returns>
     public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
@@ -252,8 +258,9 @@ public static class WebSessionService
     /// <summary>会话消息。</summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="limit">限制条数；缺省取全部。</param>
+    /// <param name="view">视图口径：<c>web</c> 时启用投影；缺省/其他值为旧口径。</param>
     /// <returns>消息列表。</returns>
-    public static Task<ActionResult> MessagesAsync(string? sessionId, string? limit) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> MessagesAsync(string? sessionId, string? limit, string? view = null) => WebApi.RunGuardedAsync(async () =>
     {
         if (string.IsNullOrWhiteSpace(sessionId))
         {
@@ -271,14 +278,71 @@ public static class WebSessionService
             .GetMessagesAsync(sessionId.Trim(), take)
             .ConfigureAwait(false)).ToList();
         AttachWebPaths(messages, await ResolveSessionRootPathAsync(scope, sessionId).ConfigureAwait(false));
-        return WebApi.OkJson(messages);
+        return IsWebView(view)
+            ? WebApi.OkJson(SessionHistoryProjector.Project(messages, webView: true))
+            : WebApi.OkJson(messages);
+    });
+
+    /// <summary>会话历史分页（Web 首屏 30 条，向上翻页 30 条）。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="limit">单页条数；缺省 30，上限 100。</param>
+    /// <param name="beforeId">游标：取严格早于该消息 Id 的更早一页；缺省取最近一页。</param>
+    /// <param name="view">视图口径：<c>web</c>（默认）启用投影；<c>legacy</c> 返回旧字段。</param>
+    /// <returns>分页结果。</returns>
+    /// <remarks>
+    /// 先按 Id 倒序取 <c>limit + 1</c> 条判断是否还有更早消息，再反转为正序返回。
+    /// Web 的首屏和翻页都走这里；旧 <c>/session/messages</c> 契约保持不变。
+    /// </remarks>
+    public static Task<ActionResult> HistoryAsync(
+        string? sessionId,
+        string? limit,
+        string? beforeId,
+        string? view) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        var take = int.TryParse(limit, out var parsed) && parsed > 0
+            ? Math.Min(parsed, MaxHistoryPageSize)
+            : DefaultHistoryPageSize;
+        long? before = long.TryParse(beforeId, out var cursor) && cursor > 0 ? cursor : null;
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (await CheckOwnerAsync(scope, sessionId).ConfigureAwait(false) is { } failure)
+        {
+            return failure;
+        }
+
+        var rows = await scope.GetRequiredService<SessionMessageRepository>()
+            .GetMessagePageAsync(sessionId.Trim(), before, take + 1)
+            .ConfigureAwait(false);
+
+        var hasMore = rows.Count > take;
+        if (hasMore)
+        {
+            // 倒序多取一条后反转：多出来的是本页最早的一条，丢掉后返回的才是最近 take 条。
+            rows.RemoveAt(0);
+        }
+
+        var messages = rows.Select(ToSessionMessage).ToList();
+        AttachWebPaths(messages, await ResolveSessionRootPathAsync(scope, sessionId).ConfigureAwait(false));
+
+        var webView = !string.Equals(view, "legacy", StringComparison.OrdinalIgnoreCase);
+        var items = SessionHistoryProjector.Project(messages, webView);
+
+        // 下一页游标 = 本页最早消息 Id；没有更早消息时不下发。
+        long? nextBeforeId = hasMore && items.Count > 0 ? items[0].Id : null;
+        return WebApi.OkJson(new SessionHistoryPageDto(items, hasMore, nextBeforeId));
     });
 
     /// <summary>会话最近 N 条消息。</summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="count">条数；缺省 20。</param>
+    /// <param name="view">视图口径：<c>web</c> 时启用投影；缺省/其他值为旧口径。</param>
     /// <returns>消息列表（时间正序）。</returns>
-    public static Task<ActionResult> LatestMessagesAsync(string? sessionId, string? count) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> LatestMessagesAsync(string? sessionId, string? count, string? view = null) => WebApi.RunGuardedAsync(async () =>
     {
         if (string.IsNullOrWhiteSpace(sessionId))
         {
@@ -296,8 +360,14 @@ public static class WebSessionService
             .GetLatestMessagesAsync(sessionId.Trim(), take)
             .ConfigureAwait(false)).ToList();
         AttachWebPaths(messages, await ResolveSessionRootPathAsync(scope, sessionId).ConfigureAwait(false));
-        return WebApi.OkJson(messages);
+        return IsWebView(view)
+            ? WebApi.OkJson(SessionHistoryProjector.Project(messages, webView: true))
+            : WebApi.OkJson(messages);
     });
+
+    /// <summary>是否 Web 投影口径。</summary>
+    private static bool IsWebView(string? view)
+        => string.Equals(view, "web", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>会话活跃消息（未压缩）。</summary>
     /// <param name="sessionId">会话标识。</param>
@@ -633,6 +703,27 @@ public static class WebSessionService
         var workspace = await manager.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
         return workspace?.RootPath;
     }
+
+    /// <summary>
+    /// 把数据库消息映射为会话消息模型。
+    /// </summary>
+    /// <param name="message">数据库消息。</param>
+    /// <returns>会话消息。</returns>
+    private static SessionMessage ToSessionMessage(DbSessionMessage message) => new()
+    {
+        Id = message.Id,
+        SessionId = message.SessionId,
+        Role = message.Role,
+        Content = message.Content,
+        Thinking = message.Thinking,
+        Tokens = message.Tokens,
+        DurationMs = message.DurationMs,
+        Attachments = message.Attachments,
+        ToolCalls = message.ToolCalls,
+        Segments = message.Segments,
+        Status = message.Status,
+        CreatedAt = message.CreateTime
+    };
 
     /// <summary>
     /// 给消息里的附件补上可交给 <c>/file/read</c> 的相对路径（<c>WebPath</c>）。

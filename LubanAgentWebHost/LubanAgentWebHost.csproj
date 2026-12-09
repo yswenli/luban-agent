@@ -23,6 +23,12 @@
 	</PropertyGroup>
 
 	<ItemGroup>
+		<!-- GC 在历史消息/长回合峰值后不急着把堆还给 OS：ConserveMemory 用少量 CPU 换更低的常驻内存。
+		     Server GC 是否关闭必须单独 A/B（单独 DOTNET_gcServer=0 实测反而更高），不要在这里一起钉死。 -->
+		<RuntimeHostConfigurationOption Include="System.GC.ConserveMemory" Value="7" />
+	</ItemGroup>
+
+	<ItemGroup>
 		<!-- SAEA.MVC 只按 /{controller}/{action} 派发，控制器必须与宿主同程序集 -->
 		<PackageReference Include="SAEA.MVC" Version="26.12.4.1" />
 	</ItemGroup>

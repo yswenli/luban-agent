@@ -90,7 +90,13 @@ public sealed class AgentRunHandle
     /// <summary>尾帧缓冲上限；构造时由 <see cref="AgentRunHubOptions.BacklogCapacity"/> 钳到非负，避免负数导致空队列出队。</summary>
     private readonly int _backlogCapacity;
 
+    /// <summary>尾帧缓冲字节上限；与帧数上限同时生效，先到先淘汰。</summary>
+    private readonly long _backlogMaxBytes;
+
     private readonly Queue<(int Seq, AgentSseFrame Frame)> _backlog = new();
+
+    /// <summary>当前尾帧缓冲的近似字节数（帧名 + 载荷长度）。</summary>
+    private long _backlogBytes;
     private readonly List<(AgentRunSubscription Subscription, ChannelWriter<AgentSseFrame> Writer)> _subscribers = [];
 
     private readonly List<AgentRunSegmentSnapshot> _segments = [];
@@ -124,11 +130,8 @@ public sealed class AgentRunHandle
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
 
-    /// <summary>正文单一权威缓冲：流式阶段只追加，读取快照时才 <c>ToString()</c> 物化一次。</summary>
-    private readonly StringBuilder _text = new();
-
-    /// <summary>思考单一权威缓冲：流式阶段只追加，读取快照时才 <c>ToString()</c> 物化一次。</summary>
-    private readonly StringBuilder _thinking = new();
+    // 正文/思考不再单独用 StringBuilder 累积：_segments 已经是权威时间线，
+    // 流式阶段再存一份等于把整轮文本翻倍。读取快照/中断落库时按需从 _segments 派生。
     private AgentRunConfirmationSnapshot? _pendingConfirmation;
     private AgentRunQuestionSnapshot? _pendingQuestion;
 
@@ -181,6 +184,7 @@ public sealed class AgentRunHandle
         _options = options;
         _log = log;
         _backlogCapacity = Math.Max(0, options.BacklogCapacity);
+        _backlogMaxBytes = Math.Max(0, options.BacklogMaxBytes);
         StartedAt = DateTimeOffset.UtcNow;
     }
 
@@ -270,8 +274,8 @@ public sealed class AgentRunHandle
             // 先落定活动缓冲与思考区间：落库内容与收尾瞬间的画面一致
             CloseThinkingSegment();
             CloseActiveTextSegment();
-            text = _text.ToString();
-            thinking = _thinking.ToString();
+            text = BuildText();
+            thinking = BuildThinking();
             segments = BuildSegmentsSnapshot();
         }
 
@@ -390,9 +394,12 @@ public sealed class AgentRunHandle
             Accumulate(stamped, seq);
 
             _backlog.Enqueue((seq, stamped));
-            while (_backlog.Count > _backlogCapacity)
+            _backlogBytes += FrameBytes(stamped);
+            while (_backlog.Count > _backlogCapacity
+                   || (_backlogMaxBytes > 0 && _backlogBytes > _backlogMaxBytes))
             {
-                _backlog.Dequeue();
+                var dropped = _backlog.Dequeue();
+                _backlogBytes -= FrameBytes(dropped.Frame);
             }
 
             foreach (var pair in _subscribers)
@@ -535,9 +542,16 @@ public sealed class AgentRunHandle
         }
 
         var seq = fromSeq.Value;
-        var windowStart = _backlog.Count == 0 ? int.MaxValue : _backlog.Peek().Seq;
+        if (_backlog.Count == 0)
+        {
+            // 序号已推进但缓冲被字节上限清空：不能当「无缺口」返回空，必须用快照补全。
+            // 首连接在还没有任何帧时（_seq == 0）仍返回空，避免多发一条前端不认识的快照。
+            return _seq > 0 ? BuildSnapshotPending() : [];
+        }
+
+        var windowStart = _backlog.Peek().Seq;
         // 收到 seq 之后无缺口：缓冲起点不晚于 seq + 1
-        if (_backlog.Count == 0 || seq + 1 >= windowStart)
+        if (seq + 1 >= windowStart)
         {
             return _backlog.Where(x => x.Seq > seq).Select(x => x.Frame).ToList();
         }
@@ -558,8 +572,8 @@ public sealed class AgentRunHandle
             SessionId = SessionId,
             StartedAt = StartedAt,
             Seq = _seq,
-            Text = _text.ToString(),
-            Thinking = _thinking.ToString(),
+            Text = BuildText(),
+            Thinking = BuildThinking(),
             Tools = [.. _segments.Where(x => x.Tool != null).Select(x => x.Tool!)],
             Segments = BuildSegmentsSnapshot(),
             Plans = [.. _plans],
@@ -596,7 +610,6 @@ public sealed class AgentRunHandle
                     // 正文出现即思考区间结束：与段落「连续同类型」口径一致
                     CloseThinkingSegment();
                     var delta = ReadString(frame.Data, "delta") ?? "";
-                    _text.Append(delta);
                     AppendTextSegment(AgentRunSegmentSnapshot.TextKind, delta);
                     break;
                 }
@@ -611,7 +624,6 @@ public sealed class AgentRunHandle
 
                     _thinkingLastAtMs = at;
                     var delta = ReadString(frame.Data, "delta") ?? "";
-                    _thinking.Append(delta);
                     // 新开的思考段带上区间起点，重连后才能接着算完整耗时
                     if (AppendTextSegment(AgentRunSegmentSnapshot.ThinkingKind, delta))
                     {
@@ -698,6 +710,7 @@ public sealed class AgentRunHandle
                         ToolName = ReadString(frame.Data, "toolName") ?? "",
                         Arguments = ReadRaw(frame.Data, "arguments")
                     });
+                    TrimOldest(_plans, _options.PlanMaxEntries);
                     break;
 
                 case AgentSseEventNames.OrchestrationProgress:
@@ -706,6 +719,7 @@ public sealed class AgentRunHandle
                     if (!string.IsNullOrWhiteSpace(message))
                     {
                         _progress.Add(message);
+                        TrimOldest(_progress, _options.ProgressMaxEntries);
                     }
 
                     break;
@@ -754,26 +768,26 @@ public sealed class AgentRunHandle
                     _pendingConfirmation = null;
                     _pendingQuestion = null;
                     _pendingQuestionCallId = null;
-                    _notices.Add(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
+                    AddNotice(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
                     break;
 
                 case AgentSseEventNames.AttachmentAdded:
                     _attachmentsAdded++;
-                    _notices.Add(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
+                    AddNotice(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
                     break;
 
                 case AgentSseEventNames.AttachmentSkipped:
                     _attachmentsSkipped++;
-                    _notices.Add(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
+                    AddNotice(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
                     break;
 
                 case AgentSseEventNames.Error:
-                    _notices.Add(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
+                    AddNotice(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
                     break;
 
                 case AgentSseEventNames.ContextCompacted:
                     // 压缩提示是独立提示条目：重连/刷新后由快照回放，不能只留在实时流里
-                    _notices.Add(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
+                    AddNotice(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
                     break;
 
                 default:
@@ -928,6 +942,59 @@ public sealed class AgentRunHandle
         return list;
     }
 
+    /// <summary>登记一条提示快照，并按上限淘汰最旧项。</summary>
+    private void AddNotice(AgentRunNoticeSnapshot notice)
+    {
+        _notices.Add(notice);
+        TrimOldest(_notices, _options.NoticeMaxEntries);
+    }
+
+    /// <summary>列表超过上限时移除最旧项；上限小于等于 0 表示不保留。</summary>
+    private static void TrimOldest<T>(List<T> list, int max)
+    {
+        if (max <= 0)
+        {
+            list.Clear();
+            return;
+        }
+
+        if (list.Count > max)
+        {
+            list.RemoveRange(0, list.Count - max);
+        }
+    }
+
+    /// <summary>从段落时间线派生正文；活动缓冲按当前索引覆盖末段。</summary>
+    private string BuildText() => BuildTextOfKind(AgentRunSegmentSnapshot.TextKind);
+
+    /// <summary>从段落时间线派生思考内容；活动缓冲按当前索引覆盖末段。</summary>
+    private string BuildThinking() => BuildTextOfKind(AgentRunSegmentSnapshot.ThinkingKind);
+
+    private string BuildTextOfKind(string kind)
+    {
+        if (_segments.Count == 0)
+        {
+            return string.Empty;
+        }
+
+        var builder = new StringBuilder();
+        for (var i = 0; i < _segments.Count; i++)
+        {
+            var segment = _segments[i];
+            if (segment.Tool is not null || !string.Equals(segment.Kind, kind, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            // 活动缓冲里是当前段的最新全文；段内 Text 在关闭前可能是空的或旧值。
+            builder.Append(i == _segmentTextIndex && _segmentTextBuilder is { } active
+                ? active
+                : segment.Text);
+        }
+
+        return builder.ToString();
+    }
+
     /// <summary>构建子代理活动快照：活动缓冲在副本上物化，不改动权威数据。</summary>
     private List<AgentRunSubAgentActivitySnapshot> BuildSubAgentActivitiesSnapshot()
     {
@@ -979,6 +1046,9 @@ public sealed class AgentRunHandle
     }
 
     private static long NowMs() => DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+    /// <summary>帧的近似内存占用：字符串按 UTF-16 每字符 2 字节估算。</summary>
+    private static long FrameBytes(AgentSseFrame frame) => 2L * (frame.Name.Length + frame.Data.Length);
 
     /// <summary>
     /// 把快照段落转成历史消息的段落 JSON。

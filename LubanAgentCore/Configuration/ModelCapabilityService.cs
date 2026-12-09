@@ -47,6 +47,10 @@ public sealed class ModelCapabilityService
     public void SetVision(string modelId, bool supportsVision)
         => ModelCapability.SetVision(modelId, supportsVision, _cache);
 
+    /// <summary>删除模型视觉能力登记，使其回到未知状态。</summary>
+    public void ClearVision(string modelId)
+        => ModelCapability.ClearVision(modelId, _cache);
+
     /// <summary>获取模型能力信息（未知模型返回默认能力）。</summary>
     public ModelInfo GetModelInfo(string modelId)
         => ModelCapability.GetModelInfo(modelId, _cache);

@@ -30,6 +30,42 @@ public sealed record SessionSummaryDto(
     string? Provider,
     string? ModelName);
 
+/// <summary>会话历史的一页消息。</summary>
+/// <param name="Items">消息列表（时间正序）。</param>
+/// <param name="HasMore">是否还有更早消息。</param>
+/// <param name="NextBeforeId">下一页游标（本页最早消息 Id）；没有更早消息时为 null。</param>
+public sealed record SessionHistoryPageDto(
+    IReadOnlyList<SessionHistoryMessageDto> Items,
+    bool HasMore,
+    long? NextBeforeId);
+
+/// <summary>会话历史消息（Web 投影口径：assistant 有 segments 时不再下发重复的 content/thinking/toolCalls）。</summary>
+/// <param name="Id">消息标识。</param>
+/// <param name="SessionId">会话标识。</param>
+/// <param name="Role">消息角色。</param>
+/// <param name="Content">正文；assistant 有 segments 时仍保留，作为段落 JSON 损坏时的回退。</param>
+/// <param name="Thinking">思考内容；仅无 segments 的 assistant 有值。</param>
+/// <param name="ToolCalls">工具调用 JSON；仅无 segments 的 assistant 有值。</param>
+/// <param name="Segments">有序段落 JSON；assistant 有值时优先使用。</param>
+/// <param name="Attachments">附件元数据 JSON。</param>
+/// <param name="Tokens">Token 数。</param>
+/// <param name="DurationMs">回复耗时（毫秒）。</param>
+/// <param name="Status">消息状态（如 interrupted）。</param>
+/// <param name="CreatedAt">创建时间。</param>
+public sealed record SessionHistoryMessageDto(
+    long Id,
+    string SessionId,
+    string Role,
+    string? Content,
+    string? Thinking,
+    string? ToolCalls,
+    string? Segments,
+    string? Attachments,
+    int? Tokens,
+    int? DurationMs,
+    string? Status,
+    DateTime CreatedAt);
+
 /// <summary>设置会话单独使用模型。</summary>
 /// <param name="SessionId">会话标识。</param>
 /// <param name="ProviderId">供应商标识。</param>
@@ -43,13 +79,15 @@ public sealed record SessionModelRequest(string? SessionId, string? ProviderId, 
 /// <param name="ContextTiers">该会话模型可选的上下文档位（token；空表示不显示控件）。</param>
 /// <param name="ContextWindow">该会话模型上下文窗口。</param>
 /// <param name="ContextBudget">选中的上下文预算档位（token，未过窗口留白）；null 表示未知。用于菜单勾选。</param>
+/// <param name="SupportsImage">该会话模型是否支持图片输入；<c>null</c> 表示未知（未登记，乐观放行）。</param>
 public sealed record SessionGenerationSettingsDto(
     string? ReasoningEffort,
     int? ContextTier,
     IReadOnlyList<string> ReasoningEfforts,
     IReadOnlyList<int> ContextTiers,
     int? ContextWindow,
-    int? ContextBudget);
+    int? ContextBudget,
+    bool? SupportsImage = null);
 
 /// <summary>写入会话生成参数（整体替换：字段缺省即清除该覆盖）。</summary>
 /// <param name="SessionId">会话标识；空表示写全局默认。</param>

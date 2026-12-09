@@ -28,7 +28,7 @@ public static class WebSystemService
     public static Task<ActionResult> HealthAsync() => WebApi.RunGuardedAsync(
         () => Task.FromResult(WebApi.OkJson(new HealthDto(
             "ok",
-            Version,
+            HostRuntimeInfo.HostVersion,
             DateTime.Now))),
         requireToken: false,
         ensureUser: false);
@@ -64,7 +64,7 @@ public static class WebSystemService
 
         return WebApi.OkJson(new BootstrapDto(
             WebApi.UserId,
-            Version,
+            HostRuntimeInfo.HostVersion,
             workspaces.Select(WorkspaceMapping.ToDto).ToList(),
             providers,
             providerId is null && modelId is null ? null : new ModelSelectionDto(providerId, modelId),
@@ -90,7 +90,11 @@ public static class WebSystemService
             new ConfirmationPolicyDto(
                 scope.GetService<IToolConfirmationBroker>()?.TimeoutSeconds
                     // 与框架 LuBanAgentOptions.Confirmation.TimeoutSeconds 的默认值一致
-                    ?? 60)));
+                    ?? 60),
+            providerId is null || modelId is null
+                ? null
+                : scope.GetModelCapabilityService().TryGetVision($"{providerId}:{modelId}"),
+            HostRuntimeInfo.ToDto(WebApi.Runtime.Settings)));
     });
 
     /// <summary>
@@ -240,13 +244,6 @@ public static class WebSystemService
 
     /// <summary>二维码图片边长（像素）：弹窗里按 180px 显示，留足余量给高分屏。</summary>
     private const int EntryQrSize = 480;
-
-    /// <summary>宿主程序集版本。</summary>
-    private static string Version =>
-        typeof(WebSystemService).Assembly
-            .GetCustomAttribute<AssemblyInformationalVersionAttribute>()?.InformationalVersion
-        ?? typeof(WebSystemService).Assembly.GetName().Version?.ToString()
-        ?? "unknown";
 
     /// <summary>命令名到前端动作标识的映射；前端只认识这些动词。</summary>
     /// <param name="name">命令名（含 /）。</param>

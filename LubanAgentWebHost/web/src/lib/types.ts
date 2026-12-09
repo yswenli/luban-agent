@@ -45,6 +45,16 @@ export interface AttachmentPolicy {
   maxImagePixels: number;
 }
 
+/** 宿主运行信息（「关于」弹窗展示）。 */
+export interface HostRuntime {
+  frameworkVersion: string;
+  dotnetVersion: string;
+  osDescription: string;
+  dataDirectory: string;
+  port: number;
+  useHttps: boolean;
+}
+
 export interface Bootstrap {
   userId: string;
   version?: string | null;
@@ -60,6 +70,8 @@ export interface Bootstrap {
   contextWindow?: number | null;
   attachments: AttachmentPolicy;
   confirmation: { timeoutSeconds: number };
+  /** 宿主运行信息；旧宿主未返回时不显示相关行。 */
+  runtime?: HostRuntime | null;
 }
 
 /** 模型能力档案（服务端 `model/profile`）。 */
@@ -74,6 +86,8 @@ export interface ModelProfile {
   contextTiers: number[];
   /** 是否已有用户登记（决定「恢复内置默认」是否可用）。 */
   hasOverride: boolean;
+  /** 是否支持图片输入；`null` 表示未知（未登记，乐观放行）。 */
+  supportsImage?: boolean | null;
 }
 
 /** 会话生效的生成参数（服务端 `agent/sessionSettings`）。 */
@@ -90,6 +104,8 @@ export interface SessionGenerationSettings {
   contextTiers: number[];
   /** 该会话模型上下文窗口（token）。 */
   contextWindow?: number | null;
+  /** 该会话模型是否支持图片输入；`null` 表示未知（未登记，乐观放行）。 */
+  supportsImage?: boolean | null;
 }
 
 export interface SessionSummary {
@@ -108,7 +124,8 @@ export interface SessionMessage {
   id: number;
   sessionId: string;
   role: string;
-  content: string;
+  /** Web 投影下 assistant 有 segments 时不再下发正文，读取方需回退到 segments。 */
+  content?: string | null;
   thinking?: string | null;
   /** 序列化的 `AttachmentRecord[]`（PascalCase）。 */
   attachments?: string | null;
@@ -122,6 +139,16 @@ export interface SessionMessage {
   /** 消息状态：`interrupted` 表示轮次被中断时落库的部分输出（仅回放，不进上下文）；空表示正常完成。 */
   status?: string | null;
   createdAt: string;
+}
+
+/** 会话历史分页（/session/history）。 */
+export interface SessionHistoryPage {
+  /** 时间正序。 */
+  items: SessionMessage[];
+  /** 是否还有更早消息。 */
+  hasMore: boolean;
+  /** 下一页游标（本页最早消息 id）；没有更早消息时为 null。 */
+  nextBeforeId?: number | null;
 }
 
 export interface WebCommand {

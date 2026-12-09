@@ -13,10 +13,26 @@ namespace LubanAgentCore.Hosting;
 public sealed record AgentRunHubOptions
 {
     /// <summary>尾帧环形缓冲容量（帧数）；负数按 0 处理（不保留任何尾帧）。</summary>
-    public int BacklogCapacity { get; init; } = 2000;
+    public int BacklogCapacity { get; init; } = 500;
+
+    /// <summary>尾帧环形缓冲的字节上限；超出时优先淘汰最旧帧。</summary>
+    /// <remarks>
+    /// 仅按帧数限制挡不住大工具入参：单帧可能几十 KB，2000 帧会长期占住大量内存。
+    /// 断线重连由 <c>run.snapshot</c> 兜底，尾帧只用于短窗口补发。
+    /// </remarks>
+    public int BacklogMaxBytes { get; init; } = 8 * 1024 * 1024;
 
     /// <summary>单个订阅者的有界队列容量（帧数）。</summary>
-    public int SubscriberCapacity { get; init; } = 512;
+    public int SubscriberCapacity { get; init; } = 256;
+
+    /// <summary>编排进度快照最多保留条数。</summary>
+    public int ProgressMaxEntries { get; init; } = 200;
+
+    /// <summary>提示快照最多保留条数。</summary>
+    public int NoticeMaxEntries { get; init; } = 200;
+
+    /// <summary>计划项快照最多保留条数。</summary>
+    public int PlanMaxEntries { get; init; } = 200;
 
     /// <summary>抢占旧轮次时的等待上限。</summary>
     public TimeSpan PreemptTimeout { get; init; } = TimeSpan.FromSeconds(10);

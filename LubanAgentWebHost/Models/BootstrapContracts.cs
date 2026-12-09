@@ -21,6 +21,8 @@ namespace LubanAgentWebHost.Models;
 /// <param name="ContextWindow">当前模型上下文窗口（用于固定窗口只读展示）。</param>
 /// <param name="Attachments">附件策略。</param>
 /// <param name="Confirmation">工具确认策略。</param>
+/// <param name="SupportsImage">当前模型是否支持图片输入；<c>null</c> 表示未知（未登记，乐观放行）。</param>
+/// <param name="Runtime">宿主运行信息（「关于」弹窗展示）。</param>
 public sealed record BootstrapDto(
     string UserId,
     string? Version,
@@ -32,7 +34,24 @@ public sealed record BootstrapDto(
     IReadOnlyList<int> ContextTiers,
     int? ContextWindow,
     AttachmentPolicyDto Attachments,
-    ConfirmationPolicyDto Confirmation);
+    ConfirmationPolicyDto Confirmation,
+    bool? SupportsImage = null,
+    HostRuntimeDto? Runtime = null);
+
+/// <summary>宿主运行信息（「关于」弹窗展示；不含路径以外的敏感凭据）。</summary>
+/// <param name="FrameworkVersion">LuBan.AIAgent 框架版本。</param>
+/// <param name="DotnetVersion">当前 .NET 运行时描述。</param>
+/// <param name="OsDescription">操作系统描述。</param>
+/// <param name="DataDirectory">用户级数据根目录（<c>~/.luban-agent</c>）。</param>
+/// <param name="Port">WebHost 监听端口。</param>
+/// <param name="UseHttps">WebHost 是否以 HTTPS 提供服务。</param>
+public sealed record HostRuntimeDto(
+    string FrameworkVersion,
+    string DotnetVersion,
+    string OsDescription,
+    string DataDirectory,
+    int Port,
+    bool UseHttps);
 
 /// <summary>供应商摘要。</summary>
 /// <param name="Id">供应商标识（小写）。</param>

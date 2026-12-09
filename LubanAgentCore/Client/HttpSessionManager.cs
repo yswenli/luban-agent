@@ -147,13 +147,18 @@ public sealed class HttpSessionManager(AgentServerClient client) : ISessionManag
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// 显式取 Web 投影：assistant 有 segments 时服务端不再重复下发 content/thinking/toolCalls，
+    /// 客户端按 segments 回放（本地 SessionManager 仍返回旧字段，两种口径都要兼容）。
+    /// </remarks>
     public async Task<IEnumerable<SessionMessage>> GetLatestMessagesAsync(string sessionId, int count)
         => await client.GetAsync<List<SessionMessage>>(
             AgentApiRoutes.Session.LatestMessages,
             new Dictionary<string, string?>
             {
                 ["sessionId"] = sessionId,
-                ["count"] = count.ToString()
+                ["count"] = count.ToString(),
+                ["view"] = "web"
             })
             .ConfigureAwait(false);
 

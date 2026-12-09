@@ -1,0 +1,28 @@
+#!/bin/sh
+set -e
+
+case "$1" in
+    configure)
+        # 专用系统用户：不能登录，只用于跑宿主
+        if ! getent group luban-agent >/dev/null 2>&1; then
+            addgroup --system luban-agent >/dev/null
+        fi
+        if ! getent passwd luban-agent >/dev/null 2>&1; then
+            adduser --system --ingroup luban-agent --home /var/lib/luban-agent \
+                    --no-create-home --disabled-login --gecos "Luban Agent WebHost" luban-agent >/dev/null
+        fi
+
+        mkdir -p /var/lib/luban-agent/logs
+        chown -R luban-agent:luban-agent /var/lib/luban-agent
+        chmod 750 /var/lib/luban-agent
+
+        if [ -d /run/systemd/system ]; then
+            systemctl daemon-reload >/dev/null 2>&1 || true
+            systemctl enable luban-agent-webhost.service >/dev/null 2>&1 || true
+            # 装完即启动；初始管理员密码见 journalctl -u luban-agent-webhost | grep 密码
+            systemctl restart luban-agent-webhost.service >/dev/null 2>&1 || true
+        fi
+        ;;
+esac
+
+exit 0

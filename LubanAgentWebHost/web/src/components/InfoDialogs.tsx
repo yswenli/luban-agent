@@ -80,9 +80,10 @@ export function HelpDialog(props: { onClose: () => void }) {
   );
 }
 
-/** 关于弹窗：仓库、作者与版本（版本来自首屏引导，连不上宿主时不显示）。 */
+/** 关于弹窗：运行信息、仓库、作者与版本（数据来自首屏引导，连不上宿主时不显示）。 */
 export function AboutDialog(props: { onClose: () => void }) {
   const version = () => bootstrap()?.version?.split('+')[0];
+  const runtime = () => bootstrap()?.runtime;
 
   return (
     <Modal
@@ -103,6 +104,22 @@ export function AboutDialog(props: { onClose: () => void }) {
       <dl class="about-grid">
         <dt>{t('info.version')}</dt>
         <dd>{version() ? `v${version()}` : t('info.versionUnknown')}</dd>
+        <Show when={runtime()}>
+          {(info) => (
+            <>
+              <dt>{t('info.framework')}</dt>
+              <dd>LuBan.AIAgent {info().frameworkVersion}</dd>
+              <dt>{t('info.runtime')}</dt>
+              <dd>{info().dotnetVersion}</dd>
+              <dt>{t('info.os')}</dt>
+              <dd>{info().osDescription}</dd>
+              <dt>{t('info.listen')}</dt>
+              <dd>{`${info().useHttps ? 'https' : 'http'}://*:${info().port}`}</dd>
+              <dt>{t('info.dataDir')}</dt>
+              <dd>{info().dataDirectory}</dd>
+            </>
+          )}
+        </Show>
         <dt>{t('info.repo')}</dt>
         <dd>
           <a href={REPO_URL} target="_blank" rel="noreferrer">

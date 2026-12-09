@@ -518,6 +518,18 @@ export function ChatPage(props: { sessionId: string }) {
     closeMention();
   });
 
+  /** 加载更早消息，并在插入后按高度差恢复滚动位置，避免视口跳到顶部。 */
+  const loadEarlierHistory = async () => {
+    const element = scrollEl;
+    if (!element) return;
+    const beforeHeight = element.scrollHeight;
+    const beforeTop = element.scrollTop;
+    await chat.loadEarlier();
+    requestAnimationFrame(() => {
+      element.scrollTop = beforeTop + (element.scrollHeight - beforeHeight);
+    });
+  };
+
   onMount(() => {
     void loadCommands();
     void ensurePetName();
@@ -1284,6 +1296,18 @@ export function ChatPage(props: { sessionId: string }) {
                 </div>
               </Show>
 
+              <Show when={chat.hasMoreHistory()}>
+                <div class="load-earlier">
+                  <button
+                    class="btn ghost sm"
+                    disabled={chat.loadingEarlier()}
+                    onClick={() => void loadEarlierHistory()}
+                  >
+                    {chat.loadingEarlier() ? t('chat.loadingEarlier') : t('chat.loadEarlier')}
+                  </button>
+                </div>
+              </Show>
+
               {/* 会话没绑工作区时传 undefined（不改写相对链接）：文件接口要求 workspaceId，链接会按「缺少工作区」提示，不会读到别的项目的同名文件 */}
               <Index each={chat.items()}>{(item) => <ChatRow
                 item={item}
@@ -1768,6 +1792,7 @@ export function ChatPage(props: { sessionId: string }) {
                       class="pill-btn value static"
                       title={t('chat.ctxFixedTitle', { window: formatTier(contextPillValue()) })}
                     >
+                      <Icon name="layers" size={13} />
                       {t('chat.ctxLabel', { tier: formatTier(contextPillValue()) })}
                     </span>
                   }
@@ -1781,6 +1806,7 @@ export function ChatPage(props: { sessionId: string }) {
                       setCtxMenu(menuAt(rect, { width: 230, height: 64 + tierOptions().length * 34, gap: 6, align: 'start' }));
                     }}
                   >
+                    <Icon name="layers" size={13} />
                     {t('chat.ctxLabel', { tier: formatTier(contextPillValue()) })}
                     <Icon name="chevron-down" size={13} />
                   </button>
