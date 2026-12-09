@@ -176,7 +176,7 @@ function formatTier(tokens: number): string {
 export function ChatPage(props: { sessionId: string }) {
   const chat = getChat(props.sessionId);
 
-  const [input, setInput] = createSignal('');
+  const [input, setInput] = createSignal(chat.composerDraft());
   const [plusMenu, setPlusMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [effortMenu, setEffortMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [permissionMenu, setPermissionMenu] = createSignal<{ x: number; y: number } | null>(null);
@@ -531,6 +531,9 @@ export function ChatPage(props: { sessionId: string }) {
   };
 
   onMount(() => {
+    // 会话实例常驻：离开对话页或切到别的会话再回来，把未发送草稿回填进编辑器
+    const draft = chat.composerDraft();
+    if (draft) composerApi?.setText(draft, false);
     void loadCommands();
     void ensurePetName();
     void (async () => {
@@ -1641,6 +1644,7 @@ export function ChatPage(props: { sessionId: string }) {
               }}
               onInput={(text) => {
                 setInput(text);
+                chat.setComposerDraft(text);
                 setCommandIndex(0);
                 // 历史写入不算用户编辑：否则一召回就退出浏览状态，↑ 只能回填一条
                 if (historyApplying) return;

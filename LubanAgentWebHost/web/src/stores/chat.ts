@@ -752,6 +752,12 @@ export function createChat(sessionId: string) {
   /** 提问答案提交中：弹窗保持挂载（已填内容与倒计时不丢），按钮禁用防重复提交。 */
   const [questionSubmitting, setQuestionSubmitting] = createSignal(false);
   const [pending, setPending] = createSignal<PendingAttachment[]>([]);
+  /**
+   * 输入区未发送草稿（纯文本，技能胶囊已序列化成 `@id`）。
+   *
+   * 与待发送附件同一生命周期：离开对话页 / 切换会话后实例常驻，切回来时由页面回填进编辑器。
+   */
+  const [composerDraft, setComposerDraft] = createSignal('');
   const [queue, setQueue] = createSignal<QueuedMessage[]>([]);
   const [plans, setPlans] = createSignal<PlanEntry[]>([]);
   const [progress, setProgress] = createSignal<string[]>([]);
@@ -2415,8 +2421,9 @@ export function createChat(sessionId: string) {
   /**
    * 是否仍有未完成回合或等待用户的交互（只读，供会话池按 LRU 淘汰时判断）。
    *
-   * 覆盖：流式回合、断线续流的过渡期、队列逐条发送中、等待工具确认、等待问题作答、已添加但未发送的附件。
-   * 仍在排队或待发送的输入也算——实例被销毁会让用户已发出的消息或待发附件凭空消失。
+   * 覆盖：流式回合、断线续流的过渡期、队列逐条发送中、等待工具确认、等待问题作答、
+   * 已添加但未发送的附件、输入区已敲入的草稿。
+   * 仍在排队或待发送的输入也算——实例被销毁会让用户已发出的消息、待发附件或草稿凭空消失。
    */
   function isBusy(): boolean {
     return (
@@ -2426,7 +2433,8 @@ export function createChat(sessionId: string) {
       confirmation() !== null ||
       pendingQuestion() !== null ||
       queue().length > 0 ||
-      pending().length > 0
+      pending().length > 0 ||
+      composerDraft().trim().length > 0
     );
   }
 
@@ -2459,6 +2467,8 @@ export function createChat(sessionId: string) {
     pendingQuestion,
     questionSubmitting,
     pending,
+    composerDraft,
+    setComposerDraft,
     queue,
     plans,
     progress,
