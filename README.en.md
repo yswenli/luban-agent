@@ -1,4 +1,4 @@
-﻿﻿# LuBan Agent
+# LuBan Agent
 
 **A Complete AI Agent Solution Based on Microsoft Agent Framework**
 
@@ -62,23 +62,17 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 *Chat page: replies render as Markdown (lists, code and tables format cleanly); the back button returns to the session list, and the top right shows the token window ring (hover for window and cumulative usage), the project file manager and more actions.*
 
+### Chat and workspace side by side
+
+![Chat and workspace side by side: the conversation and composer on the left, the "Project manager" on the right with the workspace tree above and an AGENTS.md preview below, tabs for files, todos and git at the top of the panel](lubanagent-chat-workspace.png)
+
+*Split view: keep the conversation on the left while browsing the workspace on the right — the tree expands, filters and creates files, text can be previewed or opened in the editor, and the panel grows "Files / Todos / Git" tabs depending on the session and whether the workspace has a repository.*
+
 ### Knowledge base
 
 ![Knowledge base page: three stat cards for pages, files and chunks, indexing and search entries, indexed file list, and a "Chat" button at the bottom right](lubanagent-llmwiki.png)
 
 *Knowledge base page: wiki pages, indexed files and indexed chunks at a glance; index, rebuild, lint, clear and semantic search are available, and the "Chat" button opens the session bound to this library.*
-
-### Help
-
-![Help dialog: renders the repository README in place, including badges, project table and previews](lubanagent-help.png)
-
-*Help: the repository README is rendered inside the dialog, so commands, configuration and endpoints stay in sync with the host build — no need to leave the UI to look them up; when the host is unreachable it falls back to built-in troubleshooting steps.*
-
-### About
-
-![About dialog: LAN entry QR code in the center, then version, framework, runtime, OS, listening address, data directory, repository, author and license](lubanagent-about.png)
-
-*About: scan the QR code on a phone in the same LAN to open this instance; host version, LuBan.AIAgent framework version, .NET runtime, operating system, listening address, data directory, repository, author and license follow below.*
 
 ---
 
@@ -115,6 +109,10 @@ You start on the session list: the first project is selected by default and the 
 - **Right side · Session list**: the header carries the project badge, name, path (with a git marker), total session count, then refresh, the project file manager and "New session". Sessions are grouped into Today / Yesterday / Earlier, each group header showing its count and each row showing the title plus "time · N msgs"; the "More" menu offers rename and delete (unassigned sessions only offer delete).
 - **Project file manager**: the home page can also slide out the current project's file panel, sharing the same panel and width as the chat page (see "Chat and workspace side by side" below).
 
+![New project wizard, step one: choose between "Existing directory" and "Git repository", optionally name the project](lubanagent-newproject.png)
+
+*New project: the first of three steps only asks for the source and a name — a directory already on disk, or a git repository cloned from an HTTPS URL into a subdirectory of the root.*
+
 ### ④ Chat: hand your idea to the Agent
 
 Open a session to reach the chat page; the composer sits at the bottom.
@@ -147,6 +145,10 @@ The chat page can sit beside the workspace: keep reading the Agent's replies, re
 - **Git management**: group staged, unstaged, untracked and conflicted files by repository, showing branch, detached HEAD and ahead / behind counts; open a file for a dual-line-number diff with added / removed counts, tick files and write a commit message (or let the model draft one from the diff), then commit, pull, push or switch branches; the conflict view resolves block by block (take left / take right / keep both) or takes one side for all, marks resolved or aborts the merge, each with a confirmation. The repository list width is draggable.
 - **Two-pane sync**: while the conversation runs on the left, related files can be looked up on the right; relative links and images in a session also open in this panel.
 
+![Git tab: a repository card with branch and ahead / behind counts next to pull and push, changed files grouped as unstaged and untracked with checkboxes and change states, and a commit box at the bottom](lubanagent-git.png)
+
+*Git management: each repository in the workspace gets its own card with branch, ahead / behind and per-group counts; ticking files stages them for this commit, and the message can be typed or drafted by the model from the diff.*
+
 ### ⑥ Knowledge base: let the Agent read your docs
 
 Feed your scattered documents into a library, and the Agent retrieves relevant passages before answering.
@@ -160,6 +162,10 @@ Feed your scattered documents into a library, and the Agent retrieves relevant p
 
 The plugins page manages extensions under the web plugin root (separate from the desktop client's plugin directory) and is an overlay closed with `Esc` or the × in the corner.
 
+![Plugins page: the installed list on the left, and on the right the enable / upgrade / uninstall actions, ID and version details, plus the skills, MCP services and page entries the plugin provides](lubanagent-plugins.png)
+
+*Plugin details: ID, version, author and status at a glance, with the skills, MCP services and page entries it provides listed below — page entries are mounted at the bottom of the left rail.*
+
 - **Install**: click "Install plugin" and upload the selected ZIP; the page shows the package layout, a minimal `plugin.json` example and the limits (manifest at the archive root or a single top-level folder, ≤ 32 MB per package, ≤ 128 MB unpacked, `webPage` must live under the package's `web/`). It enables automatically once installed; use "Upgrade" when the same ID already exists.
 - **Manage**: installed plugins can be disabled or re-enabled; "Upgrade" installs a new ZIP over the old one; "Uninstall" removes the plugin directory and state record (files still locked by a loaded assembly are cleaned up on the next host start). Built-in plugins cannot be upgraded or uninstalled.
 - **Details**: the detail area shows the plugin's ID, version, author, status and last enable error, along with the skills, MCP services and page entries it provides; a plugin with a page entry appears at the bottom of the left rail once enabled (served in a same-origin iframe, only entries whose page is available are listed).
@@ -168,6 +174,10 @@ The plugins page manages extensions under the web plugin root (separate from the
 ### ⑧ Settings: fourteen tabs for global and workspace config
 
 Settings is an overlay above the current view; close it with ×, `Esc`, or a backdrop click to return to where you were. The left navigation has two groups, **Global** and **Mine**, with a "Search settings" box filtering tabs by name; tabs that need a scope show a selector in the header where you can switch between **★ Global** and each workspace, and non-administrators get a read-only view when the scope is Global.
+
+![Settings overlay: fourteen tabs in the Global / Mine groups with a search box on the left, and the selected tab on the right (shown here: session stats and workspace cache cleanup under Data & usage)](lubanagent-settings.png)
+
+*Settings: fourteen tabs in two groups on the left, the tab's content on the right, and the scope noted under each title — read-only for non-administrators on ★ Global.*
 
 | Tab | What you can do |
 |-----|-----------------|
@@ -189,7 +199,16 @@ Settings is an overlay above the current view; close it with ×, `Esc`, or a bac
 ### ⑨ Help and About
 
 - **Help**: open "Help" in the side bar to render the repository README inside a dialog; commands, configuration and endpoints stay in sync with the host build.
+
+![Help dialog: subtitled "LuBan Agent README (synced with the host build)", rendering the whole document from badges and intro through the project table](lubanagent-help.png)
+
+*Help: what you read here is the repository README — badges, project table, commands and endpoints all follow the host build, with no separate docs to open.*
+
 - **About**: shows the LAN QR code along with the host version, LuBan.AIAgent framework version, .NET runtime, operating system, listening address, data directory, repository URL, author and license.
+
+![About dialog: the LAN entry QR code on top, then rows for host version, framework version, .NET runtime, OS, listening address, data directory, repository, author and license](lubanagent-about.png)
+
+*About: scan the code on a phone in the same LAN to open this instance; the rows below list host version, framework version, runtime, OS, listening address and data directory — the first place to look when troubleshooting.*
 - **When the host is unreachable**: the boot-failure screen also offers Help and About; the README cannot be fetched then, so built-in steps (reprint the entry, restart the host, reset the password, stop the instance, change the port) and a security note take its place.
 
 ---

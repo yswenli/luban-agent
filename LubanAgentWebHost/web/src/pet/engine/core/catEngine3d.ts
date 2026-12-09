@@ -888,6 +888,8 @@ export class KuroCatEngine3D {
   private eyebrowMesh!: THREE.Mesh;
   private noseMesh!: THREE.Mesh;
   private mouthTube!: TaperTube3D;
+  private dogSideMouthL!: TaperTube3D;
+  private dogSideMouthR!: TaperTube3D;
   private blepMesh!: THREE.Mesh;
   private readonly eyebrowMat = new THREE.MeshBasicMaterial({
     color: '#4a3d35',
@@ -1195,6 +1197,8 @@ export class KuroCatEngine3D {
   private species: 'cat' | 'dog' = 'cat';
   /** 狗躯干组；首次切到狗时惰性构建。 */
   private dogBodyGroup: THREE.Group | null = null;
+  /** 狗颈网格；每帧在肩与头底之间重新定位/定向，避免坐姿旋转后鼓成包。 */
+  private dogNeckMesh: THREE.Mesh | null = null;
   /** 狗躯干参与命中判定的网格；仅狗物种时挂到 `petMeshes`。 */
   private readonly dogHitMeshes: THREE.Object3D[] = [];
   /** 眼睛是否跟随鼠标；关闭后视线回正。 */
@@ -1547,6 +1551,7 @@ export class KuroCatEngine3D {
   private readonly tmpV2 = new THREE.Vector3();
   private readonly tmpV3 = new THREE.Vector3();
   private readonly tmpV4 = new THREE.Vector3();
+  private readonly tmpNeckQuat = new THREE.Quaternion();
   private readonly tmpVec2 = new THREE.Vector2();
   private readonly tmpTailAttached = new THREE.Vector3();
   private readonly tmpTailLoose = new THREE.Vector3();
@@ -1841,6 +1846,10 @@ export class KuroCatEngine3D {
       this.noseMesh.renderOrder = 12;
 
       this.mouthTube = new TaperTube3D(24, 4, this.mouthMat, 12);
+      this.dogSideMouthL = new TaperTube3D(16, 4, this.mouthMat, 12);
+      this.dogSideMouthR = new TaperTube3D(16, 4, this.mouthMat, 12);
+      this.dogSideMouthL.mesh.visible = false;
+      this.dogSideMouthR.mesh.visible = false;
       this.updateMouthTube('w', 1.0, NY, 0.0);
 
       const blepShape = new THREE.Shape();
@@ -1852,7 +1861,13 @@ export class KuroCatEngine3D {
       this.blepMesh.renderOrder = 11;
       this.blepMesh.visible = false;
 
-      this.faceGroup.add(this.noseMesh, this.mouthTube.mesh, this.blepMesh);
+      this.faceGroup.add(
+        this.noseMesh,
+        this.mouthTube.mesh,
+        this.dogSideMouthL.mesh,
+        this.dogSideMouthR.mesh,
+        this.blepMesh,
+      );
       this.headMount.add(this.faceGroup);
 
       // 8a) Expressive 3D Yawn Mouth (cat "ω" upper lip anchored strictly BELOW nose + soft rounded jaw & nested pink tongue!)
@@ -2309,7 +2324,7 @@ export class KuroCatEngine3D {
         (t, out) => {
           const x = mix(-halfW * 1.05, halfW * 1.05, t);
           const y = baseY + 0.006 - 0.034 * sc * Math.sin(t * Math.PI);
-          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ + (this.species === 'dog' ? 0.018 : 0));
         },
         () => thick,
       );
@@ -2318,7 +2333,7 @@ export class KuroCatEngine3D {
         (t, out) => {
           const x = mix(-halfW * 0.95, halfW * 0.95, t);
           const y = baseY - 0.008 + 0.004 * Math.sin(t * Math.PI);
-          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ + (this.species === 'dog' ? 0.018 : 0));
         },
         () => thick,
       );
@@ -2331,7 +2346,7 @@ export class KuroCatEngine3D {
           const a = t * Math.PI * 2;
           const x = Math.cos(a) * rx;
           const y = cy + Math.sin(a) * ry;
-          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ + (this.species === 'dog' ? 0.018 : 0));
         },
         () => thick * 1.05,
       );
@@ -2340,11 +2355,56 @@ export class KuroCatEngine3D {
         (t, out) => {
           const x = mix(-halfW, halfW, t);
           const y = baseY - 0.020 * sc * Math.sin((Math.abs(x) / Math.max(0.01, halfW)) * Math.PI);
-          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ);
+          out.set(x, y, this.surfaceZ(x, y) + 0.024 + this.faceSnoutZ + (this.species === 'dog' ? 0.018 : 0));
         },
         () => thick,
       );
     }
+    this.updateDogSideMouth();
+  }
+
+  /**
+   * 狗侧视嘴线：正面嘴线在行走侧转时会被压成一条边，
+   * 因此在吻部左右侧各补一条贴椭球表面的短嘴线，仅在头部明显侧转时显示。
+   */
+  private updateDogSideMouth(): void {
+    const visible = this.species === 'dog' && this.mouthEnabled;
+    for (const side of [-1, 1] as const) {
+      const tube = side < 0 ? this.dogSideMouthL : this.dogSideMouthR;
+      tube.mesh.visible = visible;
+      if (!visible) continue;
+
+      const rx = 0.106;
+      const ry = 0.09;
+      const rz = 0.092;
+      const cy = -0.062;
+      const centerZ = this.surfaceZ(0, cy) + 0.024 + this.faceSnoutZ - rz;
+      tube.update(
+        (t, out) => {
+          const zRel = mix(0.074, 0.004, t);
+          const y = cy - 0.010 - 0.020 * t + 0.004 * Math.sin(t * Math.PI);
+          const yNorm = (y - cy) / ry;
+          const zNorm = zRel / rz;
+          const xNorm = Math.sqrt(Math.max(0.12, 1 - yNorm * yNorm - zNorm * zNorm));
+          out.set(side * (rx * xNorm + 0.004), y, centerZ + zRel);
+        },
+        () => 0.0042,
+      );
+    }
+  }
+
+  private updateDogSideMouthVisibility(): void {
+    const mouthOpen = Math.max(this.yawnAmt, this.tailYowlAmt, this.singAmt);
+    if (this.species !== 'dog' || !this.mouthEnabled || mouthOpen > 0.09) {
+      this.dogSideMouthL.mesh.visible = false;
+      this.dogSideMouthR.mesh.visible = false;
+      return;
+    }
+    // catRoot 偏航与 headMount 反向偏航相加，近似头部相对相机的世界偏航。
+    const headWorldYaw = this.catRoot.rotation.y + this.headMount.rotation.y;
+    const show = Math.abs(Math.sin(headWorldYaw)) > 0.42;
+    this.dogSideMouthL.mesh.visible = show;
+    this.dogSideMouthR.mesh.visible = show;
   }
 
   private buildEyebrowsGeometry(contour: CatContourResolved): THREE.BufferGeometry {
@@ -2957,6 +3017,7 @@ export class KuroCatEngine3D {
       this.stanceHeadDrop,
       this.species === 'cat' ? catHeadFwd : 0,
       this.species === 'cat' ? catHeadFwd : DOG_HEAD_FWD,
+      this.species === 'dog' ? 1 : 0,
     );
   }
 
@@ -5145,7 +5206,7 @@ export class KuroCatEngine3D {
     // 2) 颈：接住 Lathe 头部。头已按 DOG_HEAD_FWD 前移并抬到背线之上，
     // 颈收窄、前伸成「脖子」，填在头底与肩之间的缝里；比头与躯干都窄才有收窄。
     const neck = new THREE.SphereGeometry(1, 22, 16);
-    addPart(group, neck, [0, 1.40, 0.36], [0, 0, 0], [0.16, 0.24, 0.36]);
+    this.dogNeckMesh = addPart(group, neck, [0, 1.40, 0.36], [0, 0, 0], [0.16, 0.24, 0.36]);
 
     // 3) 颈/胸蓬毛的「毛领」不再用椭球拼接：
     // 扁椭球埋在躯干里只会从胸前的浅色围兜中间顶出一小块毛色（像一枚扣子），
@@ -5261,6 +5322,7 @@ export class KuroCatEngine3D {
       });
       this.catRoot.remove(this.dogBodyGroup);
       this.dogBodyGroup = null;
+      this.dogNeckMesh = null;
       this.dogLegs = [];
       this.dogTailPivot = null;
     }
@@ -7178,6 +7240,7 @@ export class KuroCatEngine3D {
     // Deform one-piece body+head smoothly & sync headMount + optional collar!
     this.deformCatBody();
     this.placeHeadAndCollar();
+    this.updateDogNeck();
 
     // Sync 3D yawn & angry "老吴~" feline "ω"-lipped yowl mouth (wide open on "老", pursing into rounded "O" on "吴~").
     // Note: tailYowlAmt NEVER closes the eyes so angry V-eyes stay fierce & wide open.
@@ -7205,6 +7268,7 @@ export class KuroCatEngine3D {
       this.mouthTube.mesh.visible = this.mouthEnabled;
       this.blepMesh.visible = this.showRestTongue;
     }
+    this.updateDogSideMouthVisibility();
     if (this.groomLickAmt > 0.08) {
       this.lickTongueMesh.visible = true;
       const baseZ = this.surfaceZ(0, -0.112) + 0.032;
@@ -8216,6 +8280,41 @@ export class KuroCatEngine3D {
     this.dogHeadOffZ = -lever * sz * syw;
     this.dogHeadYaw = bodyYaw;
     this.dogHeadRoll = bodyRoll;
+  }
+
+  /**
+   * 狗颈每帧连接肩胸与头底。
+   *
+   * 坐姿时 dogBodyGroup 会绕前肩旋转，静态颈椭球若仍作为组内固定子节点，
+   * 会被转到脑后形成鼓包；这里在 catRoot 局部空间求肩→头底方向，再反算回
+   * dogBodyGroup 局部变换，使颈在坐/走/卧/翻滚时都保持连接。
+   */
+  private updateDogNeck(): void {
+    const neck = this.dogNeckMesh;
+    const group = this.dogBodyGroup;
+    if (!neck || !group || this.species !== 'dog') return;
+
+    group.updateMatrix();
+    const shoulder = this.tmpV1
+      .set(0, 0.95 * this.dogTraits.bodyHeight, 0.27)
+      .applyMatrix4(group.matrix);
+    const headBase = this.tmpV2
+      .set(0, -0.22, -0.10)
+      .applyQuaternion(this.headMount.quaternion)
+      .add(this.headMount.position);
+    const direction = this.tmpV3.subVectors(headBase, shoulder);
+    const distance = direction.length();
+    if (distance < 1e-4) return;
+
+    const midpoint = this.tmpV4.addVectors(shoulder, headBase).multiplyScalar(0.5);
+    neck.position.copy(midpoint).applyMatrix4(this.tmpMat4.copy(group.matrix).invert());
+
+    direction.normalize();
+    this.tmpNeckQuat.setFromUnitVectors(this.tmpV4.set(0, 0, 1), direction);
+    neck.quaternion.copy(group.quaternion).invert().multiply(this.tmpNeckQuat);
+
+    const radius = 0.150 + 0.020 * this.dogTraits.bodyHeight;
+    neck.scale.set(radius, radius * 1.08, Math.max(0.20, distance * 0.62));
   }
 
   private updateScreenEffects(dt: number, t: number, cross: number, dizzy: number): void {

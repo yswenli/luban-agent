@@ -486,6 +486,8 @@ export class FurShaderSystem {
       // 头旋转枢轴的 z（= 头心前移量）：头壳已前移，必须绕前移后的头心转，
       // 才能与绕自身原点转的 headMount（五官）贴合；否则转头时脸会裂开。
       uHeadPivotZ: { value: 0 },
+      // 狗模式：狗的脸颊/吻部更低，头部旋转权重需要覆盖到更低的头壳顶点。
+      uDogMode: { value: 0 },
     };
   }
 
@@ -501,6 +503,7 @@ export class FurShaderSystem {
     stanceDrop = 0,
     catHeadFwd = 0,
     headPivotZ = 0,
+    dogMode = 0,
   ): void {
     (this.uniforms.uBend.value as THREE.Vector4).set(bx, bz, squash, bellySwell);
     (this.uniforms.uHeadRot.value as THREE.Vector3).set(pitch, yaw, roll);
@@ -508,6 +511,7 @@ export class FurShaderSystem {
     this.uniforms.uStanceDrop.value = stanceDrop;
     this.uniforms.uCatHeadFwd.value = catHeadFwd;
     this.uniforms.uHeadPivotZ.value = headPivotZ;
+    this.uniforms.uDogMode.value = dogMode;
   }
 
   public createMaterial(part: FurPart, side = 0): THREE.ShaderMaterial {
@@ -530,6 +534,7 @@ export class FurShaderSystem {
         uniform float uStanceDrop;
         uniform float uCatHeadFwd;
         uniform float uHeadPivotZ;
+        uniform float uDogMode;
       #endif
       varying vec3 vRest;
       varying vec3 vNormal;
@@ -568,7 +573,11 @@ export class FurShaderSystem {
           float y0 = position.y;
           float z0 = position.z;
 
-          float headW = smoothstep(1.14, 1.44, y0);
+          float catHeadW = smoothstep(1.14, 1.44, y0);
+          // 狗的头壳下段包含脸颊和短吻，坐姿侧转时必须整体跟随 headMount；
+          // 若沿用猫的 1.44 上限，低位脸颊会少转，形成右下角缺一块的错位。
+          float dogHeadW = smoothstep(1.24, 1.36, y0);
+          float headW = mix(catHeadW, dogHeadW, uDogMode);
           float sSpine = smoothstep(0.14, 1.75, y0);
           float wTorso = pow(max(0.0, sSpine), 1.45);
           float w = mix(wTorso, W_HEAD, headW);
