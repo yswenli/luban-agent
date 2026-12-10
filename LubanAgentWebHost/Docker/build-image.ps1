@@ -24,9 +24,14 @@
 .PARAMETER NoCache
     docker build --no-cache。
 
+.PARAMETER SaveTo
+    docker save 导出镜像包到指定 .tar（交给 Ubuntu 用 docker load / install.sh --image）。
+    不传则只构建不导出；传 `release` 表示落到 artifacts\release\luban-agent-webhost-<版本>.tar。
+
 .EXAMPLE
     pwsh -File .\build-image.ps1
     pwsh -File .\build-image.ps1 -Tag luban-agent-webhost:dev -NoCache
+    pwsh -File .\build-image.ps1 -SaveTo release
 #>
 [CmdletBinding()]
 param(
@@ -35,7 +40,8 @@ param(
     [ValidateSet('linux-x64', 'linux-arm64')]
     [string]$Runtime = 'linux-x64',
     [switch]$SkipPublish,
-    [switch]$NoCache
+    [switch]$NoCache,
+    [string]$SaveTo
 )
 
 $ErrorActionPreference = 'Stop'
@@ -51,6 +57,7 @@ if (-not (Get-Command docker -ErrorAction SilentlyContinue)) {
 }
 
 # 版本号取 csproj，避免镜像标签与产品版本漂移
+$version = $null
 if (-not $Tag) {
     [xml]$csproj = Get-Content -LiteralPath $project -Raw
     $version = @($csproj.Project.PropertyGroup.Version) | Where-Object { $_ } | Select-Object -First 1
@@ -97,14 +104,37 @@ if ($LASTEXITCODE -eq 0 -and $size) {
     Write-Host "[docker] 已生成 $Tag（$mb MB，未压缩）"
 }
 
+# 导出镜像包：Ubuntu 侧 docker load 或 install.sh --image 直接吃这个文件
+if ($SaveTo) {
+    if ($SaveTo -eq 'release') {
+        $repoRoot = Split-Path -Parent $projectDir
+        $tarVersion = if ($version) { $version } else { ($Tag -split ':')[-1] }
+        $SaveTo = Join-Path $repoRoot "artifacts\release\luban-agent-webhost-$tarVersion.tar"
+    }
+    $SaveTo = [IO.Path]::GetFullPath($SaveTo)
+    $saveDir = Split-Path -Parent $SaveTo
+    if ($saveDir -and -not (Test-Path -LiteralPath $saveDir)) {
+        New-Item -ItemType Directory -Path $saveDir -Force | Out-Null
+    }
+    if (Test-Path -LiteralPath $SaveTo) { Remove-Item -LiteralPath $SaveTo -Force }
+
+    Write-Host "[docker] docker save -o $SaveTo $Tag"
+    docker save -o $SaveTo $Tag
+    if ($LASTEXITCODE -ne 0) { throw "docker save 失败（退出码 $LASTEXITCODE）。" }
+
+    $tarMb = [Math]::Round((Get-Item -LiteralPath $SaveTo).Length / 1MB)
+    Write-Host "[docker] 已导出 $SaveTo（$tarMb MB）"
+}
+
 Write-Host @"
 
-运行示例：
-  先照 .env.example 建一份 .env（路径、模型下载地址、管理员密码都在里面），再：
-  docker run -d --name luban-agent-webhost -p 18080:18080 `
-      --env-file .env `
-      -v luban-agent-data:/data $Tag
-
-或使用同目录的 docker-compose.yml：
+本机运行：
+  先照 .env.example 建一份 .env（LUBAN_DATA_DIR、端口、管理员密码都在里面），再：
   docker compose up -d
+
+部署到 Ubuntu：
+  pwsh -File .\build-image.ps1 -SaveTo release      # 导出 artifacts\release\luban-agent-webhost-<版本>.tar
+  scp ..\..\artifacts\release\luban-agent-webhost-<版本>.tar user@server:~/luban/
+  # 服务器上把该 tar 与 Docker/install.sh、docker-compose.yml、.env.example 放同一目录：
+  sudo bash install.sh
 "@

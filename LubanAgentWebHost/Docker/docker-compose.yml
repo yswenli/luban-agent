@@ -13,7 +13,8 @@
 
 services:
   webhost:
-    image: luban-agent-webhost:${LUBAN_WEBHOST_TAG:-latest}
+    # 默认本机镜像；install.sh --registry / 导入外部 tar 时由 .env 里的 LUBAN_WEBHOST_IMAGE 覆盖
+    image: ${LUBAN_WEBHOST_IMAGE:-luban-agent-webhost:${LUBAN_WEBHOST_TAG:-latest}}
     container_name: luban-agent-webhost
     restart: unless-stopped
     env_file:

@@ -1,71 +1,96 @@
 # LubanAgentWebHost Docker
 
-本目录存放 WebHost 的容器化配置。镜像在**本机构建**：先把 .NET 产物发布到本地目录，再以该目录为上下文打镜像（Dockerfile 内不做还原与编译）。
+本目录存放 WebHost 的容器化配置。镜像在**本机（Windows 开发机）构建**：先把 .NET 产物发布到本地目录，再以该目录为上下文打镜像（Dockerfile 内不做还原与编译，避免把私有 NuGet 源凭据带进镜像）。产物通过 `docker save` 导出成 tar，在 Ubuntu 上 `docker load` 后直接跑。
 
 | 文件 | 作用 |
 |---|---|
-| `Dockerfile` | 运行时镜像：`aspnet:10.0` + git/libgomp1/curl/tzdata/python3，非 root `app` 用户，`HEALTHCHECK` 探 `/system/health` |
+| `Dockerfile` | 运行时镜像：`aspnet:10.0` + git/libgomp1/curl/tzdata/python3，非 root `app` 用户（uid 1654），`HEALTHCHECK` 探 `/system/health` |
 | `.dockerignore` | 剔除 Playwright 驱动（252 MB）、嵌入模型包（52 MB）与调试符号，构建时由脚本复制到发布目录根部 |
-| `build-image.ps1` | 一步完成 `dotnet publish` + `docker build`，镜像标签取 csproj `<Version>` |
-| `docker-compose.yml` | 单容器编排：`.env` 注入、`/data` 数据卷、`/data/projects` 宿主机目录映射、端口 |
-| `.env.example` | 运行期配置模板（容器内路径、模型下载地址、管理员密码、宿主端口与项目目录） |
+| `build-image.ps1` | 一步完成 `dotnet publish` + `docker build`，镜像标签取 csproj `<Version>`，`-SaveTo` 可顺带导出 tar |
+| `docker-compose.yml` | 单容器编排：`.env` 注入、宿主目录外挂到 `/data`、端口、30s 停止宽限期 |
+| `.env.example` | 运行期配置模板（外挂目录、容器内路径、模型下载地址、管理员密码、端口） |
+| `install.sh` | **Ubuntu 一键安装**：装 Docker → 导入/拉取镜像 → 建数据目录并 chown → 生成 .env → `compose up` → 等健康 → 打印入口与初始密码 |
 
 ## 环境要求
 
-- .NET 10 SDK（发布用）
-- Docker（Linux 容器模式）
+- 本机打包：.NET 10 SDK + Docker（Linux 容器模式）
+- Ubuntu 部署：Ubuntu 20.04+/Debian 11+ x86_64、Docker（脚本可代装）
 
-## 构建
+## 本机构建与导出
 
 ```powershell
 # 在 LubanAgentWebHost/Docker 目录下
-pwsh -File ./build-image.ps1
-# 产物：luban-agent-webhost:<csproj 版本> 与 luban-agent-webhost:latest
+pwsh -File ./build-image.ps1 -SaveTo release
+# 产物：镜像 luban-agent-webhost:<csproj 版本> 与 latest
+#       artifacts/release/luban-agent-webhost-<版本>.tar（约 460 MB）
 ```
 
-脚本实际执行两步，等价命令：
+脚本实际执行三步，等价命令：
 
 ```powershell
 dotnet publish ..\LubanAgentWebHost.csproj -c Release -r linux-x64 --self-contained false `
     -o ..\bin\docker-publish\linux-x64 -p:DebugType=None -p:DebugSymbols=false
 docker build -f Dockerfile -t luban-agent-webhost:3.26.12.102 ..\bin\docker-publish\linux-x64
+docker save -o ..\..\artifacts\release\luban-agent-webhost-3.26.12.102.tar luban-agent-webhost:3.26.12.102
 ```
 
-ARM 宿主（如 Apple Silicon）加 `-Runtime linux-arm64`。
+ARM 宿主加 `-Runtime linux-arm64` 重新发布打镜像。
 
-## 运行
+**为什么不在 Ubuntu 上直接 `docker compose build`**：`LubanAgentCore` 依赖的 `LuBan.*` 框架包发布在私有 nexus 源，仓库里的 `NuGet.Config` 只声明 nuget.org，且当前版本（如 `2026.12.10.1`）尚未同步到公开源。把 nexus 账号密码通过 `--build-arg` 传进构建，会留在镜像层历史里，所以统一走「本机发布 + tar 交付」。
 
-先准备一份 `.env`（首次从模板复制，按需改端口、管理员密码、项目目录）：
+## 部署到 Ubuntu
+
+把三个文件（`install.sh`、`docker-compose.yml`、`.env.example`）和镜像 tar 放到服务器同一目录：
+
+```bash
+mkdir -p ~/luban && cd ~/luban
+scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\artifacts\release\luban-agent-webhost-3.26.12.102.tar' user@server:~/luban/
+scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\LubanAgentWebHost\Docker\{install.sh,docker-compose.yml,.env.example}' user@server:~/luban/
+```
+
+然后在服务器上执行**安装命令**：
+
+```bash
+cd ~/luban && sudo bash install.sh
+```
+
+默认行为：外挂目录 `~/workspace/docker-data/luba-agent`、端口 `18080`、管理员密码随机生成（脚本会把日志里的「初始密码」抓出来打印）。常用可选项：
+
+```bash
+sudo bash install.sh --port 8080                       # 换宿主端口
+sudo bash install.sh --password 'YourPass123'          # 指定管理员密码
+sudo bash install.sh --data-dir /data/luba-agent       # 换外挂目录（不要放 /tmp 或 tmpfs）
+sudo bash install.sh --image ~/luban/xxx.tar           # 显式指定镜像包（默认自动找同目录 tar）
+sudo bash install.sh --image harbor.example.com/devops/luban-agent-webhost:3.26.12.102   # 直接指定镜像名
+sudo bash install.sh --registry registry.example.com/luban/luban-agent-webhost:3.26.12.102
+```
+
+`--image` 两种都收：路径指向文件就 `docker load` 导入；写镜像名/镜像 ID 就直接用本机那份（本机没有时先 `docker pull`，例如 Harbor 流水线已经推好、服务器 `docker images` 里能看到的场景）。`--registry` 则强制先 pull。
+
+脚本是幂等的：重复执行不会覆盖 `.env` 里已有的自定义项，只校正 `LUBAN_DATA_DIR`／端口／镜像地址，数据目录原样保留。
+
+## 本机运行（Windows / Docker Desktop）
 
 ```powershell
 copy .env.example .env
-```
-
-```powershell
-# 方式一：compose（推荐，自动建 /data 卷）
+# 改 LUBAN_DATA_DIR 为宿主绝对路径，例如 D:/WorkBench/workspace/docker-data/luba-agent
 docker compose up -d
 docker compose logs -f
-
-# 方式二：docker run（--env-file 带入同一份 .env；端口需显式写）
-docker run -d --name luban-agent-webhost -p 18080:18080 `
-    --env-file .env `
-    -v luban-agent-data:/data `
-    -v ${PWD}/workspace:/data/projects `
-    luban-agent-webhost:latest
 ```
 
-启动后访问 `http://<宿主机IP>:18080/`。不设置 `LubanAgentWeb__AdminPassword` 时，内置管理员密码随机生成，只在首次启动日志里打印一次。
+启动后访问 `http://127.0.0.1:18080/`，登录内置管理员 `yswenli`；不设置 `LubanAgentWeb__AdminPassword` 时密码随机生成，只在首次启动日志里打印一次。
 
 ## 配置（`.env`）
 
-`.env` 同时承担两件事：compose 用它做 `${VAR}` 插值，并通过 `env_file` 整份注入容器；`docker run` 用 `--env-file` 注入。**值一律不加引号**——compose 会剥引号而 `docker run --env-file` 不会，统一不加才能两边一致。
+`.env` 同时承担两件事：compose 用它做 `${VAR}` 插值，并通过 `env_file` 整份注入容器。**值一律不加引号**——compose 会剥引号而 `docker run --env-file` 不会，统一不加才能两边一致。
 
 | 键 | 说明 |
 |---|---|
-| `LUBAN_WEBHOST_TAG` / `LUBAN_WEBHOST_PORT` | 镜像标签、宿主机端口（容器内固定 18080），仅 compose 插值用 |
-| `LUBAN_WORKSPACE_HOST_DIR` | 宿主机项目目录，映射到容器内 `/data/projects` |
+| `LUBAN_DATA_DIR` | 外挂目录的宿主绝对路径，映射到容器 `/data`；缺失时 compose 直接报错 |
+| `LUBAN_WEBHOST_PORT` / `LUBAN_WEBHOST_TAG` | 宿主端口（容器内固定 18080）、镜像标签 |
+| `LUBAN_WEBHOST_IMAGE` | 完整镜像地址，`install.sh --registry` 时由脚本写入；不填则用 `luban-agent-webhost:<TAG>` |
 | `LUBAN_AGENT_HOME=/data` | 数据根：SQLite 库、模型、仓库、工作区、JWT 密钥、插件 |
-| `HOME=/data` | 框架级 `~/.luban-agent`（skills/rules/mcps）与 git 凭据跟随它，必须也是 `/data` 才随卷持久化 |
+| `HOME=/data` | 框架级 `~/.luban-agent`（skills/rules/mcps）与 git 凭据跟随它，必须也是 `/data` 才随挂载保留 |
 | `LuBanLoggingOptions__Directory=/data/logs` | 滚动日志目录；镜像内默认是进程目录下的 `logs`（`/app` 对 `app` 用户只读） |
 | `LuBanLoggingOptions__EnableConsole=true` | 镜像内默认 `false`；打开后 `docker logs` 才能看到框架日志 |
 | `LuBanAgent__Tools__Retrieval__DownloadUrl` | 嵌入模型包地址，首启下载到 `/data/models`；留空则离线启动、检索功能自动禁用 |
@@ -73,61 +98,84 @@ docker run -d --name luban-agent-webhost -p 18080:18080 `
 | `LubanAgentWeb__AdminPassword` | 内置管理员初始密码；留空随机生成 |
 | `LubanAgentWeb__UseHttps=false` | 容器内走 HTTP，TLS 交给外层反向代理 |
 
-## 数据、端口与挂载
+## 数据外挂与权限
 
-- `/data`（`LUBAN_AGENT_HOME`）：SQLite 库、工作区、克隆的仓库、JWT 密钥、插件、嵌入模型与日志。容器重建只要保留该卷，数据就在。
-- `/data/projects`：`LUBAN_WORKSPACE_HOST_DIR` 的挂载点。工作区根目录白名单默认就是 `/data`，所以在「设置 → 工作区」里填 `/data/projects/xxx` 就能直接新建，不用改白名单。Linux 宿主上该目录默认由守护进程以 root 创建，需先 `chown 1654`（容器内 `app` 用户的 uid）。
-- 容器内固定监听 `18080`；宿主机端口用 `LUBAN_WEBHOST_PORT` 改。
-- `.env` 缺失时 compose 直接报错——这是有意的：漏配 `LUBAN_AGENT_HOME` 会把数据写进容器层，容器一重建就全丢。`HOME=/data` 也依赖 `/data` 存在（镜像内已 `mkdir` 并 chown）；若挂载异常导致它不存在，`SpecialFolder.UserProfile` 会返回空串，框架级目录会退化成相对路径 `.luban-agent` 静默落到 `/app`。
+外挂目录（默认 `~/workspace/docker-data/luba-agent`）里会看到：
+
+```
+luban-ai-agent.db      SQLite 主库（含 -wal / -shm）
+localmemory.db         本地记忆库
+models/                嵌入模型（首启下载，52 MB 解压后约 130 MB）
+webhost/               JWT 密钥、Web 插件、云效 PRD 账本
+repositories/          Web 端克隆的仓库
+projects/              工作区根（在「设置 → 工作区」里填容器内路径 /data/projects/<项目名>）
+logs/                  滚动日志
+webhost.json           宿主自述文件（端口与实例信息）
+.cache/                运行时缓存
+```
+
+- 容器以 `app`（uid 1654）运行，宿主目录必须归 1654 所有，否则建库直接失败（`数据目录不可写`）。`install.sh` 已自动 `chown -R 1654:1654`；手工启动请先 `sudo mkdir -p <目录> && sudo chown -R 1654:1654 <目录>`。
+- 备份直接打包宿主目录即可，不依赖 docker：
+  ```bash
+  tar czf ~/luba-agent-backup-$(date +%F).tgz -C ~/workspace/docker-data luba-agent
+  ```
+- 同一个外挂目录同一时间只给一个容器用（SQLite 是文件锁语义）。
 
 ## 嵌入模型
 
-镜像**不带**模型包。首次启动时按 `LuBanAgent__Tools__Retrieval__DownloadUrl` 下载到 `/data/models/bge-small-zh-v1.5.zip`（实测 52.4 MB），解压到 `/data/models/bge-small-zh-v1.5/`；两个文件都留在卷里，容器重建不会重下。下载失败只记日志并禁用检索（LLM Wiki 知识库问答不可用），其余功能照常启动。
+镜像**不带**模型包。首次启动时按 `LuBanAgent__Tools__Retrieval__DownloadUrl` 下载到 `<外挂目录>/models/bge-small-zh-v1.5.zip`（实测 52.4 MB），解压到同目录 `bge-small-zh-v1.5/`；两者都留在外挂目录里，容器重建不会重下。下载失败只记日志并禁用检索（LLM Wiki 知识库问答不可用），其余功能照常启动。
 
-离线部署时把该键留空，并提前把 zip 或解压后的模型目录放进卷：
-
-```powershell
-# zip 会被优先采用（数据目录优先于程序目录）
-docker cp bge-small-zh-v1.5.zip <容器名>:/data/models/
-```
+离线部署时把该键留空，并提前把 zip 或解压后的模型目录放进 `<外挂目录>/models/`（zip 优先采用）。
 
 ## HTTPS
 
-镜像默认以 `--http` 启动，TLS 由外层反向代理（Nginx/Caddy/Traefik）终止。若坚持容器内自签 HTTPS：
-
-```powershell
-docker run ... luban-agent-webhost:latest --port 18080
-```
-
-去掉 `--http` 后宿主会启用自签证书并写 `/data/webhost`，浏览器首次访问需要信任该证书；compose 里还要把 `LubanAgentWeb__UseHttps` 改为 `true`（或删掉该行），并覆盖启动命令去掉 `--http`：
+镜像默认以 `--http` 启动，TLS 由外层反向代理（Nginx/Caddy/Traefik）终止，`LubanAgentWeb__UseHttps=false` 与之对应。若坚持容器内自签 HTTPS，需要去掉启动参数里的 `--http`：
 
 ```yaml
+    # docker-compose.yml
     command: ["--port", "18080"]
 ```
+
+同时把 `LubanAgentWeb__UseHttps` 置为 `true`（或删掉该行），证书落在 `<外挂目录>/webhost-cert.pfx` 复用；浏览器首次访问需信任该证书。
 
 ## 已知限制（Linux 容器）
 
 - **凭据加密不可用**：`DpapiCredentialProtector.IsAvailable` 只在 Windows 为 true，在设置页保存供应商/连接器密钥会报「当前平台不支持凭据加密」，请改用环境变量注入。
-- **浏览器工具不可用**：镜像未带 Chromium 及 `libnss3` 等系统库；Playwright 驱动会被按需下载到 `$HOME/.luban-agent/playwright-driver`（`HOME=/data` 时即 `/data` 卷内），但没有浏览器可跑，需要该能力时自行建派生镜像安装依赖。
+- **浏览器工具不可用**：镜像未带 Chromium 及 `libnss3` 等系统库；需要该能力时自行建派生镜像安装依赖。
 - **无 ssh 客户端**：镜像未装 `openssh-client`，`git@host:repo` 形式的远端无法克隆；HTTPS 远端正常。
-- **git 身份需预置**：`GitToolPlugin` 不设置 `user.name/email`，容器内提交前先配置一次（`HOME=/data` 后写入 `/data/.gitconfig`，随卷保留）：
-  ```powershell
-  docker exec -it luban-agent-webhost git config --global user.name "Luban Agent"
-  docker exec -it luban-agent-webhost git config --global user.email "agent@example.com"
+- **git 身份需预置**（`HOME=/data` 后写入外挂目录的 `.gitconfig`，随目录保留）：
+  ```bash
+  sudo docker exec -it luban-agent-webhost git config --global user.name "Luban Agent"
+  sudo docker exec -it luban-agent-webhost git config --global user.email "agent@example.com"
   ```
 - **Shell 工具走 bash/sh**：容器内没有 cmd/powershell，模型给出的 Windows 命令会失败；脚本工具用 `python3`。
-- **路径语义**：工作区、附件、项目路径都是容器内路径，宿主机路径需先挂载。
+- **路径语义**：工作区、附件、项目路径都是容器内路径，宿主机路径需先挂到 `/data` 之下。
+- **入口地址里的内网 IP 是容器 IP**：启动日志打印的「浏览器入口」含的是容器内网地址（如 `172.18.0.2`），宿主机访问请用 `http://<服务器IP>:<端口>/` 再登录。
 
 ## 运维
 
-```powershell
-# 离线重置密码（先停容器，再一次性运行；密码只打印一次）
-docker compose stop
-docker run --rm -v luban-agent-data:/data luban-agent-webhost:latest --reset-password yswenli
+```bash
+cd ~/luban
 
-# 备份数据卷
-docker run --rm -v luban-agent-data:/data -v ${PWD}:/backup alpine `
-    tar czf /backup/luban-agent-data.tgz -C /data .
+# 看日志（首次启动的内置管理员密码在这里）
+sudo docker compose logs -f
+
+# 停止 / 启动（数据在外挂目录，不受影响）
+sudo docker compose down
+sudo docker compose up -d
+
+# 升级到新版本：导入新 tar 后重建容器
+sudo docker load -i luban-agent-webhost-3.27.0.1.tar
+sudo bash install.sh --image luban-agent-webhost-3.27.0.1.tar
+
+# 离线重置密码（先停容器；密码只打印一次）
+sudo docker compose stop
+sudo docker run --rm -v ~/workspace/docker-data/luba-agent:/data \
+    -u 1654:1654 luban-agent-webhost:latest --reset-password yswenli
+sudo docker compose start
+
+# 查看磁盘占用（模型与日志是大头）
+du -sh ~/workspace/docker-data/luba-agent/*
 ```
 
-镜像约 476 MB（`docker images` 显示值，未压缩；实际构建上下文约 130 MiB，已剔除 Playwright 驱动 252.3 MiB 与模型包 52.4 MiB）。构建上下文与最终镜像都不含 `.playwright`、`EmbeddingModels/`、`*.pdb`。
+镜像约 461 MB（`docker images` 显示值，未压缩）；构建上下文约 143 MiB，已剔除 Playwright 驱动与模型包。
