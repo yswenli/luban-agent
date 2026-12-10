@@ -243,10 +243,12 @@ public static class WebSystemService
         {
             var entry = await runtime.Auth.CreateEntryTokenAsync(runtime.UserId).ConfigureAwait(false);
             var code = runtime.EntryLinks.Register(entry.Token, entry.ExpiresAt);
+            var lanUrls = WebHostAccess.BuildLanCodeEntryUrls(settings.Port, code, settings.UseHttps);
             return WebApi.OkJson(new WebEntryUrlDto(
-                WebHostAccess.BuildLanCodeEntryUrl(settings.Port, code, settings.UseHttps),
+                lanUrls[0],
                 WebHostAccess.BuildLocalCodeEntryUrl(settings.Port, code, settings.UseHttps),
-                entry.ExpiresAt));
+                entry.ExpiresAt,
+                lanUrls));
         }
         catch (AuthException ex)
         {

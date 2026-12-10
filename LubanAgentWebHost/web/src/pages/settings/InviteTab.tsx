@@ -1,5 +1,6 @@
 import { createSignal, onMount, Show } from 'solid-js';
 
+import { writeClipboard } from '../../lib/clipboard';
 import { formatDayCount, formatServerDateTime } from '../../lib/format';
 import { showToast } from '../../stores/app';
 import { createInvite, deleteInvite, listInvites, revokeInvite, type InviteCode } from '../../stores/auth';
@@ -122,12 +123,11 @@ export function InviteTab() {
     `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
 
   const copy = async (text: string): Promise<void> => {
-    try {
-      await navigator.clipboard.writeText(text);
-      showToast(t('common.copied'), 'success');
-    } catch {
+    if (!(await writeClipboard(text))) {
       showToast(t('common.copyFailed'), 'error');
+      return;
     }
+    showToast(t('common.copied'), 'success');
   };
 
   return (

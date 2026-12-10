@@ -32,6 +32,7 @@ public sealed record WebHostTlsCertificate(X509Certificate2 Certificate, string 
 /// </para>
 /// <para>
 /// 证书落盘复用，浏览器只需在首次访问时确认一次；到期前自动重签并覆盖同一个 pfx。
+/// 证书的 SAN 带上全部局域网网卡地址，多网卡时每个地址都能通过校验；网卡地址集合变了（换网段、插新网卡）同样重签。
 /// 重签会换指纹，客户端需重启才能重新读到新指纹。
 /// </para>
 /// </remarks>
@@ -110,7 +111,7 @@ public static class WebHostTls
     }
 
     /// <summary>
-    /// 读取磁盘上的证书；缺失、损坏、无私钥或临近过期时重新签发并覆盖。
+    /// 读取磁盘上的证书；缺失、损坏、无私钥、临近过期或未覆盖当前网卡地址时重新签发并覆盖。
     /// </summary>
     /// <param name="path">pfx 路径。</param>
     /// <returns>证书与是否复用。</returns>
@@ -121,7 +122,9 @@ public static class WebHostTls
             try
             {
                 var existing = X509CertificateLoader.LoadPkcs12FromFile(path, PfxPassword);
-                if (existing.HasPrivateKey && existing.NotAfter.ToUniversalTime() > DateTime.UtcNow + RenewBefore)
+                if (existing.HasPrivateKey
+                    && existing.NotAfter.ToUniversalTime() > DateTime.UtcNow + RenewBefore
+                    && CoversAllLanHosts(existing))
                 {
                     return (existing, true);
                 }
@@ -138,6 +141,36 @@ public static class WebHostTls
         return (CreateAndSave(path), false);
     }
 
+    /// <summary>
+    /// 磁盘证书的 SAN 是否已覆盖当前全部局域网地址。
+    /// </summary>
+    /// <remarks>
+    /// 多网卡的机器换了网段、插了新网卡之后，旧证书只带着签发时的地址；
+    /// 不重签的话，用新地址打开浏览器会撞「证书与主机名不符」，HTTPS 直接进不去。
+    /// 重签会换指纹，客户端需重启才能重新读到新指纹。
+    /// </remarks>
+    /// <param name="certificate">磁盘上读回的证书。</param>
+    /// <returns>全部局域网 IP 都在 SAN 里（或一块可用网卡都没有）时返回 true。</returns>
+    private static bool CoversAllLanHosts(X509Certificate2 certificate)
+    {
+        var hosts = WebHostAccess.GetLanHosts();
+        if (hosts.Count == 0)
+        {
+            return true;
+        }
+
+        var san = certificate.Extensions.OfType<X509SubjectAlternativeNameExtension>().FirstOrDefault();
+        if (san is null)
+        {
+            return false;
+        }
+
+        var present = san.EnumerateIPAddresses()
+            .Select(static address => address.ToString())
+            .ToHashSet(StringComparer.Ordinal);
+        return hosts.All(present.Contains);
+    }
+
     /// <summary>签发自签证书并写入 pfx。</summary>
     /// <param name="path">pfx 路径。</param>
     /// <returns>含私钥的证书。</returns>
@@ -149,11 +182,13 @@ public static class WebHostTls
             Directory.CreateDirectory(directory);
         }
 
-        var lanHost = WebHostAccess.GetPreferredLanHost();
         var ipAddresses = new List<string> { "127.0.0.1" };
-        if (!string.Equals(lanHost, "127.0.0.1", StringComparison.Ordinal))
+        foreach (var lanHost in WebHostAccess.GetLanHosts())
         {
-            ipAddresses.Add(lanHost);
+            if (!ipAddresses.Contains(lanHost, StringComparer.Ordinal))
+            {
+                ipAddresses.Add(lanHost);
+            }
         }
 
         var bundle = SaeaCertificateFactory.CreateSelfSigned(new SaeaCertificateOptions

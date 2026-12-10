@@ -151,6 +151,30 @@ public static class WebHostAccess
         => BuildCodeEntryUrl(BuildBaseAddress(GetPreferredLanHost(), port, https), code);
 
     /// <summary>
+    /// 拼出每块网卡各一条的短码入口（多网卡时全部列出）。
+    /// </summary>
+    /// <remarks>
+    /// 顺序与 <see cref="GetLanHosts"/> 一致，第一条即 <see cref="BuildLanCodeEntryUrl"/> 的结果；
+    /// 一块可用网卡都没有时同样退回 <c>127.0.0.1</c>，避免调用方拿到空列表。
+    /// </remarks>
+    /// <param name="port">本实例监听端口。</param>
+    /// <param name="code">宿主进程内登记的入口短码。</param>
+    /// <param name="https">是否以 HTTPS 提供服务。</param>
+    /// <returns>形如 <c>https://192.168.3.215:18080/e/abc</c> 的地址列表。</returns>
+    public static IReadOnlyList<string> BuildLanCodeEntryUrls(int port, string code, bool https = true)
+    {
+        var hosts = GetLanHosts();
+        if (hosts.Count == 0)
+        {
+            return [BuildLanCodeEntryUrl(port, code, https)];
+        }
+
+        return hosts
+            .Select(host => BuildCodeEntryUrl(BuildBaseAddress(host, port, https), code))
+            .ToList();
+    }
+
+    /// <summary>
     /// 拼出本机可直接打开的短码入口。
     /// </summary>
     /// <param name="port">本实例监听端口。</param>
@@ -171,16 +195,34 @@ public static class WebHostAccess
         => $"{(https ? "https" : "http")}://{host}:{port}";
 
     /// <summary>
-    /// 取一个适合在局域网内打开的 IPv4 地址。
+    /// 取一个适合在局域网内打开的 IPv4 地址（多网卡时取排序第一的那个）。
     /// </summary>
     /// <remarks>
-    /// 只看已启用、非环回的 IPv4，跳过虚拟网卡（VPN 的 TAP、Hyper-V/WSL、VMware、VirtualBox）
-    /// 与 <c>169.254.*</c> 链路本地地址——它们的地址虽然「能连本机」，但同网段的其它设备连不上。
-    /// 剩下的按私网段优先级排序（192.168 &gt; 10 &gt; 172.16-31 &gt; 其他）；
-    /// 一个都取不到时退回 <c>127.0.0.1</c>。
+    /// 排序规则见 <see cref="GetLanHosts"/>；一个都取不到时退回 <c>127.0.0.1</c>。
     /// </remarks>
     /// <returns>IPv4 文本。</returns>
     public static string GetPreferredLanHost()
+    {
+        var hosts = GetLanHosts();
+        return hosts.Count > 0 ? hosts[0] : "127.0.0.1";
+    }
+
+    /// <summary>
+    /// 取全部适合在局域网内打开的 IPv4 地址，按推荐顺序排列。
+    /// </summary>
+    /// <remarks>
+    /// <para>
+    /// 只看已启用、非环回的 IPv4，跳过虚拟网卡（VPN 的 TAP、Hyper-V/WSL、VMware、VirtualBox）
+    /// 与 <c>169.254.*</c> 链路本地地址——它们的地址虽然「能连本机」，但同网段的其它设备连不上。
+    /// 剩下的按私网段优先级排序（192.168 &gt; 10 &gt; 172.16-31 &gt; 其他），同一地址只保留一次。
+    /// </para>
+    /// <para>
+    /// 多网卡的机器每块网卡都可能是访问入口，只留一个会让其它网段的机器连不上；
+    /// 但这里只枚举得到本进程网络命名空间里的网卡——容器里运行时就看不到宿主机的地址。
+    /// </para>
+    /// </remarks>
+    /// <returns>IPv4 文本列表；一块可用网卡都没有时为空。</returns>
+    public static IReadOnlyList<string> GetLanHosts()
     {
         var candidates = new List<(int Rank, string Address)>();
         try
@@ -210,14 +252,15 @@ public static class WebHostAccess
         }
         catch (NetworkInformationException)
         {
-            // 取不到网卡信息时退回环回地址，不阻断启动
+            // 取不到网卡信息时按空处理，由调用方退回环回地址，不阻断启动
         }
 
         return candidates
             .OrderBy(static item => item.Rank)
             .ThenBy(static item => item.Address, StringComparer.Ordinal)
             .Select(static item => item.Address)
-            .FirstOrDefault() ?? "127.0.0.1";
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
     }
 
     /// <summary>

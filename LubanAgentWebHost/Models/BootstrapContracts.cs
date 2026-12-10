@@ -120,7 +120,12 @@ public sealed record WebSessionDto(DateTimeOffset RotateAt, DateTimeOffset Expir
 /// <param name="LanUrl">局域网入口（手机扫码用，短链）。</param>
 /// <param name="LocalUrl">本机入口（短链）。</param>
 /// <param name="ExpiresAt">短码与本次会话令牌的到期时刻；未配置会话上限时仍以令牌与短码的到期为准。</param>
-public sealed record WebEntryUrlDto(string LanUrl, string LocalUrl, DateTimeOffset ExpiresAt);
+/// <param name="LanUrls">每块网卡各一条的局域网入口，首条与 <paramref name="LanUrl"/> 相同；旧版宿主不返回该字段。</param>
+public sealed record WebEntryUrlDto(
+    string LanUrl,
+    string LocalUrl,
+    DateTimeOffset ExpiresAt,
+    IReadOnlyList<string>? LanUrls = null);
 
 /// <summary>斜杠命令（浏览器端）。</summary>
 /// <param name="Name">命令名（含 /）。</param>

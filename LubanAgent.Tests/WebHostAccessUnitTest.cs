@@ -170,6 +170,44 @@ public class WebHostAccessUnitTest
     }
 
     [TestMethod]
+    public void 全部网卡地址都列出且首选排第一()
+    {
+        var hosts = WebHostAccess.GetLanHosts();
+
+        Assert.AreEqual(
+            hosts.Count > 0 ? hosts[0] : "127.0.0.1",
+            WebHostAccess.GetPreferredLanHost(),
+            "首选地址必须是列表第一条，多网卡时不能只留一个");
+        Assert.AreEqual(
+            hosts.Count,
+            hosts.Distinct(StringComparer.Ordinal).Count(),
+            "同一地址挂在多块网卡上时只列一次");
+        foreach (var host in hosts)
+        {
+            Assert.IsTrue(System.Net.IPAddress.TryParse(host, out _), $"列表里只能是 IPv4：{host}");
+        }
+    }
+
+    [TestMethod]
+    public void 短码入口按每块网卡逐条列出()
+    {
+        var urls = WebHostAccess.BuildLanCodeEntryUrls(18080, "abcdefghij");
+        var hosts = WebHostAccess.GetLanHosts();
+
+        Assert.IsTrue(urls.Count >= 1, "一块可用网卡都没有时也要退回环回地址那一条");
+        Assert.AreEqual(WebHostAccess.BuildLanCodeEntryUrl(18080, "abcdefghij"), urls[0], "第一条与单条入口一致（二维码用它）");
+        Assert.AreEqual(Math.Max(1, hosts.Count), urls.Count, "每条可用网卡各一条入口");
+        foreach (var url in urls)
+        {
+            var uri = new Uri(url);
+            Assert.AreEqual("https", uri.Scheme);
+            Assert.AreEqual(18080, uri.Port);
+            Assert.AreEqual(WebHostAccess.EntryCodePathPrefix + "abcdefghij", uri.AbsolutePath);
+            Assert.IsTrue(hosts.Count == 0 || hosts.Contains(uri.Host), $"入口主机必须来自网卡列表：{url}");
+        }
+    }
+
+    [TestMethod]
     public void 换发凭据的Cookie不带Domain且带HttpOnly()
     {
         var cookie = WebHostAccess.BuildAuthCookie("tok");

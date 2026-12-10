@@ -68,7 +68,23 @@ TARGET_HOME=${HOME}
 if [ "$(id -u)" -eq 0 ] && [ -n "${SUDO_USER:-}" ]; then
     TARGET_HOME=$(getent passwd "$SUDO_USER" | cut -d: -f6)
 fi
+
+# 参数里的 ~ 不会被 shell 展开（引号包住时更是原样传递），这里自己展开
+case "$DATA_DIR" in
+    "~") DATA_DIR="$TARGET_HOME" ;;
+    "~/"*) DATA_DIR="$TARGET_HOME/${DATA_DIR#\~/}" ;;
+esac
 [ -n "$DATA_DIR" ] || DATA_DIR="$TARGET_HOME/workspace/docker-data/luba-agent"
+
+# 绑定挂载的宿主目录必须是绝对路径：相对路径会被 Docker 当成命名卷，带 ~ 的路径会被
+# 当成字面目录，容器里再拼到 CWD 下（表现为 /app/~/workspace/... 权限拒绝）
+case "$DATA_DIR" in
+    /*) ;;
+    *) die "--data-dir 必须是绝对路径（或写成 ~/xxx）：$DATA_DIR" ;;
+esac
+case "$DATA_DIR" in
+    *'~'*) die "--data-dir 里不能再出现 ~：$DATA_DIR" ;;
+esac
 
 [ -f "$COMPOSE_FILE" ] || die "找不到 $COMPOSE_FILE（请与 docker-compose.yml 放在同一目录）"
 
@@ -171,6 +187,18 @@ set_env LUBAN_WEBHOST_PORT "$PORT"
 set_env LUBAN_WEBHOST_IMAGE "$IMAGE_REF"
 [ -n "$ADMIN_PASSWORD" ] && set_env LubanAgentWeb__AdminPassword "$ADMIN_PASSWORD"
 
+# 容器内路径必须固定挂在 /data 下：写成宿主路径（尤其带 ~）会被当成相对路径拼到 /app，
+# 表现为「数据目录不可写：/app/~/workspace/...」。这里每次校正，避免手改 .env 又踩回去。
+for kv in "LUBAN_AGENT_HOME=/data" "HOME=/data" "LuBanLoggingOptions__Directory=/data/logs"; do
+    key=${kv%%=*}
+    want=${kv#*=}
+    had=$(grep -m1 "^${key}=" "$ENV_FILE" 2>/dev/null | cut -d= -f2- || true)
+    if [ "$had" != "$want" ]; then
+        set_env "$key" "$want"
+        [ -n "$had" ] && info "已把 $key 由「$had」校正为「$want」（容器内路径，宿主机目录用 LUBAN_DATA_DIR）"
+    fi
+done
+
 # ---------- 5. 启动 ----------
 info "启动容器（docker compose up -d）"
 cd "$SCRIPT_DIR"
@@ -192,6 +220,13 @@ for _ in $(seq 1 60); do
     sleep 3
 done
 [ "$READY" -eq 1 ] || echo "警告：健康检查尚未通过，稍后执行 docker compose logs -f 查看原因" >&2
+
+# 启动期报错不会让容器立刻退出（restart: unless-stopped 会反复重启），这里直接点出来
+if $DOCKER logs --tail 80 "$CONTAINER" 2>&1 | grep -q '数据目录不可写'; then
+    echo "启动失败：容器内数据根不可写。检查 .env 里 LUBAN_AGENT_HOME 必须是 /data，" >&2
+    echo "且外挂目录（$DATA_DIR）归 uid 1654 所有。" >&2
+    exit 1
+fi
 
 # ---------- 6. 收尾信息 ----------
 IP=$(hostname -I 2>/dev/null | awk '{print $1}')

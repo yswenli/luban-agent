@@ -1,5 +1,6 @@
 import { createEffect, onCleanup, onMount } from 'solid-js';
 
+import { writeClipboard } from '../lib/clipboard';
 import { renderMarkdown, rewriteWorkspaceFileLinks } from '../lib/markdown';
 import { openFilePreview } from '../stores/filePreview';
 import { locale, t } from '../i18n';
@@ -71,19 +72,14 @@ export function Markdown(props: { text: string; workspaceId?: string }) {
       button.textContent = t('markdown.copyCode');
       button.addEventListener('click', () => {
         const code = pre.querySelector('code')?.textContent ?? '';
-        void navigator.clipboard?.writeText(code).then(
-          () => {
-            button.textContent = t('markdown.copied');
-            window.setTimeout(() => {
-              button.textContent = t('markdown.copyCode');
-            }, 1200);
-          },
-          () => {
-            button.textContent = t('markdown.copyFailed');
-            window.setTimeout(() => {
-              button.textContent = t('markdown.copyCode');
-            }, 1200);
-          },
+        const flash = (label: string) => {
+          button.textContent = label;
+          window.setTimeout(() => {
+            button.textContent = t('markdown.copyCode');
+          }, 1200);
+        };
+        void writeClipboard(code).then((copied) =>
+          flash(t(copied ? 'markdown.copied' : 'markdown.copyFailed')),
         );
       });
 

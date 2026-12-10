@@ -307,22 +307,27 @@ public static class Program
 
             var entry = await runtime.Auth.CreateEntryTokenAsync(runtime.UserId).ConfigureAwait(false);
             var entryCode = runtime.EntryLinks.Register(entry.Token, entry.ExpiresAt);
-            var lanEntryUrl = WebHostAccess.BuildLanCodeEntryUrl(
+            var lanEntryUrls = WebHostAccess.BuildLanCodeEntryUrls(
                 settings.Port,
                 entryCode,
                 settings.UseHttps);
 
             Console.WriteLine($"listening on 0.0.0.0:{settings.Port} (user={runtime.UserId})");
             Report("⑥ 就绪（监听全部网卡，已启用登录鉴权）");
-            Report($"   浏览器入口：{lanEntryUrl}");
+            Report($"   浏览器入口：{lanEntryUrls[0]}");
+            foreach (var extraEntryUrl in lanEntryUrls.Skip(1))
+            {
+                Report($"   其他入口：  {extraEntryUrl}");
+            }
+
             Report($"   本机入口：  {WebHostAccess.BuildLocalCodeEntryUrl(settings.Port, entryCode, settings.UseHttps)}");
             Report($"   浏览器登录令牌每 {settings.SessionTokenMinutes:0.##} 分钟自动续期，"
                 + (settings.SessionMaxHours > 0
                     ? $"会话最长 {settings.SessionMaxHours:0.##} 小时；到期后重新登录。"
                     : "会话不设绝对上限，宿主重启后重新登录。"));
 
-            // 手机扫码要走的正是局域网地址（127.0.0.1 在手机上指向手机自己），故只印这一个
-            PrintEntryQr(lanEntryUrl);
+            // 二维码只能编码一个地址：取排序第一的局域网入口，其余网卡地址只以文本打印
+            PrintEntryQr(lanEntryUrls[0]);
 
             await RunCommandLoopAsync(shutdown).ConfigureAwait(false);
             return 0;
@@ -725,7 +730,13 @@ public static class Program
         }
 
         Console.WriteLine($"[LubanAgent] 运行中：pid={descriptor.ProcessId} {descriptor.BaseAddress}");
-        Console.WriteLine($"[LubanAgent] 浏览器入口：{entry.LanUrl}");
+        var lanUrls = entry.LanUrls is { Count: > 0 } reported ? reported : [entry.LanUrl];
+        Console.WriteLine($"[LubanAgent] 浏览器入口：{lanUrls[0]}");
+        foreach (var extraEntryUrl in lanUrls.Skip(1))
+        {
+            Console.WriteLine($"[LubanAgent] 其他入口：  {extraEntryUrl}");
+        }
+
         Console.WriteLine($"[LubanAgent] 本机入口：  {entry.LocalUrl}");
         if (entry.ExpiresAt != DateTimeOffset.MaxValue)
         {

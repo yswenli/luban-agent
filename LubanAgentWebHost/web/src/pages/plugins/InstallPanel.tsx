@@ -1,6 +1,7 @@
 import { createSignal, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
+import { writeClipboard } from '../../lib/clipboard';
 import { fileToBase64, pluginsApi } from '../../lib/plugins';
 import type { PluginChangeResult } from '../../lib/types';
 import { showToast } from '../../stores/app';
@@ -76,10 +77,9 @@ export function InstallPanel(props: {
   };
 
   const copySample = () => {
-    void navigator.clipboard
-      ?.writeText(manifestSample())
-      .then(() => showToast(t('plugins.install.sampleCopied'), 'success'))
-      .catch(() => showToast(t('plugins.install.copyFailed'), 'error'));
+    void writeClipboard(manifestSample()).then((copied) =>
+      showToast(t(copied ? 'plugins.install.sampleCopied' : 'plugins.install.copyFailed'), copied ? 'success' : 'error'),
+    );
   };
 
   return (

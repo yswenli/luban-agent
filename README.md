@@ -439,7 +439,7 @@ dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --reset-passw
 要点：
 
 - 默认 HTTPS 自签证书（CN=LuBanAgent Local）落 `~/.luban-agent/webhost-cert.pfx`，启动时装进当前用户受信任根；`--trust-cert` 单独补装、`--no-trust-cert` 启动时不装、`--cert-path` 换位置。走 `--http` 后入口与健康检查都变成 `http://`。
-- 启动完成会打印浏览器入口 `https://<局域网 IP>:18080/e/<短码>`（短码只在本次进程内有效），入口下方是同一地址的二维码，手机同局域网扫码即用；宿主由客户端拉起、输出被重定向时不打印。
+- 启动完成会打印浏览器入口 `https://<局域网 IP>:18080/e/<短码>`（短码只在本次进程内有效），多网卡时其余网卡逐条印在「其他入口」，`LubanAgentWebHost --token` 同样列出全部；入口下方是首选地址的二维码，手机同局域网扫码即用；宿主由客户端拉起、输出被重定向时不打印。
 - 手机首访会提示证书不受信任（受信任根只装在本机用户下），需手动信任或绕过警告；也可用 `LubanAgentWeb:AdminPassword` 指定初始密码。
 - 未登录调用业务接口一律 401；带 `?t=` 的入口在换发 Cookie 后 302 回干净 URL。
 - 登录令牌每 15 分钟自动续期，但单次登录最长 24 小时；注册需邀请码（任意用户在用户菜单「分享链接」获取）。

@@ -439,7 +439,7 @@ dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --reset-passw
 Key points:
 
 - Self-signed HTTPS by default: the certificate (CN=LuBanAgent Local) lands at `~/.luban-agent/webhost-cert.pfx` and is installed into the current user's trusted root on startup. `--trust-cert` installs it separately, `--no-trust-cert` skips the install, `--cert-path` relocates the pfx. With `--http`, both the entry and the health check become `http://`.
-- On startup the host prints the browser entry `https://<lan-ip>:18080/e/<short code>` (the code is valid only inside this process), with a QR code for the same address below it — scan it on a phone in the same LAN. Nothing is printed when a client launches the host with redirected output.
+- On startup the host prints the browser entry `https://<lan-ip>:18080/e/<short code>` (the code is valid only inside this process); with several NICs the remaining addresses are printed one per line as "other entries", and `LubanAgentWebHost --token` lists them all too. A QR code for the first address follows — scan it on a phone in the same LAN. Nothing is printed when a client launches the host with redirected output.
 - A phone warns about the untrusted certificate on first visit (the trusted root only covers this machine); trust it or bypass the warning. Pin the initial password with `LubanAgentWeb:AdminPassword` if you prefer.
 - Business endpoints return 401 until you sign in; an entry carrying `?t=` exchanges the token for a cookie and then 302s back to a clean URL.
 - Login tokens renew every 15 minutes, but a single sign-in lasts at most 24 hours; registration requires an invite code (any user can get one via "Share invite link" in the user menu).

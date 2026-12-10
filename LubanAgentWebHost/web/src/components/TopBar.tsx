@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 
+import { writeClipboard } from '../lib/clipboard';
 import { beginDragSort } from '../lib/dragSort';
 import { truncate } from '../lib/format';
 import { openSession, openSessions, openSettings } from '../lib/router';
@@ -49,7 +50,10 @@ export function TopBar(props: { activeSessionId: string | null }) {
     try {
       const invite = await shareInvite();
       const link = `${window.location.origin}/?invite=${encodeURIComponent(invite.code)}`;
-      await navigator.clipboard.writeText(link);
+      if (!(await writeClipboard(link))) {
+        showToast(t('common.copyFailed'), 'error');
+        return;
+      }
       showToast(t('common.copied'), 'success');
     } catch (error) {
       showToast((error as Error).message, 'error');
