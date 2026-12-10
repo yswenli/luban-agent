@@ -23,7 +23,7 @@
 		     再显式钉低版本会触发 NU1605 包降级。 -->
 		<!-- DPAPI 凭据保护（Security/DpapiCredentialProtector）：net10.0 为平台中立 TFM，
 		     ProtectedData 不在共享框架内，必须显式引用；非 Windows 平台运行时 IsAvailable=false。 -->
-		<PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.0" />
+		<PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
 		<PackageReference Include="SqlSugarCore" Version="5.1.4.222" />
 	</ItemGroup>
 
@@ -46,8 +46,7 @@
 	     .luban-agent/skills。LogicalName 保留相对路径，由 BuiltinSkillPack 还原目录结构；
 	     上游为 MIT（见 Skills/LICENSE-superpowers.txt）。 -->
 	<ItemGroup>
-		<EmbeddedResource Include="Skills\Builtin\**\*"
-		                  LogicalName="LubanAgentCore.Skills.Builtin/%(RecursiveDir)%(Filename)%(Extension)" />
+		<EmbeddedResource Include="Skills\Builtin\**\*" LogicalName="LubanAgentCore.Skills.Builtin/%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
 
 	<!-- 嵌入模型包：单一来源，经 ProjectReference 内容传播带入每个引用方（Cli/Codex）的输出目录。

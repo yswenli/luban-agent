@@ -3,7 +3,7 @@
 #   unix-build.sh <仓库根目录(WSL 路径)> <版本> [--deb-only|--mac-only]
 #
 # Windows 开发机经 WSL 调用，例如：
-#   wsl -d Ubuntu-20.04 -- bash /mnt/d/.../LubanAgentWebHost/Packaging/unix-build.sh /mnt/d/... 3.0.11.28
+#   wsl -d Ubuntu-20.04 -- bash /mnt/d/.../LubanAgentWebHost/Packaging/unix-build.sh /mnt/d/... 3.26.12.101
 set -euo pipefail
 
 ROOT=${1:?仓库根目录}

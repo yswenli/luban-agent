@@ -28,7 +28,7 @@ pwsh -File ./build-image.ps1
 ```powershell
 dotnet publish ..\LubanAgentWebHost.csproj -c Release -r linux-x64 --self-contained false `
     -o ..\bin\docker-publish\linux-x64 -p:DebugType=None -p:DebugSymbols=false
-docker build -f Dockerfile -t luban-agent-webhost:3.0.11.28 ..\bin\docker-publish\linux-x64
+docker build -f Dockerfile -t luban-agent-webhost:3.26.12.101 ..\bin\docker-publish\linux-x64
 ```
 
 ARM 宿主（如 Apple Silicon）加 `-Runtime linux-arm64`。

@@ -5,16 +5,16 @@
 
 ## 1. 产出一览
 
-| 平台 | 文件名 | 大小（3.0.11.28 实测） | 安装形态 |
+| 平台 | 文件名 | 大小（3.26.12.101 实测） | 安装形态 |
 |---|---|---|---|
-| Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 123.5 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
-| Ubuntu 20.04+/Debian 11+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 119.3 MB | `/opt/luban-agent` + systemd 服务 |
-| macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 150.5 MB | 解包执行 `install.sh` |
+| Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 125.6 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
+| Ubuntu 20.04+/Debian 11+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 121.5 MB | `/opt/luban-agent` + systemd 服务 |
+| macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 152.7 MB | 解包执行 `install.sh` |
 | 校验 | `SHA256SUMS` | — | `sha256sum -c` |
 | Release 正文 | `GitHub-Release-<ver>.md` | — | 直接粘贴到 Release 描述 |
 
 命名规则：Windows/macOS 用 `LubanAgentWebHost-<ver>-<rid>.<ext>`，Linux 遵循 Debian 规范 `包名_版本_架构.deb`。
-`<ver>` 是 csproj 的四段版本（当前 `3.0.11.28`）。
+`<ver>` 是 csproj 的四段版本（当前 `3.26.12.101`）。
 
 ## 2. 下次发布：五步
 
@@ -43,7 +43,7 @@ wsl -d Ubuntu-20.04 -- tar -tzf /mnt/d/.../artifacts/release/LubanAgentWebHost-<
 dotnet publish（每 RID 一次，自包含）
         │  499 MB → 剔除 pdb / lib / 语言包 / Playwright 驱动
         ▼
-artifacts/release/stage/<rid>            ≈ 270 MB（win-x64）
+artifacts/release/stage/<rid>            ≈ 273 MB（win-x64）
         ├─ WiX 5  ────────────────►  .msi（cabd，LZX）
         ├─ dpkg-deb（WSL）────────►  .deb（xz）
         └─ GNU tar（WSL）─────────►  .tar.gz（保留 0755 执行位）
@@ -61,9 +61,9 @@ dotnet publish LubanAgentWebHost/LubanAgentWebHost.csproj -c Release -r <rid> --
   [-p:PlatformTarget=AnyCPU]      # 仅 osx-* / linux-arm* 需要
 ```
 
-体积构成（3.0.11.28 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
+体积构成（3.26.12.101 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
 Playwright 驱动 109 MB（含 node.exe 95 MB）、嵌入模型 52 MB、onnxruntime `.lib` 21 MB；
-剔除后 270 MB，MSI 压缩到 123 MB。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
+剔除后 273 MB，MSI 压缩到 126 MB。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
 
 ## 4. 三平台安装包内部结构
 
@@ -116,14 +116,14 @@ LubanAgentWebHost-<ver>-osx-arm64/
 
 ## 6. 验证清单
 
-发布前至少过一遍（3.0.11.28 全部通过）：
+发布前至少过一遍（3.26.12.101 全部通过）：
 
 ```powershell
 # ① MSI 安装/卸载/快捷方式
-msiexec /i artifacts\release\LubanAgentWebHost-3.0.11.28-win-x64.msi /qn /norestart
+msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.101-win-x64.msi /qn /norestart
 Test-Path "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe"
 Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Luban Agent"
-msiexec /x artifacts\release\LubanAgentWebHost-3.0.11.28-win-x64.msi /qn /norestart
+msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.101-win-x64.msi /qn /norestart
 
 # ② 打包产物能否真跑（用临时数据根，不污染 ~/.luban-agent）
 $env:LUBAN_AGENT_HOME="$env:TEMP\luban-smoke\home"
@@ -147,15 +147,16 @@ macOS 安装脚本目前只能在真机验证（无 mac 构建机），至少保
 仓库：`https://github.com/yswenli/luban-agent`（本机到 github.com 常被重置，需要换网络）。
 
 ```bash
-git tag -a v3.0.11.28 -m "Luban Agent WebHost 3.0.11.28" && git push origin v3.0.11.28
+VER=$(grep -oP '(?<=<Version>)[^<]+' LubanAgentWebHost/LubanAgentWebHost.csproj | head -1)
+git tag -a "v$VER" -m "Luban Agent WebHost $VER" && git push origin "v$VER"
 
-gh release create v3.0.11.28 \
-  artifacts/release/LubanAgentWebHost-3.0.11.28-win-x64.msi \
-  artifacts/release/luban-agent-webhost_3.0.11.28_amd64.deb \
-  artifacts/release/LubanAgentWebHost-3.0.11.28-osx-arm64.tar.gz \
+gh release create "v$VER" \
+  "artifacts/release/LubanAgentWebHost-$VER-win-x64.msi" \
+  "artifacts/release/luban-agent-webhost_${VER}_amd64.deb" \
+  "artifacts/release/LubanAgentWebHost-$VER-osx-arm64.tar.gz" \
   artifacts/release/SHA256SUMS \
-  --title "Luban Agent WebHost 3.0.11.28" \
-  --notes-file artifacts/release/GitHub-Release-3.0.11.28.md
+  --title "Luban Agent WebHost $VER" \
+  --notes-file "artifacts/release/GitHub-Release-$VER.md"
 ```
 
 手动替代：网页端新建 tag → 拖入四个文件 → 正文粘贴 `GitHub-Release-<ver>.md`。
@@ -174,6 +175,8 @@ gh release create v3.0.11.28 \
 8. **tar 必须在 Linux 侧打**：Windows 的 `tar.exe` 保留不了 0755，macOS 的 `install.sh` 会失效；统一在 WSL 里 `chmod` 后 `tar -czf`。
 9. **PowerShell 往 `wsl bash -lc` 传带 `$VAR` 的命令会被提前展开**：表现为 `tar (child): : Cannot open`。规避方式是脚本文件 + 位置参数，别在内联字符串里用 `$`。
 10. **未签名**：Windows SmartScreen「未知发布者」、macOS 需手动放行；这是当前最大的转化损耗（见 §9）。
+11. **读 csproj 版本号会退化成首字符**：`($csproj.Project.PropertyGroup | %{ $_.Version } | ?{ $_ })[0]` 在只有一个 `<Version>` 时，管道返回的是标量字符串，`[0]` 取的是第一个字符——版本 `3.0.11.28` 变成 `3`，产物名和 MSI 都跟着错。必须写成 `@(...)[0]`。`pack.ps1` 已修，改脚本时别改回去。
+12. **`wixpdb` 与 msi 同名不同扩展**：`Remove-Item "$msi.wixpdb"` 拼出来是 `xxx.msi.wixpdb`，删不掉 160 KB 的 `xxx.wixpdb`。要用 `[IO.Path]::ChangeExtension($msi, '.wixpdb')`。
 
 ## 9. 后续可优化（按收益排序）
 
@@ -198,4 +201,4 @@ gh release create v3.0.11.28 \
 - [ ] `SHA256SUMS` 已重新生成且与上传文件一致
 - [ ] `GitHub-Release-<ver>.md` 里的版本号、体积、限制说明已更新
 - [ ] 三平台抽查通过（§6）
-- [ ] README「快速开始」里的安装命令与新包一致（目前仍写 `dotnet run`，待补包管理器入口）
+- [ ] README「快速开始」的安装包表格与体积/落点说明跟新包一致（已改为安装包优先，改动安装器时记得同步）

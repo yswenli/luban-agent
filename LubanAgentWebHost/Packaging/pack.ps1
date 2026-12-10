@@ -45,7 +45,8 @@ $outDir = Join-Path $repo 'artifacts\release'
 
 if (-not $Version) {
     [xml]$csproj = Get-Content -LiteralPath $proj
-    $Version = ($csproj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
+    # 注意 @(...)：只有一个 <Version> 时管道结果是标量字符串，[0] 会退化成取首字符（3.0.11.28 → 3）
+    $Version = @($csproj.Project.PropertyGroup | ForEach-Object { $_.Version } | Where-Object { $_ })[0]
 }
 if (-not $Version) { throw '无法从 csproj 读到 <Version>，请用 -Version 指定' }
 $msiVersion = ($Version -split '\.')[0..2] -join '.'   # MSI 只接受三段
@@ -102,7 +103,8 @@ if (-not $SkipWindows) {
         -d "IconPath=$(Join-Path $repo 'LubanAgentWebHost\favicon.ico')" `
         -o $msi | Out-Null
     if ($LASTEXITCODE -ne 0) { throw 'MSI 构建失败' }
-    Remove-Item "$msi.wixpdb" -ErrorAction SilentlyContinue
+    # wixpdb 与 msi 同名不同扩展，不是 "$msi.wixpdb"
+    Remove-Item ([IO.Path]::ChangeExtension($msi, '.wixpdb')) -ErrorAction SilentlyContinue
     Write-Host ("    {0} ({1:N1} MB)" -f (Split-Path $msi -Leaf), ((Get-Item $msi).Length / 1MB))
 }
 
