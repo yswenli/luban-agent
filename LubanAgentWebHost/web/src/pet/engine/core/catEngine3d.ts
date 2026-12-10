@@ -56,7 +56,7 @@ const DOG_HEAD_FWD = 0.42;
  * 猫四足站姿头前移量（局部 z）：把头探到前腿/肩之前，露出脖子。
  * 只在站姿（stanceAmt）生效，坐姿为 0 头仍居中；由 `uCatHeadFwd` 与 `headMount` 同量施加。
  */
-const CAT_HEAD_FWD = 0.40;
+const CAT_HEAD_FWD = 0.50;
 /** 狗尾整体长度倍率：只拉长 y/z，球半径不变，做到「变长不变粗」。 */
 const DOG_TAIL_LENGTH = 1.15;
 /** 全局吻长倍率：品种 `muzzle` 是相对基准，最终伸出量再统一放大一档，让犬吻更明显。 */
@@ -1167,8 +1167,10 @@ export class KuroCatEngine3D {
     side: -1 | 1;
     front: boolean;
     baseY: number;
-    /** 上一帧的 cos(phase)，用于检测落脚瞬间（cos 由负转正）。 */
-    lastCos?: number;
+    /** 大腿长度，用于摆动时把落地的爪压回地面高度。 */
+    thighLen: number;
+    /** 上一帧的抬腿量，用于检测落脚瞬间。 */
+    lastLift?: number;
   }> = [];
   /** 站姿躯干参与命中判定的网格；仅站姿可见时挂到 `petMeshes`。 */
   private readonly catQuadHits: THREE.Object3D[] = [];
@@ -3805,15 +3807,12 @@ export class KuroCatEngine3D {
       }));
       this.armHappyCalls(durSec, 2);
     } else {
-      this.petting = true;
-      this.petUntil = Math.max(this.petUntil, this.elapsed + durSec);
-      this.sSquash.kick(0.32);
+      // 猫只叫一声：不进入摸头/眯眼体态、也不竖尾，落座后保持普通睁眼坐姿
       this.sfx(() => catAudio.playVoice(pickVoice('cat', 'happy') ?? 'cat-happy-mew', {
         gain: 0.4,
         rate: 0.96 + Math.random() * 0.1,
       }));
       this.armHappyCalls(durSec, 1);
-      this.triggerTailRaise(durSec);
     }
     this.wakeRendering();
   }
@@ -5098,12 +5097,12 @@ export class KuroCatEngine3D {
         const u = (nz + 1) * 0.5;
         const chest = Math.exp(-(((u - 0.78) / 0.30) ** 2));
         const hip = Math.exp(-(((u - 0.16) / 0.28) ** 2));
-        // 腰腹抬平（原 0.88 中段下凹 → 背线不直）；胸/臀仅略鼓，整体一条直线
+        // 腰腹抬平（中段不塌），整体略收薄：腿的比例才显长，腹下留出离地间隙
         const waist = 0.88;
         const prof = Math.max(waist, 0.78 + 0.22 * Math.max(chest, hip * 0.98));
         const cz = nz < 0 ? nz * backZ : nz * frontZ;
         pos.setX(i, nx * prof * 0.52 * H);
-        pos.setY(i, ny * prof * 0.44 * H + 0.94 * H);
+        pos.setY(i, ny * prof * 0.41 * H + 0.98 * H);
         pos.setZ(i, cz);
       }
       pos.needsUpdate = true;
@@ -5114,48 +5113,50 @@ export class KuroCatEngine3D {
     // 2) 颈：收窄成「脖子」，接住前移抬高的 Lathe 头。比头与躯干都窄，
     // 头→颈→躯干才有收窄；头已抬到背线之上，颈球填在头底与肩之间的缝里。
     const neck = new THREE.SphereGeometry(1, 20, 14);
-    this.catNeckMesh = addPart(group, neck, [0, 1.34, 0.34], [0, 0, 0, 1], [0.18, 0.28, 0.30]);
+    this.catNeckMesh = addPart(group, neck, [0, 1.34, 0.40], [0, 0, 0, 1], [0.18, 0.28, 0.30]);
 
-    // 3) 四条腿：枢轴在肩/胯，绕 X 摆动；前腿落在头（z≈0.30）之后的肩下
-    const legR = 0.155;
+    // 3) 四条腿：枢轴在肩/胯，绕 X 摆动。前腿前移到肩下、后腿靠近臀端，
+    // 四条腿的横向间距拉开，侧视才看得见腹下空隙与更长的腿。
+    const legR = 0.15;
     const addLeg = (side: -1 | 1, front: boolean) => {
       const baseY = 0.90 * H;
       const pivot = new THREE.Group();
-      const baseZ = front ? 0.18 : -0.70 * L;
+      const baseZ = front ? 0.30 : -0.82 * L;
       pivot.position.set(side * (front ? 0.235 : 0.255), baseY, baseZ);
       group.add(pivot);
-      const thighLen = baseY * 0.92;
-      const limb = new THREE.CylinderGeometry(legR * 1.18, legR * 0.72, thighLen, 12);
+      // 爪底始终压在地面 y≈0：大腿长 = 肩高 - 爪心高度 - 爪半高
+      const thighLen = baseY - 0.07;
+      const limb = new THREE.CylinderGeometry(legR * 1.10, legR * 0.70, thighLen, 12);
       limb.translate(0, -thighLen / 2, 0);
       addPart(pivot, limb, [0, 0, 0], [1, 0, 0, 0]);
       // 大腿根部加一颗球，接住躯干曲面，避免柱体与躯干之间出现横切面
       const thigh = new THREE.SphereGeometry(1, 14, 10);
-      addPart(pivot, thigh, [0, -0.05, 0.01], [1, 0, 0, 0], [legR * 1.12, 0.17, legR * 1.18]);
+      addPart(pivot, thigh, [0, -0.05, 0.01], [1, 0, 0, 0], [legR * 1.05, 0.16, legR * 1.10]);
       const pawGeo = new THREE.SphereGeometry(1, 14, 10);
-      const paw = addPart(pivot, pawGeo, [0, -thighLen + 0.045, 0.03], [0, 1, 0, 0], [
-        legR * 1.28,
-        0.115,
-        legR * 1.42,
+      const paw = addPart(pivot, pawGeo, [0, -thighLen + 0.031, 0.03], [0, 1, 0, 0], [
+        legR * 1.08,
+        0.10,
+        legR * 1.18,
       ]);
-      this.catQuadLegs.push({ pivot, paw, side, front, baseY });
+      this.catQuadLegs.push({ pivot, paw, side, front, baseY, thighLen });
     };
     for (const side of [-1, 1] as const) {
       addLeg(side, true);
       addLeg(side, false);
     }
 
-    // 4) 尾巴：从臀端向后伸出并上翘（猫走路时尾巴离地、末端微卷）
+    // 4) 尾巴：从臀端向后伸出并缓慢上扫，末端微翘（走/跑时尾巴离地）
     const tailPivot = new THREE.Group();
     const tailBaseZ = -0.98 * L;
     tailPivot.position.set(0, 0.90 * H, tailBaseZ);
     group.add(tailPivot);
     const tailPts: Array<[number, number, number, number]> = [
-      [0, 0.02, -0.02, 0.090],
-      [0, 0.16, -0.20, 0.086],
-      [0, 0.34, -0.36, 0.078],
-      [0, 0.54, -0.40, 0.070],
-      [0, 0.72, -0.34, 0.062],
-      [0, 0.84, -0.22, 0.052],
+      [0, 0.01, -0.02, 0.093],
+      [0, 0.05, -0.19, 0.088],
+      [0, 0.10, -0.36, 0.081],
+      [0, 0.17, -0.51, 0.073],
+      [0, 0.28, -0.61, 0.063],
+      [0, 0.42, -0.63, 0.052],
     ];
     const curve = new THREE.CatmullRomCurve3(tailPts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
     const radii = tailPts.map((q) => q[3]);
@@ -6333,8 +6334,11 @@ export class KuroCatEngine3D {
     // 演出镜头：camLift 抬升仰角、camPush 缩放取景距离（<0 拉近）；抖动在拟合后叠加。
     const effEl = el + (this.camLift * Math.PI) / 180;
     // 狗羽状尾行走抬起后向后伸出原取景范围，尾尖会被裁掉：按抬升量平滑拉远相机容纳整条尾。
-    // 卷尾品种 / 猫 / 停步时 dogTailLift=0，取景不变。
-    const tailRoom = this.species === 'dog' ? 0.34 * clamp(this.dogTailLift / 1.35, 0, 1) : 0;
+    // 卷尾品种 / 停步时 dogTailLift=0，取景不变；猫走/跑的长尾按站姿量留出余量。
+    const tailRoom =
+      this.species === 'dog'
+        ? 0.34 * clamp(this.dogTailLift / 1.35, 0, 1)
+        : 0.20 * this.stanceAmt;
     const camKey = `${effAz.toFixed(4)}|${effEl.toFixed(4)}|${this.camera.aspect.toFixed(4)}|${this.renderScale.toFixed(3)}|${tailRoom.toFixed(3)}|${this.camPush.toFixed(3)}|${this.camShake.toFixed(4)}`;
     if (camKey !== this.lastCamKey) {
       this.lastCamKey = camKey;
@@ -8097,19 +8101,22 @@ export class KuroCatEngine3D {
   /**
    * 猫的四足站姿通道。
    *
-   * 走/跑时抬起独立的四足躯干、隐藏坐姿的梨形与肚下的两只后爪；停下后平滑收回。
+   * 走/跑时抬起独立的四足躯干、隐藏坐姿的梨形与肚下的两只后爪；停步直接落回坐姿（不淡出）。
    * `stance` 为 0 时不改变任何现有姿态，与坐姿逐帧等价。
    */
   private applyCatStance(dt: number, gaitPhase: number, gaitAmt: number, prone: number): void {
     // 只有真在迈步且未伏卧时才站起；伏卧（露肚）必须保持梨形侧影
     const wantStance = this.species === 'cat' && gaitAmt > 0.02 && prone < 0.05 ? 1 : 0;
-    this.stanceAmt += (wantStance - this.stanceAmt) * approach(wantStance > this.stanceAmt ? 7 : 9, dt);
+    // 停步直接落回坐姿：站姿躯干不淡出（淡出期间四条腿会挂在坐姿身体下方），
+    // 走/跑结束后下一帧就是梨形坐姿。起势仍平滑抬起，避免站着走路时硬切。
+    if (wantStance === 0) this.stanceAmt = 0;
+    else this.stanceAmt += (1 - this.stanceAmt) * approach(7, dt);
     if (this.stanceAmt < 0.001) this.stanceAmt = 0;
     const stance = this.stanceAmt;
     // 头要略抬到四足背线之上才露得出脖子：下沉/埋低都会让头「直接装在身子上」。
     // 猫随站姿少量上抬（负值 = 相对 HEAD_CY 上抬）；狗恒为四足，头常量上抬。
     // 前移露颈由 CAT_HEAD_FWD / DOG_HEAD_FWD 负责。该量必须与着色器 uStanceDrop 同量。
-    this.stanceHeadDrop = this.species === 'cat' ? stance * -0.13 : -0.12;
+    this.stanceHeadDrop = this.species === 'cat' ? stance * -0.28 : -0.12;
 
     if (!this.catQuadGroup) {
       if (wantStance === 0) return;
@@ -8134,22 +8141,39 @@ export class KuroCatEngine3D {
         tail.rotation.z = Math.sin(gaitPhase * 0.5 + 0.6) * 0.08 * stance;
       }
       for (const leg of this.catQuadLegs) {
-        // 对角步态：左前 + 右后 同相，右前 + 左后 反相
-        const phase = gaitPhase + ((leg.front && leg.side < 0) || (!leg.front && leg.side > 0) ? 0 : Math.PI);
-        const cosPhase = Math.cos(phase);
+        // 慢走为四拍侧序（左后→左前→右后→右前），快跑过渡为对角小跑；
+        // 四条腿统一用同一个旋转方向（负角 = 爪向前），避免同侧前后腿同向摆成顺拐。
+        const walkOffset = leg.front
+          ? (leg.side < 0 ? (3 * Math.PI) / 2 : Math.PI / 2)
+          : (leg.side < 0 ? 0 : Math.PI);
+        const trotOffset = (leg.front && leg.side < 0) || (!leg.front && leg.side > 0) ? 0 : Math.PI;
+        const runBlend = smoothstep(1.9, 3.2, this.gait.speed);
+        const offsetDelta = Math.atan2(
+          Math.sin(trotOffset - walkOffset),
+          Math.cos(trotOffset - walkOffset),
+        );
+        const phase = gaitPhase + walkOffset + offsetDelta * runBlend;
         const sinPhase = Math.sin(phase);
-        const swing = cosPhase * 0.62 * stance;
-        const lift = Math.max(0, sinPhase) * 0.70 * stance;
-        leg.pivot.rotation.x = leg.front ? -swing : swing;
-        leg.pivot.position.y = leg.baseY + lift * 0.075;
-        // 落脚瞬间（摆动角过零、腿在最低点）落一个脚印
+        const swing = Math.cos(phase) * mix(0.72, 0.95, runBlend) * stance;
+        // 抬腿只发生在「向前摆」的半周：落地那半周把爪压回地面，避免倒着滑走。
+        // 摆动半周与落地半周等长，脚底不会在着地时被反向拖行。
+        const lift = Math.max(0, -sinPhase) * mix(0.72, 1, runBlend) * stance;
+        leg.pivot.rotation.x = -swing;
+        // 爪掌保持水平落地：不跟着大腿一起仰起，避免落地时只剩爪尖着地
+        leg.paw.rotation.x = swing;
+        // 直腿绕肩摆动会把爪甩离地面：按大腿长度补回高度，落地时才真正踩在地上
+        leg.pivot.position.y =
+          leg.baseY -
+          leg.thighLen * (1 - Math.cos(swing)) +
+          lift * mix(0.20, 0.30, runBlend);
+        // 落脚瞬间（抬腿量归零）落一个脚印
         if (stance > 0.55 && gaitAmt > 0.12) {
-          if (leg.lastCos !== undefined && leg.lastCos < 0 && cosPhase >= 0 && sinPhase < -0.2) {
+          if (leg.lastLift !== undefined && leg.lastLift > 0.15 && lift <= 0.02) {
             this.spawnFootprint(leg.paw);
           }
-          leg.lastCos = cosPhase;
+          leg.lastLift = lift;
         } else {
-          leg.lastCos = undefined;
+          leg.lastLift = undefined;
         }
       }
     }
