@@ -8,7 +8,7 @@
 | 平台 | 文件名 | 大小（3.26.12.102 实测） | 安装形态 |
 |---|---|---|---|
 | Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 125.6 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
-| Ubuntu 20.04+/Debian 11+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 121.5 MB | `/opt/luban-agent` + systemd 服务 |
+| Ubuntu 22.04+/Debian 12+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 121.5 MB | `/opt/luban-agent` + systemd 服务 |
 | macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 152.7 MB | 解包执行 `install.sh` |
 | 校验 | `SHA256SUMS` | — | `sha256sum -c` |
 | Release 正文 | `GitHub-Release-<ver>.md` | — | 直接粘贴到 Release 描述 |
@@ -179,6 +179,7 @@ gh release create "v$VER" \
 12. **`wixpdb` 与 msi 同名不同扩展**：`Remove-Item "$msi.wixpdb"` 拼出来是 `xxx.msi.wixpdb`，删不掉 160 KB 的 `xxx.wixpdb`。要用 `[IO.Path]::ChangeExtension($msi, '.wixpdb')`。
 13. **macOS 上用 `sudo` 装完，数据根会归 root**：`sudo ./install.sh` 里 `mkdir -p ~/.luban-agent` 以 root 执行，之后普通用户启动就报 `SQLite Error 14: unable to open database file`、模型解压 `Access denied`，日志还试图写进 `/usr/local/lib/luban-agent/logs`。已做三层修复：安装脚本按 `SUDO_USER` 建目录并对已存在的目录 `chown -R`；宿主把 `LuBanLoggingOptions:Directory` 与 `TokenBudget:AuditDirectory` 的相对路径改解析到数据根；启动前先探一次数据根可写，不可写直接打印 `sudo chown -R "<用户>" ~/.luban-agent` 后退出，不再连环报错。
 14. **安装目录本身也必须对运行者可写**：宿主每次启动都会往自身 `wwwroot` 写 `runtime-config.js`（页面启动配置），插件页面镜像也落在 `wwwroot/plugin-web`。`/usr/local/lib/luban-agent`（sudo 安装）与 `/opt/luban-agent`（deb，服务以 `luban-agent` 运行）默认都是 root 所有，写不进去就启动失败。现在 `install.sh` 会把 `$APP` `chown -R` 给安装用户，deb `postinst` 会 `chown -R luban-agent:luban-agent /opt/luban-agent`；宿主侧失败时抛的是「安装目录不可写：<路径>」加对应修复命令，不再是一串 `Access denied`。升级 dpkg 包后 `postinst` 会重跑，权限自动归位。
+15. **Linux 依赖写死在 `control.in` 里，会随发行版过期**：两处踩过。① ICU 只有带版本号的包（`libicuXX`，没有通用的 `libicu`），必须列全备选，否则 Ubuntu 25.10 / Debian 13（`libicu76`）直接 `Unsatisfied dependencies` 装不上；现在列到 `libicu76`，新发行版出来后要往下补一个。② `libe_sqlite3.so`（SQLitePCLRaw 自带）要求 **glibc ≥ 2.34**，Ubuntu 20.04（2.31）上能启动、只有数据库初始化炸 `The type initializer for 'Microsoft.Data.Sqlite.SqliteConnection' threw an exception`，报错完全看不出是 glibc；`Depends` 已改为 `libc6 (>= 2.34)`，支持范围是 **Ubuntu 22.04+ / Debian 12+**。想在 20.04/11 上跑得把 `SQLitePCLRaw.lib.e_sqlite3` 钉到更老的版本重建，或换系统 SQLite provider。
 
 ## 9. 后续可优化（按收益排序）
 

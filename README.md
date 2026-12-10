@@ -338,7 +338,7 @@
 当前版本 **3.26.12.102**，三个包直达（120–150 MB）：
 
 - Windows 10/11 x64：[LubanAgentWebHost-3.26.12.102-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-win-x64.msi)
-- Ubuntu 20.04+ / Debian 11+ x64：[luban-agent-webhost_3.26.12.102_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/luban-agent-webhost_3.26.12.102_amd64.deb)
+- Ubuntu 22.04+ / Debian 12+ x64：[luban-agent-webhost_3.26.12.102_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/luban-agent-webhost_3.26.12.102_amd64.deb)
 - macOS 12+（Apple Silicon）：[LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz)
 
 其他版本、`SHA256SUMS` 与更新记录都在 [Releases](https://github.com/yswenli/luban-agent/releases) 页面；下载后建议先对一遍校验和。
@@ -346,7 +346,7 @@
 | 平台 | 包 | 安装方式 |
 |---|---|---|
 | Windows 10/11 x64 | `LubanAgentWebHost-<版本>-win-x64.msi` | 双击，或 `msiexec /i LubanAgentWebHost-<版本>-win-x64.msi` |
-| Ubuntu 20.04+ / Debian 11+ x64 | `luban-agent-webhost_<版本>_amd64.deb` | `sudo apt install ./luban-agent-webhost_<版本>_amd64.deb` |
+| Ubuntu 22.04+ / Debian 12+ x64 | `luban-agent-webhost_<版本>_amd64.deb` | `sudo apt install ./luban-agent-webhost_<版本>_amd64.deb` |
 | macOS 12+（Apple Silicon） | `LubanAgentWebHost-<版本>-osx-arm64.tar.gz` | 解包后 `sudo ./install.sh`（`PREFIX=~/.local ./install.sh` 免 sudo） |
 
 落点与差异：

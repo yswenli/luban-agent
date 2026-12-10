@@ -338,7 +338,7 @@ Grab the package for your platform from [Releases](https://github.com/yswenli/lu
 Current version **3.26.12.102** — direct links (120–150 MB):
 
 - Windows 10/11 x64: [LubanAgentWebHost-3.26.12.102-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-win-x64.msi)
-- Ubuntu 20.04+ / Debian 11+ x64: [luban-agent-webhost_3.26.12.102_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/luban-agent-webhost_3.26.12.102_amd64.deb)
+- Ubuntu 22.04+ / Debian 12+ x64: [luban-agent-webhost_3.26.12.102_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/luban-agent-webhost_3.26.12.102_amd64.deb)
 - macOS 12+ (Apple Silicon): [LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz)
 
 Older versions, `SHA256SUMS` and release notes live on the [Releases](https://github.com/yswenli/luban-agent/releases) page; verify the checksum after downloading.
@@ -346,7 +346,7 @@ Older versions, `SHA256SUMS` and release notes live on the [Releases](https://gi
 | Platform | Package | Install |
 |---|---|---|
 | Windows 10/11 x64 | `LubanAgentWebHost-<version>-win-x64.msi` | Double-click, or `msiexec /i LubanAgentWebHost-<version>-win-x64.msi` |
-| Ubuntu 20.04+ / Debian 11+ x64 | `luban-agent-webhost_<version>_amd64.deb` | `sudo apt install ./luban-agent-webhost_<version>_amd64.deb` |
+| Ubuntu 22.04+ / Debian 12+ x64 | `luban-agent-webhost_<version>_amd64.deb` | `sudo apt install ./luban-agent-webhost_<version>_amd64.deb` |
 | macOS 12+ (Apple Silicon) | `LubanAgentWebHost-<version>-osx-arm64.tar.gz` | Unpack, then `sudo ./install.sh` (`PREFIX=~/.local ./install.sh` avoids sudo) |
 
 Where things land:

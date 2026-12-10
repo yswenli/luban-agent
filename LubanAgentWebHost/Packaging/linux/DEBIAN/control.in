@@ -5,7 +5,7 @@ Priority: optional
 Architecture: amd64
 Maintainer: yswenli <yswenli@users.noreply.github.com>
 Installed-Size: @SIZE@
-Depends: libc6 (>= 2.31), libssl3 | libssl1.1, libicu74 | libicu73 | libicu72 | libicu71 | libicu70 | libicu67 | libicu66, zlib1g, ca-certificates
+Depends: libc6 (>= 2.34), libssl3 | libssl1.1, libicu76 | libicu75 | libicu74 | libicu73 | libicu72 | libicu71 | libicu70 | libicu67 | libicu66, zlib1g, ca-certificates
 Recommends: git, python3
 Homepage: https://github.com/yswenli/luban-agent
 Description: Luban Agent WebHost - local AI agent service
