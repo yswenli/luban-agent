@@ -80,10 +80,24 @@ export function HelpDialog(props: { onClose: () => void }) {
   );
 }
 
+/** 最新版本检查的响应（宿主 `/system/updateCheck`）。 */
+type UpdateInfo = { current: string; latest: string | null; url: string; hasUpdate: boolean };
+
 /** 关于弹窗：运行信息、仓库、作者与版本（数据来自首屏引导，连不上宿主时不显示）。 */
 export function AboutDialog(props: { onClose: () => void }) {
   const version = () => bootstrap()?.version?.split('+')[0];
   const runtime = () => bootstrap()?.runtime;
+  const [update, setUpdate] = createSignal<UpdateInfo | null>(null);
+
+  /*
+   * 只在打开弹窗时查一次；宿主侧有缓存与超时，查不到就静默——离网或 GitHub 不可达
+   * 不应该在「关于」里出现红字，版本信息本身仍然可用。
+   */
+  onMount(() => {
+    void get<UpdateInfo>('/system/updateCheck')
+      .then((data) => setUpdate(data))
+      .catch(() => undefined);
+  });
 
   return (
     <Modal
@@ -101,6 +115,17 @@ export function AboutDialog(props: { onClose: () => void }) {
         <figcaption>{t('info.qrHint')}</figcaption>
       </figure>
       <p class="about-intro">{t('info.description')}</p>
+      <Show when={update()?.hasUpdate && update()?.latest}>
+        <div class="notice ok about-update">
+          <span class="notice-icon">
+            <Icon name="download" size={15} />
+          </span>
+          <span>{t('info.updateAvailable', { version: `v${update()!.latest}` })}</span>
+          <a href={update()!.url} target="_blank" rel="noreferrer">
+            {t('info.updateDownload')}
+          </a>
+        </div>
+      </Show>
       <dl class="about-grid">
         <dt>{t('info.version')}</dt>
         <dd>{version() ? `v${version()}` : t('info.versionUnknown')}</dd>

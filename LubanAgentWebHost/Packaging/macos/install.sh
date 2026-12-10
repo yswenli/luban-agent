@@ -24,7 +24,18 @@ if ! mkdir -p "$PREFIX/lib" 2>/dev/null || [ ! -w "$PREFIX/lib" ]; then
     exit 1
 fi
 
-DATA="${LUBAN_AGENT_HOME:-$HOME/.luban-agent}"
+# 数据根归「调用者」所有：sudo 建出来的目录归 root，之后普通用户启动就写不进去
+#（表现为 SQLite unable to open database file、模型解压 Access denied）。
+if [ "$(id -u)" = "0" ] && [ -n "${SUDO_USER:-}" ] && [ "$SUDO_USER" != "root" ]; then
+    DATA_USER="$SUDO_USER"
+    DATA_HOME="$(dscl . -read "/Users/$DATA_USER" NFSHomeDirectory 2>/dev/null | awk '{print $2}')"
+    DATA_HOME="${DATA_HOME:-$HOME}"
+else
+    DATA_USER="$(id -un)"
+    DATA_HOME="$HOME"
+fi
+
+DATA="${LUBAN_AGENT_HOME:-$DATA_HOME/.luban-agent}"
 APP="$PREFIX/lib/luban-agent"
 BIN="$PREFIX/bin/luban-agent-webhost"
 
@@ -33,11 +44,20 @@ rm -rf "$APP"
 mkdir -p "$APP"
 cp -R "$HERE/app/." "$APP/"
 chmod 755 "$APP/LubanAgentWebHost"
+# 宿主启动时要在 wwwroot 下写 runtime-config.js、镜像插件页面，安装目录必须对运行者可写
+if [ "$(id -u)" = "0" ] && [ "$DATA_USER" != "root" ]; then
+    chown -R "$DATA_USER" "$APP"
+fi
 # 从网络下载的包带隔离属性，不清掉会被 Gatekeeper 直接拦
 xattr -dr com.apple.quarantine "$APP" 2>/dev/null || true
 
 echo "==> 数据根 $DATA"
-mkdir -p "$DATA/logs"
+mkdir -p "$DATA"
+# 上一次用 sudo 跑过时，数据根与里面的库/模型都归 root：改成调用者，否则普通用户启动即失败
+if [ "$(stat -f %Su "$DATA" 2>/dev/null)" != "$DATA_USER" ]; then
+    echo "    修正数据根所有权 -> $DATA_USER"
+    chown -R "$DATA_USER" "$DATA"
+fi
 
 echo "==> 生成启动器 $BIN"
 mkdir -p "$PREFIX/bin"

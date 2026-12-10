@@ -10,7 +10,7 @@
 		<AssemblyName>LubanAgentWebHost</AssemblyName>
 		<StartupObject>LubanAgentWebHost.Program</StartupObject>
 		<!-- 显示版本：「关于」弹窗与 401 页读程序集版本，改这里即全站生效 -->
-		<Version>3.26.12.101</Version>
+		<Version>3.26.12.102</Version>
 		<PlatformTarget>x64</PlatformTarget>
 	</PropertyGroup>
 

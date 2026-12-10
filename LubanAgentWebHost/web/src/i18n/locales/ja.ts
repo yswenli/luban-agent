@@ -1179,6 +1179,8 @@ const ja = {
   'info.repo': 'リポジトリ',
   'info.author': '作成者',
   'info.license': 'ライセンス',
+  'info.updateAvailable': '新しいバージョン {version} があります',
+  'info.updateDownload': 'ダウンロード',
   'info.ok': '了解',
   'info.helpTitle': 'ホストに接続できない場合',
   'info.help.tokenPrefix': 'ホストのブラウザエントリにはログイントークンが付いています（',

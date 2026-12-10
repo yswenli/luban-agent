@@ -1238,6 +1238,8 @@ const az = {
   'info.repo': 'Repo',
   'info.author': 'Müəllif',
   'info.license': 'Lisenziya',
+  'info.updateAvailable': '{version} versiyası mövcuddur',
+  'info.updateDownload': 'Yüklə',
   'info.ok': 'Anladım',
   'info.helpTitle': 'Host-a qoşula bilmirsənsə nə etməli',
   'info.help.tokenPrefix': 'Hostun brauzer girişi giriş tokeni daşıyır (',

@@ -97,16 +97,27 @@ public static class Program
 
             // 插件状态文件与桌面端分开：未显式配置时落到 Web 自己的默认路径，
             // 避免 Web 的启停状态污染客户端（Codex）的插件状态。
+            var overrides = new Dictionary<string, string?>();
             if (string.IsNullOrWhiteSpace(configuration["LuBanAgent:Plugins:StateFile"]))
             {
-                configuration = new ConfigurationBuilder()
-                    .AddConfiguration(configuration)
-                    .AddInMemoryCollection(new Dictionary<string, string?>
-                    {
-                        ["LuBanAgent:Plugins:StateFile"] = WebPluginPaths.DefaultStateFilePath
-                    })
-                    .Build();
+                overrides["LuBanAgent:Plugins:StateFile"] = WebPluginPaths.DefaultStateFilePath;
             }
+
+            // 日志与审计目录默认写相对路径 "logs"：框架按进程目录解析，装到 /usr/local（macOS）
+            // 或 Program Files（Windows）后普通用户写不进去，macOS 上表现为启动即 Access denied。
+            // 统一改到数据根下，与数据库、证书同处；显式配了绝对路径（Docker 的 /data/logs）则原样保留。
+            overrides["LuBanLoggingOptions:Directory"] =
+                ResolveUnderDataRoot(configuration["LuBanLoggingOptions:Directory"], "logs");
+            overrides["LuBanAgent:TokenBudget:AuditDirectory"] =
+                ResolveUnderDataRoot(configuration["LuBanAgent:TokenBudget:AuditDirectory"], "logs");
+
+            configuration = new ConfigurationBuilder()
+                .AddConfiguration(configuration)
+                .AddInMemoryCollection(overrides)
+                .Build();
+
+            // 数据根不可写时后面会连环报 SQLite / 模型解压失败，先给一条能照做的提示
+            EnsureDataRootWritable();
 
             Report("① 加载配置...");
             configuration.InitConfigUtil();
@@ -816,6 +827,52 @@ public static class Program
 
     private static void Report(string message) => AgentWebRuntime.Log(message);
 
+    /// <summary>
+    /// 把配置里的相对目录解析到数据根下；绝对路径原样返回。
+    /// </summary>
+    /// <remarks>
+    /// 配置项留相对路径时框架按进程目录（安装目录）解析，把程序装进
+    /// <c>/usr/local/lib</c> 或 <c>Program Files</c> 后普通用户没有写权限；
+    /// 数据根一定在用户目录下，改到这里就不会写安装目录。
+    /// </remarks>
+    /// <param name="configured">配置值（可为空）。</param>
+    /// <param name="fallback">配置为空时使用的相对目录名。</param>
+    /// <returns>绝对路径。</returns>
+    private static string ResolveUnderDataRoot(string? configured, string fallback)
+    {
+        var value = string.IsNullOrWhiteSpace(configured) ? fallback : configured!.Trim();
+        return Path.IsPathRooted(value) ? value : Path.Combine(AgentHome.Root, value);
+    }
+
+    /// <summary>
+    /// 启动前确认数据根可写：不可写时给出可照做的修复命令，而不是让 SQLite 连报一串错误。
+    /// </summary>
+    /// <remarks>
+    /// 最常见的成因是 <c>sudo ./install.sh</c>（或 <c>sudo</c> 跑过宿主）把
+    /// <c>~/.luban-agent</c> 建成了 root 所有，随后普通用户启动就写不进去。
+    /// </remarks>
+    /// <exception cref="InvalidOperationException">数据根不可写。</exception>
+    private static void EnsureDataRootWritable()
+    {
+        try
+        {
+            AgentHome.EnsureRoot();
+            var probe = Path.Combine(AgentHome.Root, $".write-probe-{Environment.ProcessId}");
+            File.WriteAllText(probe, "ok");
+            File.Delete(probe);
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            var user = Environment.UserName;
+            var hint = OperatingSystem.IsWindows()
+                ? $"请用当前账号对 {AgentHome.Root} 取得完全控制权限，或用 LUBAN_AGENT_HOME 指向其它可写目录。"
+                : $"常见原因是曾用 sudo 安装或启动过，目录被 root 占用。修复：\n  sudo chown -R \"{user}\" \"{AgentHome.Root}\"\n或用 LUBAN_AGENT_HOME 指向其它可写目录。";
+            throw new InvalidOperationException(
+                $"数据目录不可写：{AgentHome.Root}\n{hint}\n原始错误：{ex.Message}",
+                ex);
+        }
+    }
+
     /// <summary>请求关闭；令牌源已释放（Main 已返回）时忽略。</summary>
     private static void CancelQuietly(CancellationTokenSource source)
     {
@@ -848,6 +905,18 @@ public static class Program
         };
 
         var content = $"window.__LUBAN__ = {AgentApiJson.Serialize(config)};\n";
-        File.WriteAllText(Path.Combine(root, "runtime-config.js"), content, new UTF8Encoding(false));
+        try
+        {
+            File.WriteAllText(Path.Combine(root, "runtime-config.js"), content, new UTF8Encoding(false));
+        }
+        catch (Exception ex) when (ex is UnauthorizedAccessException or IOException)
+        {
+            throw new InvalidOperationException(
+                $"安装目录不可写：{root}\n"
+                + "宿主启动时要在 wwwroot 下生成 runtime-config.js。"
+                + "macOS 重跑 sudo ./install.sh；Linux 执行 sudo chown -R luban-agent:luban-agent /opt/luban-agent。\n"
+                + $"原始错误：{ex.Message}",
+                ex);
+        }
     }
 }

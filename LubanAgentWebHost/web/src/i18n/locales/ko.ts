@@ -1168,6 +1168,8 @@ const ko = {
   'info.repo': '저장소',
   'info.author': '작성자',
   'info.license': '라이선스',
+  'info.updateAvailable': '새 버전 {version} 사용 가능',
+  'info.updateDownload': '다운로드',
   'info.ok': '확인',
   'info.helpTitle': '호스트에 연결되지 않을 때',
   'info.help.tokenPrefix': '호스트의 브라우저 진입점에는 로그인 토큰이 포함됩니다(',

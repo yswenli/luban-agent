@@ -1177,6 +1177,8 @@ const zhTW = {
   'info.repo': '儲存庫',
   'info.author': '作者',
   'info.license': '授權',
+  'info.updateAvailable': '發現新版本 {version}',
+  'info.updateDownload': '去下載',
   'info.ok': '知道了',
   'info.helpTitle': '連不上宿主時怎麼辦',
   'info.help.tokenPrefix': '宿主的瀏覽器入口帶登入權杖（',

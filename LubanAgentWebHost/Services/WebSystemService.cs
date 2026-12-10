@@ -185,6 +185,18 @@ public static class WebSystemService
         ensureUser: false);
 
     /// <summary>
+    /// 最新版本检查：读 GitHub 的 Latest Release 与当前版本比较。
+    /// </summary>
+    /// <remarks>
+    /// 只给「关于」弹窗用，不触发用户初始化；网络异常一律按「没有新版本」处理，
+    /// 由 <see cref="UpdateChecker"/> 负责超时与缓存。
+    /// </remarks>
+    /// <returns>当前版本、最新版本与下载地址。</returns>
+    public static Task<ActionResult> UpdateCheckAsync() => WebApi.RunGuardedAsync(
+        async () => WebApi.OkJson(await UpdateChecker.CheckAsync().ConfigureAwait(false)),
+        ensureUser: false);
+
+    /// <summary>
     /// 浏览器会话状态：前端定时心跳，顺带让门禁把续期后的新令牌滑回 Cookie。
     /// </summary>
     /// <remarks>不触发用户初始化：只读会话状态，与工作区无关。</remarks>

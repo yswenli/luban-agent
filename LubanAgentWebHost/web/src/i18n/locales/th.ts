@@ -1158,6 +1158,8 @@ const th = {
   'info.repo': 'ที่เก็บโค้ด',
   'info.author': 'ผู้พัฒนา',
   'info.license': 'สัญญาอนุญาต',
+  'info.updateAvailable': 'มีเวอร์ชัน {version} ให้อัปเดต',
+  'info.updateDownload': 'ดาวน์โหลด',
   'info.ok': 'เข้าใจแล้ว',
   'info.helpTitle': 'ทำอย่างไรเมื่อเชื่อมต่อโฮสต์ไม่ได้',
   'info.help.tokenPrefix': 'ทางเข้าเบราว์เซอร์ของโฮสต์มีโทเคนเข้าสู่ระบบ (',

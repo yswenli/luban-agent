@@ -5,7 +5,7 @@
 
 ## 1. 产出一览
 
-| 平台 | 文件名 | 大小（3.26.12.101 实测） | 安装形态 |
+| 平台 | 文件名 | 大小（3.26.12.102 实测） | 安装形态 |
 |---|---|---|---|
 | Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 125.6 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
 | Ubuntu 20.04+/Debian 11+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 121.5 MB | `/opt/luban-agent` + systemd 服务 |
@@ -14,7 +14,7 @@
 | Release 正文 | `GitHub-Release-<ver>.md` | — | 直接粘贴到 Release 描述 |
 
 命名规则：Windows/macOS 用 `LubanAgentWebHost-<ver>-<rid>.<ext>`，Linux 遵循 Debian 规范 `包名_版本_架构.deb`。
-`<ver>` 是 csproj 的四段版本（当前 `3.26.12.101`）。
+`<ver>` 是 csproj 的四段版本（当前 `3.26.12.102`）。
 
 ## 2. 下次发布：五步
 
@@ -61,7 +61,7 @@ dotnet publish LubanAgentWebHost/LubanAgentWebHost.csproj -c Release -r <rid> --
   [-p:PlatformTarget=AnyCPU]      # 仅 osx-* / linux-arm* 需要
 ```
 
-体积构成（3.26.12.101 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
+体积构成（3.26.12.102 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
 Playwright 驱动 109 MB（含 node.exe 95 MB）、嵌入模型 52 MB、onnxruntime `.lib` 21 MB；
 剔除后 273 MB，MSI 压缩到 126 MB。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
 
@@ -116,14 +116,14 @@ LubanAgentWebHost-<ver>-osx-arm64/
 
 ## 6. 验证清单
 
-发布前至少过一遍（3.26.12.101 全部通过）：
+发布前至少过一遍（3.26.12.102 全部通过）：
 
 ```powershell
 # ① MSI 安装/卸载/快捷方式
-msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.101-win-x64.msi /qn /norestart
+msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.102-win-x64.msi /qn /norestart
 Test-Path "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe"
 Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Luban Agent"
-msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.101-win-x64.msi /qn /norestart
+msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.102-win-x64.msi /qn /norestart
 
 # ② 打包产物能否真跑（用临时数据根，不污染 ~/.luban-agent）
 $env:LUBAN_AGENT_HOME="$env:TEMP\luban-smoke\home"
@@ -177,6 +177,8 @@ gh release create "v$VER" \
 10. **未签名**：Windows SmartScreen「未知发布者」、macOS 需手动放行；这是当前最大的转化损耗（见 §9）。
 11. **读 csproj 版本号会退化成首字符**：`($csproj.Project.PropertyGroup | %{ $_.Version } | ?{ $_ })[0]` 在只有一个 `<Version>` 时，管道返回的是标量字符串，`[0]` 取的是第一个字符——版本 `3.0.11.28` 变成 `3`，产物名和 MSI 都跟着错。必须写成 `@(...)[0]`。`pack.ps1` 已修，改脚本时别改回去。
 12. **`wixpdb` 与 msi 同名不同扩展**：`Remove-Item "$msi.wixpdb"` 拼出来是 `xxx.msi.wixpdb`，删不掉 160 KB 的 `xxx.wixpdb`。要用 `[IO.Path]::ChangeExtension($msi, '.wixpdb')`。
+13. **macOS 上用 `sudo` 装完，数据根会归 root**：`sudo ./install.sh` 里 `mkdir -p ~/.luban-agent` 以 root 执行，之后普通用户启动就报 `SQLite Error 14: unable to open database file`、模型解压 `Access denied`，日志还试图写进 `/usr/local/lib/luban-agent/logs`。已做三层修复：安装脚本按 `SUDO_USER` 建目录并对已存在的目录 `chown -R`；宿主把 `LuBanLoggingOptions:Directory` 与 `TokenBudget:AuditDirectory` 的相对路径改解析到数据根；启动前先探一次数据根可写，不可写直接打印 `sudo chown -R "<用户>" ~/.luban-agent` 后退出，不再连环报错。
+14. **安装目录本身也必须对运行者可写**：宿主每次启动都会往自身 `wwwroot` 写 `runtime-config.js`（页面启动配置），插件页面镜像也落在 `wwwroot/plugin-web`。`/usr/local/lib/luban-agent`（sudo 安装）与 `/opt/luban-agent`（deb，服务以 `luban-agent` 运行）默认都是 root 所有，写不进去就启动失败。现在 `install.sh` 会把 `$APP` `chown -R` 给安装用户，deb `postinst` 会 `chown -R luban-agent:luban-agent /opt/luban-agent`；宿主侧失败时抛的是「安装目录不可写：<路径>」加对应修复命令，不再是一串 `Access denied`。升级 dpkg 包后 `postinst` 会重跑，权限自动归位。
 
 ## 9. 后续可优化（按收益排序）
 

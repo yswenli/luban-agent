@@ -1180,6 +1180,8 @@ const pt = {
   'info.repo': 'Repositório',
   'info.author': 'Autor',
   'info.license': 'Licença',
+  'info.updateAvailable': 'A versão {version} está disponível',
+  'info.updateDownload': 'Baixar',
   'info.ok': 'Entendido',
   'info.helpTitle': 'O que fazer quando não consegue ligar ao anfitrião',
   'info.help.tokenPrefix': 'A entrada do navegador do anfitrião inclui um token de sessão (',

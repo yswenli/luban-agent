@@ -57,6 +57,13 @@ public sealed class SystemController : Controller
     public Task<ActionResult> EntryQr() => WebSystemService.EntryQrAsync();
 
     /// <summary>
+    /// 最新版本检查：「关于」弹窗打开时调用，有更新则提示去下载。
+    /// </summary>
+    /// <returns>当前版本、最新版本与下载地址。</returns>
+    [HttpGet]
+    public Task<ActionResult> UpdateCheck() => WebSystemService.UpdateCheckAsync();
+
+    /// <summary>
     /// 浏览器会话状态（前端心跳；顺便触发会话令牌轮换）。
     /// </summary>
     /// <returns>令牌与会话的到期时刻。</returns>

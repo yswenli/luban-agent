@@ -1237,6 +1237,8 @@ const en = {
   'info.repo': 'Repository',
   'info.author': 'Author',
   'info.license': 'License',
+  'info.updateAvailable': 'Version {version} is available',
+  'info.updateDownload': 'Download',
   'info.ok': 'Got it',
   'info.helpTitle': 'What to do when the host is unreachable',
   'info.help.tokenPrefix': "The host's browser entry carries a login token (",

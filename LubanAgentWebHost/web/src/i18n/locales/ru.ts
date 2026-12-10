@@ -1243,6 +1243,8 @@ const ru = {
   'info.repo': 'Репозиторий',
   'info.author': 'Автор',
   'info.license': 'Лицензия',
+  'info.updateAvailable': 'Доступна версия {version}',
+  'info.updateDownload': 'Скачать',
   'info.ok': 'Понятно',
   'info.helpTitle': 'Что делать, если не удаётся подключиться к хосту',
   'info.help.tokenPrefix': 'Точка входа браузера хоста содержит токен входа (',

@@ -1180,6 +1180,8 @@ const it = {
   'info.repo': 'Repository',
   'info.author': 'Autore',
   'info.license': 'Licenza',
+  'info.updateAvailable': 'La versione {version} è disponibile',
+  'info.updateDownload': 'Scarica',
   'info.ok': 'Ho capito',
   'info.helpTitle': 'Cosa fare se non si raggiunge l\'host',
   'info.help.tokenPrefix': 'L\'accesso browser dell\'host include un token di accesso (',

@@ -1180,6 +1180,8 @@ const pl = {
   'info.repo': 'Repozytorium',
   'info.author': 'Autor',
   'info.license': 'Licencja',
+  'info.updateAvailable': 'Dostępna jest wersja {version}',
+  'info.updateDownload': 'Pobierz',
   'info.ok': 'Rozumiem',
   'info.helpTitle': 'Co zrobić, gdy nie można połączyć się z hostem',
   'info.help.tokenPrefix': 'Wejście przeglądarki hosta zawiera token logowania (',

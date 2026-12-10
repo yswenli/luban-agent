@@ -16,6 +16,10 @@ case "$1" in
         chown -R luban-agent:luban-agent /var/lib/luban-agent
         chmod 750 /var/lib/luban-agent
 
+        # 宿主启动时要在自身 wwwroot 下写 runtime-config.js 与插件页面镜像；
+        # /opt 默认 root 所有，服务以 luban-agent 运行就写不进去。
+        chown -R luban-agent:luban-agent /opt/luban-agent
+
         if [ -d /run/systemd/system ]; then
             systemctl daemon-reload >/dev/null 2>&1 || true
             systemctl enable luban-agent-webhost.service >/dev/null 2>&1 || true

@@ -1262,6 +1262,8 @@ const es = {
   'info.repo': 'Repositorio',
   'info.author': 'Autor',
   'info.license': 'Licencia',
+  'info.updateAvailable': 'La versión {version} está disponible',
+  'info.updateDownload': 'Descargar',
   'info.ok': 'Entendido',
   'info.helpTitle': 'Qué hacer si no se puede conectar con el host',
   'info.help.tokenPrefix': 'La entrada del navegador del host incluye un token de sesión (',

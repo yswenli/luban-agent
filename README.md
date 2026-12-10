@@ -335,6 +335,14 @@
 
 到 [Releases](https://github.com/yswenli/luban-agent/releases) 下载对应平台的包。三平台都是自包含 .NET 10，目标机不需要装 SDK；包内已带 52 MB 检索模型（`bge-small-zh-v1.5`），首启不用联网下载。
 
+当前版本 **3.26.12.102**，三个包直达（120–150 MB）：
+
+- Windows 10/11 x64：[LubanAgentWebHost-3.26.12.102-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-win-x64.msi)
+- Ubuntu 20.04+ / Debian 11+ x64：[luban-agent-webhost_3.26.12.102_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/luban-agent-webhost_3.26.12.102_amd64.deb)
+- macOS 12+（Apple Silicon）：[LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz)
+
+其他版本、`SHA256SUMS` 与更新记录都在 [Releases](https://github.com/yswenli/luban-agent/releases) 页面；下载后建议先对一遍校验和。
+
 | 平台 | 包 | 安装方式 |
 |---|---|---|
 | Windows 10/11 x64 | `LubanAgentWebHost-<版本>-win-x64.msi` | 双击，或 `msiexec /i LubanAgentWebHost-<版本>-win-x64.msi` |
@@ -345,7 +353,7 @@
 
 - **Windows**：perUser 装到 `%LOCALAPPDATA%\Programs\LubanAgent`，不弹 UAC，开始菜单出现「Luban Agent WebHost」。
 - **Linux**：程序在 `/opt/luban-agent`，数据在 `/var/lib/luban-agent`，以专用系统用户 `luban-agent` 注册 `luban-agent-webhost.service`；运行参数集中在 `/etc/default/luban-agent`（默认 `--http --port 18080`）。`apt remove` 保留数据，`apt purge` 才删。
-- **macOS**：程序在 `/usr/local/lib/luban-agent`，启动器在 `/usr/local/bin/luban-agent-webhost`；加 `--agent` 会同时注册 LaunchAgent，登录即自启。
+- **macOS**：程序在 `/usr/local/lib/luban-agent`，启动器在 `/usr/local/bin/luban-agent-webhost`；加 `--agent` 会同时注册 LaunchAgent，登录即自启。若之前用 `sudo` 安装或启动过，`~/.luban-agent` 可能变成 root 所有，普通用户启动会报 `unable to open database file` / `Access denied`：重跑 `sudo ./install.sh` 会自动修回所有权，或手动 `sudo chown -R "$(id -un)" ~/.luban-agent`。
 - **数据根**：Windows/macOS 的包不覆盖 `LUBAN_AGENT_HOME`，库、证书、插件都在 `~/.luban-agent`，与 CLI、桌面外壳共用同一份；卸载不会删。
 
 #### 首次启动与登录

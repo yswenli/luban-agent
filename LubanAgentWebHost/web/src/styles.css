@@ -4083,6 +4083,20 @@ button.attachment-chip:focus-visible {
   color: var(--text-dim);
 }
 
+/* 升级提示：贴在简介下方，链接与提示文字同一行、靠右 */
+.about-update {
+  margin: 0 0 16px;
+  align-items: center;
+}
+
+.about-update a {
+  margin-left: auto;
+  flex: none;
+  color: inherit;
+  font-weight: 600;
+  text-decoration: underline;
+}
+
 .about-grid {
   display: grid;
   grid-template-columns: 56px minmax(0, 1fr);

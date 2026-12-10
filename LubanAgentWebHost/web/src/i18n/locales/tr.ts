@@ -1179,6 +1179,8 @@ const tr = {
   'info.repo': 'Depo',
   'info.author': 'Yazar',
   'info.license': 'Lisans',
+  'info.updateAvailable': '{version} sürümü mevcut',
+  'info.updateDownload': 'İndir',
   'info.ok': 'Anladım',
   'info.helpTitle': 'Ana bilgisayara bağlanamazsanız ne yapmalı',
   'info.help.tokenPrefix': 'Ana bilgisayarın tarayıcı girişi bir oturum belirteci taşır (',

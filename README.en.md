@@ -335,6 +335,14 @@ Two paths: **install a package** (for end users — the .NET runtime is bundled,
 
 Grab the package for your platform from [Releases](https://github.com/yswenli/luban-agent/releases). All three are self-contained .NET 10 builds — no SDK required — and bundle the 52 MB retrieval model (`bge-small-zh-v1.5`), so the first launch needs no download.
 
+Current version **3.26.12.102** — direct links (120–150 MB):
+
+- Windows 10/11 x64: [LubanAgentWebHost-3.26.12.102-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-win-x64.msi)
+- Ubuntu 20.04+ / Debian 11+ x64: [luban-agent-webhost_3.26.12.102_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/luban-agent-webhost_3.26.12.102_amd64.deb)
+- macOS 12+ (Apple Silicon): [LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.102/LubanAgentWebHost-3.26.12.102-osx-arm64.tar.gz)
+
+Older versions, `SHA256SUMS` and release notes live on the [Releases](https://github.com/yswenli/luban-agent/releases) page; verify the checksum after downloading.
+
 | Platform | Package | Install |
 |---|---|---|
 | Windows 10/11 x64 | `LubanAgentWebHost-<version>-win-x64.msi` | Double-click, or `msiexec /i LubanAgentWebHost-<version>-win-x64.msi` |
@@ -345,7 +353,7 @@ Where things land:
 
 - **Windows**: per-user install into `%LOCALAPPDATA%\Programs\LubanAgent`, no UAC prompt, with a Start-menu entry "Luban Agent WebHost".
 - **Linux**: program in `/opt/luban-agent`, data in `/var/lib/luban-agent`, registered as `luban-agent-webhost.service` under a dedicated `luban-agent` system user; runtime flags live in `/etc/default/luban-agent` (`--http --port 18080` by default). `apt remove` keeps data, `apt purge` deletes it.
-- **macOS**: program in `/usr/local/lib/luban-agent`, launcher at `/usr/local/bin/luban-agent-webhost`; add `--agent` to also register a LaunchAgent so it starts at login.
+- **macOS**: program in `/usr/local/lib/luban-agent`, launcher at `/usr/local/bin/luban-agent-webhost`; add `--agent` to also register a LaunchAgent so it starts at login. If you previously installed or ran it with `sudo`, `~/.luban-agent` may be owned by root and a normal user launch fails with `unable to open database file` / `Access denied` — rerun `sudo ./install.sh` (it fixes ownership) or run `sudo chown -R "$(id -un)" ~/.luban-agent`.
 - **Data root**: the Windows/macOS packages do not override `LUBAN_AGENT_HOME` — database, certificates and plugins stay in `~/.luban-agent`, shared with the CLI and desktop shell, and survive uninstall.
 
 #### First start and sign-in

@@ -1184,6 +1184,8 @@ const zhCN = {
   'info.repo': '仓库',
   'info.author': '作者',
   'info.license': '许可',
+  'info.updateAvailable': '发现新版本 {version}',
+  'info.updateDownload': '去下载',
   'info.ok': '知道了',
   'info.helpTitle': '连不上宿主时怎么办',
   'info.help.tokenPrefix': '宿主的浏览器入口带登录令牌（',

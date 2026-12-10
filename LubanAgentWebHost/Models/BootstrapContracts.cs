@@ -98,6 +98,17 @@ public sealed record ConfirmationPolicyDto(int TimeoutSeconds);
 /// <param name="Markdown">Markdown 原文。</param>
 public sealed record ReadmeDto(string Markdown);
 
+/// <summary>最新版本检查结果（「关于」弹窗的升级提示）。</summary>
+/// <param name="Current">当前宿主版本。</param>
+/// <param name="Latest">GitHub 上最新 Release 的版本；查不到时为 <c>null</c>。</param>
+/// <param name="Url">下载地址：查到具体 Release 时指向该页面，否则指向 Releases 列表。</param>
+/// <param name="HasUpdate">最新版本是否高于当前版本。</param>
+public sealed record UpdateCheckDto(
+    string Current,
+    string? Latest,
+    string Url,
+    bool HasUpdate);
+
 /// <summary>浏览器会话状态（前端心跳与「关于」弹窗用）。</summary>
 /// <param name="RotateAt">当前令牌的到期时刻；到期后的下一次请求会自动换新。</param>
 /// <param name="ExpiresAt">会话绝对到期时刻；未配置上限时为 <see cref="DateTimeOffset.MaxValue"/>。</param>

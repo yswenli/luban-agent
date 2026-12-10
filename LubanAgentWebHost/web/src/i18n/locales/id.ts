@@ -1180,6 +1180,8 @@ const id = {
   'info.repo': 'Repositori',
   'info.author': 'Penulis',
   'info.license': 'Lisensi',
+  'info.updateAvailable': 'Versi {version} tersedia',
+  'info.updateDownload': 'Unduh',
   'info.ok': 'Mengerti',
   'info.helpTitle': 'Apa yang harus dilakukan jika tidak bisa terhubung ke host',
   'info.help.tokenPrefix': 'Pintu browser host membawa token login (',
