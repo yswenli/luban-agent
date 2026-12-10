@@ -115,23 +115,24 @@ git 管理页签首版已能提交、拉取、推送、切分支、看 diff 与�
 实现要点：
 
 - `undo`：
-  1. `status --porcelain -- <path>` 取首条；无条目回 400「该文件已无未提交变更」。
-  2. 未跟踪（`??`）：路径必须是文件，`File.Delete`；未跟踪目录直接回 400，不递归删除。
-  3. 索引新增（`X == 'A'`）：`git restore --staged -- <path>`，成功后删除工作区文件（存在时）。
-  4. 其余已跟踪：`git restore --source=HEAD --staged --worktree -- <path>`。
-  5. 命令非 0 回 400 并带截断后的 stderr。
+  1. 先拒绝空路径、`.`、以 `/` 结尾的路径与已存在的目录：撤销只支持单个文件，目录一律回 400，不递归删除。
+  2. `status --porcelain -- <path>` 取首条；无条目回 400「该文件已无未提交变更」。
+  3. 未跟踪（`??`）：`File.Delete`。
+  4. 索引新增（`X == 'A'`）：`git restore --staged -- <path>`，成功后删除工作区文件（存在时）。
+  5. 其余已跟踪：`git restore --source=HEAD --staged --worktree -- <path>`。
+  6. 命令非 0 回 400 并带截断后的 stderr。
 - `ignore`：
-  1. `git ls-files --error-unmatch -- <path>` 判断是否已跟踪（退出码 0 为已跟踪）。
-  2. 已跟踪先 `git rm --cached -- <path>`（退出码非 0 回 400）。
-  3. 规则为 `/` + 仓库相对路径（`/` 分隔）；读取仓库根 `.gitignore`，已有同名行则跳过，否则按需补换行后追加；文件不存在则创建。
-  4. 拒绝忽略 `.gitignore` 本身（回 400）。
+  1. 拒绝空路径、`.` 与 `.gitignore` 本身（回 400）。
+  2. 目录条目（路径以 `/` 结尾或已是目录）：只写规则，不执行 `ls-files` / `rm --cached`，避免误把整个目录移出索引。
+  3. 文件条目：`git ls-files --error-unmatch -- <path>` 判断是否已跟踪（退出码 0 为已跟踪）；已跟踪先 `git rm --cached -f -- <path>`（`-f` 只覆盖索引保护，配合 `--cached` 不删本地文件；退出码非 0 回 400）。
+  4. 规则为 `/` + 仓库相对路径（`/` 分隔）；读取仓库根 `.gitignore`，已有同名行则跳过，否则按需补换行后追加；文件不存在则创建。
 - `log`：`git log --follow --max-count=50 --pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e -- <path>`；按 `\x1e` 分记录、`\x1f` 分字段；空输出返回空数组；命令失败回 400 带 stderr。字段含分隔符的极端情况按解析失败跳过该条，不影响整体。
 - `diff base=head`：未跟踪仍走 `--no-index`；其余走 `git diff HEAD -- <path>`（同时覆盖暂存与未暂存改动）；`base` 只认 `head`（忽略大小写），其余值等同不传。
 - 所有新端点沿用 `WebApi.RunGuardedAsync`、`WebApi.TryReadPayload`、`GitPathGuard` 与 30 秒超时；不新增凭据通路。
 
 ## 前端数据层与组件
 
-- `lib/gitPanel.ts`：新增 `undoGitFile`、`ignoreGitFile`、`getGitLog`、`GitCommitEntry` 类型；`getGitDiff` 增加可选 `base: 'head'`（查询参数 `base=head`）。
+- `lib/gitPanel.ts`：新增 `undoGitFile`、`ignoreGitFile`、`listGitLog`、`GitCommitEntry` 类型；`getGitDiff` 增加可选 `base: 'head'`（查询参数 `base=head`）。
 - 新增 `lib/gitTree.ts`：`buildGitTree(entries)` 与 `GitTreeNode` 类型。
 - 新增 `components/WorkspaceGitFileTree.tsx`：目录树渲染、折叠状态、行选中 / 勾选 / 右键回调。
 - 新增 `components/WorkspaceGitHistoryDialog.tsx`：`Modal` + 加载 / 失败 / 空态 + 最近 50 条列表。
@@ -152,7 +153,7 @@ git 管理页签首版已能提交、拉取、推送、切分支、看 diff 与�
 ## 错误处理与安全
 
 - 遮罩期间后端仍在执行生成；失败弹窗必须展示后端 message，不用「未知错误」吞掉。
-- 撤销是破坏性操作：前端二次确认；后端只删除单个文件，未跟踪目录拒绝递归删除。
+- 撤销是破坏性操作：前端二次确认；后端只删除单个文件，目录一律拒绝，不递归删除。
 - 忽略已跟踪文件会改变索引（`rm --cached`）：前端确认，文案明确「本地文件保留」。
 - `.gitignore` 固定写在仓库根内，路径先过 `GitPathGuard`；不把用户凭据写入任何新增响应。
 - 历史记录只读；`--follow` 限单文件，最多 50 条，避免大仓库卡顿。
@@ -165,6 +166,7 @@ git 管理页签首版已能提交、拉取、推送、切分支、看 diff 与�
   - `ignore` 的已跟踪 `rm --cached` + 未跟踪只写文件的差异；
   - `log` 的命令参数与解析结果；
   - `diff base=head` 走 `git diff HEAD -- <path>`。
+- 路由：`GitControllerUnitTest` 的动作表从 12 个扩到 15 个（新增 `Undo` / `Ignore` / `Log`），`Diff` 参数表补 `base`。
 - 集成：`WorkspaceGitIntegrationUnitTest` 可补一条「改文件 → undo → 状态消失」的真实临时仓库用例（若环境无 git 则按现有集成测试跳过策略处理）。
 - 前端：`npm run i18n:check`、`npm run build`（或仓库既有前端构建脚本）、`dotnet build LubanAgent.slnx`；手动冒烟：生成遮罩与失败弹窗、树折叠、六个菜单项、MM 勾选同步。
 - 全程不修改包版本、不发包。

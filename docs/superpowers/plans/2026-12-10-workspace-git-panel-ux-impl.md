@@ -470,7 +470,15 @@ public sealed record GitCommitDto(string Hash, string ShortHash, string Author, 
             return WebApi.FailJson(400, "文件路径不合法");
         }
 
-        var gitPath = requestPath!.Replace('\\', '/');
+        // 撤销只支持单个文件：空路径 / 根目录 / 目录路径都拒绝，避免误恢复或递归删除
+        if (string.IsNullOrEmpty(requestPath) || requestPath is "." or "./"
+            || requestPath.EndsWith('/') || requestPath.EndsWith('\\')
+            || Directory.Exists(fullPath))
+        {
+            return WebApi.FailJson(400, "只能撤销单个文件");
+        }
+
+        var gitPath = requestPath.Replace('\\', '/');
         try
         {
             var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", gitPath }, GitTimeout).ConfigureAwait(false);
@@ -488,12 +496,6 @@ public sealed record GitCommitDto(string Hash, string ShortHash, string Author, 
             var entry = entries[0];
             if (entry.Untracked)
             {
-                // 未跟踪目录不做递归删除
-                if (Directory.Exists(fullPath))
-                {
-                    return WebApi.FailJson(400, "暂不支持撤销整个未跟踪目录");
-                }
-
                 if (File.Exists(fullPath))
                 {
                     File.Delete(fullPath);
@@ -529,6 +531,10 @@ public sealed record GitCommitDto(string Hash, string ShortHash, string Author, 
         catch (GitNotFoundException ex)
         {
             return WebApi.FailJson(503, ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return WebApi.FailJson(400, "删除文件失败：" + ex.Message);
         }
     }
 ```
@@ -582,7 +588,7 @@ Expected: PASS（4 个用例）。
             Payload(new GitFileRequest("ws", "repo1", "a.txt"))));
 
         Assert.IsTrue(envelope.Success);
-        CollectionAssert.AreEqual(new[] { "rm", "--cached", "--", "a.txt" }, _runner.Calls[1].Args);
+        CollectionAssert.AreEqual(new[] { "rm", "--cached", "-f", "--", "a.txt" }, _runner.Calls[1].Args);
         StringAssert.Contains(File.ReadAllText(Path.Combine(repoRoot, ".gitignore")), "/a.txt");
     }
 
@@ -649,27 +655,39 @@ Expected: 编译失败（`IgnoreCoreAsync` 不存在）。
         }
 
         var requestPath = request.Path?.Trim();
-        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out _))
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
         {
             return WebApi.FailJson(400, "文件路径不合法");
         }
 
-        var gitPath = requestPath!.Replace('\\', '/');
-        if (string.Equals(gitPath, ".gitignore", StringComparison.OrdinalIgnoreCase))
+        if (string.IsNullOrEmpty(requestPath) || requestPath is "." or "./")
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        var gitPath = requestPath.Replace('\\', '/');
+        if (string.Equals(gitPath.TrimEnd('/'), ".gitignore", StringComparison.OrdinalIgnoreCase))
         {
             return WebApi.FailJson(400, "不能忽略 .gitignore 本身");
         }
 
+        // 目录条目只写规则，不执行 rm --cached，避免整目录被移出索引
+        var isDirectoryEntry = gitPath.EndsWith('/') || Directory.Exists(fullPath);
         try
         {
-            var lsFiles = await Runner.RunAsync(repoRoot, new[] { "ls-files", "--error-unmatch", "--", gitPath }, GitTimeout).ConfigureAwait(false);
-            var wasTracked = lsFiles.ExitCode == 0;
-            if (wasTracked)
+            var wasTracked = false;
+            if (!isDirectoryEntry)
             {
-                var remove = await Runner.RunAsync(repoRoot, new[] { "rm", "--cached", "--", gitPath }, GitTimeout).ConfigureAwait(false);
-                if (remove.ExitCode != 0)
+                var lsFiles = await Runner.RunAsync(repoRoot, new[] { "ls-files", "--error-unmatch", "--", gitPath }, GitTimeout).ConfigureAwait(false);
+                wasTracked = lsFiles.ExitCode == 0;
+                if (wasTracked)
                 {
-                    return WebApi.FailJson(400, "git rm --cached 失败：" + TruncateStderr(remove.StdErr));
+                    // -f 只覆盖「索引与工作区都有改动」的保护，配合 --cached 不会删本地文件
+                var remove = await Runner.RunAsync(repoRoot, new[] { "rm", "--cached", "-f", "--", gitPath }, GitTimeout).ConfigureAwait(false);
+                    if (remove.ExitCode != 0)
+                    {
+                        return WebApi.FailJson(400, "git rm --cached 失败：" + TruncateStderr(remove.StdErr));
+                    }
                 }
             }
 
@@ -785,12 +803,20 @@ Expected: 编译失败（`LogCoreAsync` / `baseRef` 不存在）。
         }
 
         var requestPath = path?.Trim();
-        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out _))
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
         {
             return WebApi.FailJson(400, "文件路径不合法");
         }
 
-        var gitPath = requestPath!.Replace('\\', '/');
+        // 历史只支持单文件：根目录 / 目录路径一律拒绝
+        if (string.IsNullOrEmpty(requestPath) || requestPath is "." or "./"
+            || requestPath.EndsWith('/') || requestPath.EndsWith('\\')
+            || Directory.Exists(fullPath))
+        {
+            return WebApi.FailJson(400, "只能查看单文件历史");
+        }
+
+        var gitPath = requestPath.Replace('\\', '/');
         try
         {
             var log = await Runner.RunAsync(
@@ -854,12 +880,32 @@ Expected: 编译失败（`LogCoreAsync` / `baseRef` 不存在）。
         => WorkspaceGitService.LogAsync(workspaceId, repo, path);
 ```
 
-- [ ] **Step 6: 运行测试确认通过**
+- [ ] **Step 6: 更新路由契约测试**
 
-Run: `dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj --filter "FullyQualifiedName~LogAsync|FullyQualifiedName~BaseHead|FullyQualifiedName~DiffAsync"`
-Expected: PASS（含既有 diff 用例）。
+修改 `LubanAgent.Tests/GitControllerUnitTest.cs`：
 
-- [ ] **Step 7: 不提交**
+```csharp
+        ("Diff", new[] { "workspaceId", "repo", "path", "staged", "base" }),
+        ("Log", new[] { "workspaceId", "repo", "path" }),
+```
+
+```csharp
+        "Commit", "Push", "Pull", "Checkout", "ResolveConflict", "FinishConflict", "GenerateCommitMessage",
+        "Undo", "Ignore",
+```
+
+把断言改为 15 个动作（测试名同步改为 `ControllerExposesExactlyFifteenActions`）：
+
+```csharp
+        Assert.AreEqual(15, AllActions.Length, "git 管理页签约定 15 个端点（新增撤销 / 忽略 / 历史）。");
+```
+
+- [ ] **Step 7: 运行测试确认通过**
+
+Run: `dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj --filter "FullyQualifiedName~GitControllerUnitTest|FullyQualifiedName~LogAsync|FullyQualifiedName~BaseHead|FullyQualifiedName~DiffAsync"`
+Expected: PASS（含既有 diff 与路由用例）。
+
+- [ ] **Step 8: 不提交**
 
 ---
 
@@ -1091,7 +1137,7 @@ export function WorkspaceGitFileTree(props: WorkspaceGitFileTreeProps): JSX.Elem
       'is-add': state.startsWith('A'),
       'is-mod': state.startsWith('M') || state.startsWith('R'),
       'is-del': state.startsWith('D'),
-      'is-untracked': state.startsWith('U') || state.startsWith('?'),
+      'is-untracked': !conflict && (state.startsWith('U') || state.startsWith('?')),
       'is-conflict': conflict,
     };
   }
@@ -1140,7 +1186,12 @@ export function WorkspaceGitFileTree(props: WorkspaceGitFileTreeProps): JSX.Elem
                   onChange={() => props.onToggle(node.entry.path)}
                 />
               </Show>
-              <span class={`ws-glyph ${fileKindClass(node.name)}`}>{fileGlyph(node.name)}</span>
+              <Show
+                when={!node.directoryEntry}
+                fallback={<Icon name="folder" size={13} class="ws-git-dir-icon" />}
+              >
+                <span class={`ws-glyph ${fileKindClass(node.name)}`}>{fileGlyph(node.name)}</span>
+              </Show>
               <span class="ws-git-file-name">{node.name}</span>
               <Show when={node.entry.partial}>
                 <span class="ws-git-file-badge">{t('workspaceGit.partial')}</span>
@@ -1217,8 +1268,7 @@ export function WorkspaceGitFileTree(props: WorkspaceGitFileTreeProps): JSX.Elem
   color: var(--warn);
 }
 
-.ws-git-file-state.is-del,
-.ws-git-file-state.is-conflict {
+.ws-git-file-state.is-del {
   color: var(--danger);
 }
 
@@ -1226,11 +1276,15 @@ export function WorkspaceGitFileTree(props: WorkspaceGitFileTreeProps): JSX.Elem
   color: var(--text-faint);
 }
 
-/* 生成提交信息期间的面板遮罩 */
+.ws-git-file-state.is-conflict {
+  color: var(--danger);
+}
+
+/* 生成提交信息期间的面板遮罩：z-index 高于右键菜单层（60），低于弹窗（100） */
 .ws-git-busy {
   position: absolute;
   inset: 0;
-  z-index: 6;
+  z-index: 70;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1256,6 +1310,16 @@ export function WorkspaceGitFileTree(props: WorkspaceGitFileTreeProps): JSX.Elem
   height: 18px;
   margin: 0;
   border-width: 2px;
+}
+
+.ws-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ws-menu-item:disabled:hover {
+  background: transparent;
+  color: var(--text-dim);
 }
 ```
 
@@ -1536,7 +1600,13 @@ interface GitConfirmTarget {
 
 - [ ] **Step 2: 生成失败改为弹窗**
 
-`generateMessage` 的 catch 改为：
+`generateMessage` 开头清掉旧失败弹窗，catch 改为：
+
+```ts
+    if (!workspaceId || stateOf(repo.root).op) return;
+    setGenerateFailure(null);
+    patchState(repo.root, { op: 'generate' });
+```
 
 ```ts
     } catch (cause) {
@@ -1725,7 +1795,7 @@ interface GitConfirmTarget {
                   <span>{t('workspaceGit.ctxDiscard')}</span>
                 </button>
               </Show>
-              <Show when={!state().entry.untracked && !state().directoryEntry}>
+              <Show when={!state().conflict && !state().entry.untracked && !state().directoryEntry}>
                 <div class="ws-menu-sep" />
                 <button
                   class="ws-menu-item"
@@ -1830,10 +1900,10 @@ interface GitConfirmTarget {
 
 `FileRow` 删除后，只保留 `selectFile` 一处构造；搜索 `setSelected({` 确认没有遗漏 `base` 字段。`WorkspaceGitConflict` 的 `onResolved` 仍 `setSelected(null)`，无需改。
 
-- [ ] **Step 8: 构建**
+- [ ] **Step 8: 构建与类型检查**
 
-Run: `cd LubanAgentWebHost/web; npm run build`
-Expected: 构建通过。若 TypeScript 报未使用变量，删除对应导入。
+Run: `cd LubanAgentWebHost/web; npx tsc --noEmit; npm run build`
+Expected: 两项都通过（`vite build` 不做类型检查，必须额外跑 `tsc --noEmit`；未使用变量按 TS 报错删除对应导入）。
 
 - [ ] **Step 9: 不提交**
 
@@ -1881,7 +1951,7 @@ const keys = [
   'historyTitle', 'historyEmpty', 'historyFailed', 'compareHead', 'generateFailedTitle',
 ];
 const t = {
-  zh: ['打开', '暂存', '撤销更改', '查看历史记录', '与未修改版本比较', '忽略并取消跟踪', '撤销更改', '将丢弃「{path}」的所有未提交修改，且无法恢复。确定继续？', '已撤销更改', '忽略并取消跟踪', '将把「{path}」写入 .gitignore 并停止跟踪（本地文件保留）。确定继续？', '已忽略并取消跟踪', '提交历史', '该文件没有提交历史', '读取历史失败：{message}', '与未修改版本比较', '生成提交信息失败'],
+  'zh-CN': ['打开', '暂存', '撤销更改', '查看历史记录', '与未修改版本比较', '忽略并取消跟踪', '撤销更改', '将丢弃「{path}」的所有未提交修改，且无法恢复。确定继续？', '已撤销更改', '忽略并取消跟踪', '将把「{path}」写入 .gitignore 并停止跟踪（本地文件保留）。确定继续？', '已忽略并取消跟踪', '提交历史', '该文件没有提交历史', '读取历史失败：{message}', '与未修改版本比较', '生成提交信息失败'],
   'zh-TW': ['開啟', '暫存', '撤銷變更', '檢視歷史記錄', '與未修改版本比較', '忽略並取消追蹤', '撤銷變更', '將捨棄「{path}」的所有未提交修改，且無法復原。確定繼續？', '已撤銷變更', '忽略並取消追蹤', '將把「{path}」寫入 .gitignore 並停止追蹤（本機檔案保留）。確定繼續？', '已忽略並取消追蹤', '提交歷史', '此檔案沒有提交歷史', '讀取歷史失敗：{message}', '與未修改版本比較', '產生提交訊息失敗'],
   en: ['Open', 'Stage', 'Discard Changes', 'View History', 'Compare with Unmodified', 'Ignore and Untrack', 'Discard Changes', 'This discards all uncommitted changes to "{path}" and cannot be undone. Continue?', 'Changes discarded', 'Ignore and Untrack', '"{path}" will be added to .gitignore and untracked (the local file is kept). Continue?', 'Ignored and untracked', 'Commit History', 'No commit history for this file', 'Failed to load history: {message}', 'Compare with unmodified', 'Failed to generate commit message'],
   es: ['Abrir', 'Preparar', 'Descartar cambios', 'Ver historial', 'Comparar con la versión sin modificar', 'Ignorar y dejar de rastrear', 'Descartar cambios', 'Se descartarán todos los cambios sin confirmar de «{path}» y no se podrán recuperar. ¿Continuar?', 'Cambios descartados', 'Ignorar y dejar de rastrear', 'Se añadirá «{path}» a .gitignore y se dejará de rastrear (el archivo local se conserva). ¿Continuar?', 'Ignorado y sin rastrear', 'Historial de confirmaciones', 'Este archivo no tiene historial de confirmaciones', 'Error al leer el historial: {message}', 'Comparar con la versión sin modificar', 'Error al generar el mensaje de confirmación'],
@@ -1901,10 +1971,11 @@ for (const [locale, values] of Object.entries(t)) {
   const file = path.join(dir, `${locale}.ts`);
   let src = fs.readFileSync(file, 'utf8');
   if (src.includes("'workspaceGit.ctxOpen'")) continue;
-  const lines = keys.map((key, i) => `  'workspaceGit.${key}': '${values[i].replace(/'/g, "\\'")}',`).join('\n');
+  const nl = src.includes('\r\n') ? '\r\n' : '\n';
+  const lines = keys.map((key, i) => `  'workspaceGit.${key}': '${values[i].replace(/'/g, "\\'")}',`).join(nl);
   const anchor = src.match(/^  'workspaceGit\.abortConfirm':.*$/m);
   if (!anchor) throw new Error(`${locale}.ts 找不到 workspaceGit.abortConfirm`);
-  src = src.replace(anchor[0], `${anchor[0]}\n${lines}`);
+  src = src.replace(anchor[0], `${anchor[0]}${nl}${lines}`);
   fs.writeFileSync(file, src, 'utf8');
 }
 ```
@@ -1918,7 +1989,7 @@ Expected: `i18n 校验通过：14 个语言包，各 N 条文案。`
 
 - [ ] **Step 4: 删除临时脚本**
 
-Run: `Remove-Item LubanAgentWebHost/web/sync-i18n.mjs`
+Run: `Remove-Item sync-i18n.mjs`（当前目录 `LubanAgentWebHost/web`）
 Expected: 文件不存在。
 
 - [ ] **Step 5: 不提交**
@@ -1941,8 +2012,8 @@ Expected: 通过；环境依赖用例失败时单独记录并说明。
 
 - [ ] **Step 3: 前端构建与 i18n**
 
-Run: `cd LubanAgentWebHost/web; npm run i18n:check; npm run build`
-Expected: 两项都成功。
+Run: `cd LubanAgentWebHost/web; npm run i18n:check; npx tsc --noEmit; npm run build`
+Expected: 三项都成功。
 
 - [ ] **Step 4: 手动冒烟**
 
