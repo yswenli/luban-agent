@@ -21,6 +21,10 @@ namespace LubanAgentWebHost.Hosting;
 /// 登录页、静态资源与认证接口必须免令牌，否则首次访问连登录界面都加载不出来；
 /// 其余接口与插件页一律要求有效凭据。
 /// </para>
+/// <para>
+/// 例外是视觉伴侣面板：它的地址本身带随机 <c>token</c>，免登录即可查看与点选，
+/// 因此按前缀放行（含写回用的 POST）。
+/// </para>
 /// </remarks>
 public static class WebAccessGate
 {
@@ -55,6 +59,18 @@ public static class WebAccessGate
     ];
 
     /// <summary>
+    /// 任意方法的公开前缀：视觉伴侣面板。
+    /// </summary>
+    /// <remarks>
+    /// 这里的 <c>token</c> 是面板令牌（地址即凭据），不承担登录鉴权；
+    /// 面板页要轮询版本并回写点选（POST），故不能按只读请求过滤。
+    /// </remarks>
+    private static readonly string[] AnyMethodPrefixes =
+    [
+        "/visualcompanion/"
+    ];
+
+    /// <summary>
     /// 本次请求是否无需登录即可访问。
     /// </summary>
     /// <param name="url">请求路径（可含查询串）。</param>
@@ -69,6 +85,12 @@ public static class WebAccessGate
         }
 
         if (PublicAuthPaths.Contains(path))
+        {
+            return true;
+        }
+
+        // 面板地址自带令牌：不区分方法放行，否则点选回写(choice)会被挡成 401
+        if (AnyMethodPrefixes.Any(prefix => path.StartsWith(prefix, StringComparison.OrdinalIgnoreCase)))
         {
             return true;
         }

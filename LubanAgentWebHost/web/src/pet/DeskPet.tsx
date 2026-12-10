@@ -27,13 +27,13 @@ import { catAudio } from './engine/core/audio';
 import type { FootprintStamp } from './engine/core/catEngine3d';
 import {
   DEFAULT_CAT_BREED,
-  DEFAULT_DOG_BREED,
   type CatBreedId,
   type DogBreedId,
 } from './engine/core/catSkins';
 import { pickVoice } from './voice';
 import {
   loadSettings,
+  normalizeDogBreed,
   saveSettings,
   SCALE_MAX,
   SCALE_MIN,
@@ -837,7 +837,7 @@ export function DeskPet(props: DeskPetProps) {
   /** 拉取自己的宠物名：填服务端缓存，同时更新头顶名牌。改名后由事件再次触发。 */
   async function loadOwnName(): Promise<void> {
     try {
-      const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
+      const mine = await get<{ name: string } | null>('/pet/mine', undefined, { blockOnAuth: false });
       const name = mine?.name ?? '';
       setOwnName(name);
       engine?.setOwnName(name);
@@ -913,7 +913,7 @@ export function DeskPet(props: DeskPetProps) {
   /** 按需拉一次在线好友快照：关掉「显示好友」后没有轮询，打开浮层前补这一次。 */
   async function refreshOnlineFriends(): Promise<void> {
     try {
-      const next = await get<PetFriends>('/PetPresence/Friends', undefined, { blockOnAuth: false });
+      const next = await get<PetFriends>('/pet/presence/friends', undefined, { blockOnAuth: false });
       setOnlineFriends((prev) => mergeFriends(prev, next.friends));
     } catch {
       /* 离线 / 未登录：保持当前列表 */
@@ -1232,7 +1232,7 @@ export function DeskPet(props: DeskPetProps) {
     if (guestEngine) {
       const breed =
         species === 'dog'
-          ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
+          ? normalizeDogBreed(play.breed)
           : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
       guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
       // 访客头顶显示对方宠物名，便于区分两只；换伙伴时同步刷新
@@ -1253,7 +1253,7 @@ export function DeskPet(props: DeskPetProps) {
       guestEngine = new PetEngine(canvas, species, true, stampFootprint);
       const breed =
         species === 'dog'
-          ? ((play.breed as DogBreedId) || DEFAULT_DOG_BREED)
+          ? normalizeDogBreed(play.breed)
           : ((play.breed as CatBreedId) || DEFAULT_CAT_BREED);
       guestEngine.applySpecies(species, breed as CatBreedId, breed as DogBreedId);
       // 访客头顶显示对方宠物名，便于区分两只
@@ -2537,10 +2537,9 @@ export function DeskPet(props: DeskPetProps) {
           behavior?.recordActivity('happy');
           return;
         case 'tail':
-          // 尾巴：猫甩尾警告；狗回头追尾。引擎内部已按次数播甩尾声/长嚎，
-          // 外壳不再补音，否则一次点击会叠出两层声音
+          // 尾巴：猫甩尾警告；狗复用摸头反馈（摇尾 + 开心叫声）。
           engine?.tailTap(scale);
-          behavior?.recordActivity(isDog ? 'curious' : 'angry');
+          behavior?.recordActivity(isDog ? 'happy' : 'angry');
           return;
         case 'body':
         default:

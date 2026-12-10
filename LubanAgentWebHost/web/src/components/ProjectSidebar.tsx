@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, onMount, Show, untrack } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, untrack } from 'solid-js';
 
 import { ConfirmActionDialog, TextPromptDialog } from './Dialog';
 import { Icon } from './Icons';
@@ -43,6 +43,9 @@ import { t } from '../i18n';
 /** 二级菜单里每个项目最多直接列出多少条会话，其余收进「查看全部」。 */
 const SESSION_PREVIEW_LIMIT = 8;
 
+/** 单击与双击的判定窗口：浏览器先派发 click 再派发 dblclick，得等过这段时间才能确认是单击。 */
+const CLICK_OPEN_DELAY = 220;
+
 type ProjectAction =
   | { kind: 'rename'; workspaceId: string; name: string }
   | { kind: 'delete'; workspaceId: string; name: string };
@@ -55,7 +58,9 @@ function projectTitle(workspace: Workspace, collapsed: boolean): string {
 /**
  * 左侧项目栏：首页与会话页共用同一份内容与宽度状态（知识库页有自己的左栏）。
  *
- * 项目行 = 选中 + 展开；再次点击已选中行 = 收起（保留选中）。行首 chevron 只做纯展开/收起。
+ * 项目行：单击只展开/收起它下面的会话菜单，双击才切右栏到该项目的会话列表；
+ * 行首 chevron 与双击同义（纯展开/收起）。收起态、窄屏 chip 与搜索态没有可开关的二级菜单，
+ * 这时单击就直接打开（否则收起侧边栏后无法切项目）。
  * 展开后列出该项目最近 8 条会话，点击会话直接打开。搜索框同时匹配项目名与会话标题。
  */
 export function ProjectSidebar(props: { searchFocus?: boolean }) {
@@ -157,6 +162,15 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
     return workspaces().find((workspace) => workspace.workspaceId === menu.workspaceId) ?? null;
   });
 
+  /** 单击待定时器：双击到达时得取消它，否则双击会附带抖一次展开态。 */
+  let clickTimer: number | undefined;
+  const cancelPendingClick = (): void => {
+    if (clickTimer === undefined) return;
+    window.clearTimeout(clickTimer);
+    clickTimer = undefined;
+  };
+  onCleanup(cancelPendingClick);
+
   function openProjectMenu(event: MouseEvent, workspaceId: string) {
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -164,14 +178,26 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
     setProjectMenu({ ...position, workspaceId });
   }
 
-  /** 项目行点击：选中 + 展开；再点已选中行则收起（保留选中）。 */
-  function onProjectClick(projectId: string): void {
-    const wasSelected = selectedId() === projectId;
+  /** 打开项目：选中它，并把右栏切到该项目的会话列表（双击 / 单击在无二级菜单时走这里）。 */
+  function onProjectOpen(projectId: string): void {
+    cancelPendingClick();
     selectProject(projectId);
-    // 收起态、窄屏横排 chip 与搜索态都没有二级菜单可开关，点击只负责切换右栏
     if (collapsed() || narrow() || searching()) return;
-    if (wasSelected) toggleProjectExpanded(projectId);
-    else expandProject(projectId);
+    expandProject(projectId);
+  }
+
+  /** 项目行单击：只切换二级会话菜单，不动右栏；延时是为了给双击让路。 */
+  function onProjectClick(projectId: string): void {
+    // 收起态、窄屏横排 chip 与搜索态没有可开关的二级菜单，单击直接打开项目
+    if (collapsed() || narrow() || searching()) {
+      onProjectOpen(projectId);
+      return;
+    }
+    cancelPendingClick();
+    clickTimer = window.setTimeout(() => {
+      clickTimer = undefined;
+      toggleProjectExpanded(projectId);
+    }, CLICK_OPEN_DELAY);
   }
 
   function onSessionClick(projectId: string, sessionId: string): void {
@@ -283,12 +309,13 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                     title={projectTitle(entry.project, collapsed())}
                     onPointerDown={(event) => onProjectPointerDown(event, projectId, index())}
                     onClick={() => onProjectClick(projectId)}
+                    onDblClick={() => onProjectOpen(projectId)}
                     onKeyDown={(event) => {
-                      // 行内按钮 / chevron 的按键不触发行点击
+                      // 行内按钮 / chevron 的按键不触发行点击；键盘没有双击，Enter/Space 即「打开」
                       if (event.target !== event.currentTarget) return;
                       if (event.key === 'Enter' || event.key === ' ') {
                         event.preventDefault();
-                        onProjectClick(projectId);
+                        onProjectOpen(projectId);
                       }
                     }}
                   >
@@ -400,11 +427,12 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
               aria-expanded={isExpanded(UNASSIGNED_PROJECT)}
               title={t('sidebar.unassigned')}
               onClick={() => onProjectClick(UNASSIGNED_PROJECT)}
+              onDblClick={() => onProjectOpen(UNASSIGNED_PROJECT)}
               onKeyDown={(event) => {
                 if (event.target !== event.currentTarget) return;
                 if (event.key === 'Enter' || event.key === ' ') {
                   event.preventDefault();
-                  onProjectClick(UNASSIGNED_PROJECT);
+                  onProjectOpen(UNASSIGNED_PROJECT);
                 }
               }}
             >

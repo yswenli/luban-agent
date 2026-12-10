@@ -50,12 +50,12 @@ export interface PetSocialPoll {
 
 /** 邀请一位在线宠物互访；`toHandle` 取自访友列表。 */
 export async function inviteOnlinePet(toHandle: string): Promise<void> {
-  await post<unknown>('/PetSocial/Invite', { toHandle }, { blockOnAuth: false });
+  await post<unknown>('/pet/social/invite', { toHandle }, { blockOnAuth: false });
 }
 
 /** 接受或拒绝收到的邀请；邀请已失效（发起人离线等）由后端返回 409。 */
 export async function respondInvite(fromHandle: string, accept: boolean): Promise<void> {
-  await post('/PetSocial/Respond', { fromHandle, accept }, { blockOnAuth: false });
+  await post('/pet/social/respond', { fromHandle, accept }, { blockOnAuth: false });
 }
 
 /**
@@ -64,7 +64,7 @@ export async function respondInvite(fromHandle: string, accept: boolean): Promis
  * 本端关掉「一起玩」条时调用：后端解散配对后对方也不再下发，不会一直挂着等你。
  */
 export async function stopPlay(): Promise<void> {
-  await post('/PetSocial/Stop', {}, { blockOnAuth: false });
+  await post('/pet/social/stop', {}, { blockOnAuth: false });
 }
 
 /**
@@ -74,5 +74,5 @@ export async function stopPlay(): Promise<void> {
  * 静默失败由调用方吞掉即可。
  */
 export async function pollSocial(): Promise<PetSocialPoll> {
-  return get<PetSocialPoll>('/PetSocial/Poll', undefined, { blockOnAuth: false });
+  return get<PetSocialPoll>('/pet/social/poll', undefined, { blockOnAuth: false });
 }

@@ -2348,7 +2348,7 @@ export function createChat(sessionId: string) {
 
       try {
         const contentBase64 = await fileToBase64(upload);
-        const result = await post<AttachmentUploadResult>('/attachment/upload', {
+        const result = await post<AttachmentUploadResult>('/file/upload', {
           sessionId,
           files: [{ fileName: upload.name, contentBase64 }],
         });

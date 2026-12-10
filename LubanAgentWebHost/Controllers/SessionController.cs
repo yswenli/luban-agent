@@ -139,6 +139,18 @@ public sealed class SessionController : Controller
     [HttpGet]
     public Task<ActionResult> GlobalStats(string? days) => WebSessionService.GlobalStatsAsync(days);
 
+    /// <summary>单个会话的逐轮 Token 用量。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>会话用量与轮次列表。</returns>
+    [HttpGet]
+    public Task<ActionResult> Usage(string? sessionId) => WebSessionService.UsageAsync(sessionId);
+
+    /// <summary>全部会话的 Token 用量总览。</summary>
+    /// <param name="limit">最多返回的会话数；缺省 200。</param>
+    /// <returns>总览与逐会话轮次列表。</returns>
+    [HttpGet]
+    public Task<ActionResult> UsageOverview(string? limit) => WebSessionService.UsageOverviewAsync(limit);
+
     /// <summary>清空会话消息。</summary>
     /// <param name="payload">包装后的 <see cref="SessionIdRequest"/> JSON。</param>
     /// <returns>清空结果。</returns>

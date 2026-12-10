@@ -92,4 +92,15 @@ public sealed class FileController : Controller
     /// <returns>原路径与回收路径。</returns>
     [HttpPost]
     public Task<ActionResult> Delete(string payload) => WebFileManageService.DeleteAsync(payload);
+
+    /// <summary>
+    /// 上传附件（JSON + Base64，落盘到工作区暂存目录）。
+    /// </summary>
+    /// <remarks>
+    /// 不走 multipart：SAEA 的 multipart 解析随体积超线性变慢，故客户端改传 JSON + Base64。
+    /// </remarks>
+    /// <param name="payload">包装后的 <see cref="AttachmentUploadRequest"/> JSON。</param>
+    /// <returns>已落盘与被拒文件清单。</returns>
+    [HttpPost("file/upload")]
+    public Task<ActionResult> Upload(string payload) => WebAttachmentService.UploadAsync(payload);
 }

@@ -65,6 +65,18 @@ public class DbSession : EntityBase
     public int TotalTokens { get; set; } = 0;
 
     /// <summary>
+    /// 自动命名（标题生成）消耗的 Token；未触发或未采集到时为 null。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "标题Token数", IsNullable = true)]
+    public int? TitleTokens { get; set; }
+
+    /// <summary>
+    /// 最近一次 LLM 请求的输入 Token（当前上下文占用）；未采集到时为 null。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "最近输入Token", IsNullable = true)]
+    public int? LastInputTokens { get; set; }
+
+    /// <summary>
     /// 工作区ID
     /// </summary>
     [SugarColumn(ColumnDescription = "工作区ID", Length = 64, IsNullable = true)]
@@ -120,10 +132,38 @@ public class DbSessionMessage : EntityBase
     public string? Segments { get; set; }
 
     /// <summary>
-    /// Token 数量
+    /// Token 数量（本轮合计）
     /// </summary>
     [SugarColumn(ColumnDescription = "Token数量", IsNullable = true)]
     public int? Tokens { get; set; }
+
+    /// <summary>本轮输入 Token 合计。</summary>
+    [SugarColumn(ColumnDescription = "输入Token", IsNullable = true)]
+    public int? InputTokens { get; set; }
+
+    /// <summary>本轮输入中命中供应商缓存的 Token。</summary>
+    [SugarColumn(ColumnDescription = "输入缓存Token", IsNullable = true)]
+    public int? CachedInputTokens { get; set; }
+
+    /// <summary>本轮思考（reasoning）Token。</summary>
+    [SugarColumn(ColumnDescription = "思考Token", IsNullable = true)]
+    public int? ReasoningTokens { get; set; }
+
+    /// <summary>本轮输出 Token 合计。</summary>
+    [SugarColumn(ColumnDescription = "输出Token", IsNullable = true)]
+    public int? OutputTokens { get; set; }
+
+    /// <summary>本轮输出中命中供应商缓存的 Token；多数供应商不提供。</summary>
+    [SugarColumn(ColumnDescription = "输出缓存Token", IsNullable = true)]
+    public int? CachedOutputTokens { get; set; }
+
+    /// <summary>最近一次 LLM 请求的输入 Token（当前上下文占用）。</summary>
+    [SugarColumn(ColumnDescription = "最近输入Token", IsNullable = true)]
+    public int? LastInputTokens { get; set; }
+
+    /// <summary>本轮 LLM 请求次数（工具循环往返数）。</summary>
+    [SugarColumn(ColumnDescription = "请求次数", IsNullable = true)]
+    public int? RequestCount { get; set; }
 
     /// <summary>
     /// 本轮回复耗时（毫秒，仅 assistant 消息可能有）

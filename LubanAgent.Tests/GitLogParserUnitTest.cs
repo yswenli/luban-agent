@@ -1,0 +1,52 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgent.Tests
+*文件名： GitLogParserUnitTest
+*描述：git log 输出解析测试
+*
+*****************************************************************************/
+
+using LubanAgentWebHost.Services.Git;
+
+namespace LubanAgent.Tests;
+
+[TestClass]
+public class GitLogParserUnitTest
+{
+    [TestMethod]
+    public void Parse_TwoRecords_ReturnsFields()
+    {
+        var output = "abc123\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: x\u001e"
+                   + "def456\u001fdef\u001fBob\u001f2026-12-09T09:00:00+08:00\u001ffix: y\u001e";
+
+        var entries = GitLogParser.Parse(output);
+
+        Assert.AreEqual(2, entries.Count);
+        Assert.AreEqual("abc123", entries[0].Hash);
+        Assert.AreEqual("abc", entries[0].ShortHash);
+        Assert.AreEqual("Alice", entries[0].Author);
+        Assert.AreEqual("2026-12-10T10:00:00+08:00", entries[0].Date);
+        Assert.AreEqual("feat: x", entries[0].Subject);
+        Assert.AreEqual("def456", entries[1].Hash);
+    }
+
+    [TestMethod]
+    public void Parse_EmptyOrBlank_ReturnsEmpty()
+    {
+        Assert.AreEqual(0, GitLogParser.Parse(null).Count);
+        Assert.AreEqual(0, GitLogParser.Parse("  \r\n").Count);
+    }
+
+    [TestMethod]
+    public void Parse_MalformedRecord_SkipsIt()
+    {
+        var output = "only-three\u001ffields\u001fhere\u001e"
+                   + "abc\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001fok\u001e";
+
+        var entries = GitLogParser.Parse(output);
+
+        Assert.AreEqual(1, entries.Count);
+        Assert.AreEqual("ok", entries[0].Subject);
+    }
+}

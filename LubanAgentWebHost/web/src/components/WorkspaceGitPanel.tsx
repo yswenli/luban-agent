@@ -9,10 +9,12 @@ import {
   generateGitCommitMessage,
   getGitStatus,
   gitRepoLabel,
+  ignoreGitFile,
   listGitBranches,
   listGitRepos,
   pullGit,
   pushGit,
+  undoGitFile,
   type GitBranch,
   type GitFileEntry,
   type GitRepo,
@@ -32,10 +34,13 @@ import {
   workspaceGitListWidth,
 } from '../lib/workspacePanel';
 
+import { ConfirmActionDialog, Modal } from './Dialog';
 import { Icon } from './Icons';
 import { SideResizer, type ResizeTarget } from './SideResizer';
 import { WorkspaceGitConflict } from './WorkspaceGitConflict';
 import { WorkspaceGitDiff } from './WorkspaceGitDiff';
+import { WorkspaceGitFileTree } from './WorkspaceGitFileTree';
+import { WorkspaceGitHistoryDialog } from './WorkspaceGitHistoryDialog';
 
 export interface WorkspaceGitPanelProps {
   workspaceId: string | null | undefined;
@@ -68,6 +73,26 @@ interface SelectedFile {
   staged: boolean;
   /** 冲突条目：右栏走冲突解决视图而不是 diff。 */
   unmerged: boolean;
+  /** 右栏 diff 的比较基准；菜单「与未修改版本比较」用 head。 */
+  base: 'index' | 'head';
+}
+
+/** 文件右键菜单：坐标、目标仓库 / 条目与菜单可见性条件。 */
+interface GitMenuState {
+  x: number;
+  y: number;
+  repo: string;
+  entry: GitFileEntry;
+  staged: boolean;
+  conflict: boolean;
+  /** 未跟踪目录条目（路径以 / 结尾）：只允许忽略。 */
+  directoryEntry: boolean;
+}
+
+/** 需要二次确认的单文件操作目标。 */
+interface GitConfirmTarget {
+  repo: string;
+  path: string;
 }
 
 /** 非冲突条目：已暂存 + 未暂存 + 未跟踪（同一路径可能因复合态出现两次）。 */
@@ -97,6 +122,11 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   const [unchecked, setUnchecked] = createSignal<Record<string, ReadonlySet<string>>>({});
   const [selected, setSelected] = createSignal<SelectedFile | null>(null);
   const [scanning, setScanning] = createSignal(false);
+  const [gitMenu, setGitMenu] = createSignal<GitMenuState | null>(null);
+  const [discardTarget, setDiscardTarget] = createSignal<GitConfirmTarget | null>(null);
+  const [ignoreTarget, setIgnoreTarget] = createSignal<GitConfirmTarget | null>(null);
+  const [historyTarget, setHistoryTarget] = createSignal<GitConfirmTarget | null>(null);
+  const [generateFailure, setGenerateFailure] = createSignal<{ repo: string; message: string } | null>(null);
 
   /** 左列（仓库与变更列表）的拖拽接缝目标：宽度状态在 lib/workspacePanel 里，与文件树同款。 */
   const listResizeTarget: ResizeTarget = {
@@ -133,6 +163,8 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   }
 
   const stateOf = (root: string): RepoState => states()[root] ?? EMPTY_STATE;
+  /** 任一仓库正在生成提交信息：整面板遮罩 + 键盘焦点禁用。 */
+  const generating = (): boolean => repos().some((repo) => stateOf(repo.root).op === 'generate');
   const messageOf = (root: string): string => messages()[root] ?? '';
   const uncheckedOf = (root: string): ReadonlySet<string> => unchecked()[root] ?? EMPTY_PATHS;
   const branchListOf = (root: string): GitBranch[] => branches()[root] ?? [];
@@ -192,6 +224,10 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
     setMessages((previous) => prune(previous));
     setUnchecked((previous) => prune(previous));
     setSelected((previous) => (previous && !roots.has(previous.repo) ? null : previous));
+    setGitMenu((previous) => (previous && !roots.has(previous.repo) ? null : previous));
+    setDiscardTarget((previous) => (previous && !roots.has(previous.repo) ? null : previous));
+    setIgnoreTarget((previous) => (previous && !roots.has(previous.repo) ? null : previous));
+    setHistoryTarget((previous) => (previous && !roots.has(previous.repo) ? null : previous));
   }
 
   /** 拉单仓库状态；`token` 用于丢弃换工作区后的迟到响应。 */
@@ -221,11 +257,14 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
     generation += 1;
     setRepos([]);
     setScanning(false);
+    setGenerateFailure(null);
     pruneByRoots(new Set<string>());
   }
 
   /** 重新扫描仓库并刷新全部状态。 */
   async function reloadAll(): Promise<void> {
+    // 刷新后状态条目会换对象：旧菜单 / 确认目标不能继续指向过期数据
+    setGitMenu(null);
     const workspaceId = props.workspaceId;
     if (!workspaceId) {
       lastWorkspaceId = undefined;
@@ -365,12 +404,19 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   async function generateMessage(repo: GitRepo): Promise<void> {
     const workspaceId = props.workspaceId;
     if (!workspaceId || stateOf(repo.root).op) return;
+    setGitMenu(null);
+    setGenerateFailure(null);
     patchState(repo.root, { op: 'generate' });
     try {
       const result = await generateGitCommitMessage(workspaceId, repo.root, checkedPaths(repo.root));
+      if (props.workspaceId !== workspaceId) return;
       setMessage(repo.root, result.message);
     } catch (cause) {
-      showToast(t('workspaceGit.generateFailed', { message: failureText(cause) }), 'error');
+      if (props.workspaceId !== workspaceId) return;
+      setGenerateFailure({
+        repo: gitRepoLabel(repo.root, props.workspaceName),
+        message: failureText(cause),
+      });
     } finally {
       patchState(repo.root, { op: null });
     }
@@ -396,52 +442,83 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
     }
   }
 
-  /** 单个变更行：冲突行没有勾选框，其余行共享按路径的勾选态（MM 两行同步）。 */
-  function FileRow(row: { repo: string; entry: GitFileEntry; staged: boolean; conflict: boolean }) {
-    const isActive = () => {
-      const current = selected();
-      return (
-        !!current &&
-        current.repo === row.repo &&
-        current.path === row.entry.path &&
-        current.staged === row.staged
-      );
-    };
+  /** 菜单「暂存」：等价勾选该文件进入本次提交。 */
+  function stagePath(root: string, path: string): void {
+    setUnchecked((previous) => {
+      const next = new Set(previous[root] ?? []);
+      next.delete(path);
+      return { ...previous, [root]: next };
+    });
+  }
 
-    return (
-      <label
-        class="ws-git-file"
-        classList={{ active: isActive() }}
-        onClick={(event) => {
-          // 点勾选框只切换勾选，不改变右栏选中的文件
-          if ((event.target as HTMLElement).closest('.ws-git-file-check')) return;
-          // label 默认会把点击转发给勾选框：拦掉，否则选中文件时顺带改了勾选
-          event.preventDefault();
-          setSelected({
-            repo: row.repo,
-            path: row.entry.path,
-            staged: row.staged,
-            unmerged: row.conflict || row.entry.unmerged,
-          });
-        }}
-      >
-        <Show when={!row.conflict}>
-          <input
-            type="checkbox"
-            class="ws-git-file-check"
-            checked={!uncheckedOf(row.repo).has(row.entry.path)}
-            onChange={() => toggleChecked(row.repo, row.entry.path)}
-          />
-        </Show>
-        <span class="ws-git-file-state">{row.entry.state}</span>
-        <span class="ws-git-file-path" title={row.entry.path}>
-          {row.entry.path}
-        </span>
-        <Show when={row.entry.partial}>
-          <span class="ws-git-file-badge">{t('workspaceGit.partial')}</span>
-        </Show>
-      </label>
-    );
+  /** 撤销单文件更改（是否可撤销已在调用前按冲突 / 目录条件过滤）。 */
+  async function discardChange(target: GitConfirmTarget): Promise<void> {
+    const workspaceId = props.workspaceId;
+    setDiscardTarget(null);
+    if (!workspaceId || stateOf(target.repo).op) return;
+    try {
+      await undoGitFile(workspaceId, target.repo, target.path);
+      showToast(t('workspaceGit.discarded'), 'success');
+      const current = selected();
+      if (current && current.repo === target.repo && current.path === target.path) setSelected(null);
+      await reloadAll();
+    } catch (cause) {
+      showToast(t('workspaceGit.operationFailed', { message: failureText(cause) }), 'error');
+    }
+  }
+
+  /** 忽略并取消跟踪；已跟踪文件在调用前已二次确认。 */
+  async function ignoreFile(target: GitConfirmTarget): Promise<void> {
+    const workspaceId = props.workspaceId;
+    setIgnoreTarget(null);
+    if (!workspaceId || stateOf(target.repo).op) return;
+    try {
+      await ignoreGitFile(workspaceId, target.repo, target.path);
+      showToast(t('workspaceGit.ignored'), 'success');
+      const current = selected();
+      if (current && current.repo === target.repo && current.path === target.path) setSelected(null);
+      await reloadAll();
+    } catch (cause) {
+      showToast(t('workspaceGit.operationFailed', { message: failureText(cause) }), 'error');
+    }
+  }
+
+  /** 打开文件右键菜单；坐标按视口夹取，避免贴边溢出。 */
+  function openGitMenu(
+    event: MouseEvent,
+    repo: string,
+    entry: GitFileEntry,
+    staged: boolean,
+    conflict: boolean,
+    directoryEntry: boolean,
+  ): void {
+    event.preventDefault();
+    event.stopPropagation();
+    setGitMenu({
+      x: Math.max(8, Math.min(event.clientX, window.innerWidth - 230)),
+      y: Math.max(8, Math.min(event.clientY, window.innerHeight - 270)),
+      repo,
+      entry,
+      staged,
+      conflict,
+      directoryEntry,
+    });
+  }
+
+  /** 重命名 / 复制条目：状态条目只保留新路径，撤销与忽略容易留下旧路径，菜单中隐藏这两项。 */
+  function isRenameOrCopy(entry: GitFileEntry): boolean {
+    return entry.state.startsWith('R') || entry.state.startsWith('C');
+  }
+
+  /** 右栏选中：菜单「打开」与左键单击同一条路径。 */
+  function selectFile(
+    repo: string,
+    entry: GitFileEntry,
+    staged: boolean,
+    conflict: boolean,
+    base: 'index' | 'head' = 'index',
+  ): void {
+    setSelected({ repo, path: entry.path, staged, unmerged: conflict || entry.unmerged, base });
   }
 
   /** 一个变更分区：无条目时整区不渲染，区头带计数。 */
@@ -463,11 +540,26 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
               <span class="ws-git-group-count">{group.entries.length}</span>
             </Show>
           </div>
-          <For each={group.entries}>
-            {(entry) => (
-              <FileRow repo={group.repo} entry={entry} staged={group.staged} conflict={group.conflict} />
-            )}
-          </For>
+          <WorkspaceGitFileTree
+            entries={group.entries}
+            staged={group.staged}
+            conflict={group.conflict}
+            unchecked={uncheckedOf(group.repo)}
+            isActive={(entry) => {
+              const current = selected();
+              return (
+                !!current &&
+                current.repo === group.repo &&
+                current.path === entry.path &&
+                current.staged === group.staged
+              );
+            }}
+            onToggle={(path) => toggleChecked(group.repo, path)}
+            onSelect={(entry, conflict) => selectFile(group.repo, entry, group.staged, conflict)}
+            onContextMenu={(event, entry, conflict, directoryEntry) =>
+              openGitMenu(event, group.repo, entry, group.staged, conflict, directoryEntry)
+            }
+          />
         </div>
       </Show>
     );
@@ -656,8 +748,9 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   }
 
   return (
-    <div class="ws-git-panel" style={{ '--ws-git-left-width': listWidthCss() }}>
-      <div class="ws-git-left">
+    <>
+      <div class="ws-git-panel" style={{ '--ws-git-left-width': listWidthCss() }}>
+      <div class="ws-git-left" inert={generating()}>
         <div class="ws-git-bar">
           <button
             class="icon-btn"
@@ -686,7 +779,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
         </div>
       </div>
       <SideResizer label={t('workspaceGit.resizeList')} target={listResizeTarget} />
-      <div class="ws-git-right">
+      <div class="ws-git-right" inert={generating()}>
         <Show
           when={selected()}
           fallback={<div class="ws-git-empty">{t('workspaceGit.selectFile')}</div>}
@@ -700,6 +793,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
                   repo={file().repo}
                   path={file().path}
                   staged={file().staged}
+                  base={file().base}
                 />
               }
             >
@@ -717,6 +811,180 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
           )}
         </Show>
       </div>
-    </div>
+      <Show when={generating()}>
+        <div class="ws-git-busy" role="status" aria-busy="true">
+          <div class="ws-git-busy-box">
+            <span class="spinner" />
+            {t('workspaceGit.generating')}
+          </div>
+        </div>
+      </Show>
+      </div>
+
+      <Show when={gitMenu()}>
+        {(state) => (
+          <div
+            class="ws-menu-layer"
+            onPointerDown={() => setGitMenu(null)}
+            onContextMenu={(event) => {
+              event.preventDefault();
+              setGitMenu(null);
+            }}
+          >
+            <div
+              class="ws-menu"
+              role="menu"
+              style={{ left: `${state().x}px`, top: `${state().y}px` }}
+              onPointerDown={(event) => event.stopPropagation()}
+            >
+              <Show when={!state().directoryEntry}>
+                <button
+                  class="ws-menu-item"
+                  role="menuitem"
+                  onClick={() => {
+                    selectFile(state().repo, state().entry, state().staged, state().conflict);
+                    setGitMenu(null);
+                  }}
+                >
+                  <Icon name="code" size={14} />
+                  <span>{t('workspaceGit.ctxOpen')}</span>
+                </button>
+              </Show>
+              <Show when={!state().conflict && !state().directoryEntry}>
+                <button
+                  class="ws-menu-item"
+                  role="menuitem"
+                  disabled={
+                    stateOf(state().repo).op !== null ||
+                    !uncheckedOf(state().repo).has(state().entry.path)
+                  }
+                  onClick={() => {
+                    stagePath(state().repo, state().entry.path);
+                    setGitMenu(null);
+                  }}
+                >
+                  <Icon name="check" size={14} />
+                  <span>{t('workspaceGit.ctxStage')}</span>
+                </button>
+              </Show>
+              <Show
+                when={!state().conflict && !state().directoryEntry && !isRenameOrCopy(state().entry)}
+              >
+                <button
+                  class="ws-menu-item danger"
+                  role="menuitem"
+                  disabled={stateOf(state().repo).op !== null}
+                  onClick={() => {
+                    setDiscardTarget({ repo: state().repo, path: state().entry.path });
+                    setGitMenu(null);
+                  }}
+                >
+                  <Icon name="arrow-left" size={14} />
+                  <span>{t('workspaceGit.ctxDiscard')}</span>
+                </button>
+              </Show>
+              <Show when={!state().conflict && !state().entry.untracked && !state().directoryEntry}>
+                <div class="ws-menu-sep" />
+                <button
+                  class="ws-menu-item"
+                  role="menuitem"
+                  disabled={stateOf(state().repo).op !== null}
+                  onClick={() => {
+                    selectFile(state().repo, state().entry, state().staged, state().conflict, 'head');
+                    setGitMenu(null);
+                  }}
+                >
+                  <Icon name="layers" size={14} />
+                  <span>{t('workspaceGit.ctxCompareHead')}</span>
+                </button>
+                <button
+                  class="ws-menu-item"
+                  role="menuitem"
+                  disabled={stateOf(state().repo).op !== null}
+                  onClick={() => {
+                    setHistoryTarget({ repo: state().repo, path: state().entry.path });
+                    setGitMenu(null);
+                  }}
+                >
+                  <Icon name="refresh" size={14} />
+                  <span>{t('workspaceGit.ctxHistory')}</span>
+                </button>
+              </Show>
+              <Show when={!state().conflict && !isRenameOrCopy(state().entry)}>
+                <div class="ws-menu-sep" />
+                <button
+                  class="ws-menu-item danger"
+                  role="menuitem"
+                  disabled={stateOf(state().repo).op !== null}
+                  onClick={() => {
+                    const target = { repo: state().repo, path: state().entry.path };
+                    if (state().entry.untracked || state().directoryEntry) void ignoreFile(target);
+                    else setIgnoreTarget(target);
+                    setGitMenu(null);
+                  }}
+                >
+                  <Icon name="trash" size={14} />
+                  <span>{t('workspaceGit.ctxIgnore')}</span>
+                </button>
+              </Show>
+            </div>
+          </div>
+        )}
+      </Show>
+
+      <Show when={discardTarget()}>
+        {(target) => (
+          <ConfirmActionDialog
+            title={t('workspaceGit.discardTitle')}
+            message={t('workspaceGit.discardMessage', { path: target().path })}
+            confirmText={t('workspaceGit.ctxDiscard')}
+            onConfirm={() => void discardChange(target())}
+            onClose={() => setDiscardTarget(null)}
+          />
+        )}
+      </Show>
+
+      <Show when={ignoreTarget()}>
+        {(target) => (
+          <ConfirmActionDialog
+            title={t('workspaceGit.ignoreTitle')}
+            message={t('workspaceGit.ignoreMessage', { path: target().path })}
+            confirmText={t('workspaceGit.ctxIgnore')}
+            onConfirm={() => void ignoreFile(target())}
+            onClose={() => setIgnoreTarget(null)}
+          />
+        )}
+      </Show>
+
+      <Show when={historyTarget()}>
+        {(target) => (
+          <WorkspaceGitHistoryDialog
+            workspaceId={props.workspaceId ?? ''}
+            repo={target().repo}
+            path={target().path}
+            onClose={() => setHistoryTarget(null)}
+          />
+        )}
+      </Show>
+
+      <Show when={generateFailure()}>
+        {(failure) => (
+          <Modal
+            title={t('workspaceGit.generateFailedTitle')}
+            subtitle={failure().repo}
+            onClose={() => setGenerateFailure(null)}
+            footer={
+              <button class="btn primary" onClick={() => setGenerateFailure(null)}>
+                {t('common.close')}
+              </button>
+            }
+          >
+            <p class="ws-git-note is-error" style={{ margin: '0' }}>
+              {failure().message}
+            </p>
+          </Modal>
+        )}
+      </Show>
+    </>
   );
 }

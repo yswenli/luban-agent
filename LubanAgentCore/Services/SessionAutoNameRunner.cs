@@ -67,6 +67,17 @@ public interface IAutoTitleStore
     /// <returns>是否真的更新了（标题已被改成别的值时为 false）。</returns>
     Task<bool> UpdateTitleIfDefaultAsync(
         string sessionId, string userId, IReadOnlyList<string> defaultTitles, string title);
+
+    /// <summary>
+    /// 记录标题生成消耗的 Token。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="tokens">标题生成消耗。</param>
+    /// <remarks>
+    /// 默认空实现：历史替身（测试/旧宿主）无需补方法；产品仓储覆写后即可在用量面板展示标题成本。
+    /// </remarks>
+    Task SetTitleTokensAsync(string sessionId, string userId, int tokens) => Task.CompletedTask;
 }
 
 /// <summary>
@@ -107,8 +118,23 @@ public sealed class SessionAutoNameRunner(
         // 只要已经有过消息（含用户重试/多端并发导致的第二次进入），就不再改名
         if (current.MessageCount > 0 || !IsDefaultTitle(current.Title)) return null;
 
-        var title = await namer.AutoSessionNameAsync(sessionId, text, ct).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(title)) return null;
+        var named = await namer.AutoSessionNameWithUsageAsync(sessionId, text, ct).ConfigureAwait(false);
+        if (named is null || string.IsNullOrWhiteSpace(named.Title)) return null;
+
+        // 用量与标题是否真的写回无关：调用已经发生，成本照记
+        if (named.TotalTokens is > 0)
+        {
+            try
+            {
+                await store.SetTitleTokensAsync(sessionId, userId, named.TotalTokens.Value).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"会话标题用量落库失败：sessionId={sessionId}, error={ex.Message}");
+            }
+        }
+
+        var title = named.Title;
 
         // 条件更新兜底：命不中说明用户在这期间手动改了名，放弃覆盖
         if (!await store.UpdateTitleIfDefaultAsync(sessionId, userId, DefaultTitles, title).ConfigureAwait(false))

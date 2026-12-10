@@ -22,7 +22,28 @@ public interface ISessionAutoNamer
     /// <param name="ct">取消令牌。</param>
     /// <returns>不超过 <see cref="SessionAutoNamer.MaxTitleChars"/> 字的主题；无模型或调用失败时返回 null。</returns>
     Task<string?> AutoSessionNameAsync(string? sessionId, string text, CancellationToken ct = default);
+
+    /// <summary>
+    /// 生成会话主题并返回本次调用的 Token 用量。
+    /// </summary>
+    /// <param name="sessionId">会话标识；用于取该会话当前选中的模型。</param>
+    /// <param name="text">待概括的原文。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>主题与用量；无模型或调用失败时返回 null。</returns>
+    /// <remarks>
+    /// 默认实现回退到 <see cref="AutoSessionNameAsync"/> 且不带用量，旧实现无需改动。
+    /// </remarks>
+    async Task<AutoNameResult?> AutoSessionNameWithUsageAsync(string? sessionId, string text, CancellationToken ct = default)
+    {
+        var title = await AutoSessionNameAsync(sessionId, text, ct).ConfigureAwait(false);
+        return string.IsNullOrWhiteSpace(title) ? null : new AutoNameResult(title, null);
+    }
 }
+
+/// <summary>自动命名结果：主题 + 本次调用用量。</summary>
+/// <param name="Title">主题（已清洗、截断）。</param>
+/// <param name="TotalTokens">本次调用消耗的 Token；供应商未返回时为 null。</param>
+public sealed record AutoNameResult(string Title, int? TotalTokens);
 
 /// <summary>
 /// 会话自动命名实现：一次性非流式调用，不装配工具、关闭思考，与提示词改写（<c>/agent/optimize</c>）同口径。
@@ -69,6 +90,10 @@ public sealed class SessionAutoNamer(
 
     /// <inheritdoc />
     public async Task<string?> AutoSessionNameAsync(string? sessionId, string text, CancellationToken ct = default)
+        => (await AutoSessionNameWithUsageAsync(sessionId, text, ct).ConfigureAwait(false))?.Title;
+
+    /// <inheritdoc />
+    public async Task<AutoNameResult?> AutoSessionNameWithUsageAsync(string? sessionId, string text, CancellationToken ct = default)
     {
         var prompt = NormalizeInput(text, budget.AutoNameMaxChars);
         if (prompt.Length == 0) return null;
@@ -128,7 +153,17 @@ public sealed class SessionAutoNamer(
                     timeout.Token)
                 .ConfigureAwait(false);
 
-            return Sanitize(response?.Text);
+            var title = Sanitize(response?.Text);
+            if (string.IsNullOrWhiteSpace(title)) return null;
+
+            var usage = response?.Usage;
+            int? totalTokens = usage is null
+                ? null
+                : usage.TotalTokenCount is { } total
+                    ? (int)total
+                    : (int)((usage.InputTokenCount ?? 0) + (usage.OutputTokenCount ?? 0));
+
+            return new AutoNameResult(title, totalTokens);
         }
         catch (Exception ex)
         {

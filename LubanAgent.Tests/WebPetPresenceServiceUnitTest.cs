@@ -31,8 +31,9 @@ public class WebPetPresenceServiceUnitTest
         double x = 10,
         double y = 20,
         string mood = "idle",
-        string action = "sit")
-        => new(species, scale, x, y, mood, action);
+        string action = "sit",
+        string? breed = null)
+        => new(species, scale, x, y, mood, action, breed);
 
     /// <summary>下线并清掉名字缓存，避免静态状态跨用例泄漏。</summary>
     private static void Cleanup(params string[] userIds)
@@ -149,6 +150,64 @@ public class WebPetPresenceServiceUnitTest
 
             var dog = WebPetPresenceService.Report(me, Report(species: "DOG"));
             Assert.AreEqual("dog", dog.Species);
+        }
+        finally
+        {
+            Cleanup(me);
+        }
+    }
+
+    [TestMethod]
+    public void Report_DogCoat_KeepsBreed()
+    {
+        var me = NewUser("dog-coat");
+        try
+        {
+            PetNameCache.Set(me, "汪汪");
+            var result = WebPetPresenceService.Report(me, Report(species: "dog", breed: "black_white"));
+
+            Assert.AreEqual("dog", result.Species);
+            Assert.AreEqual("black_white", result.Breed);
+        }
+        finally
+        {
+            Cleanup(me);
+        }
+    }
+
+    [TestMethod]
+    [DataRow("pomeranian")]
+    [DataRow("husky")]
+    [DataRow("golden")]
+    [DataRow("german")]
+    [DataRow("tugou")]
+    [DataRow("not-a-real-coat")]
+    public void Report_LegacyOrInvalidDogBreed_FallsBackToCream(string breed)
+    {
+        var me = NewUser("dog-legacy");
+        try
+        {
+            var result = WebPetPresenceService.Report(me, Report(species: "dog", breed: breed));
+
+            Assert.AreEqual("dog", result.Species);
+            Assert.AreEqual("cream", result.Breed);
+        }
+        finally
+        {
+            Cleanup(me);
+        }
+    }
+
+    [TestMethod]
+    public void Report_CatWithDogBreed_FallsBackToTabby()
+    {
+        var me = NewUser("cross-species");
+        try
+        {
+            var result = WebPetPresenceService.Report(me, Report(species: "cat", breed: "black_white"));
+
+            Assert.AreEqual("cat", result.Species);
+            Assert.AreEqual("tabby", result.Breed);
         }
         finally
         {

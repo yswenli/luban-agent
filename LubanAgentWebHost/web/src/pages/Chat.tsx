@@ -32,6 +32,7 @@ import {
   WORKSPACE_MIN_WIDTH,
   maxWorkspaceWidth,
   persistWorkspaceWidth,
+  requestUsageTab,
   resetWorkspaceWidth,
   setWorkspaceDragging,
   setWorkspaceWidth,
@@ -382,16 +383,20 @@ export function ChatPage(props: { sessionId: string }) {
    * （档位本身也由窗口派生，两者都没有时不画圆环，只保留数字）。
    */
   const tokenLimit = createMemo(() => {
+    // 圆环 100% = 触发上下文压缩。优先用「已按窗口留白收敛」的生效阈值；
+    // 模型窗口通常大于触发阈值，直接用窗口会让圆环永远到不了 100%。
+    const threshold = generation()?.contextTier;
+    if (threshold && threshold > 0) return threshold;
     const windowSize = generation()?.contextWindow;
     if (windowSize && windowSize > 0) return windowSize;
     const tiers = generation()?.contextTiers ?? bootstrap()?.contextTiers ?? [];
     return tiers.length > 0 ? Math.max(...tiers) : 0;
   });
   /**
-   * 当前窗口内的已用量：会话累计 Token 对窗口取余（跨过一个整窗口即回卷）。
+   * 圆环旁的展示数字 = 会话累计 Token 对上下文阈值取余（跨过一个整窗口即回卷）。
    * 累计不足一个窗口时余数就是累计值，按实际用量展示；
    * 余数为 0 且累计不为 0 说明刚好用满整数个窗口，按满窗口显示，避免误判成「没用」。
-   * 后端只给累计值，拿不到「最近一次请求的输入 Token」，以整窗口回卷近似当前上下文占用。
+   * 圆环比例也按这个余数 / 阈值画，因此圆环与数字口径一致。
    */
   const tokenUsedInWindow = createMemo(() => {
     const limit = tokenLimit();
@@ -400,7 +405,7 @@ export function ChatPage(props: { sessionId: string }) {
     const rest = total % limit;
     return rest === 0 && total > 0 ? limit : rest;
   });
-  /** 圆环比例 = 当前窗口内已用 ÷ 窗口；窗口未知时为 0（不画环，只留数字）。 */
+  /** 圆环比例 = 窗口内已用 ÷ 窗口；窗口未知时为 0（不画环，只留数字）。 */
   const tokenRatio = createMemo(() => {
     const limit = tokenLimit();
     return limit > 0 ? Math.min(1, Math.max(0, tokenUsedInWindow() / limit)) : 0;
@@ -1249,14 +1254,19 @@ export function ChatPage(props: { sessionId: string }) {
         </span>
         <div class="spacer" />
         <Show when={totalTokens() > 0}>
-          <span class="token-usage" title={tokenUsageTitle()}>
+          <button
+            class="token-usage"
+            title={`${tokenUsageTitle()} · ${t('usage.openHint')}`}
+            aria-label={t('usage.openHint')}
+            onClick={requestUsageTab}
+          >
             <Show when={tokenLimit() > 0}>
               <span class="token-ring" aria-hidden="true">
                 <span class="token-ring-value" style={{ '--p': tokenRatio() }} />
               </span>
             </Show>
             <span class="token-usage-text">{formatTokenCompact(tokenUsedInWindow())}</span>
-          </span>
+          </button>
         </Show>
         <button
           class="icon-btn"

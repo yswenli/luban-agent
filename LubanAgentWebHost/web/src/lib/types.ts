@@ -118,6 +118,10 @@ export interface SessionSummary {
   workspaceId?: string | null;
   provider?: string | null;
   modelName?: string | null;
+  /** 自动命名（标题生成）消耗的 Token；未触发或未采集到时为空。 */
+  titleTokens?: number | null;
+  /** 最近一次 LLM 请求的输入 Token（当前上下文占用）；未采集到时为空。 */
+  lastInputTokens?: number | null;
 }
 
 export interface SessionMessage {
@@ -139,6 +143,54 @@ export interface SessionMessage {
   /** 消息状态：`interrupted` 表示轮次被中断时落库的部分输出（仅回放，不进上下文）；空表示正常完成。 */
   status?: string | null;
   createdAt: string;
+}
+
+/** 单轮（一次用户输入到最终回复）的 Token 用量。 */
+export interface SessionTurnUsage {
+  /** 用户输入前 20 字。 */
+  name: string;
+  /** 输入合计；未采集到明细时为空。 */
+  inputTokens?: number | null;
+  /** 输入命中缓存；未采集到时为空。 */
+  cachedInputTokens?: number | null;
+  /** 思考 Token；未采集到时为空。 */
+  reasoningTokens?: number | null;
+  /** 输出合计；未采集到时为空。 */
+  outputTokens?: number | null;
+  /** 输出命中缓存；供应商不提供时为空。 */
+  cachedOutputTokens?: number | null;
+  /** 本轮合计用量。 */
+  totalTokens: number;
+  /** 本轮最近一次请求的输入（当前上下文占用）；未采集到时为空。 */
+  lastInputTokens?: number | null;
+  /** 本轮 LLM 请求次数；未采集到时为空。 */
+  requestCount?: number | null;
+  /** 轮次开始时间（ISO）。 */
+  startedAt: string;
+}
+
+/** 单个会话的用量（/session/usage）。 */
+export interface SessionUsage {
+  sessionId: string;
+  title?: string | null;
+  /** 自动命名消耗；未触发或未采集到时为空。 */
+  titleTokens?: number | null;
+  totalTokens: number;
+  updatedAt?: string | null;
+  workspaceId?: string | null;
+  turns: SessionTurnUsage[];
+}
+
+/** 全部会话的用量总览（/session/usageOverview）。 */
+export interface SessionUsageOverview {
+  totalSessions: number;
+  totalTurns: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  reasoningTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  sessions: SessionUsage[];
 }
 
 /** 会话历史分页（/session/history）。 */

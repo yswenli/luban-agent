@@ -39,10 +39,20 @@ public sealed class GitController : Controller
     /// <param name="repo">仓库相对工作区根的路径。</param>
     /// <param name="path">仓库内文件相对路径。</param>
     /// <param name="staged">是否取暂存区 diff：<c>1</c>/<c>true</c>（忽略大小写）为暂存区，其余（含缺省）为工作区。</param>
+    /// <param name="base">比较基准：<c>head</c> 与最后一次提交比较，其余值等同不传。</param>
     /// <returns>带行号的 diff 行与增删计数；二进制文件只回标记。</returns>
     [HttpGet]
-    public Task<ActionResult> Diff(string? workspaceId, string? repo, string? path, string? staged)
-        => WorkspaceGitService.DiffAsync(workspaceId, repo, path, WorkspaceGitService.ParseStagedFlag(staged));
+    public Task<ActionResult> Diff(string? workspaceId, string? repo, string? path, string? staged, string? @base)
+        => WorkspaceGitService.DiffAsync(workspaceId, repo, path, WorkspaceGitService.ParseStagedFlag(staged), @base);
+
+    /// <summary>读取单文件提交历史（最近 50 条）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="path">仓库内文件相对路径。</param>
+    /// <returns>提交号、作者、时间与标题列表。</returns>
+    [HttpGet]
+    public Task<ActionResult> Log(string? workspaceId, string? repo, string? path)
+        => WorkspaceGitService.LogAsync(workspaceId, repo, path);
 
     /// <summary>列出本地分支及当前分支。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>
@@ -109,4 +119,18 @@ public sealed class GitController : Controller
     [HttpPost]
     public Task<ActionResult> GenerateCommitMessage(string? payload)
         => WorkspaceGitService.GenerateMessageAsync(payload);
+
+    /// <summary>撤销单文件本地更改（未跟踪删除 / 索引新增退回 / 已跟踪恢复到 HEAD）。</summary>
+    /// <param name="payload">包装后的 <see cref="GitFileRequest"/> JSON。</param>
+    /// <returns><c>{ ok: true }</c>；路径非法或无可撤销变更 400。</returns>
+    [HttpPost]
+    public Task<ActionResult> Undo(string? payload)
+        => WorkspaceGitService.UndoAsync(payload);
+
+    /// <summary>忽略单文件并取消跟踪（本地文件保留）。</summary>
+    /// <param name="payload">包装后的 <see cref="GitFileRequest"/> JSON。</param>
+    /// <returns><c>{ ok: true, wasTracked, appended }</c>；路径非法或写入失败 400。</returns>
+    [HttpPost]
+    public Task<ActionResult> Ignore(string? payload)
+        => WorkspaceGitService.IgnoreAsync(payload);
 }

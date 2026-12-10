@@ -146,21 +146,58 @@ public class WebPetServiceUnitTest
         Assert.AreEqual("tabby", mine.Breed, "只传名字的旧调用方应落到该种类的默认品种");
     }
 
-    /// <summary>申请时选择的种类/品种必须随档案一起落库，读回时原样返回。</summary>
+    /// <summary>申请时选择的种类/花色必须随档案一起落库，读回时原样返回。</summary>
     [TestMethod]
     public async Task Claim_PersistsSpeciesAndBreed()
     {
         var userId = NewUserForCleanup("profile");
         WebPetService.SetRepositoryForTests(new FakePetRepository());
 
-        var mine = await WebPetService.Claim(userId, "Tom", "dog", "husky");
+        var mine = await WebPetService.Claim(userId, "Tom", "dog", "black_white");
         Assert.AreEqual("dog", mine.Species);
-        Assert.AreEqual("husky", mine.Breed);
+        Assert.AreEqual("black_white", mine.Breed);
 
         var read = await WebPetService.GetMine(userId);
         Assert.IsNotNull(read);
         Assert.AreEqual("dog", read!.Species, "GetMine 应返回落库的种类");
-        Assert.AreEqual("husky", read.Breed, "GetMine 应返回落库的品种");
+        Assert.AreEqual("black_white", read.Breed, "GetMine 应返回落库的花色");
+    }
+
+    /// <summary>旧狗品种不再保留独立体型，申请时统一迁移到奶油黄。</summary>
+    [TestMethod]
+    [DataRow("pomeranian")]
+    [DataRow("husky")]
+    [DataRow("golden")]
+    [DataRow("german")]
+    [DataRow("tugou")]
+    public async Task Claim_LegacyDogBreed_FallsBackToCream(string legacyBreed)
+    {
+        var userId = NewUserForCleanup("legacy-dog");
+        WebPetService.SetRepositoryForTests(new FakePetRepository());
+
+        var mine = await WebPetService.Claim(userId, "Tom", "dog", legacyBreed);
+        Assert.AreEqual("dog", mine.Species);
+        Assert.AreEqual("cream", mine.Breed, "旧狗品种应统一回退奶油黄");
+
+        var read = await WebPetService.GetMine(userId);
+        Assert.IsNotNull(read);
+        Assert.AreEqual("cream", read!.Breed, "读回的档案也应是归一化后的花色");
+    }
+
+    /// <summary>数据库中尚未迁移的旧狗品种在读取层归一化，不要求立即写库。</summary>
+    [TestMethod]
+    public async Task GetMine_NormalizesLegacyDogBreedFromDatabase()
+    {
+        var repo = new FakePetRepository();
+        WebPetService.SetRepositoryForTests(repo);
+        var userId = NewUserForCleanup("legacy-read");
+        repo.SeedRaw(userId, "dog", "husky");
+
+        var mine = await WebPetService.GetMine(userId);
+
+        Assert.IsNotNull(mine);
+        Assert.AreEqual("dog", mine!.Species);
+        Assert.AreEqual("cream", mine.Breed, "GetMine 应把旧库值归一化为 cream");
     }
 
     /// <summary>品种必须属于所选种类，跨种类组合应被拒绝。</summary>
@@ -176,6 +213,7 @@ public class WebPetServiceUnitTest
     /// <summary>种类/品种白名单与默认值：空值沿用已有值，再退回默认。</summary>
     [TestMethod]
     [DataRow("cat", "black", "cat", "black", true)]
+    [DataRow("dog", "black_white", "dog", "black_white", true)]
     [DataRow("dog", "husky", "dog", "husky", true)]
     [DataRow("cat", "husky", "cat", "husky", false)]
     [DataRow("hamster", "black", "hamster", "black", false)]
@@ -195,6 +233,31 @@ public class WebPetServiceUnitTest
             Assert.IsTrue(normalizedSpecies is PetProfile.Cat or PetProfile.Dog);
             Assert.IsFalse(string.IsNullOrEmpty(normalizedBreed));
         }
+    }
+
+    [TestMethod]
+    [DataRow("pomeranian")]
+    [DataRow("husky")]
+    [DataRow("golden")]
+    [DataRow("german")]
+    [DataRow("tugou")]
+    [DataRow("not-a-real-coat")]
+    public void PetProfile_DogLegacyOrInvalidBreed_NormalizesToCream(string breed)
+    {
+        var ok = PetProfile.TryResolve("dog", breed, null, null, out var species, out var normalizedBreed);
+
+        Assert.IsTrue(ok, "狗物种的旧值/非法值应兼容归一化，而不是拒绝 Claim");
+        Assert.AreEqual(PetProfile.Dog, species);
+        Assert.AreEqual(PetProfile.DefaultDogBreed, normalizedBreed);
+    }
+
+    [TestMethod]
+    public void PetProfile_DogEmptyBreed_KeepsValidStoredCoat()
+    {
+        var ok = PetProfile.TryResolve("dog", null, "dog", "silver", out _, out var normalizedBreed);
+
+        Assert.IsTrue(ok);
+        Assert.AreEqual("silver", normalizedBreed);
     }
 
     [TestMethod]
@@ -388,6 +451,19 @@ public class WebPetServiceUnitTest
             GetByUserCalls++;
             BeforeGet?.Invoke(userId);
             return Task.FromResult(_byUser.TryGetValue(userId, out var pet) ? pet : null);
+        }
+
+        /// <summary>直接写入未经 PetProfile 归一化的旧库行，用于验证读取层迁移。</summary>
+        public void SeedRaw(string userId, string species, string breed)
+        {
+            _byUser[userId] = new DbPet
+            {
+                UserId = userId,
+                Name = "Tom",
+                NameKey = "tom",
+                Species = species,
+                Breed = breed,
+            };
         }
 
         public Task<DbPet> UpsertAsync(string userId, string name, string? species = null, string? breed = null)

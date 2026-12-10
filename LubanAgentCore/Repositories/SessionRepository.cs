@@ -156,6 +156,34 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
+    /// 记录自动命名消耗的 Token（限所属用户）。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="tokens">标题生成消耗。</param>
+    public async Task SetTitleTokensAsync(string sessionId, string userId, int tokens)
+    {
+        if (tokens <= 0) return;
+        await UpdateAsync(
+            s => new DbSession { TitleTokens = tokens },
+            s => s.SessionId == sessionId && s.UserId == userId && !s.IsDelete);
+    }
+
+    /// <summary>
+    /// 记录最近一次 LLM 请求的输入 Token（当前上下文占用）。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="tokens">最近一次请求的输入 Token。</param>
+    public async Task SetLastInputTokensAsync(string sessionId, string userId, int tokens)
+    {
+        if (tokens < 0) return;
+        await UpdateAsync(
+            s => new DbSession { LastInputTokens = tokens },
+            s => s.SessionId == sessionId && s.UserId == userId && !s.IsDelete);
+    }
+
+    /// <summary>
     /// 取会话当前的标题与消息数（限所属用户），供自动命名判定「是否是首条消息 + 是否仍是默认标题」。
     /// </summary>
     public async Task<(string? Title, int MessageCount)?> GetAutoTitleStateAsync(string sessionId, string userId)

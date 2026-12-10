@@ -77,6 +77,20 @@ export function forgetSession(sessionId: string): void {
   commit(list.filter((id) => id !== sessionId));
 }
 
+/** 批量关闭（标签右键菜单的左 / 右 / 全部）：一次写盘、一次信号更新，逐个释放工作区状态。 */
+export function closeSessions(sessionIds: Iterable<string>): void {
+  const drop = new Set(sessionIds);
+  if (!drop.size) return;
+  const list = current();
+  const next = list.filter((id) => !drop.has(id));
+  if (next.length === list.length) return;
+
+  for (const id of list) {
+    if (drop.has(id)) forgetSessionWorkspaceState(id);
+  }
+  commit(next);
+}
+
 /** 会话列表刷新后剔除已不存在的标签，避免顶栏留下指向已删除会话的入口。 */
 export function pruneSessions(existing: Iterable<string>): void {
   const keep = new Set(existing);

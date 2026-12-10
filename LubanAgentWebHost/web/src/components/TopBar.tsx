@@ -6,10 +6,10 @@ import { openSession, openSessions, openSettings } from '../lib/router';
 import { setThemePreference, themePreference, type ThemePreference } from '../lib/theme';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { t, type MessageKey } from '../i18n';
-import { activeProjectId, createSession, focusSessionSearch, sessions, showToast, workspaceName } from '../stores/app';
+import { activeProjectId, createSession, selectProject, sessions, showToast, workspaceName } from '../stores/app';
 import { authStatus, currentUser, logout, shareInvite, userLabel } from '../stores/auth';
 import { dropChat, getChat } from '../stores/chats';
-import { forgetSession, moveSession, openSessionIds } from '../stores/tabs';
+import { closeSessions, moveSession, openSessionIds } from '../stores/tabs';
 
 import { Icon } from './Icons';
 import { LocaleMenu } from './LocaleMenu';
@@ -36,6 +36,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
   const [creating, setCreating] = createSignal(false);
   const [themeMenu, setThemeMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [userMenu, setUserMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [tabMenu, setTabMenu] = createSignal<{ x: number; y: number; sessionId: string } | null>(null);
   const [draggingTab, setDraggingTab] = createSignal<string | null>(null);
   const [dropSlot, setDropSlot] = createSignal<number | null>(null);
   // 活动标签标题放不下时开启跑马灯；非活动标签保持截断，短标题不动
@@ -117,20 +118,58 @@ export function TopBar(props: { activeSessionId: string | null }) {
     }
   }
 
-  function closeTab(sessionId: string): void {
-    const list = openSessionIds();
-    const index = list.indexOf(sessionId);
-    const wasActive = props.activeSessionId === sessionId;
-    forgetSession(sessionId);
-    // 关标签只是本地离开：销毁本地实例并中止这条本地流；服务端轮次由 hub 继续跑，重开时自动续上
-    dropChat(sessionId);
-    if (!wasActive) return;
+  /** 关闭一批标签：一次持久化 + 逐个销毁本地实例；关掉当前标签时回落到相邻标签。 */
+  function closeMany(sessionIds: readonly string[]): void {
+    const drop = new Set(sessionIds);
+    if (!drop.size) return;
 
-    // 关掉当前标签：优先落到相邻标签，没有就回首页
-    const rest = list.filter((id) => id !== sessionId);
-    const next = rest[Math.min(index, rest.length - 1)];
+    const list = openSessionIds();
+    const activeId = props.activeSessionId;
+    const activeIndex = activeId ? list.indexOf(activeId) : -1;
+    const closingActive = activeIndex >= 0 && drop.has(activeId ?? '');
+
+    closeSessions(drop);
+    // 关标签只是本地离开：销毁本地实例并中止这条本地流；服务端轮次由 hub 继续跑，重开时自动续上
+    for (const id of drop) dropChat(id);
+    if (!closingActive) return;
+
+    // 当前标签被关：优先落到右侧第一个存活标签，没有则往左找，都没有就回首页
+    const rest = list.filter((id) => !drop.has(id));
+    const right = rest.find((id) => list.indexOf(id) > activeIndex);
+    const left = rest.filter((id) => list.indexOf(id) < activeIndex);
+    const next = right ?? left[left.length - 1];
     if (next) openSession(next);
     else openSessions();
+  }
+
+  function closeTab(sessionId: string): void {
+    closeMany([sessionId]);
+  }
+
+  /** 标签右键菜单：关闭当前 / 左侧全部 / 右侧全部 / 全部。 */
+  function openTabMenu(event: MouseEvent, sessionId: string): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    setTabMenu({ ...menuAt(rect, { width: 208, height: 168 }), sessionId });
+  }
+
+  /** 右键菜单按被点中的标签拆出左 / 右两侧的关闭范围。 */
+  const tabMenuLists = () => {
+    const menu = tabMenu();
+    if (!menu) return null;
+    const list = openSessionIds();
+    const index = list.indexOf(menu.sessionId);
+    return {
+      left: index > 0 ? list.slice(0, index) : [],
+      right: index >= 0 ? list.slice(index + 1) : [],
+      all: list,
+    };
+  };
+
+  function closeFromMenu(sessionIds: readonly string[]): void {
+    setTabMenu(null);
+    closeMany(sessionIds);
   }
 
   /** 标签左右拖放排序：位移超过阈值才进入拖动，单击仍然是打开会话。 */
@@ -156,20 +195,17 @@ export function TopBar(props: { activeSessionId: string | null }) {
 
   return (
     <div class="app-topbar">
-      <button class="icon-btn" title={t('topbar.home')} onClick={() => openSessions()}>
-        <Icon name="home" size={17} />
-      </button>
       <button
         class="icon-btn"
-        title={t('topbar.search')}
+        title={t('topbar.home')}
         onClick={() => {
+          // 回首页 = 回到全部会话：不清选中态的话，首页会继续显示上次那个项目
+          selectProject(null);
           openSessions();
-          focusSessionSearch();
         }}
       >
-        <Icon name="search" size={17} />
+        <Icon name="home" size={17} />
       </button>
-
       <div class="session-tabs" ref={(el) => (tabsEl = el)} onWheel={onTabsWheel}>
         <For each={openSessionIds()}>
           {(sessionId, index) => {
@@ -193,6 +229,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
                 data-session-id={sessionId}
                 title={`${project()} / ${title()}`}
                 onPointerDown={(event) => onTabPointerDown(event, sessionId, index())}
+                onContextMenu={(event) => openTabMenu(event, sessionId)}
               >
                 <button class="session-tab-main" onClick={() => openSession(sessionId)}>
                   <span class="ws-badge sm" style={{ background: workspaceColor(workspaceId()) }}>
@@ -237,14 +274,47 @@ export function TopBar(props: { activeSessionId: string | null }) {
         </For>
       </div>
 
-      <button
-        class="icon-btn"
-        title={activeProjectId() ? t('topbar.newSession') : t('sidebar.selectProjectFirst')}
-        disabled={creating() || !activeProjectId()}
-        onClick={() => void createTab()}
-      >
-        <Icon name="plus" size={17} />
-      </button>
+      {/* 标签右键菜单：关闭 / 左侧全部 / 右侧全部 / 全部 */}
+      <Show when={tabMenu()}>
+        {(menu) => (
+          <PopMenu
+            style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '208px' }}
+            onClose={() => setTabMenu(null)}
+          >
+            <button class="menu-item" onClick={() => closeFromMenu([menu().sessionId])}>
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeTab')}</span>
+            </button>
+            <button
+              class="menu-item"
+              disabled={!tabMenuLists()?.left.length}
+              onClick={() => closeFromMenu(tabMenuLists()?.left ?? [])}
+            >
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeTabsLeft')}</span>
+            </button>
+            <button
+              class="menu-item"
+              disabled={!tabMenuLists()?.right.length}
+              onClick={() => closeFromMenu(tabMenuLists()?.right ?? [])}
+            >
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeTabsRight')}</span>
+            </button>
+            <button class="menu-item" onClick={() => closeFromMenu(tabMenuLists()?.all ?? [])}>
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeAllTabs')}</span>
+            </button>
+          </PopMenu>
+        )}
+      </Show>
+
+      {/* 新建会话必须有归属项目：没选中项目（首页全部会话、知识库、设置等）就不提供入口 */}
+      <Show when={activeProjectId()}>
+        <button class="icon-btn" title={t('topbar.newSession')} disabled={creating()} onClick={() => void createTab()}>
+          <Icon name="plus" size={17} />
+        </button>
+      </Show>
 
       <div class="spacer" />
 

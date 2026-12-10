@@ -177,6 +177,8 @@ const [workspaceGitListWidth, setWorkspaceGitListWidthSignal] = createSignal<num
 const [workspaceGitListDragging, setWorkspaceGitListDraggingSignal] = createSignal(false);
 const [workspaceOpen, setWorkspaceOpenSignal] = createSignal(readStoredFlag(OPEN_STORAGE_KEY));
 const [workspaceShowIgnored, setWorkspaceShowIgnoredSignal] = createSignal(readStoredFlag(IGNORED_STORAGE_KEY));
+/** 请求面板切到「用量」页签的版本号：顶部 token chip 与右侧面板工具条共用。 */
+const [usageRequestVersion, bumpUsageRequest] = createSignal(0);
 
 function syncWidthToViewport(): void {
   setViewportWidth(window.innerWidth);
@@ -204,7 +206,21 @@ export {
   workspaceTreeDragging,
   workspaceTreeWidth,
   workspaceWidth,
+  usageRequestVersion,
 };
+
+/**
+ * 打开右侧面板并切到「用量」页签。
+ *
+ * 面板未渲染时由 WorkspacePanel 在挂载后读取版本号补切；因此「先开面板、后挂载」也能生效。
+ */
+export function requestUsageTab(): void {
+  if (!workspaceOpen()) {
+    setWorkspaceOpenSignal(true);
+    writeStoredFlag(OPEN_STORAGE_KEY, true);
+  }
+  bumpUsageRequest((value) => value + 1);
+}
 
 /** 拖动 / 键盘调整只改信号，松手才落盘（见 SideResizer），避免每帧写 localStorage。 */
 export function setWorkspaceWidth(value: number): void {

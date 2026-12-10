@@ -50,7 +50,7 @@ public class DbPet : EntityBase
     [SugarColumn(ColumnDescription = "宠物种类", Length = 16, IsNullable = false)]
     public string Species { get; set; } = "";
 
-    /// <summary>宠物品种（种类内的枚举，如 tabby / pomeranian）。</summary>
+    /// <summary>宠物品种（种类内的枚举，如 tabby / cream）。</summary>
     [SugarColumn(ColumnDescription = "宠物品种", Length = 32, IsNullable = false)]
     public string Breed { get; set; } = "";
 }

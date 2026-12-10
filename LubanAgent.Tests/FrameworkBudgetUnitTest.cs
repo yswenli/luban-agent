@@ -10,8 +10,12 @@
 
 using LuBan.AIAgent.Abstractions;
 using LuBan.AIAgent.Configuration;
+using LuBan.AIAgent.Hosting;
 using LuBan.AIAgent.Tools.FileSystem;
+using LuBan.AIAgent.Infrastructure;
+using LuBan.AIAgent.Tools.Script;
 using LuBan.AIAgent.Tools.Todo;
+using System.Text.Json;
 
 namespace LubanAgent.Tests;
 
@@ -88,6 +92,106 @@ public class FrameworkBudgetUnitTest
         Assert.IsTrue(result.Data!.Length < 4096 + 512,
             $"字符预算是 4096，实际返回 {result.Data!.Length} 字符，说明没有按字符截断");
         StringAssert.Contains(result.Data!, "[分页] 本次返回第 1-");
+    }
+
+    // ---------------- Grep / Glob 结果上限 ----------------
+
+    [TestMethod]
+    public async Task Grep_单行超长按配置截断()
+    {
+        var file = Path.Combine(_tempRoot, "long.js");
+        await File.WriteAllTextAsync(file, new string('x', 2000));
+
+        var group = new FileSystemToolGroup(
+            new AlwaysAllowConfirmation(),
+            new FileSystemToolOptions { MaxGrepLineChars = 100, MaxGrepResults = 3 });
+
+        var result = await group.GrepAsync(_tempRoot, "x", maxResults: 100);
+
+        Assert.IsTrue(result.IsSuccess);
+        StringAssert.Contains(result.Data!, "[单行已截断", "超长单行应被截断并标注");
+        Assert.IsTrue(result.Data!.Length < 1000,
+            $"单行 2000 字符应截到 100 字符以内，实际结果长度 {result.Data!.Length}");
+    }
+
+    [TestMethod]
+    public async Task Glob_结果条数收敛到配置上限()
+    {
+        for (var i = 0; i < 10; i++)
+        {
+            await File.WriteAllTextAsync(Path.Combine(_tempRoot, $"f{i}.txt"), "x");
+        }
+
+        var group = new FileSystemToolGroup(
+            new AlwaysAllowConfirmation(),
+            new FileSystemToolOptions { MaxSearchResults = 3 });
+
+        var result = await group.SearchFilesAsync(_tempRoot, "*.txt", maxResults: 100);
+
+        Assert.IsTrue(result.IsSuccess);
+        StringAssert.Contains(result.Data!, "找到 3 个匹配文件", "模型传入的 maxResults 应被配置上限夹住");
+    }
+
+    // ---------------- Bash 大输出落盘 ----------------
+
+    [TestMethod]
+    public async Task Bash_大输出落盘并只保留头尾()
+    {
+        var group = new ScriptToolGroup(
+            new ScriptToolOptions
+            {
+                ForegroundOutputSpillChars = 1000,
+                ForegroundOutputHeadChars = 200,
+                ForegroundOutputTailChars = 100,
+                DefaultTimeout = 60_000
+            },
+            new ProcessRunner(),
+            new LuaScriptRunner(),
+            new ShellEnvironmentDetector(),
+            new AlwaysAllowConfirmation());
+
+        // echo 在 pwsh / bash / cmd 下都可用；用重复参数制造超过阈值的输出
+        var command = "echo " + string.Join(" ", Enumerable.Repeat("abcdef", 3000));
+        var result = await group.RunShellAsync(command);
+
+        try
+        {
+            Assert.IsTrue(result.IsSuccess, result.Message);
+            StringAssert.Contains(result.Data!, "\"stdoutLog\"", "大输出应把完整日志路径写进结果");
+            StringAssert.Contains(result.Data!, "已省略", "内联部分应标注省略字符数");
+            Assert.IsTrue(result.Data!.Length < 5000,
+                $"内联结果应只保留头尾，实际 {result.Data!.Length} 字符");
+
+            using var document = JsonDocument.Parse(result.Data!);
+            if (document.RootElement.TryGetProperty("stdoutLog", out var logPath)
+                && logPath.ValueKind == JsonValueKind.String
+                && File.Exists(logPath.GetString()))
+            {
+                var full = await File.ReadAllTextAsync(logPath.GetString()!);
+                Assert.IsTrue(full.Length > 10_000, "落盘日志应保留完整输出");
+                File.Delete(logPath.GetString()!);
+            }
+        }
+        finally
+        {
+            // 落盘目录为空时顺手清理，避免测试残留
+            var dir = Path.Combine(Path.GetTempPath(), "luban-agent", "shells");
+            if (Directory.Exists(dir) && !Directory.EnumerateFileSystemEntries(dir).Any())
+            {
+                Directory.Delete(dir);
+            }
+        }
+    }
+
+    // ---------------- 统一 token 估算 ----------------
+
+    [TestMethod]
+    public void TokenEstimation_中文按1字符1token其余按4字符1token()
+    {
+        Assert.AreEqual(0, TokenEstimation.EstimateTokens(null));
+        Assert.AreEqual(3, TokenEstimation.EstimateTokens("中文ab"), "2 个 CJK + 2 个 ASCII = 2 + 1");
+        Assert.AreEqual(3, TokenEstimation.EstimateTokens("中文abcd"), "2 个 CJK + 4 个 ASCII = 2 + 1");
+        Assert.AreEqual(1, TokenEstimation.EstimateTokens("abcd"), "4 个 ASCII = 1 token");
     }
 
     // ---------------- TodoWrite 增量 ----------------

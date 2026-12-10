@@ -9,6 +9,7 @@ import {
   IDLE_STEP,
   hydrateDeskPetSettingsFromServer,
   loadSettings,
+  normalizeDogBreed,
   normalizeIdleMinutes,
   saveSettings,
   SCALE_MAX,
@@ -22,6 +23,7 @@ import {
   type PetSpecies,
   type Temperament,
 } from '../../pet/storage';
+import { DOG_BREEDS } from '../../pet/engine/core/catSkins';
 
 import { FormActions } from './Shared';
 
@@ -34,13 +36,16 @@ const BREEDS: Array<{ id: CatBreed; key: MessageKey }> = [
   { id: 'calico', key: 'settings.deskPet.breed.calico' },
 ];
 
-/** 狗品种选项；顺序与产品定义一致，默认博美。 */
+/** 狗花色选项；顺序与产品定义一致，默认奶油黄。 */
 const DOG_BREEDS_UI: Array<{ id: DogBreed; key: MessageKey }> = [
-  { id: 'pomeranian', key: 'settings.deskPet.dogBreed.pomeranian' },
-  { id: 'husky', key: 'settings.deskPet.dogBreed.husky' },
-  { id: 'golden', key: 'settings.deskPet.dogBreed.golden' },
-  { id: 'german', key: 'settings.deskPet.dogBreed.german' },
-  { id: 'tugou', key: 'settings.deskPet.dogBreed.tugou' },
+  { id: 'cream', key: 'settings.deskPet.dogBreed.cream' },
+  { id: 'white', key: 'settings.deskPet.dogBreed.white' },
+  { id: 'black', key: 'settings.deskPet.dogBreed.black' },
+  { id: 'black_white', key: 'settings.deskPet.dogBreed.black_white' },
+  { id: 'cream_white', key: 'settings.deskPet.dogBreed.cream_white' },
+  { id: 'brown_white', key: 'settings.deskPet.dogBreed.brown_white' },
+  { id: 'calico', key: 'settings.deskPet.dogBreed.calico' },
+  { id: 'silver', key: 'settings.deskPet.dogBreed.silver' },
 ];
 
 /** 轮播频率三档。 */
@@ -153,7 +158,7 @@ export function DeskPetTab() {
     setNameErr('');
     try {
       const saved = await post<{ name: string; species: string; breed: string }>(
-        '/Pet/Claim',
+        '/pet/claim',
         { name: v, species, breed },
         { blockOnAuth: false },
       );
@@ -228,7 +233,7 @@ export function DeskPetTab() {
   /** 已领养后改种类/品种：先本地生效，再回写服务端（失败时下次加载以服务端为准）。 */
   async function persistProfile(species: PetSpecies, breed: string, silent = false): Promise<void> {
     try {
-      await post('/Pet/Claim', { name: petName(), species, breed }, { blockOnAuth: false });
+      await post('/pet/claim', { name: petName(), species, breed }, { blockOnAuth: false });
       if (!silent) showToast(t('settings.deskPet.saveSuccess'), 'success');
     } catch {
       if (!silent) showToast(t('settings.deskPet.saveFailed'), 'error');
@@ -261,7 +266,7 @@ export function DeskPetTab() {
     setClaimed(null);
     try {
       const mine = await get<{ name: string; species?: string; breed?: string } | null>(
-        '/Pet/Mine',
+        '/pet/mine',
         undefined,
         { blockOnAuth: false },
       );
@@ -274,14 +279,19 @@ export function DeskPetTab() {
       setPetName(mine.name);
       const species: PetSpecies = mine.species === 'dog' ? 'dog' : 'cat';
       const localBreed = species === 'dog' ? settings().dogBreed : settings().catBreed;
-      const breed = mine.breed || localBreed;
+      const rawBreed = mine.breed || localBreed;
+      const breed = species === 'dog' ? normalizeDogBreed(rawBreed) : rawBreed;
       update(
         species === 'dog'
           ? { species, dogBreed: breed as DogBreed }
           : { species, catBreed: breed as CatBreed },
       );
-      if (!mine.species || !mine.breed) {
-        // 旧档案缺种类/品种：用本地当前值补写，避免每次加载都当成空（静默，不弹保存提示）
+      const needsProfileBackfill =
+        !mine.species ||
+        !mine.breed ||
+        (species === 'dog' && mine.breed !== breed);
+      if (needsProfileBackfill) {
+        // 旧档案缺种类/品种，或狗旧品种 ID 需要迁移到奶油黄：静默回写，不弹保存提示。
         void persistProfile(species, breed, true);
       }
       setClaimed(true);
@@ -401,6 +411,7 @@ export function DeskPetTab() {
           <Show when={draftSpecies() === 'dog'}>
             <div class="field">
               <span class="field-label">{t('settings.deskPet.dogBreed')}</span>
+              <span class="field-hint">{t('settings.deskPet.dogCoatHint')}</span>
               <div class="segmented">
                 {DOG_BREEDS_UI.map((breed) => (
                   <button
@@ -410,6 +421,11 @@ export function DeskPetTab() {
                     aria-pressed={draftDogBreed() === breed.id}
                     onClick={() => setDraftDogBreed(breed.id)}
                   >
+                    <span
+                      class="dog-coat-dot"
+                      style={{ 'background-color': DOG_BREEDS[breed.id].furColor }}
+                      aria-hidden="true"
+                    />
                     {t(breed.key)}
                   </button>
                 ))}
@@ -497,6 +513,7 @@ export function DeskPetTab() {
         <Show when={settings().species === 'dog'}>
           <div class="field">
             <span class="field-label">{t('settings.deskPet.dogBreed')}</span>
+            <span class="field-hint">{t('settings.deskPet.dogCoatHint')}</span>
             <div class="segmented">
               {DOG_BREEDS_UI.map((breed) => (
                 <button
@@ -506,6 +523,11 @@ export function DeskPetTab() {
                   aria-pressed={settings().dogBreed === breed.id}
                   onClick={() => changeDogBreed(breed.id)}
                 >
+                  <span
+                    class="dog-coat-dot"
+                    style={{ 'background-color': DOG_BREEDS[breed.id].furColor }}
+                    aria-hidden="true"
+                  />
                   {t(breed.key)}
                 </button>
               ))}

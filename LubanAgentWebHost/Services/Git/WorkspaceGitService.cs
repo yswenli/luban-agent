@@ -86,8 +86,8 @@ public static class WorkspaceGitService
     /// <param name="path">仓库内文件相对路径。</param>
     /// <param name="staged">true 取暂存区 diff（<c>--cached</c>），false 取工作区 diff。</param>
     /// <returns><see cref="GitDiffDto"/>。</returns>
-    public static Task<ActionResult> DiffAsync(string? workspaceId, string? repo, string? path, bool staged)
-        => WebApi.RunGuardedAsync(() => DiffCoreAsync(workspaceId, repo, path, staged));
+    public static Task<ActionResult> DiffAsync(string? workspaceId, string? repo, string? path, bool staged, string? baseRef = null)
+        => WebApi.RunGuardedAsync(() => DiffCoreAsync(workspaceId, repo, path, staged, baseRef));
 
     /// <summary>读取单文件冲突块（两侧行 + 两侧标签），供冲突解决视图按块左右对比。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>
@@ -145,6 +145,26 @@ public static class WorkspaceGitService
     /// <returns><c>{ message }</c>；模型未接线 503、生成失败 502。</returns>
     public static Task<ActionResult> GenerateMessageAsync(string? payload)
         => WebApi.RunGuardedAsync(() => GenerateMessageCoreAsync(payload, CancellationToken.None));
+
+    /// <summary>撤销单文件本地更改：未跟踪删除；索引新增先退回再删除；已跟踪恢复到 HEAD。</summary>
+    /// <param name="payload"><see cref="GitFileRequest"/> 的 JSON。</param>
+    /// <returns><c>{ ok: true }</c>；路径非法或无可撤销变更 400。</returns>
+    public static Task<ActionResult> UndoAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => UndoCoreAsync(payload));
+
+    /// <summary>忽略单文件：已跟踪先 <c>rm --cached</c>，再写入仓库根 .gitignore。</summary>
+    /// <param name="payload"><see cref="GitFileRequest"/> 的 JSON。</param>
+    /// <returns><c>{ ok: true, wasTracked, appended }</c>；路径非法或写入失败 400。</returns>
+    public static Task<ActionResult> IgnoreAsync(string? payload)
+        => WebApi.RunGuardedAsync(() => IgnoreCoreAsync(payload));
+
+    /// <summary>读取单文件提交历史（最近 50 条）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="path">仓库内文件相对路径。</param>
+    /// <returns><see cref="GitCommitDto"/> 列表。</returns>
+    public static Task<ActionResult> LogAsync(string? workspaceId, string? repo, string? path)
+        => WebApi.RunGuardedAsync(() => LogCoreAsync(workspaceId, repo, path));
 
     /// <summary>
     /// 解析查询串里的 <c>staged</c> 标记：<c>1</c>/<c>true</c>（忽略大小写与首尾空白）为 true，其余（含 null/空串）为 false。
@@ -231,7 +251,7 @@ public static class WorkspaceGitService
     /// 未跟踪走 <c>diff --no-index -- &lt;空设备&gt; &lt;全路径&gt;</c>，否则 <c>diff [--cached] -- &lt;path&gt;</c>；
     /// 二进制输出回 <see cref="GitDiffDto.Binary"/>，文本输出走 <see cref="GitDiffAnnotator.Annotate"/>。
     /// </summary>
-    internal static async Task<ActionResult> DiffCoreAsync(string? workspaceId, string? repo, string? path, bool staged)
+    internal static async Task<ActionResult> DiffCoreAsync(string? workspaceId, string? repo, string? path, bool staged, string? baseRef = null)
     {
         var (root, failure) = await ResolveRootAsync(workspaceId).ConfigureAwait(false);
         if (failure is not null)
@@ -273,9 +293,12 @@ public static class WorkspaceGitService
             }
             else
             {
-                var args = staged
-                    ? new[] { "diff", "--cached", "--", requestPath! }
-                    : new[] { "diff", "--", requestPath! };
+                var useHead = string.Equals(baseRef?.Trim(), "head", StringComparison.OrdinalIgnoreCase);
+                var args = useHead
+                    ? new[] { "diff", "HEAD", "--", requestPath! }
+                    : staged
+                        ? new[] { "diff", "--cached", "--", requestPath! }
+                        : new[] { "diff", "--", requestPath! };
                 var diff = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
                 if (diff.ExitCode > 1)
                 {
@@ -737,6 +760,259 @@ public static class WorkspaceGitService
             return string.IsNullOrWhiteSpace(message)
                 ? WebApi.FailJson(502, "生成失败：模型未返回内容")
                 : WebApi.OkJson(new { message });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>
+    /// 撤销单文件更改：未跟踪删文件；索引新增（X=A）先 <c>restore --staged</c> 再删；
+    /// 已跟踪 <c>restore --source=HEAD --staged --worktree</c>。
+    /// </summary>
+    internal static async Task<ActionResult> UndoCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitFileRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        // 文件路径不做 Trim：文件名可以合法包含首尾空格，修剪后可能命中另一个文件
+        var requestPath = request.Path;
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        // 撤销只支持单个文件：空路径 / 根目录 / 目录路径都拒绝，避免误恢复或递归删除
+        if (string.IsNullOrEmpty(requestPath) || requestPath is "." or "./"
+            || requestPath.EndsWith('/') || requestPath.EndsWith('\\')
+            || Directory.Exists(fullPath))
+        {
+            return WebApi.FailJson(400, "只能撤销单个文件");
+        }
+
+        var gitPath = requestPath.Replace('\\', '/');
+        try
+        {
+            var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", gitPath }, GitTimeout).ConfigureAwait(false);
+            if (probe.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(probe.StdErr));
+            }
+
+            var entries = GitStatusParser.Parse(probe.StdOut);
+            if (entries.Count == 0)
+            {
+                return WebApi.FailJson(400, "该文件已无未提交变更");
+            }
+
+            // pathspec 可能匹配目录前缀：只接受精确的单文件条目，避免把整目录一起恢复
+            if (entries.Count != 1 || !string.Equals(entries[0].Path, gitPath, StringComparison.Ordinal))
+            {
+                return WebApi.FailJson(400, "只能撤销单个文件");
+            }
+
+            var entry = entries[0];
+            if (entry.Unmerged)
+            {
+                return WebApi.FailJson(400, "存在未解决冲突，请先解决后再撤销");
+            }
+
+            // rename/copy 需要同时处理旧路径，当前状态条目只保留新路径，交给命令行更安全
+            if (entry.X is 'R' or 'C' || entry.Y is 'R' or 'C')
+            {
+                return WebApi.FailJson(400, "重命名或复制的撤销请用命令行处理");
+            }
+
+            if (entry.Untracked)
+            {
+                if (File.Exists(fullPath))
+                {
+                    File.Delete(fullPath);
+                }
+
+                return WebApi.OkJson(new { ok = true });
+            }
+
+            if (entry.X == 'A')
+            {
+                var restore = await Runner.RunAsync(repoRoot, new[] { "restore", "--staged", "--", gitPath }, GitTimeout).ConfigureAwait(false);
+                if (restore.ExitCode != 0)
+                {
+                    return WebApi.FailJson(400, "git restore 失败：" + TruncateStderr(restore.StdErr));
+                }
+
+                if (File.Exists(fullPath))
+                {
+                    File.Delete(fullPath);
+                }
+
+                return WebApi.OkJson(new { ok = true });
+            }
+
+            var reset = await Runner.RunAsync(
+                repoRoot,
+                new[] { "restore", "--source=HEAD", "--staged", "--worktree", "--", gitPath },
+                GitTimeout).ConfigureAwait(false);
+            return reset.ExitCode != 0
+                ? WebApi.FailJson(400, "git restore 失败：" + TruncateStderr(reset.StdErr))
+                : WebApi.OkJson(new { ok = true });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return WebApi.FailJson(400, "删除文件失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>忽略单文件：已跟踪先 <c>git rm --cached -f</c>（保留工作区文件），再追加 .gitignore 规则。</summary>
+    internal static async Task<ActionResult> IgnoreCoreAsync(string? payload)
+    {
+        if (!WebApi.TryReadPayload<GitFileRequest>(payload, out var request))
+        {
+            return WebApi.FailJson(400, "请求参数不合法");
+        }
+
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        // 文件路径不做 Trim：文件名可以合法包含首尾空格，修剪后可能命中另一个文件
+        var requestPath = request.Path;
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        if (string.IsNullOrEmpty(requestPath) || requestPath is "." or "./")
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        var gitPath = requestPath.Replace('\\', '/');
+        if (string.Equals(gitPath.TrimEnd('/'), ".gitignore", StringComparison.OrdinalIgnoreCase))
+        {
+            return WebApi.FailJson(400, "不能忽略 .gitignore 本身");
+        }
+
+        // .gitignore 是逐行规则文件：控制字符会注入额外规则，通配字符会误伤其它文件；
+        // 行尾空格会被 git 忽略，无法用当前简单规则准确表达
+        if (gitPath.IndexOfAny(new[] { '\n', '\r', '*', '?', '[' }) >= 0 || gitPath.EndsWith(' '))
+        {
+            return WebApi.FailJson(400, "文件路径包含不支持忽略的字符");
+        }
+
+        // 目录条目只写规则，不执行 rm --cached，避免整目录被移出索引
+        var isDirectoryEntry = gitPath.EndsWith('/') || Directory.Exists(fullPath);
+        try
+        {
+            var wasTracked = false;
+            if (!isDirectoryEntry)
+            {
+                var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", gitPath }, GitTimeout).ConfigureAwait(false);
+                if (probe.ExitCode != 0)
+                {
+                    return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(probe.StdErr));
+                }
+
+                foreach (var entry in GitStatusParser.Parse(probe.StdOut))
+                {
+                    if (entry.Unmerged)
+                    {
+                        return WebApi.FailJson(400, "存在未解决冲突，请先解决后再忽略");
+                    }
+
+                    if (entry.X is 'R' or 'C' || entry.Y is 'R' or 'C')
+                    {
+                        return WebApi.FailJson(400, "重命名或复制的忽略请用命令行处理");
+                    }
+                }
+
+                var lsFiles = await Runner.RunAsync(repoRoot, new[] { "ls-files", "--error-unmatch", "--", gitPath }, GitTimeout).ConfigureAwait(false);
+                if (lsFiles.ExitCode is not (0 or 1))
+                {
+                    return WebApi.FailJson(400, "git ls-files 失败：" + TruncateStderr(lsFiles.StdErr));
+                }
+
+                wasTracked = lsFiles.ExitCode == 0;
+                if (wasTracked)
+                {
+                    // -f 只覆盖「索引与工作区都有改动」的保护，配合 --cached 不会删本地文件
+                    var remove = await Runner.RunAsync(repoRoot, new[] { "rm", "--cached", "-f", "--", gitPath }, GitTimeout).ConfigureAwait(false);
+                    if (remove.ExitCode != 0)
+                    {
+                        return WebApi.FailJson(400, "git rm --cached 失败：" + TruncateStderr(remove.StdErr));
+                    }
+                }
+            }
+
+            var rule = "/" + gitPath.TrimStart('/');
+            var appended = GitIgnoreRule.Append(Path.Combine(repoRoot, ".gitignore"), rule);
+            return WebApi.OkJson(new { ok = true, wasTracked, appended });
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return WebApi.FailJson(400, "写入 .gitignore 失败：" + ex.Message);
+        }
+    }
+
+    /// <summary>单文件提交历史：<c>git log --follow --max-count=50</c>，字段用 US/RS 分隔。</summary>
+    internal static async Task<ActionResult> LogCoreAsync(string? workspaceId, string? repo, string? path)
+    {
+        var (repoRoot, failure) = await ResolveRepoAsync(workspaceId, repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        // 文件路径不做 Trim：文件名可以合法包含首尾空格，修剪后可能命中另一个文件
+        var requestPath = path;
+        if (!GitPathGuard.TryResolveFilePath(repoRoot, requestPath, out var fullPath))
+        {
+            return WebApi.FailJson(400, "文件路径不合法");
+        }
+
+        // 历史只支持单文件：根目录 / 目录路径一律拒绝
+        if (string.IsNullOrEmpty(requestPath) || requestPath is "." or "./"
+            || requestPath.EndsWith('/') || requestPath.EndsWith('\\')
+            || Directory.Exists(fullPath))
+        {
+            return WebApi.FailJson(400, "只能查看单文件历史");
+        }
+
+        var gitPath = requestPath.Replace('\\', '/');
+        try
+        {
+            var log = await Runner.RunAsync(
+                repoRoot,
+                new[] { "log", "--follow", "--max-count=50", "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e", "--", gitPath },
+                GitTimeout).ConfigureAwait(false);
+            if (log.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, "git log 失败：" + TruncateStderr(log.StdErr));
+            }
+
+            var commits = GitLogParser.Parse(log.StdOut)
+                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject))
+                .ToList();
+            return WebApi.OkJson(commits);
         }
         catch (GitNotFoundException ex)
         {

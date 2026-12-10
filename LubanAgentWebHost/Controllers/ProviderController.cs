@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Controllers
 *文件名： ProviderController
-*描述：供应商与模型接口（浏览器端目前只用到「全局模型选择」读写）
+*描述：供应商与模型接口（浏览器端设置页的供应商维护、模型清单维护与全局模型选择）
 *
 *****************************************************************************/
 
@@ -13,14 +13,33 @@ namespace LubanAgentWebHost.Controllers;
 /// 供应商与模型接口。
 /// </summary>
 /// <remarks>
-/// 只做路由与参数透传，业务在 <see cref="WebProviderService"/>。
+/// 只做路由与参数透传，供应商类动作在 <see cref="WebProviderService"/>，
+/// 模型清单类动作在 <see cref="WebModelService"/>。
+/// <para>
+/// 供应商与模型是同一份配置的两个半边（模型必须挂在某个供应商下），因此收在同一个控制器里。
+/// 两边各有 <c>List</c> 与 <c>Delete</c>，合并后动作名冲突，故模型侧改名为
+/// <see cref="ModelList"/> 与 <see cref="ModelDelete"/>，并用显式路由模板保住
+/// <c>/provider/model/*</c> 的层级语义。
+/// </para>
+/// <para>
+/// 模型侧只读本地清单（内置预设 + 缓存 + 自定义），不触发远端刷新；
+/// 远端刷新走 <see cref="Models"/>，全局模型选择走 <see cref="Select"/>。
+/// </para>
 /// </remarks>
 public sealed class ProviderController : Controller
 {
+    // ── 全局模型选择 ──────────────────────────────────────────────────────
+
     /// <summary>读取全局模型选择。</summary>
     /// <returns><c>{ providerId, modelId }</c>；未设置时两者为 null。</returns>
     [HttpGet]
     public Task<ActionResult> Selection() => WebProviderService.SelectionAsync();
+
+    /// <summary>切换全局模型选择。</summary>
+    /// <param name="payload">包装后的 <see cref="ModelSelectRequest"/> JSON。</param>
+    /// <returns>切换后的选择。</returns>
+    [HttpPost]
+    public Task<ActionResult> Select(string payload) => WebProviderService.SelectAsync(payload);
 
     /// <summary>
     /// 拉取指定供应商的可用模型。
@@ -34,11 +53,7 @@ public sealed class ProviderController : Controller
     [HttpGet]
     public Task<ActionResult> Models(string? providerId) => WebProviderService.ModelsAsync(providerId);
 
-    /// <summary>切换全局模型选择。</summary>
-    /// <param name="payload">包装后的 <see cref="ModelSelectRequest"/> JSON。</param>
-    /// <returns>切换后的选择。</returns>
-    [HttpPost]
-    public Task<ActionResult> Select(string payload) => WebProviderService.SelectAsync(payload);
+    // ── 供应商维护 ────────────────────────────────────────────────────────
 
     /// <summary>内置供应商预设清单（「新建」下拉用）。</summary>
     /// <returns><c>{ items }</c>，顺序与框架预设表一致，末项为「自定义」。</returns>
@@ -68,4 +83,44 @@ public sealed class ProviderController : Controller
     /// <returns>空结果。</returns>
     [HttpPost]
     public Task<ActionResult> Delete(string payload) => WebProviderService.DeleteAsync(payload);
+
+    // ── 模型清单维护 ──────────────────────────────────────────────────────
+
+    /// <summary>按供应商列出模型清单。</summary>
+    /// <param name="providerId">供应商名；缺省返回全部供应商。</param>
+    /// <returns>按供应商分组的模型清单。</returns>
+    [HttpGet("provider/model/list")]
+    public Task<ActionResult> ModelList(string? providerId) => WebModelService.ListAsync(providerId);
+
+    /// <summary>读取模型能力档案（档位与上下文窗口）。</summary>
+    /// <param name="providerId">供应商标识。</param>
+    /// <param name="modelId">模型标识。</param>
+    /// <returns>档案与派生档位。</returns>
+    [HttpGet("provider/model/profile")]
+    public Task<ActionResult> Profile(string? providerId, string? modelId)
+        => WebModelService.GetProfileAsync(providerId, modelId);
+
+    /// <summary>写入模型能力档案；<c>reset=true</c> 时删除用户登记，恢复内置默认。</summary>
+    /// <param name="payload">包装后的 <see cref="ModelProfileSaveRequest"/> JSON。</param>
+    /// <returns>写入后的档案。</returns>
+    [HttpPost("provider/model/saveProfile")]
+    public Task<ActionResult> SaveProfile(string payload) => WebModelService.SaveProfileAsync(payload);
+
+    /// <summary>新增自定义模型。</summary>
+    /// <param name="payload">包装后的 <see cref="ModelAddRequest"/> JSON。</param>
+    /// <returns>新增后的模型条目。</returns>
+    [HttpPost("provider/model/add")]
+    public Task<ActionResult> Add(string payload) => WebModelService.AddAsync(payload);
+
+    /// <summary>重命名自定义模型。</summary>
+    /// <param name="payload">包装后的 <see cref="ModelRenameRequest"/> JSON。</param>
+    /// <returns>重命名后的模型条目。</returns>
+    [HttpPost("provider/model/rename")]
+    public Task<ActionResult> Rename(string payload) => WebModelService.RenameAsync(payload);
+
+    /// <summary>删除自定义模型。</summary>
+    /// <param name="payload">包装后的 <see cref="ModelTargetRequest"/> JSON。</param>
+    /// <returns>空结果。</returns>
+    [HttpPost("provider/model/delete")]
+    public Task<ActionResult> ModelDelete(string payload) => WebModelService.DeleteAsync(payload);
 }

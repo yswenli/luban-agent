@@ -133,6 +133,24 @@ public sealed record GitConflictFinishRequest(string? WorkspaceId, string? Repo,
 public sealed record GitGenerateMessageRequest(string? WorkspaceId, string? Repo, IReadOnlyList<string>? Paths);
 
 /// <summary>
+/// 单文件操作入参（撤销 / 忽略）。
+/// </summary>
+/// <param name="WorkspaceId">工作区标识；必填。</param>
+/// <param name="Repo">仓库相对工作区根的路径。</param>
+/// <param name="Path">仓库内文件相对路径。</param>
+public sealed record GitFileRequest(string? WorkspaceId, string? Repo, string? Path);
+
+/// <summary>
+/// 单条提交历史。
+/// </summary>
+/// <param name="Hash">完整提交号。</param>
+/// <param name="ShortHash">短提交号。</param>
+/// <param name="Author">作者名。</param>
+/// <param name="Date">作者时间（ISO 8601）。</param>
+/// <param name="Subject">提交标题。</param>
+public sealed record GitCommitDto(string Hash, string ShortHash, string Author, string Date, string Subject);
+
+/// <summary>
 /// 分支条目。
 /// </summary>
 /// <param name="Name">分支短名。</param>

@@ -36,7 +36,7 @@ type CacheTarget = { kind: 'all' } | { kind: 'one'; item: WorkspaceCacheItem };
  * 工作区缓存只统计 `{工作区}/.luban-agent/temp`；默认不删被历史消息引用的上传附件。
  */
 export function DataTab() {
-  const [days, setDays] = createSignal('0');
+  const [days, setDays] = createSignal('1');
   const [stats, setStats] = createSignal<GlobalSessionStats | null>(null);
   const [busy, setBusy] = createSignal<string | null>(null);
   /** 清理目标：`all` 或工作区标识。 */
@@ -279,9 +279,10 @@ export function DataTab() {
             void load();
           }}
         >
-          <option value="0">{t('data.allTime')}</option>
+          <option value="1">{t('data.today')}</option>
           <option value="7">{t('data.last7')}</option>
           <option value="30">{t('data.last30')}</option>
+          <option value="0">{t('data.allTime')}</option>
         </select>
         <button class="icon-btn" title={t('common.refresh')} onClick={() => void load()}>
           <Icon name="refresh" size={16} />

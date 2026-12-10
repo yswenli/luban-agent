@@ -19,6 +19,8 @@ namespace LubanAgentWebHost.Models;
 /// <param name="WorkspaceId">所属工作区。</param>
 /// <param name="Provider">模型供应商。</param>
 /// <param name="ModelName">模型名。</param>
+/// <param name="TitleTokens">自动命名消耗的 Token；未触发或未采集到时为 null。</param>
+/// <param name="LastInputTokens">最近一次 LLM 请求的输入 Token（当前上下文占用）；未采集到时为 null。</param>
 public sealed record SessionSummaryDto(
     string SessionId,
     string? Title,
@@ -28,7 +30,9 @@ public sealed record SessionSummaryDto(
     int TotalTokens,
     string? WorkspaceId,
     string? Provider,
-    string? ModelName);
+    string? ModelName,
+    int? TitleTokens = null,
+    int? LastInputTokens = null);
 
 /// <summary>会话历史的一页消息。</summary>
 /// <param name="Items">消息列表（时间正序）。</param>

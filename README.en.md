@@ -46,6 +46,8 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 ## 📸 UI Preview
 
+> Screenshots come from a local throwaway instance; project names, the local user name and internal provider identifiers are pixelated.
+
 ![LuBan Agent web workspace overview: project-grouped working directories with expandable session sub-lists and feature entries on the left, and the selected project's session timeline on the right](lubanagent.png)
 
 *First thing you see: the left rail lists working directories by project — searchable, drag-sortable, expanding in place to recent sessions; below them are knowledge base, settings, help, about, plugins and any pages contributed by plugins. The right side is the selected project's session timeline, grouped into Today / Yesterday / Earlier with a count on each group header and "time · N msgs" on every row, plus refresh, project file manager and new session up top.*
@@ -194,7 +196,7 @@ Settings is an overlay above the current view; close it with ×, `Esc`, or a bac
 | **Workspace** | Authorize the workspace directory, generate its config directory, and initialise `AGENTS.md`: agent name, output mode (full / lite), business scenario (required), capability list, tools / APIs and extra notes, with an overwrite switch; the result can be edited and saved again or its verification prompt copied |
 | **Notifications** | Toggle the three sound cues — task complete, action needed, chat error — with a preview; preferences sync per account (local cache for first paint) |
 | **Desk pet** | Adoption and rename (globally unique), species and breed, size, sound and volume, power saving, autonomous behaviour and rotation rate, idle timeline, click / eye-tracking / petting / tail / drag / edge-snap switches, reaction strength, landing shadow and frame rate; the online pet list can send a "play together" invite |
-| **Data & usage** | Review session count, message count, cumulative and daily-token stats for all time / last 7 days / last 30 days; clear session data for all workspaces or one workspace (knowledge base content is not deleted); a workspace cache cleaner reports temp files, unreferenced and referenced attachments per workspace by retention period (1 / 7 / 30 days or none), leaves referenced attachments untouched by default (explicitly ticking them is irreversible), and previews reclaimable space before cleaning |
+| **Data & usage** | Session count, message count, cumulative and daily-token stats, defaulting to today with a switch for today / last week / last month / all; clear session data for all workspaces or one workspace (knowledge base content is not deleted); a workspace cache cleaner reports temp files, unreferenced and referenced attachments per workspace by retention period (1 / 7 / 30 days or none), leaves referenced attachments untouched by default (explicitly ticking them is irreversible), and previews reclaimable space before cleaning |
 
 ### ⑨ Help and About
 

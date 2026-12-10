@@ -20,8 +20,8 @@ namespace LubanAgentWebHost.Controllers;
 /// <c>/visualcompanion/panel</c>。
 /// </para>
 /// <para>
-/// 全站门禁在路由前执行：面板页、屏幕页与写回都要求登录 Cookie，<c>token</c> 只用于定位会话目录，
-/// 不承担鉴权。屏幕页在 <c>sandbox="allow-scripts"</c>（无 <c>allow-same-origin</c>）的 iframe 里运行，
+/// 全站门禁在路由前执行，但面板地址自带随机 <c>token</c>（地址即凭据）：免登录即可打开与点选，
+/// <c>token</c> 仍只用于定位会话目录，不承担登录鉴权。屏幕页在 <c>sandbox="allow-scripts"</c>（无 <c>allow-same-origin</c>）的 iframe 里运行，
 /// 模型产出的 HTML 无法直接调用宿主接口。
 /// </para>
 /// </remarks>
@@ -44,7 +44,7 @@ public sealed class VisualCompanionController : Controller
         return Task.FromResult(panel is null
             ? Missing()
             : Html(VisualCompanionPages.BuildPanelPage(panel.Token)));
-    }, ensureUser: false);
+    }, requireToken: false, ensureUser: false);
 
     /// <summary>
     /// 屏幕页：最新 HTML 文件（片段套外壳模板）并注入点击助手。
@@ -79,7 +79,7 @@ public sealed class VisualCompanionController : Controller
             VisualCompanionAssets.ReadText("frame-template.html"),
             VisualCompanionAssets.ReadText("helper.js"));
         return Task.FromResult(Html(html));
-    }, ensureUser: false);
+    }, requireToken: false, ensureUser: false);
 
     /// <summary>
     /// 版本轮询：返回最新屏幕的版本串，前端据此决定是否刷新 iframe。
@@ -99,7 +99,7 @@ public sealed class VisualCompanionController : Controller
             file = snapshot.FileName,
             bytes = snapshot.Bytes
         }));
-    }, ensureUser: false);
+    }, requireToken: false, ensureUser: false);
 
     /// <summary>
     /// 屏幕引用的本地资源（图片、字体、样式等）。
@@ -138,7 +138,7 @@ public sealed class VisualCompanionController : Controller
         {
             return Task.FromResult(Missing());
         }
-    }, ensureUser: false);
+    }, requireToken: false, ensureUser: false);
 
     /// <summary>
     /// 点击回写：把用户在画面上点选的选项追加到会话状态目录的 <c>events</c>。
@@ -179,7 +179,7 @@ public sealed class VisualCompanionController : Controller
         }
 
         return Task.FromResult<ActionResult>(WebApi.OkJson(new { recorded = true }));
-    }, ensureUser: false);
+    }, requireToken: false, ensureUser: false);
 
     /// <summary>当前进程的视觉伴侣实现（根容器单例，不建用户作用域）。</summary>
     private static WebVisualCompanionServer Server => WebApi.Runtime.GetRequiredSingleton<WebVisualCompanionServer>();

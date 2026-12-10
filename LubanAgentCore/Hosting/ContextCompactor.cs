@@ -78,27 +78,38 @@ public sealed class ContextCompactor
     /// <summary>附件 JSON 无法按真实回放口径解析时的保守占位。</summary>
     private const int AttachmentFallbackTokens = 32;
 
+    /// <summary>记忆召回注入的保守开销：topK=3 条记忆通常远小于该值。</summary>
+    private const int RecallOverheadTokens = 1024;
+
     private readonly ISessionManager _sessions;
     private readonly ICompactionChatClientFactory _chatClients;
     private readonly CompactionOptions _compaction;
+    private readonly LuBan.AIAgent.Hosting.AgentContextFootprint? _footprint;
 
     /// <summary>构造。</summary>
     /// <param name="sessions">会话管理器（会话作用域）。</param>
     /// <param name="chatClients">摘要客户端工厂；配置了独立摘要模型时与主会话模型分离。</param>
     /// <param name="compaction">压缩策略，提供保留 token 数与摘要输入比例。</param>
+    /// <param name="footprint">当前 Agent 的固定上下文开销（系统提示 + 工具定义）；未知时为 null。</param>
     public ContextCompactor(
         ISessionManager sessions,
         ICompactionChatClientFactory chatClients,
-        CompactionOptions compaction)
+        CompactionOptions compaction,
+        LuBan.AIAgent.Hosting.AgentContextFootprint? footprint = null)
     {
         _sessions = sessions;
         _chatClients = chatClients;
         _compaction = compaction;
+        _footprint = footprint;
     }
 
     /// <summary>
-    /// 估算当前上下文 token：活跃消息正文 + 附件重放开销 + 本轮输入。
+    /// 估算当前上下文 token：活跃消息正文 + 附件重放开销 + 本轮输入 + 系统提示/工具定义 + 召回注入。
     /// </summary>
+    /// <remarks>
+    /// 固定前缀（系统提示约 6k、工具 schema 约 10–24k）每轮都随请求发送，只数历史正文会低估
+    /// 一万到数万 token，预检因此放行后仍会超长失败，白跑一次请求再压缩重试。
+    /// </remarks>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="incoming">本轮输入文本（可为 null）。</param>
     /// <param name="ct">取消令牌。</param>
@@ -106,7 +117,9 @@ public sealed class ContextCompactor
     public async Task<int> EstimateTokensAsync(string sessionId, string? incoming, CancellationToken ct = default)
     {
         var active = await _sessions.GetActiveMessagesAsync(sessionId).ConfigureAwait(false);
-        return EstimateMessagesTokens(active) + EstimateTokens(incoming);
+        var fixedTokens = _footprint?.TotalTokens ?? 0;
+        return EstimateMessagesTokens(active) + EstimateTokens(incoming)
+               + fixedTokens + RecallOverheadTokens;
     }
 
     /// <summary>

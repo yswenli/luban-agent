@@ -8,8 +8,28 @@ export { SPECIES_SKIN } from './species';
 /** 猫的品种；默认狸花猫（用户已定）。狗不使用该字段。 */
 export type CatBreed = 'black' | 'white' | 'tabby' | 'golden' | 'calico';
 
-/** 狗的品种；默认博美。只有「种类」为狗时生效。 */
-export type DogBreed = 'pomeranian' | 'husky' | 'golden' | 'german' | 'tugou';
+/** 狗花色 ID；所有花色共用博美基础体型，只有「种类」为狗时生效。 */
+export const DOG_BREED_IDS = [
+  'cream',
+  'white',
+  'black',
+  'black_white',
+  'cream_white',
+  'brown_white',
+  'calico',
+  'silver',
+] as const;
+
+export type DogBreed = (typeof DOG_BREED_IDS)[number];
+
+/** 把本地缓存、服务端档案或社交访客数据中的狗品种归一化为当前花色。 */
+export function normalizeDogBreed(value: unknown): DogBreed {
+  if (typeof value === 'string' && (DOG_BREED_IDS as readonly string[]).includes(value)) {
+    return value as DogBreed;
+  }
+  // 旧品种、空值、非法值和未知社交数据都回退奶油黄，避免引擎拿到未配置 ID。
+  return 'cream';
+}
 
 /** 待机轮播频率；三档对应不同动作间隔。 */
 export type BehaviorRate = 'low' | 'normal' | 'high';
@@ -81,7 +101,7 @@ export interface DeskPetSettings {
   edgeDock: boolean;
   /** 抚摸互动（长按 / 滚轮）；受 pointerInteract 约束。 */
   touchPet: boolean;
-  /** 尾巴与恶作剧手势（连点计数、追尾）；受 pointerInteract 约束。 */
+  /** 尾巴互动与恶作剧手势（连点计数、猫甩尾；狗尾巴点击复用摸头反馈）；受 pointerInteract 约束。 */
   tailPrank: boolean;
   /** 拖拽手感的附加表现（抖动、松手抖毛）；与 pointerInteract 独立。 */
   dragPhysics: boolean;
@@ -112,7 +132,7 @@ export const DEFAULT_SETTINGS: DeskPetSettings = {
   visible: true,
   species: 'cat',
   catBreed: 'tabby',
-  dogBreed: 'pomeranian',
+  dogBreed: 'cream',
   scale: 1,
   sound: true,
   volume: 1,
@@ -177,13 +197,7 @@ function readCatBreed(value: unknown): CatBreed {
 }
 
 function readDogBreed(value: unknown): DogBreed {
-  return value === 'pomeranian' ||
-    value === 'husky' ||
-    value === 'golden' ||
-    value === 'german' ||
-    value === 'tugou'
-    ? value
-    : DEFAULT_SETTINGS.dogBreed;
+  return normalizeDogBreed(value);
 }
 
 function readBehaviorRate(value: unknown): BehaviorRate {

@@ -871,6 +871,244 @@ public class WorkspaceGitServiceUnitTest
         Assert.AreEqual(400, envelope.Code);
     }
 
+    // ---- UndoAsync：未跟踪 / 索引新增 / 已跟踪 ----
+
+    [TestMethod]
+    public async Task UndoAsync_UntrackedFile_DeletesFile()
+    {
+        var repoRoot = CreateRepo("repo1");
+        var file = Path.Combine(repoRoot, "new.txt");
+        File.WriteAllText(file, "x");
+        _runner.Responder = (_, args) => args[0] == "status"
+            ? new GitRunResult(0, "?? new.txt\n", "", false)
+            : throw new InvalidOperationException("意外的命令：" + string.Join(' ', args));
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.UndoCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "new.txt"))));
+
+        Assert.IsTrue(envelope.Success);
+        Assert.IsFalse(File.Exists(file));
+        Assert.AreEqual(1, _runner.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task UndoAsync_IndexAddedFile_RestoresThenDeletes()
+    {
+        var repoRoot = CreateRepo("repo1");
+        var file = Path.Combine(repoRoot, "added.txt");
+        File.WriteAllText(file, "x");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "status" => new GitRunResult(0, "A  added.txt\n", "", false),
+            "restore" => new GitRunResult(0, "", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.UndoCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "added.txt"))));
+
+        Assert.IsTrue(envelope.Success);
+        Assert.IsFalse(File.Exists(file));
+        CollectionAssert.AreEqual(new[] { "restore", "--staged", "--", "added.txt" }, _runner.Calls[1].Args);
+    }
+
+    [TestMethod]
+    public async Task UndoAsync_TrackedFile_RestoresFromHead()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "status" => new GitRunResult(0, " M a.txt\n", "", false),
+            "restore" => new GitRunResult(0, "", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.UndoCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "a.txt"))));
+
+        Assert.IsTrue(envelope.Success);
+        CollectionAssert.AreEqual(
+            new[] { "restore", "--source=HEAD", "--staged", "--worktree", "--", "a.txt" },
+            _runner.Calls[1].Args);
+    }
+
+    [TestMethod]
+    public async Task UndoAsync_NoChange_Fails400()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] == "status"
+            ? new GitRunResult(0, "", "", false)
+            : throw new InvalidOperationException("意外的命令：" + string.Join(' ', args));
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.UndoCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "a.txt"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "该文件已无未提交变更");
+    }
+
+    // ---- IgnoreAsync：已跟踪 / 未跟踪 ----
+
+    [TestMethod]
+    public async Task IgnoreAsync_TrackedFile_RunsRmCachedAndWritesRule()
+    {
+        var repoRoot = CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "status" => new GitRunResult(0, " M a.txt\n", "", false),
+            "ls-files" => new GitRunResult(0, "a.txt\n", "", false),
+            "rm" => new GitRunResult(0, "", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.IgnoreCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "a.txt"))));
+
+        Assert.IsTrue(envelope.Success);
+        CollectionAssert.AreEqual(new[] { "rm", "--cached", "-f", "--", "a.txt" }, _runner.Calls[2].Args);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(repoRoot, ".gitignore")), "/a.txt");
+    }
+
+    [TestMethod]
+    public async Task IgnoreAsync_UntrackedFile_OnlyWritesRule()
+    {
+        var repoRoot = CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "status" => new GitRunResult(0, "?? new.txt\n", "", false),
+            "ls-files" => new GitRunResult(1, "", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.IgnoreCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "new.txt"))));
+
+        Assert.IsTrue(envelope.Success);
+        Assert.AreEqual(2, _runner.Calls.Count);
+        StringAssert.Contains(File.ReadAllText(Path.Combine(repoRoot, ".gitignore")), "/new.txt");
+    }
+
+    [TestMethod]
+    public async Task IgnoreAsync_GitIgnoreItself_Fails400()
+    {
+        CreateRepo("repo1");
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.IgnoreCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", ".gitignore"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        Assert.AreEqual(0, _runner.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task UndoAsync_ConflictEntry_Fails400()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] == "status"
+            ? new GitRunResult(0, "UU a.txt\n", "", false)
+            : throw new InvalidOperationException("意外的命令：" + string.Join(' ', args));
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.UndoCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "a.txt"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "未解决冲突");
+        Assert.AreEqual(1, _runner.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task UndoAsync_RenameEntry_Fails400()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] == "status"
+            ? new GitRunResult(0, "R  old.txt -> new.txt\n", "", false)
+            : throw new InvalidOperationException("意外的命令：" + string.Join(' ', args));
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.UndoCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "new.txt"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "重命名");
+        Assert.AreEqual(1, _runner.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task UndoAsync_PathspecMatchesMultiple_Fails400()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] == "status"
+            ? new GitRunResult(0, " M dir/a.txt\n M dir/b.txt\n", "", false)
+            : throw new InvalidOperationException("意外的命令：" + string.Join(' ', args));
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.UndoCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "dir"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "只能撤销单个文件");
+    }
+
+    [TestMethod]
+    public async Task IgnoreAsync_ConflictFile_Fails400()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "status" => new GitRunResult(0, "UU a.txt\n", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.IgnoreCoreAsync(
+            Payload(new GitFileRequest("ws", "repo1", "a.txt"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "未解决冲突");
+        Assert.AreEqual(1, _runner.Calls.Count);
+    }
+
+    // ---- LogAsync：单文件历史 ----
+
+    [TestMethod]
+    public async Task LogAsync_ParsesCommits()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] == "log"
+            ? new GitRunResult(0, "abc\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: x\u001e", "", false)
+            : throw new InvalidOperationException("意外的命令：" + string.Join(' ', args));
+
+        var commits = DataOf<List<GitCommitDto>>(await WorkspaceGitService.LogCoreAsync("ws", "repo1", "a.txt"));
+
+        Assert.AreEqual(1, commits.Count);
+        Assert.AreEqual("abc", commits[0].ShortHash);
+        Assert.AreEqual("feat: x", commits[0].Subject);
+        CollectionAssert.AreEqual(
+            new[] { "log", "--follow", "--max-count=50", "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1e", "--", "a.txt" },
+            _runner.Calls[0].Args);
+    }
+
+    // ---- DiffAsync：base=head ----
+
+    [TestMethod]
+    public async Task DiffAsync_BaseHead_RunsDiffHead()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "status" => new GitRunResult(0, " M a.txt\n", "", false),
+            "diff" => new GitRunResult(0, SampleDiff(), "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        DataOf<GitDiffDto>(await WorkspaceGitService.DiffCoreAsync("ws", "repo1", "a.txt", staged: false, baseRef: "head"));
+
+        CollectionAssert.AreEqual(new[] { "diff", "HEAD", "--", "a.txt" }, _runner.Calls[1].Args);
+    }
+
     // ---- 辅助 ----
 
     /// <summary>把入参对象压成 <c>payload</c> 内层 JSON（与前端 <c>JSON.stringify(body)</c> 同形）。</summary>

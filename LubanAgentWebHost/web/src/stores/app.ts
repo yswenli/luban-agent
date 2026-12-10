@@ -662,6 +662,18 @@ export function unassignedSessions(): SessionSummary[] {
   return sessionsOfProject(null);
 }
 
+/**
+ * 全部会话：所有项目的会话 + 未归属会话，按最近更新倒序。
+ *
+ * 首页未选中任何项目时展示它；知识库会话不进首页，与 {@link sessionsOfProject} 同一过滤口径。
+ */
+export function allSessions(): SessionSummary[] {
+  const wiki = wikiWorkspaceIds();
+  return sessions()
+    .filter((session) => !(session.workspaceId && wiki.has(session.workspaceId)))
+    .sort((left, right) => sessionOrder(right).localeCompare(sessionOrder(left)));
+}
+
 /** 会话的展示标题（未命名时用占位文案，搜索与列表同源）。 */
 export function sessionTitle(session: { title?: string | null }): string {
   return session.title?.trim() || t('topbar.unnamedSession');
@@ -729,21 +741,21 @@ export function visibleUnassigned(): VisibleUnassigned {
 }
 
 /**
- * 选中项失效时回落：先取第一个真实项目，再取「未归属」，都没有就清空。
+ * 选中项失效时收敛为「全部会话」（`null`）。
  *
- * 首次进入（localStorage 为空）、项目被删、只剩未归属会话都会走到这里。
+ * 只处理失效：选中的项目已被删除、或「未归属」下已没有会话，就清空选中。
+ * 这里不主动替用户选中任何项目——首次进入沿用 localStorage 里上次的项目，
+ * 若在此回落到第一个项目，首页就永远被绑在某个项目上、看不到全部会话。
  */
 function selectValidProject(): void {
   const current = selectedProjectId();
-  const projects = projectWorkspaces();
+  if (current === null) return;
   if (current === UNASSIGNED_PROJECT) {
     if (unassignedSessions().length > 0) return;
-  } else if (current && projects.some((project) => project.workspaceId === current)) {
+  } else if (projectWorkspaces().some((project) => project.workspaceId === current)) {
     return;
   }
 
-  const fallback = projects[0]?.workspaceId ?? (unassignedSessions().length > 0 ? UNASSIGNED_PROJECT : null);
-  if (fallback === current) return;
-  setSelectedProjectId(fallback);
-  persistSelectedProject(fallback);
+  setSelectedProjectId(null);
+  persistSelectedProject(null);
 }

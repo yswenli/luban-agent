@@ -111,7 +111,9 @@ export function resolveFurPalette3D(skin: CatSkinConfig, style: RenderStyle3D): 
 
   // Only untouched built-in skins use hand-tuned presets; customized built-ins (`builtin === false`)
   // fall through to the dynamic custom palette so MCP overrides take effect immediately in 3D!
-  if (skin.builtin !== false) switch (skin.id) {
+  // 狗花色复用猫皮肤字段，但 id 可能与猫内置花色重名（black/white/calico）；
+  // 狗必须走自定义调色板，避免被猫预设覆盖眼睛、鼻口和斑块颜色。
+  if (skin.builtin !== false && !skin.dog) switch (skin.id) {
     case 'black':
       return {
         id: 'black',
@@ -576,7 +578,7 @@ export class FurShaderSystem {
           float catHeadW = smoothstep(1.14, 1.44, y0);
           // 狗的头壳下段包含脸颊和短吻，坐姿侧转时必须整体跟随 headMount；
           // 若沿用猫的 1.44 上限，低位脸颊会少转，形成右下角缺一块的错位。
-          float dogHeadW = smoothstep(1.24, 1.36, y0);
+          float dogHeadW = smoothstep(1.32, 1.44, y0);
           float headW = mix(catHeadW, dogHeadW, uDogMode);
           float sSpine = smoothstep(0.14, 1.75, y0);
           float wTorso = pow(max(0.0, sSpine), 1.45);
@@ -649,6 +651,9 @@ export class FurShaderSystem {
       uniform vec3 uFur, uLight, uDark, uPatchA, uPatchB, uPoint, uInner, uPawColor, uEarOuter, uEarTip, uArmColor, uTailBase, uTailTip, uRimColor;
       uniform float uStripes, uMuzzle, uBib, uCalico, uTuxedo, uPoints, uInnerAmt, uShade, uIsDarkFur, uEarOuterAmt, uEarTipAmt, uArmColorAmt, uTailBaseAmt, uTailTipAmt, uTailStripes;
       uniform float uDogMask, uDogBrow;
+      uniform float uDogMode;
+      uniform float uCatStance;
+      uniform float uHeadPivotZ;
       uniform int uSpotCount;
       uniform vec4 uSpotPos[${MAX_CUSTOM_SPOTS}];
       uniform vec4 uSpotCol[${MAX_CUSTOM_SPOTS}];
@@ -682,6 +687,14 @@ export class FurShaderSystem {
       void main() {
         vec3 col = uFur;
         vec3 p = vRest;
+        #ifdef CAT_BODY
+          // 狗模式复用猫科一体头壳：y<1.36 的猫躯干/颈残段由独立犬身接管，
+          // 不丢弃会在行走侧影里形成粗脖子，在坐姿头侧形成橙色鼓包。
+          if (uDogMode > 0.5 && p.y < 1.36) discard;
+          // 猫四足站姿时，猫科一体头壳的下段躯干/颈残段也交给 catQuadGroup + 动态猫颈，
+          // 否则侧面会看到一条条纹粗颈/胸块，和固定颈球一起产生“鬼畜”错位。
+          if (uCatStance > 0.001 && p.y < 1.32 + 0.08 * uCatStance) discard;
+        #endif
         float light = 0.0, dark = 0.0, inner = 0.0, point = 0.0;
         float pa = 0.0, pb = 0.0;
 
@@ -690,6 +703,10 @@ export class FurShaderSystem {
           vec3 hp = vec3(p.x / 0.62, (p.y - 1.56) / 0.44, p.z / 0.50);
           float headZone = smoothstep(1.22, 1.42, p.y);
           float torsoZone = 1.0 - smoothstep(1.18, 1.42, p.y);
+          // 狗头壳几何按高度整体前移，p.z 已包含 DOG_HEAD_FWD；判断前后脸时要先扣掉前移量，
+          // 否则纯侧面的顶点也会被当成前侧口鼻，在脑后/颈侧刷出白斑。
+          float dogFrontZ = (p.z - uHeadPivotZ * smoothstep(1.02, 1.42, p.y)) / 0.50;
+          float faceZ = mix(hp.z, dogFrontZ, uDogMode);
 
           // Uniform-coherent early skips: solid Black Cat skips 100% of procedural pattern ALU ops!
           float hasHeadMark = uPoints + uMuzzle + uTuxedo + uStripes;
@@ -708,7 +725,8 @@ export class FurShaderSystem {
                 max(blob(q, vec2(-0.18, -0.34), vec2(0.28, 0.24)), blob(q, vec2(0.18, -0.34), vec2(0.28, 0.24))),
                 blob(q, vec2(0.0, -0.54), vec2(0.32, 0.24))
               );
-              light = max(light, m * uMuzzle * headZone);
+              float muzzleZMask = mix(1.0, smoothstep(0.02, 0.24, faceZ), uDogMode);
+              light = max(light, m * uMuzzle * headZone * muzzleZMask);
 
               if (uTuxedo > 0.01) {
                 // Wide fluffy inverted-V Ragdoll / Tuxedo white blaze flowing smoothly down into the chest bib!
@@ -739,12 +757,13 @@ export class FurShaderSystem {
               blob(hp.xy, vec2(0.20, -0.30), vec2(0.34, 0.30))
             );
             dm = max(dm, blob(hp.xy, vec2(0.0, -0.50), vec2(0.38, 0.26)));
-            light = max(light, dm * uDogMask * headZone * smoothstep(-0.10, 0.18, hp.z));
+            // 面罩只落在前侧口鼻/脸颊；纯侧面时 hp.z≈0，不能把脸颊投影成脑后白斑。
+            light = max(light, dm * uDogMask * headZone * smoothstep(0.02, 0.24, faceZ));
             float brow = max(
               blob(hp.xy, vec2(-0.40, 0.42), vec2(0.15, 0.10)),
               blob(hp.xy, vec2(0.40, 0.42), vec2(0.15, 0.10))
             );
-            light = max(light, brow * uDogBrow * headZone * smoothstep(0.0, 0.30, hp.z));
+            light = max(light, brow * uDogBrow * headZone * smoothstep(0.0, 0.30, faceZ));
           }
 
           // 2) Seamless chest bib & lower torso markings (skip atan() entirely on solid breeds!)
@@ -759,13 +778,19 @@ export class FurShaderSystem {
           if (uBib > 0.01 || uTuxedo > 0.01 || uStripes > 0.01 || uCalico > 0.01 || (uPoints > 0.5 && uTuxedo > 0.5)) {
             float ang = abs(atan(p.x, p.z));
             if (uBib > 0.01 || uTuxedo > 0.01 || uCalico > 0.01) {
-              float bibW = mix(0.46, 0.74, smoothstep(0.45, 1.35, p.y));
+              float bibW = mix(0.34, 0.58, smoothstep(0.45, 1.35, p.y));
               bib = (1.0 - smoothstep(bibW * 0.88, bibW, ang)) * (1.0 - smoothstep(1.30, 1.48, p.y));
               bib *= quadTorso;
               #ifdef QUADRUPED
-                // 犬的胸毛是「围兜」，必须停在腿根上方；否则白斑会顺着躯干一路刷到
-                // 两条前腿之间，正面看成一条内裤。
-                bib *= smoothstep(0.92, 1.12, p.y);
+                // 犬的胸毛只保留在前胸下段：限制高度与 +Z 前半面，避免坐姿躯干旋转后
+                // 白斑跑到肩背/颈侧，像一块硬贴片。
+                bib *= smoothstep(0.86, 1.02, p.y) * (1.0 - smoothstep(1.08, 1.20, p.y));
+                bib *= smoothstep(0.16, 0.32, p.z);
+              #endif
+              #ifdef CAT_BODY
+                // 头壳只负责狗脸与下颌；胸前围兜由 QUADRUPED 犬身材质绘制。
+                // 否则 CAT_BODY 低位头壳会被刷成一大块白围脖，坐姿像双下巴。
+                if (uDogMode > 0.5) bib = 0.0;
               #endif
               light = max(light, bib * max(uBib, uTuxedo));
             }
@@ -1002,6 +1027,11 @@ export class FurShaderSystem {
 
         // 细而清晰的外缘轮廓：只在法线几乎背对视线的窄带显色，让宠物在任意桌面背景上都有边界。
         float rimBand = pow(1.0 - ndv, 8.0);
+        #ifdef QUADRUPED
+          // 猫动态颈是细长过渡体，强轮廓会在颈侧形成黑缝；用 quadPart.w=1 标记并压低轮廓。
+          float catNeckMask = step(0.9, vQuadPart.w) * (1.0 - clamp(vQuadPart.x + vQuadPart.y + vQuadPart.z, 0.0, 1.0));
+          rimBand *= 1.0 - 0.9 * catNeckMask;
+        #endif
         col = mix(col, uRimColor, rimBand * 0.72);
 
         gl_FragColor = vec4(col, 1.0);

@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgent.Tests
 *文件名： GitControllerUnitTest
-*描述：Git 管理接口路由（12 个动作的 HTTP 方法与参数名）+ staged 标记解析 + 提交信息生成默认接线
+*描述：Git 管理接口路由（15 个动作的 HTTP 方法与参数名）+ staged 标记解析 + 提交信息生成默认接线
 *
 *****************************************************************************/
 
@@ -22,15 +22,17 @@ public class GitControllerUnitTest
     {
         ("Repos", new[] { "workspaceId" }),
         ("Status", new[] { "workspaceId", "repo" }),
-        ("Diff", new[] { "workspaceId", "repo", "path", "staged" }),
+        ("Diff", new[] { "workspaceId", "repo", "path", "staged", "base" }),
         ("Branches", new[] { "workspaceId", "repo" }),
         ("Conflict", new[] { "workspaceId", "repo", "path" }),
+        ("Log", new[] { "workspaceId", "repo", "path" }),
     };
 
     /// <summary>POST 动作：全部单入参 <c>payload</c>。</summary>
     private static readonly string[] PostActions =
     {
         "Commit", "Push", "Pull", "Checkout", "ResolveConflict", "FinishConflict", "GenerateCommitMessage",
+        "Undo", "Ignore",
     };
 
     /// <summary>控制器里只该有这些公开动作（多一个意味着有端点没进测试表）。</summary>
@@ -56,9 +58,9 @@ public class GitControllerUnitTest
     }
 
     [TestMethod]
-    public void ControllerExposesExactlyTwelveActions()
+    public void ControllerExposesExactlyFifteenActions()
     {
-        Assert.AreEqual(12, AllActions.Length, "git 管理页签约定 12 个端点（含冲突块读取）。");
+        Assert.AreEqual(15, AllActions.Length, "git 管理页签约定 15 个端点（新增撤销 / 忽略 / 历史）。");
 
         var actual = typeof(GitController)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)

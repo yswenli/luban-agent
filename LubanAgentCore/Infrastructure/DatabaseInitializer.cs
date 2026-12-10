@@ -60,6 +60,8 @@ public static class DatabaseInitializer
 
         EnsureSqlitePragmas();
         EnsureSessionMessageColumns();
+        EnsureSessionColumns();
+        RecalculateSessionTotals();
 
         EnsureLlmWikiTablesAndCleanupLegacy(messages);
         EnsureWorktreeSessionTable();
@@ -194,20 +196,126 @@ public static class DatabaseInitializer
             }
 
             // 列名走 ORM 映射：实体开了下划线转换，裸 SQL 用属性名会报 no such column
-            var column = ResolveColumnNames(context, typeof(DbSessionMessage), table)
-                ?.GetValueOrDefault(nameof(DbSessionMessage.Status)) ?? "status";
-            if (existing.Any(name => string.Equals(name, column, StringComparison.OrdinalIgnoreCase)))
+            var names = ResolveColumnNames(context, typeof(DbSessionMessage), table);
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.Status), "TEXT NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.InputTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.CachedInputTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.ReasoningTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.OutputTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.CachedOutputTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.LastInputTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.RequestCount), "INTEGER NULL");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"为 {table} 补充消息列失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保会话表存在「标题生成用量」列。
+    /// </summary>
+    /// <remarks>
+    /// 与会话消息列同理：现有库超过阈值会跳过 CodeFirst，新增列必须显式补齐（幂等）。
+    /// </remarks>
+    private static void EnsureSessionColumns()
+    {
+        const string table = "ai_session";
+        try
+        {
+            var context = new SessionRepository().Context;
+            var existing = context.Ado.SqlQuery<string>($"SELECT name FROM pragma_table_info('{table}')");
+            if (existing.Count == 0)
             {
                 return;
             }
 
-            context.Ado.ExecuteCommand($"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" TEXT NULL");
-            Logger.Info($"已为 {table} 补充列 {column}");
+            var names = ResolveColumnNames(context, typeof(DbSession), table);
+            EnsureColumn(context, table, existing, names, nameof(DbSession.TitleTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSession.LastInputTokens), "INTEGER NULL");
         }
         catch (Exception ex)
         {
-            Logger.Error($"为 {table} 补充消息状态列失败", ex);
+            Logger.Error($"为 {table} 补充会话列失败", ex);
         }
+    }
+
+    /// <summary>
+    /// 一次性重算会话累计 Token：只统计助手与摘要消息，不再叠加用户消息估算。
+    /// </summary>
+    /// <remarks>
+    /// 旧口径把用户消息正文估算也加进会话累计，而助手请求的 input 已包含该正文，
+    /// 导致「会话累计」比真实轮次合计多出用户消息估算（截图里多 17）。
+    /// 用 SQLite 的 user_version 做一次性标记，避免每次启动都全表重算。
+    /// </remarks>
+    private static void RecalculateSessionTotals()
+    {
+        const int usageVersion = 20261210;
+        try
+        {
+            var context = new SessionRepository().Context;
+            var current = context.Ado.GetInt("PRAGMA user_version");
+            if (current >= usageVersion)
+            {
+                return;
+            }
+
+            var sessionColumns = ResolveColumnNames(context, typeof(DbSession), "ai_session");
+            var messageColumns = ResolveColumnNames(context, typeof(DbSessionMessage), "ai_session_message");
+            if (sessionColumns is null || messageColumns is null
+                || !sessionColumns.TryGetValue(nameof(DbSession.SessionId), out var sessionIdColumn)
+                || !sessionColumns.TryGetValue(nameof(DbSession.TotalTokens), out var totalTokensColumn)
+                || !messageColumns.TryGetValue(nameof(DbSessionMessage.SessionId), out var messageSessionIdColumn)
+                || !messageColumns.TryGetValue(nameof(DbSessionMessage.Role), out var roleColumn)
+                || !messageColumns.TryGetValue(nameof(DbSessionMessage.Tokens), out var tokensColumn)
+                || !messageColumns.TryGetValue(nameof(EntityBase.IsDelete), out var isDeleteColumn))
+            {
+                Logger.Warn("无法解析会话累计重算所需列名，跳过迁移");
+                return;
+            }
+
+            var sql =
+                $"UPDATE \"ai_session\" SET \"{totalTokensColumn}\" = COALESCE((" +
+                $"SELECT SUM(m.\"{tokensColumn}\") FROM \"ai_session_message\" m " +
+                $"WHERE m.\"{messageSessionIdColumn}\" = \"ai_session\".\"{sessionIdColumn}\" " +
+                $"AND m.\"{roleColumn}\" IN ('assistant','summary') " +
+                $"AND m.\"{isDeleteColumn}\" = 0), 0)";
+
+            var rows = context.Ado.ExecuteCommand(sql);
+            context.Ado.ExecuteCommand($"PRAGMA user_version = {usageVersion}");
+            Logger.Info($"已重算 {rows} 个会话的累计 Token（只统计助手/摘要消息）");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("重算会话累计 Token 失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 幂等补一列：已存在时跳过；列名优先按 ORM 映射解析。
+    /// </summary>
+    /// <param name="context">数据库上下文。</param>
+    /// <param name="table">表名。</param>
+    /// <param name="existing">现有列名。</param>
+    /// <param name="names">属性名→列名映射；解析失败时回退属性名。</param>
+    /// <param name="property">实体属性名。</param>
+    /// <param name="sqlType">列类型（如 <c>INTEGER NULL</c>）。</param>
+    private static void EnsureColumn(
+        ISqlSugarClient context,
+        string table,
+        IReadOnlyList<string> existing,
+        IReadOnlyDictionary<string, string>? names,
+        string property,
+        string sqlType)
+    {
+        var column = names?.GetValueOrDefault(property) ?? property;
+        if (existing.Any(name => string.Equals(name, column, StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        context.Ado.ExecuteCommand($"ALTER TABLE \"{table}\" ADD COLUMN \"{column}\" {sqlType}");
+        Logger.Info($"已为 {table} 补充列 {column}");
     }
 
     /// <summary>

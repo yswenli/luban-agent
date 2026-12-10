@@ -142,6 +142,83 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 工具结果预算_同一消息多结果按条截断且不串内容()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultHeadChars = 12_000,
+            ToolResultTailChars = 2_000,
+            ToolResultTriggerChars = 60_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        // 两个结果各自未超单条上限，但合计超过：旧实现会把合并文本写到两条结果上。
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c1", "Grep", null),
+                new FunctionCallContent("c2", "Grep", null)
+            ]),
+            new(ChatRole.Tool,
+            [
+                new FunctionResultContent("c1", new string('a', 15_000)),
+                new FunctionResultContent("c2", new string('b', 15_000))
+            ])
+        };
+
+        await client.GetResponseAsync(messages);
+
+        var results = inner.LastMessages![1].Contents.OfType<FunctionResultContent>().ToList();
+        Assert.AreEqual(2, results.Count);
+        Assert.AreEqual(15_000, ((string)results[0].Result!).Length);
+        Assert.AreEqual(15_000, ((string)results[1].Result!).Length);
+        Assert.IsTrue(((string)results[0].Result!).All(c => c == 'a'), "第一个结果不应被第二个结果污染");
+        Assert.IsTrue(((string)results[1].Result!).All(c => c == 'b'), "第二个结果不应被第一个结果污染");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_同一消息多结果只截断超限的那一条()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultHeadChars = 12_000,
+            ToolResultTailChars = 2_000,
+            ToolResultTriggerChars = 60_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        var big = new string('x', 30_000);
+        var small = new string('y', 10_000);
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c1", "Read", null),
+                new FunctionCallContent("c2", "Read", null)
+            ]),
+            new(ChatRole.Tool,
+            [
+                new FunctionResultContent("c1", big),
+                new FunctionResultContent("c2", small)
+            ])
+        };
+
+        await client.GetResponseAsync(messages);
+
+        var results = inner.LastMessages![1].Contents.OfType<FunctionResultContent>().ToList();
+        var first = (string)results[0].Result!;
+        var second = (string)results[1].Result!;
+        StringAssert.Contains(first, "已截断");
+        Assert.IsTrue(first.Length < 24_000);
+        Assert.AreEqual(small, second, "未超限的结果必须保持原样");
+    }
+
+    [TestMethod]
     public async Task 工具结果预算_低于阈值不改变引用()
     {
         var options = new TokenBudgetOptions
@@ -383,7 +460,7 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
-    public async Task 工具结果预算_失败判定兼容字段空格与大小写()
+    public async Task 工具结果预算_失败结果超限也截断且保留头尾()
     {
         var options = new TokenBudgetOptions
         {
@@ -393,10 +470,10 @@ public class TokenBudgetUnitTest
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
 
-        // 带空格的 JSON + 大写的字段名，仍要识别为失败并保留原样
-        var failed = new FunctionResultContent(
-            "c1",
-            "{\"IsSuccess\": false, \"message\": \"" + new string('y', 30_000) + "\"}");
+        // 失败结果同样受单条上限约束：工具层已落盘全文，头尾 + 日志路径足够保留错误上下文；
+        // 此前「失败永不截断」会让长任务反复失败时无限累积 stderr。
+        var failedText = "{\"IsSuccess\": false, \"message\": \"" + new string('y', 30_000) + "\"}";
+        var failed = new FunctionResultContent("c1", failedText);
         var messages = new List<ChatMessage>
         {
             new(ChatRole.Tool, [failed])
@@ -405,7 +482,11 @@ public class TokenBudgetUnitTest
         await client.GetResponseAsync(messages);
 
         var sent = inner.LastMessages![0].Contents.OfType<FunctionResultContent>().Single();
-        Assert.AreEqual(failed.Result, sent.Result, "失败结果不能被截断");
+        var sentText = (string)sent.Result!;
+        Assert.IsTrue(sentText.Length < failedText.Length, "超限的失败结果应被截断");
+        StringAssert.Contains(sentText, "已截断");
+        Assert.IsTrue(sentText.StartsWith("{\"IsSuccess\": false"), "头部应保留失败标记");
+        Assert.IsTrue(sentText.EndsWith("\"}"), "尾部应保留 JSON 收尾");
     }
 
     [TestMethod]

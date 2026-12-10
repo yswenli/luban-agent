@@ -26,6 +26,7 @@ import {
   syncWorkspaceTreeWidth,
   tabsUnder,
   treeStateVersion,
+  usageRequestVersion,
   WORKSPACE_TREE_MIN_WIDTH,
   workspaceShowIgnored,
   workspaceTreeDragging,
@@ -61,6 +62,7 @@ import { FilePreviewActions, previewPlainText } from './FilePreviewActions';
 import { Markdown } from './Markdown';
 import { menuAt, PopMenu } from './PopMenu';
 import { SideResizer, type ResizeTarget } from './SideResizer';
+import { UsagePanel } from './UsagePanel';
 import { WorkspaceGitPanel } from './WorkspaceGitPanel';
 import { t } from '../i18n';
 
@@ -175,9 +177,11 @@ export function WorkspacePanel(props: {
   running?: boolean;
   /** 历史是否已加载完成；完成后默认页签冻结。 */
   ready?: boolean;
+  /** 用量页签的范围：对话页看当前会话，会话列表页看全部会话。 */
+  usageScope?: 'session' | 'all';
 }) {
-  /** 面板模式页签；会话列表页没有待办时固定为文件。 */
-  type PanelTab = 'files' | 'todo' | 'git';
+  /** 面板模式页签。 */
+  type PanelTab = 'files' | 'todo' | 'git' | 'usage';
 
   const hasTodoTab = () => props.todos !== undefined;
   // git 页签由后台探测决定：工作区里一个仓库都没有时不出现。
@@ -229,6 +233,17 @@ export function WorkspacePanel(props: {
     tabFrozen = true;
     setPanelTab(next);
   }
+
+  // 顶部 token chip / 工具条图标请求切到用量页：面板后挂载时也能补切
+  createEffect(
+    on(
+      usageRequestVersion,
+      (version) => {
+        if (version > 0) pickTab('usage');
+      },
+      { defer: true },
+    ),
+  );
   createEffect(() => {
     const ready = props.ready === true;
     const next = defaultTab();
@@ -247,6 +262,7 @@ export function WorkspacePanel(props: {
     'files',
     ...(hasTodoTab() ? (['todo'] as const) : []),
     ...(hasGitTab() ? (['git'] as const) : []),
+    'usage',
   ];
 
   /** 模式页签的键盘切换：ARIA tabs 模式，焦点跟随选中项。 */
@@ -1562,8 +1578,7 @@ export function WorkspacePanel(props: {
         )}
       </Show>
 
-      <Show when={hasTodoTab() || hasGitTab()}>
-        <div class="ws-mode-tabs" role="tablist" aria-label={t('workspacePanel.title')}>
+      <div class="ws-mode-tabs" role="tablist" aria-label={t('workspacePanel.title')}>
           <button
             id="ws-mode-files"
             role="tab"
@@ -1621,14 +1636,28 @@ export function WorkspacePanel(props: {
               </Show>
             </button>
           </Show>
+          <button
+            id="ws-mode-usage"
+            role="tab"
+            class="ws-mode-tab"
+            classList={{ active: panelTab() === 'usage' }}
+            aria-selected={panelTab() === 'usage'}
+            aria-controls="ws-usage-pane"
+            tabIndex={panelTab() === 'usage' ? 0 : -1}
+            title={t('usage.tab')}
+            aria-label={t('usage.tab')}
+            onKeyDown={onModeTabKeyDown}
+            onClick={() => pickTab('usage')}
+          >
+            <Icon name="chart" size={14} />
+          </button>
         </div>
-      </Show>
 
       <div
         class="ws-files-pane"
         id="ws-files-pane"
-        role={hasTodoTab() || hasGitTab() ? 'tabpanel' : undefined}
-        aria-label={hasTodoTab() || hasGitTab() ? t('workspacePanel.files') : undefined}
+        role="tabpanel"
+        aria-label={t('workspacePanel.files')}
         style={{ display: panelTab() === 'files' ? undefined : 'none' }}
       >
       <div class="ws-filter">
@@ -2019,6 +2048,21 @@ export function WorkspacePanel(props: {
           </Show>
         </div>
       </div>
+      </div>
+
+      <div
+        class="ws-usage-pane"
+        id="ws-usage-pane"
+        role="tabpanel"
+        aria-labelledby="ws-mode-usage"
+        style={{ display: panelTab() === 'usage' ? 'flex' : 'none' }}
+      >
+        <UsagePanel
+          sessionId={props.sessionId}
+          scope={props.usageScope ?? 'session'}
+          active={panelTab() === 'usage'}
+          running={props.running}
+        />
       </div>
 
       <Show when={hasTodoTab()}>

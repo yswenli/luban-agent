@@ -11,7 +11,7 @@ import {
   type CatSkinConfig,
   type DogBreedId,
 } from './engine/core/catSkins';
-import { SPECIES_SKIN, type PetSpecies } from './storage';
+import { normalizeDogBreed, SPECIES_SKIN, type PetSpecies } from './storage';
 import type { PetVoiceEmotion } from './voice';
 
 /** 情绪对应的引擎动作序列；`null` 表示该情绪不主动触发动作，只切表情。 */
@@ -167,7 +167,8 @@ export class PetEngine {
     // 狗用独立犬类躯干与体型参数；猫品种决定基底配色/图案
     this.species = species;
     this.engine.setSpecies(species);
-    const dog = DOG_BREEDS[dogBreed];
+    const normalizedDogBreed = normalizeDogBreed(dogBreed);
+    const dog = DOG_BREEDS[normalizedDogBreed] ?? DOG_BREEDS.cream;
     const base: CatSkinConfig = species === 'dog' ? dog : CAT_BREEDS[breed];
     const merged: CatSkinConfig = { ...base, ...SPECIES_SKIN[species] };
     // 走 resolveCustomSkin 补齐派生色，否则部分材质读不到字段会退回默认色
@@ -291,10 +292,6 @@ export class PetEngine {
         return;
       case 'roll':
         if (dog) this.engine.triggerRoll();
-        else this.engine.triggerWakeDemo();
-        return;
-      case 'chase':
-        if (dog) this.engine.triggerTailChase();
         else this.engine.triggerWakeDemo();
         return;
       case 'shake':
@@ -422,9 +419,9 @@ export class PetEngine {
     else this.engine.triggerCrossDemo();
   }
 
-  /** 单击尾巴：猫甩尾警告；狗回头追尾。 */
+  /** 单击尾巴：猫甩尾警告；狗复用摸头反馈（摇尾 + 开心叫声），不再原地转圈。 */
   tailTap(scale = 1): void {
-    if (this.species === 'dog') this.engine.triggerTailChase(2.2 * scale);
+    if (this.species === 'dog') this.petHead(scale);
     else this.engine.applyRemoteTap('tail');
   }
 

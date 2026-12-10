@@ -27,6 +27,35 @@ public class TurnMetricsUnitTest
     }
 
     [TestMethod]
+    public void RecordUsage_缓存与思考用量也按轮累加()
+    {
+        var metrics = new TurnMetrics();
+        metrics.BeginTurn();
+
+        metrics.RecordUsage(new UsageDetails
+        {
+            InputTokenCount = 100,
+            OutputTokenCount = 20,
+            CachedInputTokenCount = 64,
+            ReasoningTokenCount = 8
+        });
+        metrics.RecordUsage(new UsageDetails
+        {
+            InputTokenCount = 200,
+            OutputTokenCount = 35,
+            CachedInputTokenCount = 128
+        });
+
+        Assert.AreEqual(192L, metrics.CachedInputTokens);
+        Assert.AreEqual(8L, metrics.ReasoningTokens);
+
+        // 新一轮必须清零，避免上一轮缓存/思考串到下一轮
+        metrics.BeginTurn();
+        Assert.AreEqual(0L, metrics.CachedInputTokens);
+        Assert.AreEqual(0L, metrics.ReasoningTokens);
+    }
+
+    [TestMethod]
     public void RecordUsage_缺Total时应回退输入加输出()
     {
         var metrics = new TurnMetrics();

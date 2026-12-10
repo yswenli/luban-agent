@@ -94,6 +94,12 @@ public static class AgentApiRoutes
         /// <summary>会话统计。</summary>
         public const string Stats = "/session/stats";
 
+        /// <summary>单个会话的逐轮用量。</summary>
+        public const string Usage = "/session/usage";
+
+        /// <summary>全部会话的用量总览。</summary>
+        public const string UsageOverview = "/session/usageOverview";
+
         /// <summary>全局统计。</summary>
         public const string GlobalStats = "/session/globalStats";
 
@@ -166,11 +172,11 @@ public static class AgentApiRoutes
         public const string EntryQr = "/system/entryQr";
     }
 
-    /// <summary>附件接口（浏览器端上传，源码见宿主）。</summary>
+    /// <summary>附件接口（浏览器端上传，源码见宿主 `FileController.Upload`）。</summary>
     public static class Attachment
     {
         /// <summary>上传附件（JSON + Base64）。</summary>
-        public const string Upload = "/attachment/upload";
+        public const string Upload = "/file/upload";
     }
 
     /// <summary>供应商与模型接口（浏览器端对话页的模型下拉用它读写全局选择）。</summary>
@@ -196,71 +202,74 @@ public static class AgentApiRoutes
     }
 
     /// <summary>技能设置接口（浏览器端，文件型条目）。</summary>
+    /// <remarks>与规则、MCP 共用 `/asset/*` 端点，由查询参数 `kind=skill` 区分后端实现。</remarks>
     public static class Skill
     {
         /// <summary>列出文件型技能。</summary>
-        public const string List = "/skill/list";
+        public const string List = "/asset/list";
 
         /// <summary>读取技能内容。</summary>
-        public const string Read = "/skill/read";
+        public const string Read = "/asset/read";
 
         /// <summary>保存技能。</summary>
-        public const string Save = "/skill/save";
+        public const string Save = "/asset/save";
 
         /// <summary>导入技能 ZIP 包。</summary>
         public const string Import = "/skill/import";
 
         /// <summary>删除技能。</summary>
-        public const string Delete = "/skill/delete";
+        public const string Delete = "/asset/delete";
     }
 
     /// <summary>规则设置接口（浏览器端，文件型条目）。</summary>
+    /// <remarks>与技能、MCP 共用 `/asset/*` 端点，由查询参数 `kind=rule` 区分后端实现。</remarks>
     public static class Rule
     {
         /// <summary>列出文件型规则。</summary>
-        public const string List = "/rule/list";
+        public const string List = "/asset/list";
 
         /// <summary>读取规则内容。</summary>
-        public const string Read = "/rule/read";
+        public const string Read = "/asset/read";
 
         /// <summary>保存规则。</summary>
-        public const string Save = "/rule/save";
+        public const string Save = "/asset/save";
 
         /// <summary>删除规则。</summary>
-        public const string Delete = "/rule/delete";
+        public const string Delete = "/asset/delete";
     }
 
     /// <summary>MCP 设置接口（浏览器端，文件型条目）。</summary>
+    /// <remarks>与技能、规则共用 `/asset/*` 端点，由查询参数 `kind=mcp` 区分后端实现。</remarks>
     public static class Mcp
     {
         /// <summary>列出文件型 MCP 配置。</summary>
-        public const string List = "/mcp/list";
+        public const string List = "/asset/list";
 
         /// <summary>读取 MCP 配置。</summary>
-        public const string Read = "/mcp/read";
+        public const string Read = "/asset/read";
 
         /// <summary>保存 MCP 配置。</summary>
-        public const string Save = "/mcp/save";
+        public const string Save = "/asset/save";
 
         /// <summary>删除 MCP 配置。</summary>
-        public const string Delete = "/mcp/delete";
+        public const string Delete = "/asset/delete";
     }
 
     /// <summary>模型设置接口（浏览器端，按供应商维护模型清单）。</summary>
-    /// <remarks>全局模型选择走 <see cref="Provider.Select"/>，向远端刷新走 <see cref="Provider.Models"/>，此处不重复。</remarks>
+    /// <remarks>由 <c>ProviderController</c> 承载；全局模型选择走 <see cref="Provider.Select"/>，向远端刷新走 <see cref="Provider.Models"/>，此处不重复。</remarks>
     public static class Model
     {
         /// <summary>列出供应商下的全部模型。</summary>
-        public const string List = "/model/list";
+        public const string List = "/provider/model/list";
 
         /// <summary>新增自定义模型。</summary>
-        public const string Add = "/model/add";
+        public const string Add = "/provider/model/add";
 
         /// <summary>重命名自定义模型。</summary>
-        public const string Rename = "/model/rename";
+        public const string Rename = "/provider/model/rename";
 
         /// <summary>删除自定义模型。</summary>
-        public const string Delete = "/model/delete";
+        public const string Delete = "/provider/model/delete";
     }
 
     /// <summary>LLM Wiki 知识库接口（对应 <c>/llmwiki</c> 命令与 Codex 知识库窗口）。</summary>

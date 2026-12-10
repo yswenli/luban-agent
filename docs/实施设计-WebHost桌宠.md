@@ -348,7 +348,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 | `rebuildDogBody`（§10.6） | — | **3717** |
 | `setDogTraits`（§10.6） | — | **3748** |
 | `setDogSit`（§10.6） | — | **3061** |
-| `setDogBellyUp` / `triggerBellyUp` / `triggerRoll` / `triggerTailChase` / `triggerShake`（§10.7） | — | **3114 / 3120 / 3133 / 3148 / 3163** |
+| `setDogBellyUp` / `triggerBellyUp` / `triggerRoll` / `triggerShake`（§10.7） | — | 以当前 `catEngine3d.ts` 方法位置为准 |
 | `hitTestRegionAtClientPoint`（§10.7） | — | **4166** |
 | `setPeekEdge` | 3721 | **3764** |
 | `getStateSummary` | 4519 | **4470** |
@@ -536,7 +536,7 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 | 单击下巴 | 抬下巴 + 呼噜加强 | 眯眼轻嗅 | `petChin`：`applyRemotePet('chin')` / `triggerSniffDemo` |
 | 单击背 / 肩（上半） | 舔毛蹭手 | 摇尾示好 | `bodyTap`：`triggerGroomDemo` / `triggerWagDemo` |
 | 单击肚子（下半） | **禁区**：抱臂 + 哈气警告 | **翻肚皮侧躺** | `bellyTap`：`triggerCrossDemo` / `triggerBellyUp` |
-| 单击尾巴 | 甩尾 + 喵 | 回头追尾转圈 | `tailTap`：`applyRemoteTap('tail')` / `triggerTailChase`；受 `tailPrank` 门控 |
+| 单击尾巴 | 甩尾 + 喵 | 复用摸头反馈：摇尾 + 开心叫声 | `tailTap`：猫走 `applyRemoteTap('tail')`，狗走 `petHead`；受 `tailPrank` 门控 |
 | 双击头 | 哭 / 生气 / 逃跑三选一 | 低吼 | 外壳加权选择；生气 = `mood('angry')` + `triggerCrossDemo`；狗 `triggerBarkDemo` |
 | 双击身体 | 哈气 + 跳开 | 就地打滚 | `bodyDoubleTap`：`flee()` + `playHiss` / `triggerRoll` |
 | 长按 / 滚轮 | 呼噜渐强 | 摇尾 | `petStroke`：`applyRemotePet('head')` / `triggerWagDemo(1.6)` |
@@ -546,10 +546,10 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 **引擎新增通道（`catEngine3d.ts`，当前 6234 行）**
 
 - `hitTestRegionAtClientPoint`（`:4166`）：在 `hitTestCatZoneAtClientPoint` 之上补 `region`；躯干包围盒取 `dogBodyGroup`（狗）/ `bodyMesh`（猫），命中点与包围盒中线比 y，坐 / 卧 / 侧躺自动跟随，不写死高度。
-- 犬类持续 / 限时通道：`setDogBellyUp`（`:3114`）、`triggerBellyUp`（`:3120`）、`triggerRoll`（`:3133`）、`triggerTailChase`（`:3148`）、`triggerShake`（`:3163`）；全部走「目标值 + 每帧 `approach` 缓动」，不直接改渲染节点。
-- `applyDogPose`（`:5987`）新增翻转 / 追尾 / 抖毛三个通道：`bodyRoll = 1.30*belly - 2π*rollT`、`bodyYaw = 4π*chaseT + 抖动`，躯干绕 `pivotY = 0.55H` 旋转并同步补偿平移，避免整只狗绕脚下原点甩出去。
-- Lathe 头不在 `dogBodyGroup` 内，`bodyMesh`（`:6081`-`:6086`）与 `dogHeadOffX/Y/Z`、`dogHeadYaw/Roll`（`:6123`-`:6131`）同步写入，侧躺 / 追尾时头壳与五官一起转。
-- 一次性动作的时间戳初值为 0 而时长可能为 0，`rollT/chaseT` 会被钳到 1；必须按「已结束」取 0（`:6035`-`:6038`），否则静止姿态会带着 `-2π` 的翻滚 / `4π` 的偏航残留。
+- 犬类持续 / 限时通道：`setDogBellyUp`、`triggerBellyUp`、`triggerRoll`、`triggerShake`；全部走「目标值 + 每帧 `approach` 缓动」，不直接改渲染节点。狗追尾转圈通道已移除，点击狗尾巴改为复用 `petHead` 的摇尾反馈。
+- `applyDogPose` 保留翻转 / 抖毛通道：`bodyRoll = 1.30*belly - 2π*rollT`、`bodyYaw` 只保留抖毛小幅摆动，躯干绕 `pivotY = 0.55H` 旋转并同步补偿平移，避免整只狗绕脚下原点甩出去。
+- Lathe 头不在 `dogBodyGroup` 内，`bodyMesh` 与 `dogHeadOffX/Y/Z`、`dogHeadYaw/Roll` 同步写入，侧躺 / 打滚 / 抖毛时头壳与五官一起转。
+- 一次性动作的时间戳初值为 0 而时长可能为 0，`rollT` 会被钳到 1；必须按「已结束」取 0，否则静止姿态会带着 `-2π` 的翻滚残留。
 
 **外壳与设置（`DeskPet.tsx` / `DeskPetTab.tsx` / `storage.ts`）**
 
@@ -569,14 +569,14 @@ KuroCat 已提供的动作（直接调用）：舔毛 `triggerGroomDemo` `:2880`
 | `npm run build` | exit 0；`DeskPet` chunk **764.32 kB**（gzip 203.37），`index` 1409.14 kB |
 | `dotnet build LubanAgent.slnx` | **0 警告、0 错误**（耗时 5.81 s） |
 | `dotnet test LubanAgent.Tests --no-build` | **919 通过、0 失败、0 跳过** |
-| 姿态数值验收（Edge headless + swiftshader 软渲染，临时预览探针） | `rest`：`bodyRot=[0,0,0]`、四爪 y≈-0.064；`belly`：`bellyAmt=1`、`bodyRot=[0,0,1.30]`、`bodyPos=[0.53,0.24,0]`、左侧两爪 0.05 / 0.04 近地、右侧两爪 0.45 / 0.46 抬起；`chase`：`bodyRot.y=0.17`（动画中）；`sit`：`bodyRot.x=-0.19`、`bodyPos=[0,-0.20,0.19]`；`lie`：`bodyRot.x=-0.10`、`bodyPos=[0,-0.51,0]`；`peek=left`：狗 `rootRot.z=-1.28`、头贴左边缘、身体全在屏幕外 |
+| 姿态数值验收（Edge headless + swiftshader 软渲染，临时预览探针） | `rest`：`bodyRot=[0,0,0]`、四爪 y≈-0.064；`belly`：`bellyAmt=1`、`bodyRot=[0,0,1.30]`、`bodyPos=[0.53,0.24,0]`、左侧两爪 0.05 / 0.04 近地、右侧两爪 0.45 / 0.46 抬起；`sit`：`bodyRot.x=-0.19`、`bodyPos=[0,-0.20,0.19]`；`lie`：`bodyRot.x=-0.10`、`bodyPos=[0,-0.51,0]`；`peek=left`：狗 `rootRot.z=-1.28`、头贴左边缘、身体全在屏幕外 |
 | 截图复核 | 博美 `rest` / `sit` / `lie` / `belly` / `peek` 与狸花 `peek` 共 6 张；`belly` 为左侧躺、白肚朝上、四爪收拢；`peek` 猫露头 + 前爪、狗只露头 |
 
 **未做 / 已知偏离**
 
 - **猫的「炸毛」降级为哈气 + 跳开**：毛发着色器没有可单独放大的蓬毛通道，双击身体的猫版实现为 `playHiss` + `flee()`，不是竖毛。
 - **狗「翻肚皮」实现为侧躺**：完全仰躺（`rotation.z≈π`）会让背部穿地且头部翻转 180°，改为 `rotation.z = 1.30` 的侧躺露肚，`triggerBellyUp` 时长 2.2 s。
-- **狗戳尾另起通道**：没有复用并发的 `triggerTailPokeDemo`（那是「尾尖被戳」的甩尾 + yowl），新增 `triggerTailChase` 表达「回头追自己尾巴转圈」。
+- **狗戳尾反馈已改为摸头**：早期曾新增 `triggerTailChase` 表达「回头追自己尾巴转圈」；该动作因头颈、躯干和四肢姿态异常已移除，现在狗点击尾巴复用 `petHead` 的摇尾 + 开心叫声反馈。
 - **猫双击头的「生气」分支**：由 `play('scratch')` + `playFightYowl` 改为 `mood('angry')` → `triggerCrossDemo`（抱臂 + 哈气），音效已在引擎内，避免与外壳重复触发。
 - **未接并发会话的语音 API**：本轮不依赖 `playVoice` / `setLoopVoice` / `voice.ts`，犬类动作的声音仍走 `audio.ts` 既有合成音。
 - **挂边未按物种分两套几何**：共用 `setPeekEdge` 的「头贴边 + 身体出屏」，只是狗身比猫身紧凑，视觉上自然变成「只露头」。

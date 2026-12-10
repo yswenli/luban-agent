@@ -253,7 +253,7 @@ export async function parsePetIntentRemote(text: string): Promise<PetIntentRemot
   let timer: number | undefined;
   try {
     const result = await Promise.race([
-      post<{ available?: boolean; intent?: string | null }>('/Pet/Parse', { text }),
+      post<{ available?: boolean; intent?: string | null }>('/pet/parse', { text }),
       new Promise<never>((_, reject) => {
         timer = window.setTimeout(
           () => reject(new Error('pet parse timeout')),

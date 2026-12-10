@@ -27,9 +27,11 @@ import {
 import {
   UNASSIGNED_PROJECT,
   activeProjectId,
+  allSessions,
   createSession,
   createWorkspace,
   projectName,
+  projectWorkspaces,
   refreshSessions,
   revealSessionsToken,
   selectedProject,
@@ -38,6 +40,7 @@ import {
   sessionsOfProject,
   sessionsError,
   sessionsLoading,
+  workspaceName,
 } from '../stores/app';
 import { t } from '../i18n';
 
@@ -68,7 +71,10 @@ export function SessionListPage(props: { main?: JSX.Element }) {
 
   const project = () => selectedProject();
   const unassigned = () => selectedProjectId() === UNASSIGNED_PROJECT;
-  const items = () => sessionsOfProject(activeProjectId());
+  /** 既没选中项目、也不在「未归属」：右栏展示全部会话（首页默认形态）。 */
+  const browsing = () => !project() && !unassigned();
+  const items = () => (browsing() ? allSessions() : sessionsOfProject(activeProjectId()));
+  const hasProjects = () => projectWorkspaces().length > 0;
 
   // 项目文件抽屉：开合与宽度和对话页共用同一份状态；关着时换项目才卸载，避免替新项目预拉目录
   const [workspacePainted, setWorkspacePainted] = createSignal(workspaceOpen());
@@ -149,7 +155,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
       <Show when={!props.main} fallback={props.main}>
         <div class="home-main">
           <Show
-            when={project() || unassigned()}
+            when={project() || unassigned() || hasProjects() || items().length > 0}
             fallback={
               <div class="home-empty">
                 <div class="empty">
@@ -168,9 +174,18 @@ export function SessionListPage(props: { main?: JSX.Element }) {
               <Show
                 when={project()}
                 fallback={
-                  <span class="ws-badge muted">
-                    <Icon name="message" size={13} />
-                  </span>
+                  <Show
+                    when={browsing()}
+                    fallback={
+                      <span class="ws-badge muted">
+                        <Icon name="message" size={13} />
+                      </span>
+                    }
+                  >
+                    <span class="ws-badge muted">
+                      <Icon name="layers" size={13} />
+                    </span>
+                  </Show>
                 }
               >
                 {(current) => (
@@ -182,7 +197,11 @@ export function SessionListPage(props: { main?: JSX.Element }) {
               <div class="project-head-main">
                 <div class="project-head-title">
                   <span class="project-head-name">
-                    {project() ? projectName(project()!) : t('sidebar.unassigned')}
+                    {project()
+                      ? projectName(project()!)
+                      : browsing()
+                        ? t('sessionList.allSessions')
+                        : t('sidebar.unassigned')}
                   </span>
                   <Show when={project()?.hasGit}>
                     <span class="side-git" title={t('sidebar.gitRepo')} role="img" aria-label={t('sidebar.gitRepo')}>
@@ -191,7 +210,11 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                   </Show>
                 </div>
                 <div class="project-head-sub" title={project()?.rootPath}>
-                  {project() ? project()!.rootPath : t('sessionList.unassignedHint')}
+                  {project()
+                    ? project()!.rootPath
+                    : browsing()
+                      ? t('sessionList.allSessionsHint')
+                      : t('sessionList.unassignedHint')}
                 </div>
               </div>
               <span class="tag project-count">{t('sessionList.projectSessions', { count: items().length })}</span>
@@ -232,7 +255,12 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                       <Icon name="message" size={30} />
                       <Show
                         when={project()}
-                        fallback={<p>{t('sessionList.unassignedHint')}</p>}
+                        fallback={
+                          <Show when={browsing()} fallback={<p>{t('sessionList.unassignedHint')}</p>}>
+                            <h2>{t('sessionList.allSessionsEmpty')}</h2>
+                            <p>{t('sessionList.allSessionsEmptyHint')}</p>
+                          </Show>
+                        }
                       >
                         <h2>{t('sessionList.emptyProjectTitle')}</h2>
                         <p>{t('sessionList.emptyProjectBody')}</p>
@@ -261,6 +289,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                               now,
                               (event, item) =>
                                 sessionActions.openMenu(event, item, { deleteOnly: unassigned() }),
+                              browsing(),
                             )
                           }
                         </For>
@@ -291,6 +320,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
               sessionId={`project:${project()!.workspaceId}`}
               workspaceId={project()!.workspaceId}
               width={workspaceWidth()}
+              usageScope="all"
             />
           </Show>
         </div>
@@ -305,6 +335,12 @@ export function SessionListPage(props: { main?: JSX.Element }) {
   );
 }
 
+/**
+ * 一行会话。
+ *
+ * `showProject` 为真时（全部会话视图）行首补一个项目徽标：跨项目混排时不带归属就分不清来源；
+ * 单项目视图里归属已由页头说明，不再重复。
+ */
 function sessionRow(
   session: {
     sessionId: string;
@@ -312,24 +348,53 @@ function sessionRow(
     createdAt: string;
     updatedAt?: string | null;
     messageCount: number;
+    workspaceId?: string | null;
   },
   bucket: DayBucket,
   now: () => number,
   onMenu: (event: MouseEvent, target: { sessionId: string; title?: string | null }) => void,
+  showProject = false,
 ) {
   const time = sessionTime(session);
   const label = sessionTitle(session);
+  /** 会话所属项目名，口径与左栏一致（项目未命名时显示根路径）。 */
+  const owner = (): string => {
+    if (!session.workspaceId) return t('sidebar.unassigned');
+    const project = projectWorkspaces().find((item) => item.workspaceId === session.workspaceId);
+    return (project ? projectName(project) : workspaceName(session.workspaceId)) || t('sidebar.unassigned');
+  };
   return (
     <div
       class="session-row"
       role="button"
       tabIndex={0}
+      title={showProject ? `${owner()} / ${label}` : undefined}
       onClick={() => openSession(session.sessionId)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') openSession(session.sessionId);
       }}
     >
+      <Show when={showProject}>
+        <Show
+          when={session.workspaceId}
+          fallback={
+            <span class="ws-badge sm muted" title={t('sidebar.unassigned')}>
+              <Icon name="message" size={12} />
+            </span>
+          }
+        >
+          {(workspaceId) => (
+            <span
+              class="ws-badge sm"
+              style={{ background: workspaceColor(workspaceId()) }}
+              title={owner()}
+            >
+              {workspaceInitial(workspaceName(workspaceId()))}
+            </span>
+          )}
+        </Show>
+      </Show>
       <span class="session-title">{truncate(label, 60)}</span>
       <span class="session-meta">
         <span class="session-time" title={formatAbsoluteTime(time)}>

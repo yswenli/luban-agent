@@ -89,7 +89,18 @@ public static class WebPetService
         // 命中即回填：在线列表靠这份缓存展示名字，避免心跳路径反复查库。
         // 用 TryAdd 而非 Set：本方法可能比一次改名慢，覆盖会把新名字回退成旧名字。
         PetNameCache.TryAdd(userId, pet.Name);
-        return new PetMineDto(pet.Name, pet.Species, pet.Breed);
+
+        // 读取层归一化旧狗品种；不写数据库，下一次 Claim 成功时再物理更新。
+        if (!PetProfile.TryResolve(pet.Species, pet.Breed, pet.Species, pet.Breed,
+                out var normalizedSpecies, out var normalizedBreed))
+        {
+            normalizedSpecies = pet.Species == PetProfile.Dog ? PetProfile.Dog : PetProfile.Cat;
+            normalizedBreed = normalizedSpecies == PetProfile.Dog
+                ? PetProfile.DefaultDogBreed
+                : PetProfile.DefaultCatBreed;
+        }
+
+        return new PetMineDto(pet.Name, normalizedSpecies, normalizedBreed);
     }
 
     /// <summary>

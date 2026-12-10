@@ -1174,6 +1174,8 @@ export class KuroCatEngine3D {
   private readonly catQuadHits: THREE.Object3D[] = [];
   /** 站姿躯干里的长尾枢轴。 */
   private catQuadTailPivot: THREE.Group | null = null;
+  /** 猫四足站姿的动态颈网格，每帧连接肩胸与 headMount 头底。 */
+  private catNeckMesh: THREE.Mesh | null = null;
   /** 站姿权重 0~1：走/跑时抬起四足躯干，坐下时平滑收回坐姿梨形。 */
   private stanceAmt = 0;
   /** 走/跑脚印池：世界坐标地面贴片，落脚时写入，约 3 秒淡出。 */
@@ -1222,6 +1224,7 @@ export class KuroCatEngine3D {
     mane: 1,
     tailLength: DOG_TAIL_LENGTH,
     muzzle: 0.9 * DOG_MUZZLE_GLOBAL,
+    headScale: DOG_HEAD_SCALE,
     tongue: true,
     browMask: 0,
   };
@@ -1273,9 +1276,6 @@ export class KuroCatEngine3D {
   /** 狗打滚（双击身体）：一次性 360° 翻转。 */
   private dogRollStart = -100;
   private dogRollDur = 1.6;
-  /** 狗追尾（点尾巴）：一次性原地转两圈。 */
-  private dogChaseStart = -100;
-  private dogChaseDur = 2.2;
   /** 狗抖毛（落地/抚摸）：一次性左右甩身。 */
   private dogShakeStart = -100;
   private dogShakeDur = 0.9;
@@ -2381,14 +2381,15 @@ export class KuroCatEngine3D {
       const centerZ = this.surfaceZ(0, cy) + 0.024 + this.faceSnoutZ - rz;
       tube.update(
         (t, out) => {
-          const zRel = mix(0.074, 0.004, t);
-          const y = cy - 0.010 - 0.020 * t + 0.004 * Math.sin(t * Math.PI);
+          // 从鼻尖侧下方向后嘴角延伸；比正面嘴线更贴狗吻侧表面，侧身时不会被压成竖边。
+          const zRel = mix(0.082, -0.026, t);
+          const y = cy - 0.004 - 0.034 * t + 0.003 * Math.sin(t * Math.PI);
           const yNorm = (y - cy) / ry;
           const zNorm = zRel / rz;
           const xNorm = Math.sqrt(Math.max(0.12, 1 - yNorm * yNorm - zNorm * zNorm));
-          out.set(side * (rx * xNorm + 0.004), y, centerZ + zRel);
+          out.set(side * (rx * xNorm + 0.009), y, centerZ + zRel);
         },
-        () => 0.0042,
+        () => 0.011,
       );
     }
   }
@@ -2401,10 +2402,16 @@ export class KuroCatEngine3D {
       return;
     }
     // catRoot 偏航与 headMount 反向偏航相加，近似头部相对相机的世界偏航。
+    // 阈值提高到约 45°：正面/侧坐时仍用正面嘴线，只有行走侧身才切到侧嘴线。
     const headWorldYaw = this.catRoot.rotation.y + this.headMount.rotation.y;
-    const show = Math.abs(Math.sin(headWorldYaw)) > 0.42;
+    const show = Math.abs(Math.sin(headWorldYaw)) > 0.70;
     this.dogSideMouthL.mesh.visible = show;
     this.dogSideMouthR.mesh.visible = show;
+    if (show) {
+      // 正面嘴线和吐舌贴片在纯侧面会被压成鼻尖竖线/悬垂粉线，侧身时隐藏。
+      this.mouthTube.mesh.visible = false;
+      this.blepMesh.visible = false;
+    }
   }
 
   private buildEyebrowsGeometry(contour: CatContourResolved): THREE.BufferGeometry {
@@ -2518,18 +2525,17 @@ export class KuroCatEngine3D {
         ];
         break;
       case 'erect':
-        // 犬立耳：宽底、向上收成略带圆钝的尖，整体比猫耳短而宽
-        // （纯半圆收口会变成「熊耳」，看不出是立耳）
+        // 博美立耳：宽底、短而圆钝的三角耳；参考图耳尖略圆，避免像猫耳一样尖长。
         earPts = [
-          [0.300, -0.07],
-          [0.306, 0.04],
-          [0.292, 0.15],
-          [0.262, 0.27],
-          [0.216, 0.37],
-          [0.158, 0.445],
-          [0.096, 0.492],
-          [0.042, 0.516],
-          [0.0, 0.528],
+          [0.330, -0.07],
+          [0.342, 0.035],
+          [0.330, 0.14],
+          [0.300, 0.245],
+          [0.252, 0.335],
+          [0.190, 0.405],
+          [0.120, 0.452],
+          [0.055, 0.478],
+          [0.0, 0.488],
         ];
         break;
       case 'folded':
@@ -2645,7 +2651,7 @@ export class KuroCatEngine3D {
     this.tailFluffy = Boolean(skin.tailFluffy);
     // 狗头整体缩小 10%：headMount 与下面的 Lathe 头段用同一个轴（HEAD_CY），
     // 眼睛/鼻子/耳朵/胡须与头型一起缩，不会出现面部贴片浮离或陷进去。
-    this.headMount.scale.setScalar(this.species === 'dog' ? DOG_HEAD_SCALE : 1);
+    this.headMount.scale.setScalar(this.species === 'dog' ? this.dogHeadScale : 1);
 
     const key = [
       contour.faceShape,
@@ -2675,8 +2681,9 @@ export class KuroCatEngine3D {
     this.lastContourKey = key;
 
     // 狗：鼻/嘴/舌整体前移，由吻部椭球填出短吻；猫为 0，保持贴脸
-    this.faceSnoutZ = this.species === 'dog' ? 0.13 * this.dogTraits.muzzle : 0;
+    this.faceSnoutZ = this.species === 'dog' ? 0.24 * this.dogTraits.muzzle : 0;
     const snoutZ = this.faceSnoutZ;
+    this.setMuzzle(this.species === 'dog' ? 1 : 0);
 
     const hw = contour.headWidth;
     const jawSq = contour.jawSquareness;
@@ -2708,7 +2715,7 @@ export class KuroCatEngine3D {
         ? ctrlPts.map(([r, y]) => {
             if (y >= 1.32) {
               // 头段以 HEAD_CY 为轴缩 0.9，与 headMount 缩放轴一致
-              return [r * DOG_HEAD_SCALE, HEAD_CY + (y - HEAD_CY) * DOG_HEAD_SCALE] as [number, number];
+              return [r * this.dogHeadScale, HEAD_CY + (y - HEAD_CY) * this.dogHeadScale] as [number, number];
             }
             const k = smoothstep(0.86, 1.32, y);
             return [r * k, y] as [number, number];
@@ -2927,6 +2934,11 @@ export class KuroCatEngine3D {
    * 只能把上半段按高度整体前移，相当于给脖子加一点前伸；装着五官的 `headMount`
    * 必须同步前移同样的量，否则脸会从头上浮出去。
    */
+  /** 当前狗品种的头部缩放；允许哈士奇/德牧等头身比例偏大的品种单独收头。 */
+  private get dogHeadScale(): number {
+    return this.species === 'dog' ? this.dogTraits.headScale ?? DOG_HEAD_SCALE : 1;
+  }
+
   private dogHeadFwd(y: number): number {
     if (this.species !== 'dog') return 0;
     return DOG_HEAD_FWD * smoothstep(1.02, 1.42, y);
@@ -2939,7 +2951,7 @@ export class KuroCatEngine3D {
     // 局部 x/y 仍是未缩的，且贴片本身也在 headMount 下被缩同样的倍率。
     // 因此这里必须用「未缩」的半径求局部 z；否则算出的 z 偏小，眼睛/鼻子会陷进头里。
     let R = Math.max(0.05, this.radiusAtY(ly));
-    if (this.species === 'dog' && ly >= 1.32) R /= DOG_HEAD_SCALE;
+    if (this.species === 'dog' && ly >= 1.32) R /= this.dogHeadScale;
     const ux = clamp(x / R, -0.985, 0.985);
     const jawSq = this.currentContour.jawSquareness;
     if (jawSq > 0.02) {
@@ -3830,7 +3842,7 @@ export class KuroCatEngine3D {
     this.annoy = 0;
     this.dogSitTarget = 0;
     this.dogSniffUntil = Math.max(this.dogSniffUntil, this.elapsed + durSec);
-    // 单击下巴发声：dog/ 目录随机一条犬吠（与摇尾/翻肚/追尾同口径）
+    // 单击下巴发声：dog/ 目录随机一条犬吠（与摇尾/翻肚同口径）
     this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
       gain: 0.5,
       onFallback: () => catAudio.playBark(),
@@ -3874,26 +3886,6 @@ export class KuroCatEngine3D {
     this.dogRollDur = Math.max(0.5, durSec);
     this.dogRollStart = this.elapsed;
     this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + this.dogRollDur + 0.8);
-    this.wakeRendering();
-  }
-
-  /** 追尾：低头原地追着自己的尾巴转两圈（点尾巴）。 */
-  public triggerTailChase(durSec = 2.2): void {
-    if (this.species !== 'dog') return;
-    this.wake('gentle');
-    this.wakeAt = -100;
-    this.isCross = false;
-    this.annoy = 0;
-    this.dogSitTarget = 0;
-    this.dogBellyUpUntil = -100;
-    this.dogChaseDur = Math.max(0.8, durSec);
-    this.dogChaseStart = this.elapsed;
-    this.dogWagUntil = Math.max(this.dogWagUntil, this.elapsed + this.dogChaseDur);
-    // 单击尾巴发声：dog/ 目录随机一条犬吠
-    this.sfx(() => catAudio.playVoice(pickVoice('dog', 'happy') ?? 'dog-happy-bark1', {
-      gain: 0.5,
-      onFallback: () => catAudio.playBark(),
-    }));
     this.wakeRendering();
   }
 
@@ -4865,10 +4857,10 @@ export class KuroCatEngine3D {
     if (this.muzzleMesh) return;
     // 狗：一个从脸面伸出的短吻椭球，前端正好托住前移后的鼻子/嘴/舌
     const snout = this.faceSnoutZ;
-    const rx = 0.106;
-    const ry = 0.09;
-    const rz = 0.092;
-    const cy = -0.062;
+    const rx = 0.142;
+    const ry = 0.118;
+    const rz = 0.160;
+    const cy = -0.082;
     const geo = new THREE.SphereGeometry(1, 20, 14);
     const pos = geo.attributes.position;
     for (let i = 0; i < pos.count; i++) {
@@ -4913,7 +4905,6 @@ export class KuroCatEngine3D {
     this.dogBellyUpAmt = 0;
     this.dogBellyUpUntil = -100;
     this.dogRollStart = -100;
-    this.dogChaseStart = -100;
     this.dogShakeStart = -100;
     this.dogHeadYaw = 0;
     this.dogHeadRoll = 0;
@@ -4990,6 +4981,71 @@ export class KuroCatEngine3D {
    *
    * 与犬身的差别全部是猫的比例：躯干更短更圆、腿更短、尾更长且上翘。
    */
+  /**
+   * 沿 Catmull-Rom 曲线生成连续变径尾管。
+   * 旧实现用一串球拼尾巴，侧面看会出现串珠/竹节阴影；TubeGeometry 再按曲线半径收放顶点，
+   * 既能保持尾根粗、尾尖细，也不会有球体接缝。
+   */
+  private makeTaperedTailGeometry(
+    curve: THREE.CatmullRomCurve3,
+    radii: number[],
+    tubularSegments = 30,
+    radialSegments = 12,
+  ): THREE.BufferGeometry {
+    const geo = new THREE.TubeGeometry(curve, tubularSegments, 1, radialSegments, false);
+    const pos = geo.attributes.position as THREE.BufferAttribute;
+    const tubeUv = geo.attributes.uv as THREE.BufferAttribute;
+    const center = new THREE.Vector3();
+    for (let i = 0; i < pos.count; i++) {
+      const u = clamp(tubeUv.getX(i), 0, 1);
+      const f = u * (radii.length - 1);
+      const idx = Math.min(radii.length - 2, Math.floor(f));
+      const radius = mix(radii[idx], radii[idx + 1], f - idx);
+      curve.getPointAt(u, center);
+      pos.setXYZ(
+        i,
+        center.x + (pos.getX(i) - center.x) * radius,
+        center.y + (pos.getY(i) - center.y) * radius,
+        center.z + (pos.getZ(i) - center.z) * radius,
+      );
+    }
+    pos.needsUpdate = true;
+    geo.computeVertexNormals();
+
+    // TubeGeometry 两端是开口；尾巴根/尖补球冠，避免侧面看到空心切口。
+    const startCenter = curve.getPointAt(0);
+    const endCenter = curve.getPointAt(1);
+    const startCap = new THREE.SphereGeometry(1, 14, 10);
+    const endCap = new THREE.SphereGeometry(1, 14, 10);
+    const startMatrix = new THREE.Matrix4().compose(
+      startCenter,
+      new THREE.Quaternion(),
+      new THREE.Vector3(radii[0], radii[0], radii[0]),
+    );
+    const endMatrix = new THREE.Matrix4().compose(
+      endCenter,
+      new THREE.Quaternion(),
+      new THREE.Vector3(radii[radii.length - 1], radii[radii.length - 1], radii[radii.length - 1]),
+    );
+    const merged = mergeStaticGeometries([
+      { geo },
+      { geo: startCap, matrix: startMatrix },
+      { geo: endCap, matrix: endMatrix },
+    ]);
+
+    // mergeStaticGeometries 只保留 position/normal；尾巴着色需要 UV 里的沿长度参数。
+    const tubeCount = geo.attributes.position.count;
+    const startCount = startCap.attributes.position.count;
+    const uvArray = new Float32Array(merged.attributes.position.count * 2);
+    uvArray.set(tubeUv.array as Float32Array, 0);
+    for (let i = 0; i < startCount; i++) uvArray[(tubeCount + i) * 2] = 0;
+    for (let i = 0; i < endCap.attributes.position.count; i++) {
+      uvArray[(tubeCount + startCount + i) * 2] = 1;
+    }
+    merged.setAttribute('uv', new THREE.BufferAttribute(uvArray, 2));
+    return merged;
+  }
+
   private buildCatQuadBody(): void {
     // 躯干拉长、背线拉直：短圆「面包身」会显得没身子；腰腹包络抬平，头前移后才像真猫。
     const L = 0.92 * (4 / 3); // 躯干前后半长：走/跑时在 0.92 基础上再加长 1/3
@@ -5043,8 +5099,8 @@ export class KuroCatEngine3D {
         const chest = Math.exp(-(((u - 0.78) / 0.30) ** 2));
         const hip = Math.exp(-(((u - 0.16) / 0.28) ** 2));
         // 腰腹抬平（原 0.88 中段下凹 → 背线不直）；胸/臀仅略鼓，整体一条直线
-        const waist = 0.95;
-        const prof = Math.max(waist, 0.80 + 0.20 * Math.max(chest, hip * 0.98));
+        const waist = 0.88;
+        const prof = Math.max(waist, 0.78 + 0.22 * Math.max(chest, hip * 0.98));
         const cz = nz < 0 ? nz * backZ : nz * frontZ;
         pos.setX(i, nx * prof * 0.52 * H);
         pos.setY(i, ny * prof * 0.44 * H + 0.94 * H);
@@ -5058,7 +5114,7 @@ export class KuroCatEngine3D {
     // 2) 颈：收窄成「脖子」，接住前移抬高的 Lathe 头。比头与躯干都窄，
     // 头→颈→躯干才有收窄；头已抬到背线之上，颈球填在头底与肩之间的缝里。
     const neck = new THREE.SphereGeometry(1, 20, 14);
-    addPart(group, neck, [0, 1.38, 0.32], [0, 0, 0], [0.15, 0.24, 0.26]);
+    this.catNeckMesh = addPart(group, neck, [0, 1.34, 0.34], [0, 0, 0, 1], [0.18, 0.28, 0.30]);
 
     // 3) 四条腿：枢轴在肩/胯，绕 X 摆动；前腿落在头（z≈0.30）之后的肩下
     const legR = 0.155;
@@ -5069,12 +5125,12 @@ export class KuroCatEngine3D {
       pivot.position.set(side * (front ? 0.235 : 0.255), baseY, baseZ);
       group.add(pivot);
       const thighLen = baseY * 0.92;
-      const limb = new THREE.CylinderGeometry(legR * 0.86, legR, thighLen, 12);
+      const limb = new THREE.CylinderGeometry(legR * 1.18, legR * 0.72, thighLen, 12);
       limb.translate(0, -thighLen / 2, 0);
       addPart(pivot, limb, [0, 0, 0], [1, 0, 0, 0]);
       // 大腿根部加一颗球，接住躯干曲面，避免柱体与躯干之间出现横切面
       const thigh = new THREE.SphereGeometry(1, 14, 10);
-      addPart(pivot, thigh, [0, -0.02, 0], [1, 0, 0, 0], [legR * 1.35, 0.22, legR * 1.4]);
+      addPart(pivot, thigh, [0, -0.05, 0.01], [1, 0, 0, 0], [legR * 1.12, 0.17, legR * 1.18]);
       const pawGeo = new THREE.SphereGeometry(1, 14, 10);
       const paw = addPart(pivot, pawGeo, [0, -thighLen + 0.045, 0.03], [0, 1, 0, 0], [
         legR * 1.28,
@@ -5103,33 +5159,19 @@ export class KuroCatEngine3D {
     ];
     const curve = new THREE.CatmullRomCurve3(tailPts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
     const radii = tailPts.map((q) => q[3]);
-    const radiusAt = (u: number): number => {
-      const f = u * (radii.length - 1);
-      const i = Math.min(radii.length - 2, Math.floor(f));
-      return mix(radii[i], radii[i + 1], f - i);
-    };
-    const segs = 16;
-    for (let i = 0; i < segs; i++) {
-      const u = i / (segs - 1);
-      const q = curve.getPoint(u);
-      const rr = radiusAt(u);
-      const geo = new THREE.SphereGeometry(1, 12, 9);
-      const mesh = addPart(tailPivot, geo, [q.x, q.y, q.z], [0, 0, 1, u], [
-        rr * 1.05,
-        rr * 0.98,
-        rr * 1.05,
-      ]);
-      const count = geo.attributes.position.count;
-      const quadPart = geo.attributes.quadPart as THREE.BufferAttribute;
-      const along = geo.attributes.along as THREE.BufferAttribute;
-      for (let vi = 0; vi < count; vi++) {
-        quadPart.setW(vi, u);
-        along.setX(vi, u);
-      }
-      quadPart.needsUpdate = true;
-      along.needsUpdate = true;
-      mesh.renderOrder = 1;
+    const tailGeo = this.makeTaperedTailGeometry(curve, radii, 30, 12);
+    const tailMesh = addPart(tailPivot, tailGeo, [0, 0, 0], [0, 0, 1, 0]);
+    const tailUv = tailGeo.attributes.uv as THREE.BufferAttribute;
+    const tailQuad = tailGeo.attributes.quadPart as THREE.BufferAttribute;
+    const tailAlong = tailGeo.attributes.along as THREE.BufferAttribute;
+    for (let vi = 0; vi < tailGeo.attributes.position.count; vi++) {
+      const u = clamp(tailUv.getX(vi), 0, 1);
+      tailQuad.setW(vi, u);
+      tailAlong.setX(vi, u);
     }
+    tailQuad.needsUpdate = true;
+    tailAlong.needsUpdate = true;
+    tailMesh.renderOrder = 1;
     this.catQuadTailPivot = tailPivot;
 
     group.visible = false;
@@ -5191,8 +5233,8 @@ export class KuroCatEngine3D {
         const t = (nz + 1) * 0.5;
         const chestBulge = Math.exp(-(((t - 0.80) / 0.30) ** 2));
         const hipBulge = Math.exp(-(((t - 0.14) / 0.26) ** 2));
-        const waist = 0.90;
-        const prof = Math.max(waist, 0.80 + 0.20 * Math.max(chestBulge, hipBulge * 0.94));
+        const waist = 0.84;
+        const prof = Math.max(waist, 0.78 + 0.22 * Math.max(chestBulge, hipBulge * 0.92));
         const cz = nz < 0 ? nz * backZ : nz * frontZ;
         pos.setX(i, nx * prof * 0.45 * H);
         pos.setY(i, ny * prof * 0.37 * H + 0.97 * H);
@@ -5206,14 +5248,18 @@ export class KuroCatEngine3D {
     // 2) 颈：接住 Lathe 头部。头已按 DOG_HEAD_FWD 前移并抬到背线之上，
     // 颈收窄、前伸成「脖子」，填在头底与肩之间的缝里；比头与躯干都窄才有收窄。
     const neck = new THREE.SphereGeometry(1, 22, 16);
-    this.dogNeckMesh = addPart(group, neck, [0, 1.40, 0.36], [0, 0, 0], [0.16, 0.24, 0.36]);
+    // quadPart.x=1 让颈网格退出躯干胸毛/条纹权重；颈是动态连接体，不能套用躯干局部坐标的围兜。
+    this.dogNeckMesh = addPart(group, neck, [0, 1.40, 0.36], [1, 0, 0, 0], [0.16, 0.24, 0.36]);
+    // 胸前蓬松毛领：参考图幼犬胸颈连接处更厚，用一个埋入躯干的扁球补足轮廓，避免细颈像圆柱。
+    const chest = new THREE.SphereGeometry(1, 24, 18);
+    addPart(group, chest, [0, 0.98, 0.33], [1, 0, 0, 0], [0.25, 0.27, 0.22]);
 
     // 3) 颈/胸蓬毛的「毛领」不再用椭球拼接：
     // 扁椭球埋在躯干里只会从胸前的浅色围兜中间顶出一小块毛色（像一枚扣子），
     // 蓬松感交给躯干包络本身 + 着色器的胸前围兜，轮廓保持连续。
 
     // 5) 四条腿：枢轴在肩/胯，绕 X 摆动；paw 跟在腿末端
-    const legR = 0.145 / Math.sqrt(t.legLength);
+    const legR = 0.155 / Math.sqrt(t.legLength);
     const addLeg = (side: -1 | 1, front: boolean) => {
       const baseY = 0.95 * H;
       const pivot = new THREE.Group();
@@ -5222,18 +5268,18 @@ export class KuroCatEngine3D {
       group.add(pivot);
       // 腿长由品种倍率决定；躯干在 applyDogPose 里按同一倍率下沉，保证爪子始终落地
       const thighLen = baseY * 0.97 * t.legLength;
-      const limb = new THREE.CylinderGeometry(legR * 0.80, legR, thighLen, 12);
+      const limb = new THREE.CylinderGeometry(legR * 1.18, legR * 0.70, thighLen, 12);
       limb.translate(0, -thighLen / 2, 0);
       const shinMesh = addPart(pivot, limb, [0, 0, 0], [1, 0, 0, 0]);
       // 大腿上段加粗，做出犬类后腿的肌肉感（贴着躯干，不露出球形关节）
       const thigh = new THREE.SphereGeometry(1, 16, 12);
-      addPart(pivot, thigh, [0, -0.05, 0], [1, 0, 0, 0], [legR * 1.55, 0.30, legR * 1.6]);
+      addPart(pivot, thigh, [0, -0.06, 0.01], [1, 0, 0, 0], [legR * 1.16, 0.18, legR * 1.22]);
       // 爪：略微前伸的圆球，比腿粗一圈；太扁会像拖鞋
       const pawGeo = new THREE.SphereGeometry(1, 16, 12);
-      const pawMesh = addPart(pivot, pawGeo, [0, -thighLen + 0.05, 0.045], [0, 1, 0, 0], [
-        legR * 1.34,
-        0.135,
-        legR * 1.5,
+      const pawMesh = addPart(pivot, pawGeo, [0, -thighLen + 0.055, 0.052], [0, 1, 0, 0], [
+        legR * 1.46,
+        0.172,
+        legR * 1.70,
       ]);
       this.dogLegs.push({ pivot, shin: shinMesh, paw: pawMesh, side, front, baseY });
     };
@@ -5248,21 +5294,22 @@ export class KuroCatEngine3D {
     tailPivot.position.set(0, 1.0 * H, tailZ);
     group.add(tailPivot);
     const curlPts: Array<[number, number, number, number]> = [
-      [0, 0.02, 0.02, 0.105],
-      [0, 0.14, -0.10, 0.125],
-      [0, 0.34, -0.16, 0.14],
-      [0, 0.52, -0.10, 0.13],
-      [0, 0.62, 0.06, 0.11],
-      [0, 0.58, 0.20, 0.085],
+      [0, 0.02, -0.02, 0.092],
+      [0, 0.13, -0.12, 0.108],
+      [0, 0.28, -0.18, 0.120],
+      [0, 0.43, -0.16, 0.112],
+      [0, 0.53, -0.06, 0.094],
+      [0, 0.55, 0.06, 0.072],
+      [0, 0.50, 0.14, 0.055],
     ];
     const plumePts: Array<[number, number, number, number]> = [
-      [0, -0.02, -0.02, 0.10],
-      [0, -0.14, -0.16, 0.12],
-      [0, -0.34, -0.26, 0.13],
-      [0, -0.54, -0.28, 0.115],
-      // 尾尖继续向后（-Z）收，不能朝头侧回勾：走路抬尾后 +Z 段会变成向下垂，
-      // 看起来像尾巴装反。保持 -Z 后，抬尾时末段转为向上扫。
-      [0, -0.70, -0.34, 0.09],
+      [0, 0.00, -0.02, 0.100],
+      [0, -0.01, -0.16, 0.112],
+      [0, -0.03, -0.32, 0.108],
+      [0, 0.00, -0.48, 0.096],
+      [0, 0.06, -0.62, 0.080],
+      [0, 0.14, -0.70, 0.060],
+      [0, 0.20, -0.68, 0.043],
     ];
     // 长度按品种倍率缩放；半径不变，做到「变长不变粗」
     const tailLen = t.tailLength > 0 ? t.tailLength : DOG_TAIL_LENGTH;
@@ -5272,35 +5319,25 @@ export class KuroCatEngine3D {
     );
     // 沿 Catmull-Rom 曲线均匀撒球，球间距远小于半径，避免看出「串珠」接缝
     const curve = new THREE.CatmullRomCurve3(pts.map(([x, y, z]) => new THREE.Vector3(x, y, z)));
-    const radii = pts.map((p) => p[3]);
-    const radiusAt = (u: number): number => {
-      const f = u * (radii.length - 1);
-      const i = Math.min(radii.length - 2, Math.floor(f));
-      return mix(radii[i], radii[i + 1], f - i);
-    };
-    const segs = t.tailStyle === 'curl' ? 20 : 16;
-    for (let i = 0; i < segs; i++) {
-      const u = i / (segs - 1);
-      const p = curve.getPoint(u);
-      const s = radiusAt(u) * (0.9 + 0.32 * t.tailFluff);
-      const geo = new THREE.SphereGeometry(1, 14, 10);
-      const mesh = addPart(tailPivot, geo, [p.x, p.y, p.z], [0, 0, 1, u], [
-        s * 1.12,
-        s * 0.96,
-        s * (1.12 + 0.22 * t.tailFluff),
-      ]);
-      // 尾端颜色通道：沿长度递增
-      const count = geo.attributes.position.count;
-      const quadPart = geo.attributes.quadPart as THREE.BufferAttribute;
-      const along = geo.attributes.along as THREE.BufferAttribute;
-      for (let vi = 0; vi < count; vi++) {
-        quadPart.setW(vi, u);
-        along.setX(vi, u);
-      }
-      quadPart.needsUpdate = true;
-      along.needsUpdate = true;
-      mesh.renderOrder = 1;
+    const radii = pts.map((p) => p[3] * (0.9 + 0.32 * t.tailFluff));
+    const tailGeo = this.makeTaperedTailGeometry(
+      curve,
+      radii,
+      t.tailStyle === 'curl' ? 34 : 30,
+      14,
+    );
+    const tailMesh = addPart(tailPivot, tailGeo, [0, 0, 0], [0, 0, 1, 0]);
+    const tailUv = tailGeo.attributes.uv as THREE.BufferAttribute;
+    const tailQuad = tailGeo.attributes.quadPart as THREE.BufferAttribute;
+    const tailAlong = tailGeo.attributes.along as THREE.BufferAttribute;
+    for (let vi = 0; vi < tailGeo.attributes.position.count; vi++) {
+      const u = clamp(tailUv.getX(vi), 0, 1);
+      tailQuad.setW(vi, u);
+      tailAlong.setX(vi, u);
     }
+    tailQuad.needsUpdate = true;
+    tailAlong.needsUpdate = true;
+    tailMesh.renderOrder = 1;
     this.dogTailPivot = tailPivot;
 
     group.visible = false;
@@ -6888,10 +6925,24 @@ export class KuroCatEngine3D {
         : curious * 0.07 + this.stretchAmt * 0.16 + this.kneadAmt * 0.06 + (petActive ? -0.05 : 0);
     // 睡姿：三项都在既有 sleepAmt 姿态上叠加，权重全部乘 sleepAmt * peekCalm，
     // 让位给贴边偷看（peek）与被拎（scruff）通道。
+    // 狗的独立四足躯干由 applyDogPose 负责伏卧/侧躺；这里只压猫的一体式头身壳，
+    // 否则狗睡着时会同时被猫式 squash 和犬式身体下沉拉扯。
     const sleepSquash =
-      this.sleepPose === 'side' ? 0.26 : this.sleepPose === 'sprawl' ? 0.30 : 0.20;
+      this.species === 'dog'
+        ? 0
+        : this.sleepPose === 'side'
+          ? 0.26
+          : this.sleepPose === 'sprawl'
+            ? 0.30
+            : 0.20;
     const sleepBelly =
-      this.sleepPose === 'side' ? 0.15 : this.sleepPose === 'sprawl' ? 0.20 : 0.095;
+      this.species === 'dog'
+        ? 0
+        : this.sleepPose === 'side'
+          ? 0.15
+          : this.sleepPose === 'sprawl'
+            ? 0.20
+            : 0.095;
     const targetSquash =
       (this.sleepAmt * sleepSquash +
         (petActive ? 0.06 : 0) +
@@ -6931,9 +6982,11 @@ export class KuroCatEngine3D {
     // Lift gently within top frustum headroom & true scruff-pivoted pendulum-swing when scruffed, OR dock head-only flush against screen edge when peeking!
     // 睡姿侧倾：侧躺偏一侧、摊平略回正，醒来随 sleepAmt 一起消退
     const sleepRollTarget =
-      (this.sleepPose === 'side' ? 0.28 : this.sleepPose === 'sprawl' ? -0.10 : 0) *
-      this.sleepAmt *
-      peekCalm;
+      this.species === 'dog'
+        ? 0
+        : (this.sleepPose === 'side' ? 0.28 : this.sleepPose === 'sprawl' ? -0.10 : 0) *
+          this.sleepAmt *
+          peekCalm;
     this.sleepRoll += (sleepRollTarget - this.sleepRoll) * approach(6, dt);
     if (Math.abs(this.sleepRoll) < 0.001) this.sleepRoll = 0;
 
@@ -7061,8 +7114,13 @@ export class KuroCatEngine3D {
       targetPitch = 0.09;
       targetRoll = 0.05;
     } else if (this.asleep) {
-      // 睡姿决定头部：卷睡侧偏、侧躺偏头、摊平贴地
-      if (this.sleepPose === 'side') {
+      if (this.species === 'dog') {
+        // 狗的伏卧/侧躺由 applyDogPose 统一计算头俯仰、侧滚和下沉，避免两套睡姿叠加。
+        targetPitch = 0;
+        targetRoll = 0;
+        targetYaw = 0;
+      } else if (this.sleepPose === 'side') {
+        // 睡姿决定头部：卷睡侧偏、侧躺偏头、摊平贴地
         targetPitch = 0.14;
         targetRoll = 0.20;
       } else if (this.sleepPose === 'sprawl') {
@@ -7241,6 +7299,7 @@ export class KuroCatEngine3D {
     this.deformCatBody();
     this.placeHeadAndCollar();
     this.updateDogNeck();
+    this.updateCatNeck();
 
     // Sync 3D yawn & angry "老吴~" feline "ω"-lipped yowl mouth (wide open on "老", pursing into rounded "O" on "吴~").
     // Note: tailYowlAmt NEVER closes the eyes so angry V-eyes stay fierce & wide open.
@@ -8063,13 +8122,16 @@ export class KuroCatEngine3D {
     group.visible = visible;
     // 站姿时坐姿躯干的下半段收细成连接支架，头脸仍由 Lathe 提供
     if (visible) {
-      group.position.y = mix(-0.16, 0, stance);
+      group.position.y = mix(-0.16, 0, stance) + Math.abs(Math.sin(gaitPhase * 2)) * 0.022 * stance;
       group.scale.setScalar(mix(0.94, 1, stance));
       group.rotation.z = Math.sin(gaitPhase) * 0.035 * stance;
+      group.rotation.x = Math.sin(gaitPhase * 2) * 0.018 * stance;
       const tail = this.catQuadTailPivot;
       if (tail) {
-        tail.rotation.y = Math.sin(gaitPhase * 0.5) * 0.22 * stance;
-        tail.rotation.x = Math.sin(gaitPhase) * 0.06 * stance;
+        // 纯侧面时绕 Y 的左右摆会被透视压缩；叠加绕 X 的前后摆，侧视也能看到尾巴在摇。
+        tail.rotation.y = Math.sin(gaitPhase * 0.5) * 0.20 * stance;
+        tail.rotation.x = Math.sin(gaitPhase * 0.5) * 0.20 * stance + Math.sin(gaitPhase) * 0.035 * stance;
+        tail.rotation.z = Math.sin(gaitPhase * 0.5 + 0.6) * 0.08 * stance;
       }
       for (const leg of this.catQuadLegs) {
         // 对角步态：左前 + 右后 同相，右前 + 左后 反相
@@ -8142,26 +8204,26 @@ export class KuroCatEngine3D {
     const wag = this.dogWagAmt;
     const sniff = this.dogSniffAmt;
     const sit = this.dogSitAmt;
-    const lie = prone;
+    // 狗睡眠复用伏卧通道；sleepAmt 满值时取 0.9，给头部和尾巴的睡眠微调留一点过渡余量。
+    const sleep = this.sleepAmt;
+    const lie = Math.max(prone, sleep * 0.9);
     const gait = gaitAmt;
 
     // 一次性动作进度（0~1）；结束后自然归零，smoothstep 保证起收平滑
     const rollT = clamp((now - this.dogRollStart) / this.dogRollDur, 0, 1);
-    const chaseT = clamp((now - this.dogChaseStart) / this.dogChaseDur, 0, 1);
     const shakeT = clamp((now - this.dogShakeStart) / this.dogShakeDur, 0, 1);
     const rollEnv = rollT < 1 ? Math.sin(rollT * Math.PI) : 0;
-    const chaseEnv = chaseT < 1 ? Math.sin(chaseT * Math.PI) : 0;
     const shakeEnv = shakeT < 1 ? Math.sin(shakeT * Math.PI) : 0;
     // 限时翻肚皮优先于外部持续通道
     const bellyOn = now < this.dogBellyUpUntil ? 1 : this.dogBellyUpTarget;
     this.dogBellyUpAmt += (bellyOn - this.dogBellyUpAmt) * approach(6, dt);
     const belly = this.dogBellyUpAmt;
-    // 绕躯干前后轴侧躺/打滚；绕竖轴追尾/抖毛。未触发时时间戳为 0 而时长可能为 0，
-    // rollT/chaseT 会被钳到 1，必须按「已结束」取 0，否则静止姿态就带着 -2π / 4π
+    // 绕躯干前后轴侧躺/打滚；抖毛只在竖轴做小幅摆动。未触发时时间戳为 0 而时长可能为 0，
+    // rollT 会被钳到 1，必须按「已结束」取 0，否则静止姿态就带着 -2π。
     const rollSweep = rollT < 1 ? Math.PI * 2 * smoothstep(0, 1, rollT) : 0;
-    const chaseSweep = chaseT < 1 ? Math.PI * 4 * smoothstep(0, 1, chaseT) : 0;
+    // 狗睡眠复用既有伏卧通道，不额外叠加猫式整体侧滚；侧躺睡姿只通过尾巴和头部微调表达。
     const bodyRoll = 1.30 * belly - rollSweep;
-    const bodyYaw = chaseSweep + Math.sin(now * 42) * 0.12 * shakeEnv;
+    const bodyYaw = Math.sin(now * 42) * 0.12 * shakeEnv;
     const tumble = clamp(belly + rollEnv, 0, 1);
 
     // 尾巴：基础慢摆，摇尾/叫/被摸时加快加大；走/跑随步态摆；坐着也摇起来（明显摆幅+更快频率）
@@ -8171,17 +8233,29 @@ export class KuroCatEngine3D {
       // 坐姿时尾巴沿身侧垂下、盘到前爪旁（参考图：尾贴左侧下行到爪），随 dogSitAmt 平滑混入；
       // 行走/站立 sit→0，恢复原有左右摆。卷尾主体朝 +Z（头侧），+Y 偏航把它带到 +X（狗左侧）；
       // 羽状尾朝 -Z（尾后），同一偏航会甩到右侧，故两种尾型的偏航/侧倾取相反符号。
-      const sitSide = this.dogTraits.tailStyle === 'curl' ? 1 : -1;
-      const sitCurlYaw = sit * 1.6 * sitSide;
-      const sitCurlRoll = sit * 0.25 * sitSide;
-      this.dogTailPivot.rotation.y = Math.sin(this.dogWagPhase) * amp + sitCurlYaw;
+      const isCurlTail = this.dogTraits.tailStyle === 'curl';
+      const sitSide = isCurlTail ? 1 : -1;
+      const sitCurlYaw = sit * (isCurlTail ? 2.05 : 0.34) * sitSide;
+      const sitCurlRoll = sit * (isCurlTail ? 0.38 : 0.08) * sitSide;
+      const wagWave = Math.sin(this.dogWagPhase);
+      this.dogTailPivot.rotation.y = wagWave * amp + sitCurlYaw;
       this.dogTailPivot.rotation.z = Math.sin(this.dogWagPhase * 0.5) * 0.10 * amp + sitCurlRoll;
-      // 羽状尾（金毛/德牧/哈士奇）静止时垂到近地面：行走/奔跑时绕 X 抬起，
-      // 让尾从背后斜向上伸出并与步态同起落；卷尾品种本来就上卷，不需要抬。
-      const liftTarget = this.dogTraits.tailStyle === 'plume' ? 1.35 * gait : 0;
+      // 参考图的幼犬尾：行走时从臀后水平略上翘，奔跑时抬得更高；坐姿自然垂到身后地面。
+      const liftTarget = isCurlTail ? 0 : (0.42 * gait + 0.22 * gait * gait);
       this.dogTailLift += (liftTarget - this.dogTailLift) * approach(liftTarget > this.dogTailLift ? 8 : 5, dt);
-      // 坐姿尾巴下垂贴地、不抬起，沿左侧盘到前爪旁
-      this.dogTailPivot.rotation.x = this.dogTailLift + sit * 0.1;
+      const sitTailPitch = sit * (isCurlTail ? 0.10 : -0.22);
+      this.dogTailPivot.rotation.x =
+        this.dogTailLift + sitTailPitch + wagWave * 0.14 * amp * (1 - sit);
+      if (sleep > 0.001) {
+        const sleepSide = this.dogTraits.tailStyle === 'curl' ? 1 : -1;
+        const sleepYaw =
+          sleep *
+          (this.sleepPose === 'side' ? 1.25 : this.sleepPose === 'sprawl' ? 0.45 : 0.95) *
+          sleepSide;
+        const sleepPitch = sleep * (isCurlTail ? 0.12 : -0.18);
+        this.dogTailPivot.rotation.y = mix(this.dogTailPivot.rotation.y, sleepYaw, sleep);
+        this.dogTailPivot.rotation.x = mix(this.dogTailPivot.rotation.x, sleepPitch, sleep);
+      }
     }
 
     // 犬身：坐 = 绕前肩把后躯压下（前腿仍是站姿），伏卧 = 整身贴地，叫 = 小跳
@@ -8200,7 +8274,7 @@ export class KuroCatEngine3D {
     const sn = Math.sin(sitTheta);
     const sitOffY = shoulderY - (shoulderY * cs - shoulderZ * sn);
     const sitOffZ = shoulderZ - (shoulderY * sn + shoulderZ * cs);
-    // 翻转/追尾绕躯干中心转，补偿平移后再转，否则整只狗会绕脚下原点甩出去
+    // 翻转/抖毛绕躯干中心转，补偿平移后再转，否则整只狗会绕脚下原点甩出去
     const pivotY = 0.55 * this.dogTraits.bodyHeight;
     const cz = Math.cos(bodyRoll);
     const sz = Math.sin(bodyRoll);
@@ -8211,10 +8285,11 @@ export class KuroCatEngine3D {
       -drop + hop + sitOffY + pivotY * (1 - cz),
       sitOffZ - pivotY * sz * syw,
     );
-    this.dogBodyGroup.rotation.x = sitTheta - lie * 0.10 - bark * 0.04 * Math.sin(now * 16);
+    this.dogBodyGroup.rotation.x =
+      sitTheta - lie * 0.10 - bark * 0.04 * Math.sin(now * 16);
     this.dogBodyGroup.rotation.y = bodyYaw;
     this.dogBodyGroup.rotation.z = bodyRoll;
-    // Lathe 头不是 dogBodyGroup 的子节点：先按坐 / 卧 / 叫下沉，侧躺与追尾时再按
+    // Lathe 头不是 dogBodyGroup 的子节点：先按坐 / 卧 / 叫下沉，侧躺/打滚与抖毛时再按
     // 「绕躯干中心整体旋转」补平移与朝向，否则只有五官跟着转、头壳留在原地
     this.bodyMesh.position.set(
       pivotY * sz * cyw,
@@ -8236,10 +8311,8 @@ export class KuroCatEngine3D {
       rx += leg.front
         ? -sitTheta - 0.40 * lie
         : 0.72 * sit - 1.20 * lie;
-      // 侧躺/打滚时四腿往身下收；追尾时小碎步倒腾
-      rx +=
-        0.45 * tumble +
-        Math.sin(now * 26 + (leg.front ? 0 : Math.PI) + (leg.side > 0 ? 0.9 : 0)) * 0.5 * chaseEnv;
+      // 侧躺/打滚时四腿往身下收
+      rx += 0.45 * tumble;
       leg.pivot.rotation.x = rx;
       // 伏卧时四腿折到身下、前腿沿地面向前伸直：腿整体缩短并沉到躯干底缘，
       // 否则会像「超人飞行」一样横在半空
@@ -8268,7 +8341,10 @@ export class KuroCatEngine3D {
     // 否则躯干与头壳在起伏里错开，五官会脱离头壳
     const headDropTarget = -drop + hop - sniff * 0.06 + bark * 0.02;
     this.dogHeadDrop += (headDropTarget - this.dogHeadDrop) * approach(14, dt);
-    const headPitchTarget = -sit * 0.10 - lie * 0.26 - bark * 0.22 + sniff * 0.38;
+    // 睡眠只在既有伏卧头上补一点低头，避免再叠加独立侧滚/下沉导致头身分离。
+    const sleepHeadPitch = sleep * 0.24;
+    const headPitchTarget =
+      -sit * 0.10 - lie * 0.26 - bark * 0.22 + sniff * 0.38 + sleepHeadPitch;
     this.dogHeadPitch += (headPitchTarget - this.dogHeadPitch) * approach(12, dt);
 
     // 头不在 dogBodyGroup 里，要把躯干绕躯干中心（组位置 + pivotY）的翻转/偏航
@@ -8280,6 +8356,38 @@ export class KuroCatEngine3D {
     this.dogHeadOffZ = -lever * sz * syw;
     this.dogHeadYaw = bodyYaw;
     this.dogHeadRoll = bodyRoll;
+  }
+
+  /**
+   * 猫四足站姿的动态颈：猫 Quad 躯干组会随步态轻微起伏/侧倾，头又有前移和俯仰，
+   * 固定颈球容易和头壳错开，形成截图里的“鬼畜脖子”。这里每帧求肩→头底方向。
+   */
+  private updateCatNeck(): void {
+    const neck = this.catNeckMesh;
+    const group = this.catQuadGroup;
+    if (!neck || !group || this.species !== 'cat' || !group.visible || this.stanceAmt < 0.02) return;
+
+    group.updateMatrix();
+    const shoulder = this.tmpV1
+      .set(0, 1.18, 0.34)
+      .applyMatrix4(group.matrix);
+    const headBase = this.tmpV2
+      .set(0, -0.20, 0.02)
+      .applyQuaternion(this.headMount.quaternion)
+      .add(this.headMount.position);
+    const direction = this.tmpV3.subVectors(headBase, shoulder);
+    const distance = direction.length();
+    if (distance < 1e-4) return;
+
+    const midpoint = this.tmpV4.addVectors(shoulder, headBase).multiplyScalar(0.5);
+    neck.position.copy(midpoint).applyMatrix4(this.tmpMat4.copy(group.matrix).invert());
+
+    direction.normalize();
+    this.tmpNeckQuat.setFromUnitVectors(this.tmpV4.set(0, 0, 1), direction);
+    neck.quaternion.copy(group.quaternion).invert().multiply(this.tmpNeckQuat);
+
+    const radius = 0.165 + 0.015 * this.stanceAmt;
+    neck.scale.set(radius, radius * 1.12, Math.max(0.24, distance * 0.72));
   }
 
   /**
@@ -8299,7 +8407,7 @@ export class KuroCatEngine3D {
       .set(0, 0.95 * this.dogTraits.bodyHeight, 0.27)
       .applyMatrix4(group.matrix);
     const headBase = this.tmpV2
-      .set(0, -0.22, -0.10)
+      .set(0, -0.20, -0.08)
       .applyQuaternion(this.headMount.quaternion)
       .add(this.headMount.position);
     const direction = this.tmpV3.subVectors(headBase, shoulder);
@@ -8313,8 +8421,8 @@ export class KuroCatEngine3D {
     this.tmpNeckQuat.setFromUnitVectors(this.tmpV4.set(0, 0, 1), direction);
     neck.quaternion.copy(group.quaternion).invert().multiply(this.tmpNeckQuat);
 
-    const radius = 0.150 + 0.020 * this.dogTraits.bodyHeight;
-    neck.scale.set(radius, radius * 1.08, Math.max(0.20, distance * 0.62));
+    const radius = 0.132 + 0.024 * this.dogTraits.bodyHeight;
+    neck.scale.set(radius, radius * 1.04, Math.max(0.20, distance * 0.62));
   }
 
   private updateScreenEffects(dt: number, t: number, cross: number, dizzy: number): void {

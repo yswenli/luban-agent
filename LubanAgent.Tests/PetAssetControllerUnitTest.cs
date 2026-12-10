@@ -19,7 +19,7 @@ namespace LubanAgent.Tests;
 [TestClass]
 public class PetAssetControllerUnitTest
 {
-    private static PetAssetController Create() => new();
+    private static PetController Create() => new();
 
     [TestMethod]
     public void Asset_UnknownOrIllegalName_ReturnsNotFound()

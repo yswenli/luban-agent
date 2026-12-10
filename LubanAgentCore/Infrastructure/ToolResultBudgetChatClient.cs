@@ -83,56 +83,57 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         if (!_options.Enabled || !_options.ToolResultBudgetEnabled || messages.Count == 0) return messages;
 
         var callNames = BuildCallNameMap(messages);
-        var toolIndexes = new List<int>();
-        var texts = new Dictionary<int, string>();
-        var failures = new HashSet<int>();
+        var results = new List<BudgetedToolResult>();
         var total = 0;
 
         for (var i = 0; i < messages.Count; i++)
         {
             if (messages[i].Role != ChatRole.Tool) continue;
-            toolIndexes.Add(i);
 
-            var text = string.Empty;
-            var failed = false;
-            foreach (var content in messages[i].Contents)
+            for (var contentIndex = 0; contentIndex < messages[i].Contents.Count; contentIndex++)
             {
-                if (content is not FunctionResultContent functionResult) continue;
+                if (messages[i].Contents[contentIndex] is not FunctionResultContent functionResult) continue;
                 // 计量与截断只看 payload（data）正文：整段 JSON 里的引号/换行/反斜杠转义
                 // 会让长度虚增（极端文件可达 1.5 倍），按原文计量会把正常结果误判成超长。
                 // 失败判定仍用原文，因为 isSuccess/userCancelled 在 JSON 壳上。
-                text += GetDisplayText(functionResult.Result);
-                failed |= IsFailure(functionResult, GetRawText(functionResult.Result));
+                var text = GetDisplayText(functionResult.Result);
+                results.Add(new BudgetedToolResult(
+                    i,
+                    contentIndex,
+                    text,
+                    IsFailure(functionResult, GetRawText(functionResult.Result)),
+                    NameOf(functionResult, callNames)));
+                total += text.Length;
             }
-
-            texts[i] = text;
-            if (failed) failures.Add(i);
-            total += text.Length;
         }
 
-        if (toolIndexes.Count == 0) return messages;
+        if (results.Count == 0) return messages;
 
-        var replacements = new Dictionary<int, string>();
+        // 预算必须按「每条工具结果」记账：同一批工具调用会被框架放进同一条 tool 消息，
+        // 若按消息整体截断，一次替换会写到该消息的每个结果上，导致多个不同结果变成同一份合并文本。
+        var replacements = new Dictionary<(int MessageIndex, int ContentIndex), string>();
+        var touchedMessages = new HashSet<int>();
 
-        // 1) 单条超限：头尾保留。失败结果不动，避免把错误上下文截没。
+        // 1) 单条结果超限：头尾保留。失败结果同样截断——工具层已把完整输出落盘，
+        //    头尾 + 日志路径足以保留错误上下文；此前失败结果永不截断，长任务反复失败会无限累积。
         var maxChars = Math.Max(2_000, _options.ToolResultMaxChars);
         var headChars = Math.Clamp(_options.ToolResultHeadChars, 500, maxChars - 500);
         var tailChars = Math.Clamp(_options.ToolResultTailChars, 0, maxChars - headChars);
-        foreach (var index in toolIndexes)
+        foreach (var result in results)
         {
-            var text = texts[index];
-            if (failures.Contains(index) || text.Length <= maxChars) continue;
+            if (result.Text.Length <= maxChars) continue;
 
-            var omitted = text.Length - headChars - tailChars;
+            var omitted = result.Text.Length - headChars - tailChars;
             var builder = new System.Text.StringBuilder(maxChars + 200);
-            builder.Append(text.AsSpan(0, headChars));
+            builder.Append(result.Text.AsSpan(0, headChars));
             builder.Append("\n\n[... 已截断 ")
                 .Append(omitted.ToString("N0"))
                 .Append(" 字符，原始 ")
-                .Append(text.Length.ToString("N0"))
+                .Append(result.Text.Length.ToString("N0"))
                 .Append(" 字符；如需后续内容，请用 offset/limit 分页读取或重新调用该工具 ...]\n\n");
-            if (tailChars > 0) builder.Append(text.AsSpan(text.Length - tailChars));
-            replacements[index] = builder.ToString();
+            if (tailChars > 0) builder.Append(result.Text.AsSpan(result.Text.Length - tailChars));
+            replacements[result.Key] = builder.ToString();
+            touchedMessages.Add(result.MessageIndex);
             total -= omitted;
         }
 
@@ -158,35 +159,34 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             // 本轮（最后一条用户消息之后）的结果是模型当前的推理依据：
             // 同一轮并发读 5–8 个文件时，只保护「最近 3 条」会把本轮较早的结果清掉，
             // 模型不得不重读，比多留几条更贵。按 12 条上限保护，超出才开始清最早的。
-            var protectedIndexes = new HashSet<int>();
+            var protectedResults = new HashSet<(int MessageIndex, int ContentIndex)>();
             // 没有 user 消息（历史重建等场景）时按"最近 N 条"处理，否则会把全部结果都保护起来、
             // 清理彻底失效。
             if (keepCurrentTurn > 0 && lastUser >= 0)
             {
-                var currentTurn = toolIndexes.Where(i => i > lastUser).ToList();
-                foreach (var index in currentTurn.TakeLast(keepCurrentTurn))
+                foreach (var result in results.Where(r => r.MessageIndex > lastUser).TakeLast(keepCurrentTurn))
                 {
-                    protectedIndexes.Add(index);
+                    protectedResults.Add(result.Key);
                 }
             }
-            foreach (var index in toolIndexes.TakeLast(keepRecent))
+            foreach (var result in results.TakeLast(keepRecent))
             {
-                protectedIndexes.Add(index);
+                protectedResults.Add(result.Key);
             }
 
             var freed = 0;
-            foreach (var index in toolIndexes)
+            foreach (var result in results)
             {
                 if (total <= trigger && freed >= clearAtLeast) break;
-                if (protectedIndexes.Contains(index) || failures.Contains(index)) continue;
-                if (texts[index].Length < keepSmall) continue;
-                if (replacements.ContainsKey(index)) continue;
+                if (protectedResults.Contains(result.Key) || result.Failed) continue;
+                if (result.Text.Length < keepSmall) continue;
+                if (replacements.ContainsKey(result.Key)) continue;
 
-                var name = NameOf(messages[index], callNames);
-                var placeholder = $"[上下文预算：已清理 {name} 的旧结果，原始 {texts[index].Length:N0} 字符；如仍需要，请重新调用该工具。]";
-                total -= texts[index].Length - placeholder.Length;
-                freed += texts[index].Length;
-                replacements[index] = placeholder;
+                var placeholder = $"[上下文预算：已清理 {result.ToolName} 的旧结果，原始 {result.Text.Length:N0} 字符；如仍需要，请重新调用该工具。]";
+                total -= result.Text.Length - placeholder.Length;
+                freed += result.Text.Length;
+                replacements[result.Key] = placeholder;
+                touchedMessages.Add(result.MessageIndex);
             }
         }
 
@@ -195,21 +195,23 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         var rebuilt = new List<ChatMessage>(messages.Count);
         for (var i = 0; i < messages.Count; i++)
         {
-            if (!replacements.TryGetValue(i, out var replacement))
+            if (!touchedMessages.Contains(i))
             {
                 rebuilt.Add(messages[i]);
                 continue;
             }
 
             var contents = new List<AIContent>(messages[i].Contents.Count);
-            foreach (var content in messages[i].Contents)
+            for (var contentIndex = 0; contentIndex < messages[i].Contents.Count; contentIndex++)
             {
+                var content = messages[i].Contents[contentIndex];
                 contents.Add(content is FunctionResultContent functionResult
-                    ? new FunctionResultContent(functionResult.CallId, replacement)
-                    : content);
+                    && replacements.TryGetValue((i, contentIndex), out var replacement)
+                        ? new FunctionResultContent(functionResult.CallId, replacement)
+                        : content);
             }
 
-            rebuilt.Add(new ChatMessage(ChatRole.Tool, contents)
+            rebuilt.Add(new ChatMessage(messages[i].Role, contents)
             {
                 AuthorName = messages[i].AuthorName,
                 MessageId = messages[i].MessageId,
@@ -219,6 +221,23 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         }
 
         return rebuilt;
+    }
+
+    /// <summary>单个工具结果的预算条目。</summary>
+    /// <param name="MessageIndex">所在消息下标。</param>
+    /// <param name="ContentIndex">在消息内容中的下标。</param>
+    /// <param name="Text">结果正文（用于计量与截断）。</param>
+    /// <param name="Failed">是否失败/取消（失败结果不参与旧结果清理）。</param>
+    /// <param name="ToolName">工具名（清理占位符展示用）。</param>
+    private readonly record struct BudgetedToolResult(
+        int MessageIndex,
+        int ContentIndex,
+        string Text,
+        bool Failed,
+        string ToolName)
+    {
+        /// <summary>结果在消息内的唯一定位键。</summary>
+        public (int MessageIndex, int ContentIndex) Key => (MessageIndex, ContentIndex);
     }
 
     /// <summary>从 assistant 的工具调用里收集 callId → 工具名。</summary>
@@ -238,15 +257,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         return map;
     }
 
-    /// <summary>取工具消息对应的工具名；未知时返回“工具”。</summary>
-    private static string NameOf(ChatMessage message, IReadOnlyDictionary<string, string> map)
-    {
-        foreach (var result in message.Contents.OfType<FunctionResultContent>())
-        {
-            if (result.CallId is { Length: > 0 } id && map.TryGetValue(id, out var name)) return name;
-        }
-        return "工具";
-    }
+    /// <summary>取单条工具结果对应的工具名；未知时返回“工具”。</summary>
+    private static string NameOf(FunctionResultContent result, IReadOnlyDictionary<string, string> map)
+        => result.CallId is { Length: > 0 } id && map.TryGetValue(id, out var name) ? name : "工具";
 
     /// <summary>工具结果 JSON 壳里承载正文的字段名（Web 序列化默认 camelCase）。</summary>
     private static readonly string[] PayloadNames = ["data", "Data"];

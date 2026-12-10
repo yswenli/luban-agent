@@ -20,7 +20,7 @@ namespace LubanAgentCore.Services;
 /// <summary>
 /// Session 管理服务实现 - 使用 SQLite 数据库
 /// </summary>
-public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSessionNotifier, IWorkspaceSessionCleaner, IInterruptedMessageStore
+public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAgent.Sessions.ISessionUsageStore, ICurrentSessionNotifier, IWorkspaceSessionCleaner, IInterruptedMessageStore
 {
     private readonly SessionRepository _sessionRepo;
     private readonly SessionMessageRepository _messageRepo;
@@ -160,6 +160,31 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
         => AddMessageCoreAsync(sessionId, role, content, tokens, thinking, attachments, toolCalls, segments, durationMs, status: null);
 
     /// <summary>
+    /// 写入助手消息并同时持久化本轮用量明细（输入 / 缓存 / 思考 / 输出）。
+    /// </summary>
+    public Task<SessionMessage> AddMessageWithUsageAsync(
+        string sessionId, string role, string content, int? tokens, string? thinking,
+        string? attachments, string? toolCalls, string? segments, int? durationMs,
+        LuBan.AIAgent.Sessions.TurnUsageDetails usage)
+        => AddMessageCoreAsync(sessionId, role, content, tokens, thinking, attachments, toolCalls,
+            segments, durationMs, status: null, usage: usage);
+
+    /// <summary>
+    /// 记录自动命名消耗的 Token。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="tokens">标题生成消耗。</param>
+    public async Task SetTitleTokensAsync(string sessionId, int tokens)
+    {
+        if (tokens <= 0) return;
+        await _sessionRepo.SetTitleTokensAsync(sessionId, _userId, tokens);
+        if (_currentSession?.SessionId == sessionId)
+        {
+            _currentSession.TitleTokens = tokens;
+        }
+    }
+
+    /// <summary>
     /// 补写中断轮次的用户输入。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
@@ -182,7 +207,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
     /// <summary>
     /// 添加消息到会话（带消息状态）。
     /// </summary>
-    private async Task<SessionMessage> AddMessageCoreAsync(string sessionId, string role, string content, int? tokens, string? thinking, string? attachments, string? toolCalls, string? segments, int? durationMs, string? status)
+    private async Task<SessionMessage> AddMessageCoreAsync(string sessionId, string role, string content, int? tokens, string? thinking, string? attachments, string? toolCalls, string? segments, int? durationMs, string? status, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null)
     {
         // 越权防护：拒绝向非本用户会话写入。计数更新虽已按 userId 过滤，但消息行本身无用户列，
         // 若不前置拦截会向他人会话落库孤儿消息。命中时返回未持久化的消息（Id=0），不抛异常以保持框架运行链路稳定。
@@ -199,6 +224,13 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
                 ToolCalls = toolCalls,
                 Segments = segments,
                 Tokens = tokens,
+                InputTokens = usage?.InputTokens,
+                CachedInputTokens = usage?.CachedInputTokens,
+                ReasoningTokens = usage?.ReasoningTokens,
+                OutputTokens = usage?.OutputTokens,
+                CachedOutputTokens = usage?.CachedOutputTokens,
+                LastInputTokens = usage?.LastInputTokens,
+                RequestCount = usage?.RequestCount,
                 DurationMs = durationMs,
                 Status = status,
                 CreatedAt = DateTime.Now
@@ -212,6 +244,13 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
             Content = content,
             Thinking = thinking,
             Tokens = tokens,
+            InputTokens = usage?.InputTokens,
+            CachedInputTokens = usage?.CachedInputTokens,
+            ReasoningTokens = usage?.ReasoningTokens,
+            OutputTokens = usage?.OutputTokens,
+            CachedOutputTokens = usage?.CachedOutputTokens,
+            LastInputTokens = usage?.LastInputTokens,
+            RequestCount = usage?.RequestCount,
             DurationMs = durationMs,
             Attachments = attachments,
             ToolCalls = toolCalls,
@@ -235,11 +274,23 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
         }
         else
         {
-            await _sessionRepo.IncrementMessageCountAsync(sessionId, tokens ?? 0, _userId);
+            // 用户消息的估算 token 已包含在助手请求的 input 里；再计入会话累计会重复计数。
+            // 消息数照常 +1，token 只对助手消息计入（摘要消息走上面的分支）。
+            var countedTokens = string.Equals(role, "assistant", StringComparison.Ordinal) ? tokens ?? 0 : 0;
+            await _sessionRepo.IncrementMessageCountAsync(sessionId, countedTokens, _userId);
             if (_currentSession?.SessionId == sessionId)
             {
                 _currentSession.MessageCount++;
-                _currentSession.TotalTokens += tokens ?? 0;
+                _currentSession.TotalTokens += countedTokens;
+            }
+        }
+
+        if (usage is not null && string.Equals(role, "assistant", StringComparison.Ordinal))
+        {
+            await _sessionRepo.SetLastInputTokensAsync(sessionId, _userId, usage.LastInputTokens);
+            if (_currentSession?.SessionId == sessionId)
+            {
+                _currentSession.LastInputTokens = usage.LastInputTokens;
             }
         }
 
@@ -431,7 +482,9 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
             CreatedAt = session.CreateTime,
             UpdatedAt = session.UpdateTime,
             MessageCount = session.MessageCount,
-            TotalTokens = session.TotalTokens
+            TotalTokens = session.TotalTokens,
+            TitleTokens = session.TitleTokens,
+            LastInputTokens = session.LastInputTokens
         };
     }
 
@@ -448,6 +501,13 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, ICurrentSe
             Content = message.Content,
             Thinking = message.Thinking,
             Tokens = message.Tokens,
+            InputTokens = message.InputTokens,
+            CachedInputTokens = message.CachedInputTokens,
+            ReasoningTokens = message.ReasoningTokens,
+            OutputTokens = message.OutputTokens,
+            CachedOutputTokens = message.CachedOutputTokens,
+            LastInputTokens = message.LastInputTokens,
+            RequestCount = message.RequestCount,
             DurationMs = message.DurationMs,
             Attachments = message.Attachments,
             ToolCalls = message.ToolCalls,

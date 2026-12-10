@@ -139,4 +139,37 @@ public sealed class WorkspaceController : Controller
     /// <returns>工作区。</returns>
     [HttpPost]
     public Task<ActionResult> EnsureConfig(string payload) => WebWorkspaceService.EnsureConfigAsync(payload);
+
+    // ── AGENTS.md 初始化 ──────────────────────────────────────────────────
+
+    /// <summary>读取目标工作区的 AGENTS.md 现状。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentsMdInfoRequest"/> JSON。</param>
+    /// <returns>现状。</returns>
+    [HttpPost("workspace/agents-md/info")]
+    public Task<ActionResult> Info(string payload) => WebAgentsMdService.InfoAsync(payload);
+
+    /// <summary>调用模型生成 AGENTS.md 并落盘。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentsMdGenerateRequest"/> JSON。</param>
+    /// <returns>落盘结果。</returns>
+    [HttpPost("workspace/agents-md/generate")]
+    public Task<ActionResult> Generate(string payload) => WebAgentsMdService.GenerateAsync(payload);
+
+    /// <summary>保存用户编辑后的 AGENTS.md 正文。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentsMdSaveRequest"/> JSON。</param>
+    /// <returns>落盘结果。</returns>
+    [HttpPost("workspace/agents-md/save")]
+    public Task<ActionResult> Save(string payload) => WebAgentsMdService.SaveAsync(payload);
+
+    // ── 工作区缓存占用 ────────────────────────────────────────────────────
+
+    /// <summary>工作区缓存占用扫描。</summary>
+    /// <returns>各工作区的临时文件与上传附件占用。</returns>
+    [HttpGet]
+    public Task<ActionResult> Cache() => WebWorkspaceCacheService.ScanAsync();
+
+    /// <summary>清理工作区缓存。</summary>
+    /// <param name="payload">包装后的 <see cref="WorkspaceCacheCleanRequest"/> JSON。</param>
+    /// <returns>释放的字节与文件数。</returns>
+    [HttpPost]
+    public Task<ActionResult> CacheClean(string payload) => WebWorkspaceCacheService.CleanAsync(payload);
 }

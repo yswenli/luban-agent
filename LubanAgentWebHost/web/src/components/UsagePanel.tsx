@@ -1,0 +1,410 @@
+import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js';
+
+import { t } from '../i18n';
+import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
+import type { SessionTurnUsage, SessionUsage, SessionUsageOverview } from '../lib/types';
+import { loadSessionUsage, loadUsageOverview } from '../lib/usage';
+import { workspaceName } from '../stores/app';
+
+/** 面板内的「当前会话 / 全部会话」Token 用量视图。 */
+export function UsagePanel(props: {
+  sessionId: string;
+  /** session：对话页，只看当前会话；all：会话列表页，看全部会话。 */
+  scope: 'session' | 'all';
+  /** 页签是否处于激活状态；非激活时不拉数据。 */
+  active: boolean;
+  /** Agent 是否正在运行；回合结束后自动刷新。 */
+  running?: boolean;
+}) {
+  const [single, setSingle] = createSignal<SessionUsage | null>(null);
+  const [overview, setOverview] = createSignal<SessionUsageOverview | null>(null);
+  const [loading, setLoading] = createSignal(false);
+  const [error, setError] = createSignal<string | null>(null);
+  const [keyword, setKeyword] = createSignal('');
+  const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
+  let reloadToken = 0;
+
+  async function reload(): Promise<void> {
+    if (!props.active) return;
+    const token = ++reloadToken;
+    setLoading(true);
+    setError(null);
+    try {
+      if (props.scope === 'all') {
+        const data = await loadUsageOverview();
+        if (token !== reloadToken) return;
+        setOverview(data);
+      } else {
+        if (!props.sessionId) {
+          setSingle(null);
+          return;
+        }
+        const data = await loadSessionUsage(props.sessionId);
+        if (token !== reloadToken) return;
+        setSingle(data);
+      }
+    } catch (cause) {
+      if (token !== reloadToken) return;
+      setError((cause as Error).message || t('usage.loadFailed'));
+    } finally {
+      if (token === reloadToken) setLoading(false);
+    }
+  }
+
+  createEffect(
+    on(
+      () => [props.active, props.scope, props.sessionId, props.running] as const,
+      () => {
+        void reload();
+      },
+    ),
+  );
+
+  /** 汇总：会话合计用会话累计口径，输入/缓存/思考/输出由逐轮累加。 */
+  const summary = createMemo(() => {
+    if (props.scope === 'all') {
+      const data = overview();
+      return {
+        total: data?.totalTokens ?? 0,
+        input: data?.inputTokens ?? 0,
+        cached: data?.cachedInputTokens ?? 0,
+        reasoning: data?.reasoningTokens ?? 0,
+        output: data?.outputTokens ?? 0,
+        turns: data?.totalTurns ?? 0,
+        sessions: data?.totalSessions ?? 0,
+      };
+    }
+
+    const data = single();
+    const turns = data?.turns ?? [];
+    return {
+      total: data?.totalTokens ?? 0,
+      input: turns.reduce((sum, item) => sum + (item.inputTokens ?? 0), 0),
+      cached: turns.reduce((sum, item) => sum + (item.cachedInputTokens ?? 0), 0),
+      reasoning: turns.reduce((sum, item) => sum + (item.reasoningTokens ?? 0), 0),
+      output: turns.reduce((sum, item) => sum + (item.outputTokens ?? 0), 0),
+      turns: turns.length,
+      sessions: 1,
+    };
+  });
+
+  const cacheRate = () => (summary().input > 0 ? (summary().cached / summary().input) * 100 : 0);
+
+  /** 当前上下文 = 最近一轮最近一次请求的输入；旧数据可能为空。 */
+  const latestContextTokens = () => {
+    const turns = single()?.turns ?? [];
+    return turns.length > 0 ? turns[turns.length - 1].lastInputTokens ?? null : null;
+  };
+
+  /** 是否采集到明细列：旧数据只有合计，输入/缓存/思考/输出应显示「—」而不是 0。 */
+  const hasBreakdown = createMemo(() => {
+    const sessions = props.scope === 'all' ? (overview()?.sessions ?? []) : single() ? [single()!] : [];
+    return sessions.some((session) =>
+      session.turns.some(
+        (turn) =>
+          turn.inputTokens != null
+          || turn.cachedInputTokens != null
+          || turn.reasoningTokens != null
+          || turn.outputTokens != null,
+      ),
+    );
+  });
+
+  const groups = createMemo(() => {
+    const data = overview();
+    if (!data) return [];
+    const needle = keyword().trim().toLowerCase();
+    const map = new Map<string, { workspaceId: string | null; sessions: SessionUsage[]; total: number }>();
+    for (const session of data.sessions) {
+      if (needle && !(session.title ?? '').toLowerCase().includes(needle)) continue;
+      const key = session.workspaceId ?? '';
+      const group = map.get(key) ?? { workspaceId: session.workspaceId ?? null, sessions: [], total: 0 };
+      group.sessions.push(session);
+      group.total += session.totalTokens;
+      map.set(key, group);
+    }
+    return [...map.values()];
+  });
+
+  const allCollapsed = () => {
+    const data = overview();
+    if (!data || data.sessions.length === 0) return false;
+    const set = collapsed();
+    return data.sessions.every((session) => set.has(session.sessionId));
+  };
+
+  function toggleSession(sessionId: string): void {
+    const next = new Set(collapsed());
+    if (next.has(sessionId)) next.delete(sessionId);
+    else next.add(sessionId);
+    setCollapsed(next);
+  }
+
+  function toggleAll(): void {
+    const data = overview();
+    if (!data) return;
+    setCollapsed(
+      allCollapsed()
+        ? new Set<string>()
+        : new Set<string>(data.sessions.map((session) => session.sessionId)),
+    );
+  }
+
+  function metric(value: number | null | undefined): string {
+    return value == null ? '—' : formatNumber(value);
+  }
+
+  function summaryValue(value: number): string {
+    return hasBreakdown() ? formatTokenCompact(value) : '—';
+  }
+
+  function cachePercent(): string {
+    return hasBreakdown() && summary().input > 0 ? `${cacheRate().toFixed(0)}%` : '';
+  }
+
+  function TurnRow(row: { turn: SessionTurnUsage; index: number }) {
+    const turn = () => row.turn;
+    const rate = () =>
+      turn().inputTokens && turn().cachedInputTokens
+        ? ((turn().cachedInputTokens! / turn().inputTokens!) * 100).toFixed(0)
+        : '';
+    return (
+      <div class="ws-usage-turn">
+        <div class="ws-usage-turn-line">
+          <span class="ws-usage-turn-index">#{row.index + 1}</span>
+          <span class="ws-usage-turn-name" title={turn().name}>
+            {turn().name}
+          </span>
+          <span class="ws-usage-turn-time">{formatAbsoluteTime(turn().startedAt)}</span>
+        </div>
+        <div class="ws-usage-turn-metrics">
+          <div class="ws-usage-cell">
+            <span class="k">{t('usage.input')}</span>
+            <span class="v">{metric(turn().inputTokens)}</span>
+          </div>
+          <div class="ws-usage-cell">
+            <span class="k">
+              {t('usage.cachedInput')}
+              {rate() ? ` ${rate()}%` : ''}
+            </span>
+            <span class="v ok">{metric(turn().cachedInputTokens)}</span>
+          </div>
+          <div class="ws-usage-cell">
+            <span class="k">{t('usage.reasoning')}</span>
+            <span class="v">{metric(turn().reasoningTokens)}</span>
+          </div>
+          <div class="ws-usage-cell">
+            <span class="k">{t('usage.output')}</span>
+            <span class="v">{metric(turn().outputTokens)}</span>
+          </div>
+          <div class="ws-usage-cell">
+            <span class="k">{t('usage.cachedOutput')}</span>
+            <span class="v muted">{metric(turn().cachedOutputTokens)}</span>
+          </div>
+          <div class="ws-usage-cell">
+            <span class="k">{t('usage.total')}</span>
+            <span class="v total">{formatNumber(turn().totalTokens)}</span>
+          </div>
+        </div>
+        <div class="ws-usage-turn-meta">
+          <Show when={turn().requestCount}>
+            <span>{t('usage.requestCount', { count: turn().requestCount! })}</span>
+          </Show>
+          <Show when={turn().lastInputTokens != null}>
+            <span>{t('usage.lastInput', { tokens: formatNumber(turn().lastInputTokens!) })}</span>
+          </Show>
+        </div>
+      </div>
+    );
+  }
+
+  const errorBox = () => (
+    <Show when={error()}>
+      <div class="ws-usage-note error">
+        <span>{error()}</span>
+        <button class="link" onClick={() => void reload()}>
+          {t('common.retry')}
+        </button>
+      </div>
+    </Show>
+  );
+
+  return (
+    <div class="ws-usage" aria-label={t('usage.title')}>
+      <Show when={props.scope === 'all'}>
+        <div class="ws-usage-summary">
+          <div class="box">
+            <span class="k">{t('usage.total')}</span>
+            <span class="v">{formatTokenCompact(summary().total)}</span>
+          </div>
+          <div class="box">
+            <span class="k">{t('usage.input')}</span>
+            <span class="v">{summaryValue(summary().input)}</span>
+          </div>
+          <div class="box">
+            <span class="k">{t('usage.cachedInput')}</span>
+            <span class="v ok">
+              {summaryValue(summary().cached)}
+              <Show when={cachePercent()}>
+                <small>{cachePercent()}</small>
+              </Show>
+            </span>
+          </div>
+          <div class="box">
+            <span class="k">{t('usage.output')}</span>
+            <span class="v">{summaryValue(summary().output)}</span>
+          </div>
+        </div>
+        <div class="ws-usage-hint">{t('usage.inputHint')}</div>
+        <div class="ws-usage-search">
+          <input
+            value={keyword()}
+            placeholder={t('usage.search')}
+            onInput={(event) => setKeyword(event.currentTarget.value)}
+          />
+        </div>
+        <div class="ws-usage-section">
+          <b>{t('usage.allSessions')}</b>
+          <span class="count">{t('usage.overviewCount', {
+            sessions: summary().sessions,
+            turns: summary().turns,
+          })}</span>
+          <span class="grow" />
+          <button class="link" onClick={toggleAll}>
+            {allCollapsed() ? t('usage.expandAll') : t('usage.collapseAll')}
+          </button>
+        </div>
+      </Show>
+
+      <Show when={props.scope === 'session'}>
+        <div class="ws-usage-head">
+          <div class="meta">
+            <div class="title">{single()?.title ?? t('usage.currentSession')}</div>
+            <div class="sub">
+              {t('usage.sessionSummary', {
+                total: formatNumber(single()?.totalTokens ?? 0),
+                turns: summary().turns,
+              })}
+              <Show when={latestContextTokens() != null}>
+                {' · '}
+                {t('usage.contextNow', { tokens: formatNumber(latestContextTokens()!) })}
+              </Show>
+            </div>
+          </div>
+          <Show when={single()?.titleTokens ? single()!.titleTokens! > 0 : false}>
+            <span class="chip" title={t('usage.titleTokensHint')}>
+              {t('usage.titleTokens', { tokens: formatTokenCompact(single()!.titleTokens!) })}
+            </span>
+          </Show>
+        </div>
+        <div class="ws-usage-summary has-total">
+          <div class="box">
+            <span class="k">{t('usage.total')}</span>
+            <span class="v">{formatTokenCompact(summary().total)}</span>
+          </div>
+          <div class="box">
+            <span class="k">{t('usage.input')}</span>
+            <span class="v">{summaryValue(summary().input)}</span>
+          </div>
+          <div class="box">
+            <span class="k">{t('usage.cachedInput')}</span>
+            <span class="v ok">
+              {summaryValue(summary().cached)}
+              <Show when={cachePercent()}>
+                <small>{cachePercent()}</small>
+              </Show>
+            </span>
+          </div>
+          <div class="box">
+            <span class="k">{t('usage.reasoning')}</span>
+            <span class="v">{summaryValue(summary().reasoning)}</span>
+          </div>
+          <div class="box">
+            <span class="k">{t('usage.output')}</span>
+            <span class="v">{summaryValue(summary().output)}</span>
+          </div>
+        </div>
+        <div class="ws-usage-hint">{t('usage.inputHint')}</div>
+      </Show>
+
+      {errorBox()}
+
+      <Show when={loading() && !single() && !overview()}>
+        <div class="ws-usage-note">{t('common.loading')}</div>
+      </Show>
+
+      <Show when={props.scope === 'session'}>
+        <div class="ws-usage-section">
+          <b>{t('usage.turns')}</b>
+          <span class="count">{summary().turns}</span>
+          <span class="grow" />
+          <button class="link" onClick={() => void reload()} title={t('common.refresh')}>
+            {t('common.refresh')}
+          </button>
+        </div>
+        <div class="ws-usage-turns">
+          <For each={single()?.turns ?? []}>{(turn, index) => <TurnRow turn={turn} index={index()} />}</For>
+        </div>
+        <Show when={!loading() && (single()?.turns.length ?? 0) === 0}>
+          <div class="ws-usage-note">{t('usage.noData')}</div>
+        </Show>
+      </Show>
+
+      <Show when={props.scope === 'all'}>
+        <For each={groups()}>
+          {(group) => (
+            <div class="ws-usage-group">
+              <div class="ws-usage-group-head">
+                <span>{group.workspaceId ? workspaceName(group.workspaceId) : t('usage.unassignedWorkspace')}</span>
+                <span class="sum">{formatTokenCompact(group.total)}</span>
+              </div>
+              <For each={group.sessions}>
+                {(session) => (
+                  <div class="ws-usage-session" classList={{ open: !collapsed().has(session.sessionId) }}>
+                    <button class="s-head" onClick={() => toggleSession(session.sessionId)}>
+                      <span class="caret" classList={{ open: !collapsed().has(session.sessionId) }}>
+                        ▸
+                      </span>
+                      <span class="name" title={session.title ?? ''}>
+                        {session.title || t('usage.untitled')}
+                      </span>
+                      <span class="tok">{formatTokenCompact(session.totalTokens)}</span>
+                    </button>
+                    <Show when={!collapsed().has(session.sessionId)}>
+                      <div class="s-body">
+                        <div class="s-sub">
+                          <span>{t('usage.sessionSummary', {
+                            total: formatNumber(session.totalTokens),
+                            turns: session.turns.length,
+                          })}</span>
+                          <Show when={session.titleTokens ? session.titleTokens! > 0 : false}>
+                            <span class="chip">
+                              {t('usage.titleTokens', { tokens: formatTokenCompact(session.titleTokens!) })}
+                            </span>
+                          </Show>
+                        </div>
+                        <div class="ws-usage-section small">
+                          <b>{t('usage.turns')}</b>
+                          <span class="count">{session.turns.length}</span>
+                        </div>
+                        <For each={session.turns}>
+                          {(turn, index) => <TurnRow turn={turn} index={index()} />}
+                        </For>
+                        <Show when={session.turns.length === 0}>
+                          <div class="ws-usage-note">{t('usage.noData')}</div>
+                        </Show>
+                      </div>
+                    </Show>
+                  </div>
+                )}
+              </For>
+            </div>
+          )}
+        </For>
+        <Show when={!loading() && groups().length === 0}>
+          <div class="ws-usage-note">{t('usage.noData')}</div>
+        </Show>
+      </Show>
+    </div>
+  );
+}

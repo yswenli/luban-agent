@@ -1,10 +1,10 @@
 // 裁剪自 KuroCat (MIT)，见仓库根 THIRD-PARTY-NOTICES.md
 // 音频走宿主端点，不用打包产物里的独立 mp3 文件：
 // SAEA 静态通道只给白名单扩展名配 MIME，.mp3 取不到 audio/mpeg 会被浏览器拒绝解码；
-// 端点 /PetAsset/Asset?name=xxx 显式下发 audio/mpeg（见 Controllers/PetAssetController.cs）。
+// 端点 /pet/asset?name=xxx 显式下发 audio/mpeg（见 Controllers/PetController.cs 的 Asset 动作）。
 import { pickVoice, sfxName } from '../../voice';
 
-const voiceUrl = (name: string): string => `/PetAsset/Asset?name=${encodeURIComponent(name)}`;
+const voiceUrl = (name: string): string => `/pet/asset?name=${encodeURIComponent(name)}`;
 const purrMp3Url = voiceUrl('cat-happy-purr');
 const tailPokeYowlMp3Url = voiceUrl('cat-angry-yowl');
 

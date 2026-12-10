@@ -87,7 +87,7 @@ export class PetFriendship {
       this.timer = null;
     }
     this.listeners.clear();
-    void post<unknown>('/PetPresence/Leave', {}, { blockOnAuth: false }).catch(() => {});
+    void post<unknown>('/pet/presence/leave', {}, { blockOnAuth: false }).catch(() => {});
   }
 
   private async poll(): Promise<void> {
@@ -95,8 +95,8 @@ export class PetFriendship {
     const report = this.collect();
     if (!report) return;
     try {
-      await post<unknown>('/PetPresence/Report', report, { blockOnAuth: false });
-      const next = await get<PetFriends>('/PetPresence/Friends', undefined, { blockOnAuth: false });
+      await post<unknown>('/pet/presence/report', report, { blockOnAuth: false });
+      const next = await get<PetFriends>('/pet/presence/friends', undefined, { blockOnAuth: false });
       if (this.disposed) return;
       // 首次拿到数据的会话库可能还没有其它用户，此时不打搅订阅者
       this.lastSnapshot = next;

@@ -58,7 +58,9 @@ public static class WebSessionService
                 s.TotalTokens,
                 s.WorkspaceId,
                 s.Provider,
-                s.ModelName))
+                s.ModelName,
+                s.TitleTokens,
+                s.LastInputTokens))
             .ToList());
     });
 
@@ -491,6 +493,158 @@ public static class WebSessionService
             .ConfigureAwait(false);
         return WebApi.OkJson(stats);
     });
+
+    /// <summary>单个会话的逐轮 Token 用量。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>会话用量与轮次列表。</returns>
+    public static Task<ActionResult> UsageAsync(string? sessionId) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (await CheckOwnerAsync(scope, sessionId).ConfigureAwait(false) is { } failure)
+        {
+            return failure;
+        }
+
+        var id = sessionId.Trim();
+        var session = await scope.GetRequiredService<SessionRepository>()
+            .GetBySessionIdAsync(id, WebApi.UserId)
+            .ConfigureAwait(false);
+        if (session is null)
+        {
+            return WebApi.FailJson(404, "会话不存在");
+        }
+
+        var messages = await scope.GetRequiredService<SessionMessageRepository>()
+            .GetSessionMessagesAsync(id)
+            .ConfigureAwait(false);
+        return WebApi.OkJson(ToSessionUsage(session, messages));
+    });
+
+    /// <summary>全部会话的 Token 用量总览（按最近更新时间倒序）。</summary>
+    /// <param name="limit">最多返回的会话数；缺省 200。</param>
+    /// <returns>总览与逐会话轮次列表。</returns>
+    public static Task<ActionResult> UsageOverviewAsync(string? limit) => WebApi.RunGuardedAsync(async () =>
+    {
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var take = int.TryParse(limit, out var parsed) && parsed > 0 ? Math.Min(parsed, 500) : 200;
+
+        var sessionRepo = scope.GetRequiredService<SessionRepository>();
+        var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
+        var sessions = (await sessionRepo.GetUserSessionsAsync(WebApi.UserId).ConfigureAwait(false))
+            .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
+            .Take(take)
+            .ToList();
+
+        var usages = new List<SessionUsageDto>(sessions.Count);
+        foreach (var session in sessions)
+        {
+            var messages = await messageRepo.GetSessionMessagesAsync(session.SessionId).ConfigureAwait(false);
+            usages.Add(ToSessionUsage(session, messages));
+        }
+
+        long input = 0, cached = 0, reasoning = 0, output = 0, total = 0;
+        var turns = 0;
+        foreach (var usage in usages)
+        {
+            total += usage.TotalTokens;
+            turns += usage.Turns.Count;
+            foreach (var turn in usage.Turns)
+            {
+                input += turn.InputTokens ?? 0;
+                cached += turn.CachedInputTokens ?? 0;
+                reasoning += turn.ReasoningTokens ?? 0;
+                output += turn.OutputTokens ?? 0;
+            }
+        }
+
+        return WebApi.OkJson(new SessionUsageOverviewDto(
+            usages.Count, turns, input, cached, reasoning, output, total, usages));
+    });
+
+    /// <summary>把会话与消息投影成用量视图。</summary>
+    /// <param name="session">会话行。</param>
+    /// <param name="messages">该会话的消息（时间正序）。</param>
+    /// <returns>会话用量。</returns>
+    private static SessionUsageDto ToSessionUsage(DbSession session, IReadOnlyList<DbSessionMessage> messages)
+    {
+        var turns = BuildTurns(messages);
+        return new(
+            session.SessionId,
+            session.Title,
+            session.TitleTokens,
+            // 面板的「会话合计」按真实轮次用量求和：不用 DbSession.TotalTokens，
+            // 避免旧库把用户消息估算重复计入（历史迁移后会一致，但这里不依赖迁移结果）。
+            turns.Sum(turn => turn.TotalTokens),
+            session.UpdateTime,
+            session.WorkspaceId,
+            turns);
+    }
+
+    /// <summary>
+    /// 把消息序列配对成「用户输入 → 助手回复」的轮次用量。
+    /// </summary>
+    /// <remarks>
+    /// 助手消息承载本轮用量（含多次工具往返的累加）；轮次名称与开始时间取配对的用户消息。
+    /// 旧数据没有明细列时保留合计（<c>Tokens</c>），其余列返回 null，由界面显示为「—」。
+    /// </remarks>
+    /// <param name="messages">时间正序的消息。</param>
+    /// <returns>轮次用量（时间正序）。</returns>
+    private static List<SessionTurnUsageDto> BuildTurns(IReadOnlyList<DbSessionMessage> messages)
+    {
+        const int maxTurns = 2000;
+        var turns = new List<SessionTurnUsageDto>();
+        string? userName = null;
+        DateTime? userAt = null;
+
+        foreach (var message in messages)
+        {
+            if (string.Equals(message.Role, "user", StringComparison.Ordinal))
+            {
+                userName = message.Content;
+                userAt = message.CreateTime;
+                continue;
+            }
+
+            if (!string.Equals(message.Role, "assistant", StringComparison.Ordinal) || message.Tokens is null)
+            {
+                continue;
+            }
+
+            turns.Add(new SessionTurnUsageDto(
+                TruncateTurnName(userName),
+                message.InputTokens,
+                message.CachedInputTokens,
+                message.ReasoningTokens,
+                message.OutputTokens,
+                message.CachedOutputTokens,
+                message.Tokens.Value,
+                message.LastInputTokens,
+                message.RequestCount,
+                userAt ?? message.CreateTime));
+
+            // 一条助手消息对应一轮；中断后半截不会复用上一条用户输入
+            userName = null;
+            userAt = null;
+        }
+
+        return turns.Count > maxTurns ? turns[^maxTurns..] : turns;
+    }
+
+    /// <summary>轮次名称：压空白后取前 20 字。</summary>
+    /// <param name="text">用户输入。</param>
+    /// <returns>用于列表展示的名称。</returns>
+    private static string TruncateTurnName(string? text)
+    {
+        if (string.IsNullOrWhiteSpace(text)) return "(无输入)";
+
+        var compact = string.Join(' ', text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
+        return compact.Length <= 20 ? compact : compact[..20] + "…";
+    }
 
     /// <summary>清空会话消息。</summary>
     /// <param name="payload">包装后的 <see cref="SessionIdRequest"/> JSON。</param>

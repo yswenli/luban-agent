@@ -13,6 +13,8 @@ export interface WorkspaceGitDiffProps {
   path: string;
   /** 取暂存区（`--cached`）还是工作区 diff。 */
   staged: boolean;
+  /** 比较基准：`index` 取暂存区 / 工作区，`head` 与最后一次提交比较。 */
+  base?: 'index' | 'head';
 }
 
 /** 失败原因文案：后端错误的 message 更具体，其余异常退回自身 message。 */
@@ -49,7 +51,13 @@ export function WorkspaceGitDiff(props: WorkspaceGitDiffProps): JSX.Element {
     }
     setLoading(true);
     try {
-      const result = await getGitDiff(workspaceId, props.repo, props.path, props.staged);
+      const result = await getGitDiff(
+        workspaceId,
+        props.repo,
+        props.path,
+        props.staged,
+        props.base ?? 'index',
+      );
       if (token !== generation) return;
       setDiff(result);
       setLoading(false);
@@ -66,7 +74,7 @@ export function WorkspaceGitDiff(props: WorkspaceGitDiffProps): JSX.Element {
   // 选中文件变化即重载
   createEffect(
     on(
-      () => [props.repo, props.path, props.staged] as const,
+      () => [props.repo, props.path, props.staged, props.base] as const,
       () => void load(),
       { defer: true },
     ),
@@ -97,6 +105,9 @@ export function WorkspaceGitDiff(props: WorkspaceGitDiffProps): JSX.Element {
                   <span class="ws-git-diff-path" title={props.path}>
                     {props.path}
                   </span>
+                  <Show when={props.base === 'head'}>
+                    <span class="ws-git-diff-compare">{t('workspaceGit.compareHead')}</span>
+                  </Show>
                   <span class="ws-git-diff-stat">
                     {t('workspaceGit.addedRemoved', {
                       added: loaded().added,

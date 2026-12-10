@@ -14,7 +14,8 @@ namespace LubanAgentCore.PetSocial;
 /// </summary>
 /// <remarks>
 /// 品种是「种类内的枚举」：猫和狗各有自己的品种集合，跨种类的组合一律拒绝。
-/// 空值按「沿用已有档案 → 默认值」的顺序回退，兼容只传名字的旧调用方。
+/// 猫空值按「沿用已有档案 → 默认值」的顺序回退；狗已改为博美基础体型 + 花色，
+/// 旧狗品种 ID、空值和非法值均兼容归一化到 <see cref="DefaultDogBreed"/>。
 /// </remarks>
 public static class PetProfile
 {
@@ -27,8 +28,8 @@ public static class PetProfile
     /// <summary>猫的默认品种。</summary>
     public const string DefaultCatBreed = "tabby";
 
-    /// <summary>狗的默认品种。</summary>
-    public const string DefaultDogBreed = "pomeranian";
+    /// <summary>狗的默认花色；所有狗均使用博美基础体型。</summary>
+    public const string DefaultDogBreed = "cream";
 
     private static readonly HashSet<string> CatBreeds = new(StringComparer.Ordinal)
     {
@@ -37,7 +38,7 @@ public static class PetProfile
 
     private static readonly HashSet<string> DogBreeds = new(StringComparer.Ordinal)
     {
-        "pomeranian", "husky", "golden", "german", "tugou",
+        "cream", "white", "black", "black_white", "cream_white", "brown_white", "calico", "silver",
     };
 
     /// <summary>
@@ -70,14 +71,29 @@ public static class PetProfile
             return false;
         }
 
-        var breeds = normalizedSpecies == Cat ? CatBreeds : DogBreeds;
-        normalizedBreed = Slug(breed) is { Length: > 0 } inputBreed
-            ? inputBreed
-            : Slug(existingBreed) is { Length: > 0 } storedBreed && breeds.Contains(storedBreed)
-                ? storedBreed
-                : normalizedSpecies == Cat ? DefaultCatBreed : DefaultDogBreed;
+        if (normalizedSpecies == Dog)
+        {
+            // 狗已从多品种体型改为博美基础体型 + 花色。旧狗品种 ID、空值和非法值
+            // 都统一回退 cream；猫物种仍严格校验，避免 cat + dogBreed 跨物种组合。
+            var inputDogBreed = Slug(breed);
+            if (inputDogBreed.Length > 0)
+            {
+                normalizedBreed = DogBreeds.Contains(inputDogBreed) ? inputDogBreed : DefaultDogBreed;
+                return true;
+            }
 
-        return breeds.Contains(normalizedBreed);
+            var storedDogBreed = Slug(existingBreed);
+            normalizedBreed = DogBreeds.Contains(storedDogBreed) ? storedDogBreed : DefaultDogBreed;
+            return true;
+        }
+
+        normalizedBreed = Slug(breed) is { Length: > 0 } inputCatBreed
+            ? inputCatBreed
+            : Slug(existingBreed) is { Length: > 0 } storedCatBreed && CatBreeds.Contains(storedCatBreed)
+                ? storedCatBreed
+                : DefaultCatBreed;
+
+        return CatBreeds.Contains(normalizedBreed);
     }
 
     private static string Slug(string? value)

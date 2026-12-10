@@ -42,7 +42,7 @@ export function PetMount(props: { sessionId: string | null }) {
    */
   async function checkProfile(attempt = 0): Promise<void> {
     try {
-      const mine = await get<{ name: string } | null>('/Pet/Mine', undefined, { blockOnAuth: false });
+      const mine = await get<{ name: string } | null>('/pet/mine', undefined, { blockOnAuth: false });
       if (disposed) return;
       const name = mine?.name ?? '';
       // 同步给聊天页：输入「宠物名，动作」需要同一个名字

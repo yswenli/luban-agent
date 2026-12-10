@@ -77,6 +77,20 @@ export interface GitBranch {
   current: boolean;
 }
 
+/** 单条提交历史。 */
+export interface GitCommitEntry {
+  /** 完整提交号。 */
+  hash: string;
+  /** 短提交号。 */
+  shortHash: string;
+  /** 作者名。 */
+  author: string;
+  /** 作者时间（ISO 8601）。 */
+  date: string;
+  /** 提交标题。 */
+  subject: string;
+}
+
 /** 冲突块取舍方式：保留我方 / 保留对方 / 两边都保留。 */
 export type ConflictSide = 'ours' | 'theirs' | 'both';
 
@@ -132,12 +146,14 @@ export function getGitDiff(
   repo: string,
   path: string,
   staged: boolean,
+  base: 'index' | 'head' = 'index',
 ): Promise<GitDiff> {
   return get<GitDiff>('/git/diff', {
     workspaceId: workspaceId ?? undefined,
     repo,
     path,
     staged: staged ? 1 : undefined,
+    base: base === 'head' ? 'head' : undefined,
   });
 }
 
@@ -276,4 +292,35 @@ export function generateGitCommitMessage(
 /** 仓库分组标题：根仓库（`"."`）显示工作区名，其余直接用相对路径。 */
 export function gitRepoLabel(root: string, rootName: string): string {
   return root === '.' ? rootName : root;
+}
+
+/** 撤销单文件本地更改（未跟踪删除 / 索引新增退回 / 已跟踪恢复到 HEAD）。 */
+export function undoGitFile(
+  workspaceId: string | null | undefined,
+  repo: string,
+  path: string,
+): Promise<{ ok: boolean }> {
+  return post<{ ok: boolean }>('/git/undo', { workspaceId: workspaceId ?? undefined, repo, path });
+}
+
+/** 忽略单文件并取消跟踪（本地文件保留）。 */
+export function ignoreGitFile(
+  workspaceId: string | null | undefined,
+  repo: string,
+  path: string,
+): Promise<{ ok: boolean; wasTracked: boolean; appended: boolean }> {
+  return post<{ ok: boolean; wasTracked: boolean; appended: boolean }>('/git/ignore', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    path,
+  });
+}
+
+/** 读取单文件最近 50 条提交历史。 */
+export function listGitLog(
+  workspaceId: string | null | undefined,
+  repo: string,
+  path: string,
+): Promise<GitCommitEntry[]> {
+  return get<GitCommitEntry[]>('/git/log', { workspaceId: workspaceId ?? undefined, repo, path });
 }

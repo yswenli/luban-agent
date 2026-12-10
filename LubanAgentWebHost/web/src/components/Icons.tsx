@@ -151,6 +151,15 @@ const paths: Record<string, () => JSX.Element> = {
       <path d="M10.5 16.5H21.5" />
     </>
   ),
+  // 用量页签：柱状图
+  chart: () => (
+    <>
+      <path d="M4 20V10" />
+      <path d="M10 20V4" />
+      <path d="M16 20v-7" />
+      <path d="M2 20h20" />
+    </>
+  ),
   play: () => <path d="M8 5.5v13l10.5-6.5Z" />,
   bell: () => (
     <>

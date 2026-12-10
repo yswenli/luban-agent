@@ -42,9 +42,9 @@ interface ListResponse<T> {
 }
 
 export const settingsApi = {
-  /* ── 技能 ── */
+  /* ── 能力资产（技能 / 规则 / MCP 共用 asset 端点，用 kind 区分） ── */
   listSkills: async (scope: ScopeValue): Promise<SkillSummary[]> =>
-    (await get<ListResponse<SkillSummary>>('/skill/list', { scope }))?.items ?? [],
+    (await get<ListResponse<SkillSummary>>('/asset/list', { kind: 'skill', scope }))?.items ?? [],
   /**
    * 列出输入 `@` 时可选的技能：服务端按会话绑定的工作区取合并视图，
    * 只含已启用项（含内置、自定义与用户级 / 工作区文件技能）。
@@ -52,9 +52,9 @@ export const settingsApi = {
   listAvailableSkills: async (sessionId?: string): Promise<AvailableSkill[]> =>
     (await get<ListResponse<AvailableSkill>>('/skill/loaded', { sessionId }))?.items ?? [],
   readSkill: (scope: ScopeValue, key: string): Promise<SkillFile> =>
-    get<SkillFile>('/skill/read', { scope, key }),
+    get<SkillFile>('/asset/read', { kind: 'skill', scope, key }),
   saveSkill: (body: Record<string, unknown>): Promise<{ key: string }> =>
-    post<{ key: string }>('/skill/save', body),
+    post<{ key: string }>('/asset/save?kind=skill', body),
   importSkills: (body: {
     scope: ScopeValue;
     fileName: string;
@@ -62,27 +62,27 @@ export const settingsApi = {
   }): Promise<{ imported: string[]; skipped: string[]; ignored: string[] }> =>
     post<{ imported: string[]; skipped: string[]; ignored: string[] }>('/skill/import', body),
   deleteSkill: (scope: ScopeValue, key: string): Promise<void> =>
-    post<void>('/skill/delete', { scope, key }),
+    post<void>('/asset/delete?kind=skill', { scope, key }),
 
   /* ── 规则 ── */
   listRules: async (scope: ScopeValue): Promise<string[]> =>
-    (await get<ListResponse<string>>('/rule/list', { scope }))?.items ?? [],
+    (await get<ListResponse<string>>('/asset/list', { kind: 'rule', scope }))?.items ?? [],
   readRule: (scope: ScopeValue, key: string): Promise<RuleFile> =>
-    get<RuleFile>('/rule/read', { scope, key }),
+    get<RuleFile>('/asset/read', { kind: 'rule', scope, key }),
   saveRule: (body: Record<string, unknown>): Promise<{ key: string }> =>
-    post<{ key: string }>('/rule/save', body),
+    post<{ key: string }>('/asset/save?kind=rule', body),
   deleteRule: (scope: ScopeValue, key: string): Promise<void> =>
-    post<void>('/rule/delete', { scope, key }),
+    post<void>('/asset/delete?kind=rule', { scope, key }),
 
   /* ── MCP ── */
   listMcps: async (scope: ScopeValue): Promise<string[]> =>
-    (await get<ListResponse<string>>('/mcp/list', { scope }))?.items ?? [],
+    (await get<ListResponse<string>>('/asset/list', { kind: 'mcp', scope }))?.items ?? [],
   readMcp: (scope: ScopeValue, key: string): Promise<McpFile> =>
-    get<McpFile>('/mcp/read', { scope, key }),
+    get<McpFile>('/asset/read', { kind: 'mcp', scope, key }),
   saveMcp: (body: Record<string, unknown>): Promise<{ key: string }> =>
-    post<{ key: string }>('/mcp/save', body),
+    post<{ key: string }>('/asset/save?kind=mcp', body),
   deleteMcp: (scope: ScopeValue, key: string): Promise<void> =>
-    post<void>('/mcp/delete', { scope, key }),
+    post<void>('/asset/delete?kind=mcp', { scope, key }),
 
   /* ── 供应商 ── */
   listProviders: async (): Promise<ProviderListItem[]> =>
@@ -95,18 +95,18 @@ export const settingsApi = {
 
   /* ── 模型 ── */
   listModels: async (providerId?: string): Promise<ProviderModels[]> =>
-    (await get<{ providers: ProviderModels[] }>('/model/list', { providerId }))?.providers ?? [],
+    (await get<{ providers: ProviderModels[] }>('/provider/model/list', { providerId }))?.providers ?? [],
   refreshModels: (providerId: string): Promise<{ providerId: string; models: string[] }> =>
     get<{ providerId: string; models: string[] }>('/provider/models', { providerId }),
   addModel: (providerId: string, modelId: string): Promise<ModelItem> =>
-    post<ModelItem>('/model/add', { providerId, modelId }),
+    post<ModelItem>('/provider/model/add', { providerId, modelId }),
   renameModel: (providerId: string, oldModelId: string, newModelId: string): Promise<ModelItem> =>
-    post<ModelItem>('/model/rename', { providerId, oldModelId, newModelId }),
+    post<ModelItem>('/provider/model/rename', { providerId, oldModelId, newModelId }),
   deleteModel: (providerId: string, modelId: string): Promise<void> =>
-    post<void>('/model/delete', { providerId, modelId }),
+    post<void>('/provider/model/delete', { providerId, modelId }),
   /** 读取模型能力档案（档位与上下文窗口）。 */
   getModelProfile: (providerId: string, modelId: string): Promise<ModelProfile> =>
-    get<ModelProfile>('/model/profile', { providerId, modelId }),
+    get<ModelProfile>('/provider/model/profile', { providerId, modelId }),
   /** 写入模型能力档案；`reset` 为 true 时删除用户登记、恢复内置默认。 */
   saveModelProfile: (body: {
     providerId: string;
@@ -116,7 +116,7 @@ export const settingsApi = {
     /** `null` / 省略 = 清除图片登记（回到未知）；布尔值 = 登记该能力。 */
     supportsImage?: boolean | null;
     reset?: boolean;
-  }): Promise<ModelProfile> => post<ModelProfile>('/model/saveProfile', body),
+  }): Promise<ModelProfile> => post<ModelProfile>('/provider/model/saveProfile', body),
   selectModel: (providerId: string, modelId: string): Promise<void> =>
     post<void>('/provider/select', { providerId, modelId }),
 
@@ -151,11 +151,11 @@ export const settingsApi = {
 
   /* ── AGENTS.md ── */
   agentsMdInfo: (workspaceId: string): Promise<AgentsMdInfo> =>
-    post<AgentsMdInfo>('/agentsmd/info', { workspaceId }),
+    post<AgentsMdInfo>('/workspace/agents-md/info', { workspaceId }),
   agentsMdGenerate: (body: Record<string, unknown>): Promise<AgentsMdResult> =>
-    post<AgentsMdResult>('/agentsmd/generate', body),
+    post<AgentsMdResult>('/workspace/agents-md/generate', body),
   agentsMdSave: (body: Record<string, unknown>): Promise<AgentsMdResult> =>
-    post<AgentsMdResult>('/agentsmd/save', body),
+    post<AgentsMdResult>('/workspace/agents-md/save', body),
 
   /* ── 数据与用量 ── */
   globalStats: (days?: number | null): Promise<GlobalSessionStats> =>
@@ -168,7 +168,7 @@ export const settingsApi = {
 
   /* ── 工作区缓存 ── */
   workspaceCacheScan: (keepDays: number): Promise<WorkspaceCacheScan> =>
-    get<WorkspaceCacheScan>('/system/cache', { keepDays }),
+    get<WorkspaceCacheScan>('/workspace/cache', { keepDays }),
   workspaceCacheClean: (body: {
     workspaceId?: string | null;
     allWorkspaces?: boolean;
@@ -177,7 +177,7 @@ export const settingsApi = {
     includeOrphanUploads: boolean;
     includeReferencedUploads: boolean;
   }): Promise<WorkspaceCacheClean> =>
-    post<WorkspaceCacheClean>('/system/cacheClean', {
+    post<WorkspaceCacheClean>('/workspace/cacheClean', {
       workspaceId: body.workspaceId ?? null,
       allWorkspaces: body.allWorkspaces === true,
       keepDays: body.keepDays ?? null,

@@ -302,6 +302,7 @@ a {
 
 .segmented .btn {
   justify-content: center;
+  gap: 6px;
   min-width: 56px;
 }
 
@@ -311,6 +312,16 @@ a {
   background: var(--accent-soft);
   color: var(--accent);
   font-weight: 600;
+}
+
+.dog-coat-dot {
+  display: inline-block;
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  border: 1px solid rgba(0, 0, 0, 0.28);
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.35);
 }
 
 .spacer {
@@ -902,15 +913,17 @@ body.is-sorting .side-sessions {
 }
 
 /* 时间轴节点：圆心压在竖线轴心（距栏边 41px）。
-   伪元素不受全局 `*` 的 border-box 约束，7px 内容 + 1.5px×2 描边 = 10px 外框，
+   伪元素不受全局 `*` 的 border-box 约束，这里显式声明 border-box 并固定 10px 外框：
+   否则 1.5px 描边在 1 倍屏会被取整成 1px，外框缩成 9px，圆心左偏 0.5px。
    故 left = 41 - 31（会话行左缘）- 5（半径）= 5px，margin-top 同理取 -5。 */
 .side-session::before {
   content: '';
   position: absolute;
   left: 5px;
   top: 50%;
-  width: 7px;
-  height: 7px;
+  box-sizing: border-box;
+  width: 10px;
+  height: 10px;
   margin-top: -5px;
   border: 1.5px solid var(--border-strong);
   border-radius: 50%;
@@ -1558,6 +1571,19 @@ body.is-sorting .side-sessions {
   color: var(--text-dim);
   font-size: 12px;
   font-variant-numeric: tabular-nums;
+  /* 可点击入口：去掉按钮默认外观，保留 chip 的紧凑尺寸 */
+  border: 0;
+  background: transparent;
+  padding: 2px 5px;
+  border-radius: 7px;
+  cursor: pointer;
+}
+
+.token-usage:hover,
+.token-usage:focus-visible {
+  background: var(--surface-2);
+  color: var(--text);
+  outline: none;
 }
 
 /*
@@ -5855,6 +5881,157 @@ a.nav-item {
   color: var(--text-faint);
 }
 
+/* 变更列表的目录树：目录行可折叠，文件行保留勾选与状态字母 */
+.ws-git-panel {
+  position: relative;
+}
+
+.ws-git-dir {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  width: 100%;
+  padding: 3px 10px;
+  font-size: 12px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text-dim);
+}
+
+.ws-git-dir:hover {
+  background: var(--surface-2);
+}
+
+.ws-git-dir-icon {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.ws-git-dir-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-file .ws-glyph {
+  flex: none;
+}
+
+.ws-git-file-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-file-state.is-add {
+  color: var(--ok);
+}
+
+.ws-git-file-state.is-mod {
+  color: var(--warn);
+}
+
+.ws-git-file-state.is-del {
+  color: var(--danger);
+}
+
+.ws-git-file-state.is-untracked {
+  color: var(--text-faint);
+}
+
+.ws-git-file-state.is-conflict {
+  color: var(--danger);
+}
+
+/* 生成提交信息期间的面板遮罩：z-index 高于右键菜单层（60），低于弹窗（100） */
+.ws-git-busy {
+  position: absolute;
+  inset: 0;
+  z-index: 70;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: color-mix(in srgb, var(--surface) 55%, transparent);
+  backdrop-filter: blur(1.5px);
+}
+
+.ws-git-busy-box {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 12px 18px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  background: var(--surface);
+  box-shadow: var(--shadow-dialog);
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.ws-git-busy .spinner {
+  width: 18px;
+  height: 18px;
+  margin: 0;
+  border-width: 2px;
+}
+
+.ws-menu-item:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+.ws-menu-item:disabled:hover {
+  background: transparent;
+  color: var(--text-dim);
+}
+
+/* 单文件提交历史弹窗 */
+.ws-git-history {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-git-history-row {
+  display: grid;
+  grid-template-columns: 64px minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 10px;
+  padding: 7px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+}
+
+.ws-git-history-row:last-child {
+  border-bottom: none;
+}
+
+.ws-git-history-hash {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.ws-git-history-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-history-meta {
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
 /* 提交区 */
 .ws-git-commit {
   flex: none;
@@ -5965,6 +6142,16 @@ a.nav-item {
   font-size: 11px;
   white-space: nowrap;
   color: var(--text-faint);
+}
+
+.ws-git-diff-compare {
+  flex: none;
+  padding: 1px 7px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  white-space: nowrap;
 }
 
 .ws-git-diff-body {
@@ -6206,6 +6393,406 @@ a.nav-item {
 
 .ws-todo-empty p {
   margin: 0;
+}
+
+/* ── 用量页签（UsagePanel）：当前会话 / 全部会话 ───────────────────────── */
+
+.ws-usage-pane {
+  flex: 1;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.ws-usage {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-usage-head {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.ws-usage-head .meta {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-usage-head .title {
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-usage-head .sub {
+  margin-top: 3px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.ws-usage-head .chip,
+.ws-usage-session .chip {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  height: 20px;
+  padding: 0 7px;
+  border-radius: 5px;
+  border: 1px solid var(--accent-border);
+  background: var(--accent-soft);
+  color: var(--accent);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.ws-usage-summary {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.ws-usage-summary.has-total {
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+}
+
+.ws-usage-summary .box {
+  min-width: 0;
+  padding: 7px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.ws-usage-summary .k {
+  display: block;
+  color: var(--text-faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.ws-usage-summary .v {
+  display: block;
+  margin-top: 2px;
+  color: var(--text);
+  font-family: var(--mono);
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ws-usage-summary .v.ok {
+  color: var(--ok);
+}
+
+.ws-usage-summary .v small {
+  margin-left: 3px;
+  font-size: 10px;
+  color: var(--ok);
+}
+
+.ws-usage-search input {
+  width: 100%;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text);
+  font-size: 12px;
+  outline: none;
+}
+
+.ws-usage-search input:focus {
+  border-color: var(--accent-border);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.ws-usage-hint {
+  margin-top: -2px;
+  color: var(--text-faint);
+  font-size: 10px;
+  line-height: 1.5;
+}
+
+.ws-usage-turn-meta {
+  margin-top: 4px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+.ws-usage-section {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  margin: 2px 0 0;
+  color: var(--text-dim);
+  font-size: 11px;
+}
+
+.ws-usage-section.small {
+  margin-top: 4px;
+}
+
+.ws-usage-section b {
+  color: var(--text);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.ws-usage-section .count {
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+
+.ws-usage-section .grow {
+  flex: 1;
+}
+
+.ws-usage-section .link,
+.ws-usage-note .link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 10.5px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.ws-usage-section .link:hover,
+.ws-usage-note .link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.ws-usage-turns {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-usage-turn {
+  padding: 7px 9px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.ws-usage-turn:hover {
+  border-color: var(--border-strong);
+}
+
+.ws-usage-turn-line {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+}
+
+.ws-usage-turn-index {
+  flex: none;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.ws-usage-turn-name {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-usage-turn-time {
+  flex: none;
+  color: var(--text-faint);
+  font-family: var(--mono);
+  font-size: 10px;
+}
+
+.ws-usage-turn-metrics {
+  margin-top: 5px;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 4px;
+}
+
+.ws-usage-cell {
+  min-width: 0;
+}
+
+.ws-usage-cell .k {
+  display: block;
+  color: var(--text-faint);
+  font-size: 9.5px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-usage-cell .v {
+  display: block;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-usage-cell .v.ok {
+  color: var(--ok);
+}
+
+.ws-usage-cell .v.total {
+  color: var(--text);
+  font-weight: 600;
+}
+
+.ws-usage-cell .v.muted {
+  color: var(--text-faint);
+}
+
+.ws-usage-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.ws-usage-group-head {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 2px 2px;
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.ws-usage-group-head .sum {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.ws-usage-session {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  overflow: hidden;
+}
+
+.ws-usage-session.open {
+  border-color: var(--accent-border);
+}
+
+.ws-usage-session .s-head {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 7px 9px;
+  border: 0;
+  background: transparent;
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+
+.ws-usage-session .s-head:hover {
+  background: var(--surface-3);
+}
+
+.ws-usage-session .caret {
+  flex: none;
+  width: 12px;
+  color: var(--text-faint);
+  transition: transform 0.15s;
+}
+
+.ws-usage-session .caret.open {
+  transform: rotate(90deg);
+}
+
+.ws-usage-session .s-head .name {
+  flex: 1;
+  min-width: 0;
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-usage-session .s-head .tok {
+  flex: none;
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
+.ws-usage-session .s-body {
+  padding: 0 8px 8px;
+}
+
+.ws-usage-session .s-sub {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 2px 2px 6px;
+  color: var(--text-faint);
+  font-size: 10.5px;
+}
+
+.ws-usage-session .s-body .ws-usage-turn {
+  background: var(--surface);
+}
+
+.ws-usage-note {
+  padding: 14px 8px;
+  color: var(--text-faint);
+  font-size: 12px;
+  text-align: center;
+}
+
+.ws-usage-note.error {
+  color: var(--danger);
+}
+
+@media (max-width: 900px) {
+  .ws-usage-summary {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .ws-usage-summary.has-total {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .ws-usage-turn-metrics {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 600px) {
+  .ws-usage-summary.has-total {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .sr-only {
