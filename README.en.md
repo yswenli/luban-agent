@@ -335,11 +335,11 @@ Two paths: **install a package** (for end users — the .NET runtime is bundled,
 
 Grab the package for your platform from [Releases](https://github.com/yswenli/luban-agent/releases). All three are self-contained .NET 10 builds — no SDK required — and bundle the 52 MB retrieval model (`bge-small-zh-v1.5`), so the first launch needs no download.
 
-Current version **3.26.12.103** — direct links (120–150 MB):
+Current version **3.26.12.111** — direct links (120–150 MB):
 
-- Windows 10/11 x64: [LubanAgentWebHost-3.26.12.103-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.103/LubanAgentWebHost-3.26.12.103-win-x64.msi)
-- Ubuntu 22.04+ / Debian 12+ x64: [luban-agent-webhost_3.26.12.103_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.103/luban-agent-webhost_3.26.12.103_amd64.deb)
-- macOS 12+ (Apple Silicon): [LubanAgentWebHost-3.26.12.103-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.103/LubanAgentWebHost-3.26.12.103-osx-arm64.tar.gz)
+- Windows 10/11 x64: [LubanAgentWebHost-3.26.12.111-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.111/LubanAgentWebHost-3.26.12.111-win-x64.msi)
+- Ubuntu 22.04+ / Debian 12+ x64: [luban-agent-webhost_3.26.12.111_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.111/luban-agent-webhost_3.26.12.111_amd64.deb)
+- macOS 12+ (Apple Silicon): [LubanAgentWebHost-3.26.12.111-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.111/LubanAgentWebHost-3.26.12.111-osx-arm64.tar.gz)
 
 Older versions, `SHA256SUMS` and release notes live on the [Releases](https://github.com/yswenli/luban-agent/releases) page; verify the checksum after downloading.
 

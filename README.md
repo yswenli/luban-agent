@@ -335,11 +335,11 @@
 
 到 [Releases](https://github.com/yswenli/luban-agent/releases) 下载对应平台的包。三平台都是自包含 .NET 10，目标机不需要装 SDK；包内已带 52 MB 检索模型（`bge-small-zh-v1.5`），首启不用联网下载。
 
-当前版本 **3.26.12.103**，三个包直达（120–150 MB）：
+当前版本 **3.26.12.111**，三个包直达（120–150 MB）：
 
-- Windows 10/11 x64：[LubanAgentWebHost-3.26.12.103-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.103/LubanAgentWebHost-3.26.12.103-win-x64.msi)
-- Ubuntu 22.04+ / Debian 12+ x64：[luban-agent-webhost_3.26.12.103_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.103/luban-agent-webhost_3.26.12.103_amd64.deb)
-- macOS 12+（Apple Silicon）：[LubanAgentWebHost-3.26.12.103-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.103/LubanAgentWebHost-3.26.12.103-osx-arm64.tar.gz)
+- Windows 10/11 x64：[LubanAgentWebHost-3.26.12.111-win-x64.msi](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.111/LubanAgentWebHost-3.26.12.111-win-x64.msi)
+- Ubuntu 22.04+ / Debian 12+ x64：[luban-agent-webhost_3.26.12.111_amd64.deb](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.111/luban-agent-webhost_3.26.12.111_amd64.deb)
+- macOS 12+（Apple Silicon）：[LubanAgentWebHost-3.26.12.111-osx-arm64.tar.gz](https://github.com/yswenli/luban-agent/releases/download/v3.26.12.111/LubanAgentWebHost-3.26.12.111-osx-arm64.tar.gz)
 
 其他版本、`SHA256SUMS` 与更新记录都在 [Releases](https://github.com/yswenli/luban-agent/releases) 页面；下载后建议先对一遍校验和。
 

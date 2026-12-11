@@ -5,7 +5,7 @@
 
 ## 1. 产出一览
 
-| 平台 | 文件名 | 大小（3.26.12.103 实测） | 安装形态 |
+| 平台 | 文件名 | 大小（3.26.12.111 实测） | 安装形态 |
 |---|---|---|---|
 | Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 125.6 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
 | Ubuntu 22.04+/Debian 12+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 121.5 MB | `/opt/luban-agent` + systemd 服务 |
@@ -14,7 +14,7 @@
 | Release 正文 | `GitHub-Release-<ver>.md` | — | 直接粘贴到 Release 描述 |
 
 命名规则：Windows/macOS 用 `LubanAgentWebHost-<ver>-<rid>.<ext>`，Linux 遵循 Debian 规范 `包名_版本_架构.deb`。
-`<ver>` 是 csproj 的四段版本（当前 `3.26.12.103`）。
+`<ver>` 是 csproj 的四段版本（当前 `3.26.12.111`）。
 
 ## 2. 下次发布：五步
 
@@ -61,7 +61,7 @@ dotnet publish LubanAgentWebHost/LubanAgentWebHost.csproj -c Release -r <rid> --
   [-p:PlatformTarget=AnyCPU]      # 仅 osx-* / linux-arm* 需要
 ```
 
-体积构成（3.26.12.103 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
+体积构成（3.26.12.111 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
 Playwright 驱动 109 MB（含 node.exe 95 MB）、嵌入模型 52 MB、onnxruntime `.lib` 21 MB；
 剔除后 273 MB，MSI 压缩到 126 MB。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
 
@@ -116,14 +116,14 @@ LubanAgentWebHost-<ver>-osx-arm64/
 
 ## 6. 验证清单
 
-发布前至少过一遍（3.26.12.103 全部通过）：
+发布前至少过一遍（3.26.12.111 全部通过）：
 
 ```powershell
 # ① MSI 安装/卸载/快捷方式
-msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.103-win-x64.msi /qn /norestart
+msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.111-win-x64.msi /qn /norestart
 Test-Path "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe"
 Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Luban Agent"
-msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.103-win-x64.msi /qn /norestart
+msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.111-win-x64.msi /qn /norestart
 
 # ② 打包产物能否真跑（用临时数据根，不污染 ~/.luban-agent）
 $env:LUBAN_AGENT_HOME="$env:TEMP\luban-smoke\home"

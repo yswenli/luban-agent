@@ -30,8 +30,8 @@ pwsh -File ./build-image.ps1 -SaveTo release
 ```powershell
 dotnet publish ..\LubanAgentWebHost.csproj -c Release -r linux-x64 --self-contained false `
     -o ..\bin\docker-publish\linux-x64 -p:DebugType=None -p:DebugSymbols=false
-docker build -f Dockerfile -t luban-agent-webhost:3.26.12.103 ..\bin\docker-publish\linux-x64
-docker save -o ..\..\artifacts\release\luban-agent-webhost-3.26.12.103.tar luban-agent-webhost:3.26.12.103
+docker build -f Dockerfile -t luban-agent-webhost:3.26.12.111 ..\bin\docker-publish\linux-x64
+docker save -o ..\..\artifacts\release\luban-agent-webhost-3.26.12.111.tar luban-agent-webhost:3.26.12.111
 ```
 
 ARM 宿主加 `-Runtime linux-arm64` 重新发布打镜像。
@@ -44,7 +44,7 @@ ARM 宿主加 `-Runtime linux-arm64` 重新发布打镜像。
 
 ```bash
 mkdir -p ~/luban && cd ~/luban
-scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\artifacts\release\luban-agent-webhost-3.26.12.103.tar' user@server:~/luban/
+scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\artifacts\release\luban-agent-webhost-3.26.12.111.tar' user@server:~/luban/
 scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\LubanAgentWebHost\Docker\{install.sh,docker-compose.yml,.env.example}' user@server:~/luban/
 ```
 
@@ -61,8 +61,8 @@ sudo bash install.sh --port 8080                       # 换宿主端口
 sudo bash install.sh --password 'YourPass123'          # 指定管理员密码
 sudo bash install.sh --data-dir /data/luba-agent       # 换外挂目录（不要放 /tmp 或 tmpfs）
 sudo bash install.sh --image ~/luban/xxx.tar           # 显式指定镜像包（默认自动找同目录 tar）
-sudo bash install.sh --image harbor.example.com/devops/luban-agent-webhost:3.26.12.103   # 直接指定镜像名
-sudo bash install.sh --registry registry.example.com/luban/luban-agent-webhost:3.26.12.103
+sudo bash install.sh --image harbor.example.com/devops/luban-agent-webhost:3.26.12.111   # 直接指定镜像名
+sudo bash install.sh --registry registry.example.com/luban/luban-agent-webhost:3.26.12.111
 ```
 
 `--image` 两种都收：路径指向文件就 `docker load` 导入；写镜像名/镜像 ID 就直接用本机那份（本机没有时先 `docker pull`，例如 Harbor 流水线已经推好、服务器 `docker images` 里能看到的场景）。`--registry` 则强制先 pull。
