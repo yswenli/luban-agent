@@ -205,11 +205,13 @@ public static class WebSystemService
         () =>
         {
             var auth = WebApi.Runtime.Auth;
-            var lifetime = auth.TokenLifetime;
+            var claims = WebApi.CurrentClaims;
+            var lifetime = claims is { RememberMe: true } ? auth.RememberLifetime : auth.TokenLifetime;
             var now = auth.Now;
-            var expires = WebApi.CurrentClaims?.ExpiresAt ?? now + lifetime;
+            var expires = claims?.ExpiresAt ?? now + lifetime;
 
-            // 门禁在令牌过半时已换新：心跳回报的新到期时刻要与之一致，否则前端会误判即将过期
+            // 门禁在令牌过半（勾选保持登录时每次请求）已换新：心跳回报的到期时刻要与之一致，
+            // 否则前端会误判即将过期
             if (expires - now <= lifetime / 2)
             {
                 expires = now + lifetime;

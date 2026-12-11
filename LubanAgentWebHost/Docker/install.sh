@@ -7,8 +7,8 @@
 #
 # 常用：
 #   sudo bash install.sh                        # 默认外挂 ~/workspace/docker-data/luba-agent
-#   sudo bash install.sh --image luban-agent-webhost-3.26.12.102.tar
-#   sudo bash install.sh --registry registry.example.com/luban/luban-agent-webhost:3.26.12.102
+#   sudo bash install.sh --image luban-agent-webhost-3.26.12.103.tar
+#   sudo bash install.sh --registry registry.example.com/luban/luban-agent-webhost:3.26.12.103
 #   sudo bash install.sh --port 8080 --password 'YourPass123'
 #
 # 环境：Ubuntu 20.04+ / Debian 11+，x86_64（ARM 宿主用 build-image.ps1 -Runtime linux-arm64 出镜像）。
@@ -39,8 +39,8 @@ usage() {
   --port <端口>          宿主机端口（默认 18080，容器内固定 18080）
   --password <密码>      内置管理员初始密码（默认随机生成，只打印一次）
   --image <tar|镜像>     tar 文件则 docker load 导入；镜像名/镜像 ID 则直接用本地镜像
-                        （本机没有时先 docker pull），例如 harbor.example.com/devops/luban-agent-webhost:3.26.12.102
-  --registry <镜像地址>  强制从镜像仓库拉取，例如 registry.example.com/luban/luban-agent-webhost:3.26.12.102
+                        （本机没有时先 docker pull），例如 harbor.example.com/devops/luban-agent-webhost:3.26.12.103
+  --registry <镜像地址>  强制从镜像仓库拉取，例如 registry.example.com/luban/luban-agent-webhost:3.26.12.103
   --no-install-docker    缺 Docker 时只报错、不自动安装（默认用 get.docker.com 官方脚本装）
   -h, --help             打印本说明
 

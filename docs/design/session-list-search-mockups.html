@@ -1,0 +1,2451 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>全部会话 · 搜索方案</title>
+    <style>
+      /* ── 令牌：与 web/src/styles.css 对齐（浅色 / 深色） ─────────────────── */
+      :root {
+        --bg: #f3f4f6;
+        --surface: #ffffff;
+        --surface-2: #f7f8fa;
+        --surface-3: #eef0f4;
+        --surface-side: #fbfbfb;
+        --border: #e5e7eb;
+        --border-strong: #d5d9e0;
+        --text: #17191d;
+        --text-dim: #5f6670;
+        --text-faint: #9aa1ab;
+        --accent: #3d5afe;
+        --accent-hover: #2f4bea;
+        --accent-soft: #eef1ff;
+        --accent-border: #b9c4ff;
+        --accent-fill: #3d5afe;
+        --danger: #d92d20;
+        --danger-soft: #fef3f2;
+        --ok: #067647;
+        --ok-soft: #ecfdf3;
+        --warn: #b54708;
+        --warn-soft: #fffaeb;
+        --mark-bg: rgba(255, 196, 0, 0.34);
+        --mark-cur: #ffb020;
+        --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+        --shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 10px 30px rgba(16, 24, 40, 0.07);
+        --shadow-soft: 0 2px 10px rgba(16, 24, 40, 0.05);
+        --shadow-dialog: 0 18px 48px rgba(16, 24, 40, 0.2);
+        --radius-sm: 8px;
+        --radius: 12px;
+        --radius-lg: 18px;
+        --font: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Hiragino Sans GB',
+          'Microsoft YaHei', sans-serif;
+        --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Cascadia Code', monospace;
+      }
+
+      html[data-theme='dark'] {
+        color-scheme: dark;
+        --bg: #16181c;
+        --surface: #1c1f24;
+        --surface-2: #21252b;
+        --surface-3: #272c33;
+        --surface-side: #1a1d22;
+        --border: #31363f;
+        --border-strong: #3f4652;
+        --text: #e7e9ec;
+        --text-dim: #a2a8b3;
+        --text-faint: #727a86;
+        --accent: #7c93ff;
+        --accent-hover: #93a6ff;
+        --accent-soft: #232a44;
+        --accent-border: #3f4f8f;
+        --accent-fill: #4a63e8;
+        --danger: #f87171;
+        --danger-soft: #2c1a1a;
+        --ok: #4ade80;
+        --ok-soft: #12251c;
+        --warn: #facc15;
+        --warn-soft: #2b2410;
+        --mark-bg: rgba(250, 204, 21, 0.28);
+        --mark-cur: #facc15;
+        --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+        --shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.45);
+        --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.45);
+        --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
+      }
+
+      * { box-sizing: border-box; }
+      html { scroll-behavior: smooth; }
+
+      body {
+        margin: 0;
+        padding: 0 24px 56px;
+        background: var(--bg);
+        color: var(--text);
+        font: 13px/1.55 var(--font);
+        -webkit-font-smoothing: antialiased;
+      }
+
+      button, input { font: inherit; color: inherit; }
+      button { cursor: pointer; }
+      svg { display: block; }
+
+      .ic {
+        width: 16px;
+        height: 16px;
+        flex: none;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.6;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* ── 页面顶部 ──────────────────────────────────────────────────────── */
+      .page-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 20px;
+        max-width: 1200px;
+        margin: 0 auto;
+        padding: 34px 2px 18px;
+      }
+
+      .page-head h1 {
+        margin: 0;
+        font-size: 24px;
+        line-height: 1.25;
+        letter-spacing: -0.015em;
+      }
+
+      .page-head p {
+        max-width: 860px;
+        margin: 8px 0 0;
+        color: var(--text-dim);
+        font-size: 13px;
+      }
+
+      kbd {
+        display: inline-block;
+        min-width: 18px;
+        padding: 1px 5px;
+        border: 1px solid var(--border-strong);
+        border-bottom-width: 2px;
+        border-radius: 5px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font: 11px/1.5 var(--mono);
+        text-align: center;
+      }
+
+      .theme-toggle {
+        margin-left: auto;
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--border-strong);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 12px;
+        box-shadow: var(--shadow-sm);
+      }
+
+      .theme-toggle:hover { color: var(--text); border-color: var(--text-faint); }
+
+      .howto {
+        max-width: 1200px;
+        margin: 0 auto 26px;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 10px 14px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 12.5px;
+      }
+
+      .howto .pill {
+        flex: none;
+        padding: 1px 8px;
+        border-radius: 999px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 11.5px;
+        font-weight: 600;
+      }
+
+      /* ── 方案外壳 ──────────────────────────────────────────────────────── */
+      .scheme { max-width: 1200px; margin: 0 auto 40px; }
+
+      .scheme-head {
+        display: flex;
+        align-items: flex-start;
+        gap: 14px;
+        margin-bottom: 12px;
+      }
+
+      .scheme-no {
+        flex: 0 0 auto;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 28px;
+        height: 28px;
+        margin-top: 1px;
+        border-radius: 9px;
+        background: var(--accent);
+        color: #fff;
+        font-size: 14px;
+        font-weight: 700;
+      }
+
+      .scheme-head h2 { margin: 0; font-size: 16px; font-weight: 650; }
+
+      .scheme-head .lead {
+        margin: 3px 0 0;
+        color: var(--text-dim);
+        font-size: 12.5px;
+      }
+
+      .scheme-meta {
+        margin-left: auto;
+        flex: 0 1 auto;
+        display: flex;
+        flex-wrap: wrap;
+        gap: 6px;
+        justify-content: flex-end;
+        max-width: 520px;
+        padding-top: 3px;
+      }
+
+      .scheme-meta span {
+        padding: 2px 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+
+      .scheme-meta span.warn { color: var(--text-faint); }
+
+      .try {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 0 0 10px 42px;
+        color: var(--text-faint);
+        font-size: 11.5px;
+      }
+
+      .try button {
+        padding: 1px 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 11.5px;
+      }
+
+      .try button:hover { border-color: var(--accent-border); color: var(--accent); }
+
+      /* ── 演示窗口：贴近真实首页的壳 ────────────────────────────────────── */
+      .demo {
+        height: 680px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: var(--radius-lg);
+        background: var(--surface);
+        box-shadow: var(--shadow);
+        display: flex;
+        flex-direction: column;
+        position: relative;
+      }
+
+      /* 顶部多开标签：只作背景，不参与演示交互 */
+      .app-tabs {
+        flex: none;
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        height: 42px;
+        padding: 8px 12px 0;
+        border-bottom: 1px solid var(--border);
+        background: var(--surface-2);
+      }
+
+      .app-tab {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        max-width: 210px;
+        height: 30px;
+        padding: 0 12px;
+        border: 1px solid var(--border);
+        border-bottom: 0;
+        border-radius: 8px 8px 0 0;
+        background: var(--surface-side);
+        color: var(--text-dim);
+        font-size: 11.5px;
+        white-space: nowrap;
+        overflow: hidden;
+      }
+
+      .app-tab.on { background: var(--surface); color: var(--text); }
+      .app-tab span { overflow: hidden; text-overflow: ellipsis; }
+      .app-tab .x { color: var(--text-faint); font-size: 12px; }
+      .app-tabs .grow { flex: 1; }
+
+      .app-tabs .tab-actions {
+        display: flex;
+        align-items: center;
+        gap: 2px;
+        margin-bottom: 5px;
+        color: var(--text-dim);
+      }
+
+      .home-body {
+        flex: 1;
+        min-height: 0;
+        display: flex;
+        align-items: stretch;
+      }
+
+      /* 左侧项目树 */
+      .demo-side {
+        flex: 0 0 250px;
+        min-width: 0;
+        display: flex;
+        flex-direction: column;
+        border-right: 1px solid var(--border);
+        background: var(--surface-side);
+      }
+
+      .side-head {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 44px;
+        padding: 0 16px;
+        color: var(--text-dim);
+        font-size: 12.5px;
+        font-weight: 600;
+      }
+
+      .side-head .grow { flex: 1; }
+
+      .side-search {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 30px;
+        margin: 2px 14px 10px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 8px;
+        background: var(--surface);
+        color: var(--text-faint);
+        font-size: 12px;
+      }
+
+      .side-scroll { flex: 1; min-height: 0; overflow: hidden; padding: 0 8px; }
+
+      .side-proj {
+        display: flex;
+        align-items: center;
+        gap: 7px;
+        height: 28px;
+        padding: 0 8px;
+        border-radius: 7px;
+        color: var(--text-dim);
+        font-size: 12.5px;
+      }
+
+      .side-proj.on { background: var(--surface-3); color: var(--text); font-weight: 600; }
+      .side-proj .grow { flex: 1; }
+      .side-proj em { color: var(--text-faint); font-size: 10.5px; font-style: normal; }
+
+      .side-badge {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 18px;
+        height: 18px;
+        border-radius: 5px;
+        background: #2b7fff;
+        color: #fff;
+        font-size: 10px;
+        font-weight: 700;
+      }
+
+      .side-badge.green { background: #12a150; }
+      .side-badge.orange { background: #f79009; }
+      .side-badge.purple { background: #8b5cf6; }
+
+      .side-sess {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        height: 27px;
+        margin-left: 24px;
+        padding: 0 8px;
+        border-radius: 6px;
+        color: var(--text-dim);
+        font-size: 11.5px;
+      }
+
+      .side-sess span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+      .side-sess em { flex: none; color: var(--text-faint); font-size: 10.5px; font-style: normal; }
+      .side-sess.on { background: var(--accent-soft); color: var(--text); }
+
+      .side-foot {
+        flex: none;
+        display: grid;
+        grid-template-columns: 1fr 1fr;
+        gap: 2px 10px;
+        padding: 10px 18px 12px;
+        border-top: 1px solid var(--border);
+        color: var(--text-dim);
+        font-size: 11.5px;
+      }
+
+      .side-foot span { display: flex; align-items: center; gap: 6px; height: 23px; }
+
+      /* 右侧主区 */
+      .demo-main {
+        flex: 1;
+        min-width: 0;
+        min-height: 0;
+        display: flex;
+        flex-direction: column;
+        padding: 0 20px 0 12px;
+      }
+
+      .phead {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        min-height: 72px;
+        padding: 14px 0 10px;
+      }
+
+      .phead-main { flex: 1 1 auto; min-width: 0; }
+
+      .phead-title {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        min-width: 0;
+        font-size: 16px;
+        font-weight: 600;
+      }
+
+      .phead-title span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+      .phead-sub {
+        margin-top: 2px;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        color: var(--text-faint);
+        font-size: 12px;
+      }
+
+      .tag {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        gap: 4px;
+        height: 24px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+
+      .tag.mono {
+        font-family: var(--mono);
+        font-variant-numeric: tabular-nums;
+      }
+
+      .icon-btn {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 30px;
+        height: 30px;
+        padding: 0;
+        border: 0;
+        border-radius: 7px;
+        background: transparent;
+        color: var(--text-dim);
+      }
+
+      .icon-btn:hover { background: var(--surface-3); color: var(--text); }
+      .icon-btn:focus-visible { outline: 2px solid var(--accent-border); outline-offset: 1px; }
+
+      /* ── 搜索入口（三案共用） ──────────────────────────────────────────── */
+      .search-slot {
+        position: relative;
+        flex: none;
+        display: flex;
+        align-items: center;
+        min-width: 0;
+      }
+
+      .search-slot.open .search-toggle { display: none; }
+
+      .search-field {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 3px;
+        width: 0;
+        height: 34px;
+        padding: 0;
+        border: 1px solid transparent;
+        border-radius: 8px;
+        background: transparent;
+        overflow: hidden;
+        opacity: 0;
+        visibility: hidden;
+        transition: width 0.18s ease, opacity 0.12s ease, visibility 0s linear 0.18s;
+      }
+
+      .search-slot.open .search-field {
+        width: 280px;
+        padding: 0 4px 0 28px;
+        border-color: var(--border-strong);
+        background: var(--surface);
+        opacity: 1;
+        visibility: visible;
+        transition: width 0.18s ease, opacity 0.12s ease, visibility 0s;
+      }
+
+      .search-slot.open .search-field:focus-within {
+        border-color: var(--accent);
+        box-shadow: 0 0 0 3px var(--accent-soft);
+      }
+
+      .s-ic {
+        position: absolute;
+        left: 8px;
+        top: 50%;
+        transform: translateY(-50%);
+        color: var(--text-faint);
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 1.7;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+        pointer-events: none;
+      }
+
+      .search-input {
+        flex: 1;
+        min-width: 0;
+        height: 100%;
+        padding: 0;
+        border: 0;
+        outline: 0;
+        background: transparent;
+        font-size: 12.5px;
+      }
+
+      .search-input::placeholder { color: var(--text-faint); }
+
+      .search-spinner {
+        flex: none;
+        width: 13px;
+        height: 13px;
+        border: 2px solid var(--border-strong);
+        border-top-color: var(--accent);
+        border-radius: 50%;
+        animation: spin 0.7s linear infinite;
+      }
+
+      @keyframes spin { to { transform: rotate(360deg); } }
+
+      .search-clear {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 20px;
+        height: 20px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text-faint);
+        font-size: 14px;
+        line-height: 1;
+      }
+
+      .search-clear:hover { background: var(--surface-3); color: var(--text); }
+
+      .search-close {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 22px;
+        height: 22px;
+        padding: 0;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text-faint);
+      }
+
+      .search-close:hover { background: var(--surface-3); color: var(--text); }
+
+      .search-count {
+        flex: none;
+        padding: 1px 5px;
+        border-radius: 5px;
+        background: var(--surface-2);
+        color: var(--text-dim);
+        font: 10.5px/1.5 var(--mono);
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .search-count.empty { background: var(--danger-soft); color: var(--danger); }
+
+      /* ── 会话列表 ──────────────────────────────────────────────────────── */
+      .demo-scroll {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        overscroll-behavior: contain;
+        padding-bottom: 14px;
+        scrollbar-gutter: stable;
+      }
+
+      .demo-scroll::-webkit-scrollbar,
+      .search-panel-list::-webkit-scrollbar { width: 8px; }
+
+      .demo-scroll::-webkit-scrollbar-thumb,
+      .search-panel-list::-webkit-scrollbar-thumb {
+        border: 2px solid transparent;
+        border-radius: 8px;
+        background: var(--border-strong);
+        background-clip: content-box;
+      }
+
+      .group { position: relative; margin-top: 12px; padding-left: 26px; }
+
+      .group::before {
+        content: '';
+        position: absolute;
+        left: 7px;
+        top: 12px;
+        bottom: -24px;
+        width: 1px;
+        background: var(--border);
+      }
+
+      .group:last-child::before { bottom: 0; }
+
+      .group-head {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding-bottom: 5px;
+      }
+
+      .group-head::before {
+        content: '';
+        position: absolute;
+        left: -23px;
+        top: 50%;
+        width: 9px;
+        height: 9px;
+        margin-top: -4.5px;
+        border: 2px solid var(--border-strong);
+        border-radius: 50%;
+        background: var(--surface);
+        box-sizing: border-box;
+      }
+
+      .group:first-child .group-head::before { border-color: var(--accent); background: var(--accent); }
+
+      .group-title { font-size: 12px; font-weight: 650; }
+      .group-count { color: var(--text-faint); font-size: 11.5px; font-variant-numeric: tabular-nums; }
+
+      .session-row {
+        position: relative;
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        height: 40px;
+        padding: 0 8px;
+        border-radius: 8px;
+        cursor: pointer;
+        text-align: left;
+        transition: background 0.13s ease;
+      }
+
+      .session-row::before {
+        content: '';
+        position: absolute;
+        left: -21px;
+        top: 50%;
+        width: 5px;
+        height: 5px;
+        margin-top: -2.5px;
+        border-radius: 50%;
+        background: var(--text-faint);
+        opacity: 0.45;
+      }
+
+      .session-row:hover { background: var(--surface-2); }
+      .session-row:hover::before { background: var(--accent); opacity: 1; }
+
+      .session-title {
+        flex: 1;
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 500;
+      }
+
+      .session-meta {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        flex: 0 1 auto;
+        min-width: 0;
+        color: var(--text-faint);
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .session-tokens {
+        flex: none;
+        color: var(--text-faint);
+        font-family: var(--mono);
+        font-size: 11.5px;
+        font-variant-numeric: tabular-nums;
+        white-space: nowrap;
+      }
+
+      .session-actions { opacity: 0.55; }
+      .session-row:hover .session-actions { opacity: 1; }
+
+      /* ── 方案 A：名称筛选提示 + 结果页 ─────────────────────────────────── */
+      .filter-hint {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        margin: 2px 0 6px 26px;
+        padding: 7px 10px;
+        border: 1px solid var(--accent-border);
+        border-radius: 8px;
+        background: var(--accent-soft);
+        color: var(--accent);
+        font-size: 11.5px;
+      }
+
+      .filter-hint[hidden] { display: none; }
+
+      .filter-hint b { font-weight: 600; }
+
+      .filter-empty {
+        padding: 36px 20px;
+        color: var(--text-faint);
+        font-size: 12px;
+        text-align: center;
+      }
+
+      .results { padding: 2px 0 18px; }
+
+      .results-head {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        padding: 2px 0 12px;
+      }
+
+      .back-btn {
+        display: inline-flex;
+        align-items: center;
+        gap: 5px;
+        height: 28px;
+        padding: 0 9px;
+        border: 1px solid var(--border);
+        border-radius: 7px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 11.5px;
+        white-space: nowrap;
+      }
+
+      .back-btn:hover { border-color: var(--border-strong); color: var(--text); }
+
+      .results-title {
+        min-width: 0;
+        font-size: 13px;
+        font-weight: 600;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+      }
+
+      .results-title span {
+        margin-left: 8px;
+        color: var(--text-faint);
+        font-size: 11.5px;
+        font-weight: 400;
+      }
+
+      .results-head .tag { margin-left: auto; }
+
+      .result-card {
+        margin: 0 0 10px;
+        padding: 10px 12px;
+        border: 1px solid var(--border);
+        border-radius: 10px;
+        background: var(--surface);
+        transition: border-color 0.13s ease, background 0.13s ease;
+      }
+
+      .result-card:hover { border-color: var(--accent-border); background: var(--surface-2); }
+
+      .result-top {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        min-width: 0;
+      }
+
+      .result-name {
+        min-width: 0;
+        overflow: hidden;
+        text-overflow: ellipsis;
+        white-space: nowrap;
+        font-size: 13px;
+        font-weight: 600;
+      }
+
+      .result-meta {
+        margin-left: auto;
+        flex: none;
+        color: var(--text-faint);
+        font-size: 11px;
+        white-space: nowrap;
+      }
+
+      .hit-badge {
+        flex: none;
+        padding: 0 6px;
+        border-radius: 4px;
+        font-size: 10px;
+        line-height: 17px;
+        white-space: nowrap;
+      }
+
+      .hit-badge.title { background: var(--accent-soft); color: var(--accent); }
+      .hit-badge.content { background: var(--warn-soft); color: var(--warn); }
+
+      .snippet {
+        display: flex;
+        align-items: flex-start;
+        gap: 8px;
+        margin-top: 7px;
+        padding: 6px 8px;
+        border-radius: 7px;
+        background: var(--surface-2);
+        color: var(--text-dim);
+        font-size: 11.5px;
+        line-height: 1.55;
+      }
+
+      .snippet .role {
+        flex: none;
+        padding: 0 5px;
+        border-radius: 4px;
+        background: var(--surface-3);
+        color: var(--text-faint);
+        font-size: 10px;
+        line-height: 17px;
+      }
+
+      .snippet .text { min-width: 0; }
+
+      .result-foot {
+        display: flex;
+        align-items: center;
+        gap: 10px;
+        margin-top: 7px;
+        color: var(--text-faint);
+        font-size: 11px;
+      }
+
+      .result-foot .open {
+        margin-left: auto;
+        border: 0;
+        background: transparent;
+        color: var(--accent);
+        font-size: 11.5px;
+        padding: 2px 4px;
+        border-radius: 5px;
+      }
+
+      .result-foot .open:hover { background: var(--accent-soft); }
+
+      mark {
+        padding: 0 1px;
+        border-radius: 2px;
+        background: var(--mark-bg);
+        color: inherit;
+        font-weight: 600;
+      }
+
+      /* ── 方案 B：下拉结果面板 ───────────────────────────────────────────── */
+      .search-panel {
+        position: absolute;
+        top: calc(100% + 7px);
+        right: 0;
+        z-index: 40;
+        display: flex;
+        flex-direction: column;
+        width: min(460px, calc(100vw - 32px));
+        max-height: 420px;
+        overflow: hidden;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+        box-shadow: var(--shadow-dialog);
+      }
+
+      .search-panel[hidden] { display: none; }
+
+      .panel-head {
+        flex: none;
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        padding: 9px 12px;
+        border-bottom: 1px solid var(--border);
+        color: var(--text-dim);
+        font-size: 11.5px;
+      }
+
+      .panel-head b { color: var(--text); font-variant-numeric: tabular-nums; }
+      .panel-head .hint { margin-left: auto; color: var(--text-faint); white-space: nowrap; }
+
+      .search-panel-list {
+        flex: 1;
+        min-height: 0;
+        overflow-y: auto;
+        padding: 5px;
+      }
+
+      .panel-row {
+        display: flex;
+        gap: 9px;
+        width: 100%;
+        padding: 8px;
+        border: 0;
+        border-radius: 8px;
+        background: transparent;
+        text-align: left;
+        cursor: pointer;
+      }
+
+      .panel-row:hover { background: var(--surface-2); }
+      .panel-row.on { background: var(--accent-soft); }
+
+      .panel-main { min-width: 0; flex: 1; display: flex; flex-direction: column; gap: 2px; }
+      .panel-title { display: flex; align-items: center; gap: 6px; min-width: 0; }
+      .panel-title b { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12.5px; }
+      .panel-meta { color: var(--text-faint); font-size: 10.5px; }
+
+      .panel-snippet {
+        display: -webkit-box;
+        overflow: hidden;
+        color: var(--text-dim);
+        font-size: 11.5px;
+        line-height: 1.45;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+      }
+
+      .panel-row.on .panel-snippet { color: var(--text); }
+
+      .panel-empty { padding: 26px 16px; color: var(--text-faint); font-size: 12px; text-align: center; }
+      .panel-empty b { color: var(--text); }
+
+      .panel-foot {
+        flex: none;
+        padding: 7px 12px;
+        border-top: 1px solid var(--border);
+        color: var(--text-faint);
+        font-size: 11px;
+      }
+
+      /* ── 方案 C：全宽搜索模式 + 结果页 ─────────────────────────────────── */
+      .phead.search-mode .phead-main,
+      .phead.search-mode > .ws-badge,
+      .phead.search-mode > .tag,
+      .phead.search-mode > .icon-btn:not(.search-toggle) { display: none; }
+
+      .phead.search-mode .search-slot { flex: 1; }
+
+      .phead.search-mode .search-field {
+        width: 100%;
+        padding-left: 4px;
+        background: var(--surface);
+      }
+
+      .phead.search-mode .s-ic { position: static; transform: none; }
+
+      .search-back {
+        flex: none;
+        display: inline-flex;
+        align-items: center;
+        justify-content: center;
+        width: 26px;
+        height: 26px;
+        padding: 0;
+        border: 0;
+        border-radius: 6px;
+        background: transparent;
+        color: var(--text-dim);
+      }
+
+      .search-back:hover { background: var(--surface-2); color: var(--text); }
+
+      .scope-chips {
+        display: none;
+        flex: none;
+        align-items: center;
+        gap: 2px;
+        padding: 2px;
+        border-radius: 7px;
+        background: var(--surface-2);
+      }
+
+      .search-mode .scope-chips { display: flex; }
+
+      .scope-chips button {
+        height: 22px;
+        padding: 0 8px;
+        border: 0;
+        border-radius: 5px;
+        background: transparent;
+        color: var(--text-faint);
+        font-size: 11px;
+      }
+
+      .scope-chips button.on { background: var(--surface); color: var(--text); box-shadow: var(--shadow-sm); }
+
+      .facets {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 6px;
+        margin-bottom: 10px;
+        padding: 8px 10px;
+        border: 1px solid var(--border);
+        border-radius: 9px;
+        background: var(--surface-2);
+      }
+
+      .facet-label { color: var(--text-faint); font-size: 11px; }
+
+      .facet {
+        height: 24px;
+        padding: 0 8px;
+        border: 1px solid var(--border);
+        border-radius: 999px;
+        background: var(--surface);
+        color: var(--text-dim);
+        font-size: 11px;
+      }
+
+      .facet.on { border-color: var(--accent-border); background: var(--accent-soft); color: var(--accent); }
+
+      .results-empty {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        gap: 8px;
+        padding: 60px 20px;
+        color: var(--text-dim);
+        text-align: center;
+      }
+
+      .results-empty b { color: var(--text); font-size: 13px; }
+      .results-empty span { color: var(--text-faint); font-size: 11.5px; }
+
+      .demo-toast {
+        position: absolute;
+        left: 50%;
+        bottom: 16px;
+        transform: translate(-50%, 8px);
+        max-width: 80%;
+        padding: 7px 13px;
+        border-radius: 8px;
+        background: var(--text);
+        color: var(--surface);
+        font-size: 11.5px;
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity 0.15s ease, transform 0.15s ease;
+        z-index: 60;
+        white-space: nowrap;
+        overflow: hidden;
+        text-overflow: ellipsis;
+      }
+
+      .demo-toast.show { opacity: 0.94; transform: translate(-50%, 0); }
+
+      /* ── 方案说明 ──────────────────────────────────────────────────────── */
+      .notes {
+        display: grid;
+        grid-template-columns: 1.15fr 1fr;
+        gap: 12px;
+        margin: 12px 0 0 42px;
+        font-size: 12px;
+      }
+
+      .note {
+        padding: 11px 14px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+      }
+
+      .note h4 {
+        margin: 0 0 5px;
+        font-size: 11.5px;
+        color: var(--text-dim);
+        letter-spacing: 0.02em;
+      }
+
+      .note ul { margin: 0; padding-left: 16px; color: var(--text-dim); line-height: 1.65; }
+      .note li b { color: var(--text); font-weight: 600; }
+      .note code { padding: 1px 4px; border-radius: 4px; background: var(--surface-3); font: 11px var(--mono); }
+
+      /* ── 设计约定 ──────────────────────────────────────────────────────── */
+      .spec { max-width: 1200px; margin: 8px auto 0; }
+      .spec > h2 { margin: 0 0 4px; font-size: 18px; letter-spacing: -0.01em; }
+      .spec > .sub { margin: 0 0 16px; color: var(--text-dim); font-size: 12.5px; }
+
+      .spec-grid {
+        display: grid;
+        grid-template-columns: repeat(3, minmax(0, 1fr));
+        gap: 12px;
+      }
+
+      .card {
+        padding: 14px 16px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        background: var(--surface);
+      }
+
+      .card h3 { margin: 0 0 8px; font-size: 13px; font-weight: 650; }
+      .card ul { margin: 0; padding-left: 16px; color: var(--text-dim); font-size: 12px; line-height: 1.7; }
+      .card li { margin: 3px 0; }
+      .card b { color: var(--text); font-weight: 600; }
+      .card code { padding: 1px 4px; border-radius: 4px; background: var(--surface-3); font: 11px var(--mono); }
+
+      .spec-table {
+        width: 100%;
+        margin-top: 14px;
+        border: 1px solid var(--border);
+        border-radius: var(--radius);
+        border-spacing: 0;
+        border-collapse: separate;
+        overflow: hidden;
+        background: var(--surface);
+        font-size: 12px;
+      }
+
+      .spec-table th,
+      .spec-table td {
+        padding: 8px 12px;
+        border-bottom: 1px solid var(--border);
+        text-align: left;
+        vertical-align: top;
+        line-height: 1.6;
+      }
+
+      .spec-table tr:last-child td,
+      .spec-table tr:last-child th { border-bottom: 0; }
+      .spec-table th { background: var(--surface-2); color: var(--text-dim); font-weight: 600; }
+      .spec-table td:first-child { width: 150px; color: var(--text-dim); white-space: nowrap; }
+      .spec-table .pick { color: var(--accent); font-weight: 600; }
+
+      .rec {
+        display: flex;
+        gap: 12px;
+        margin-top: 14px;
+        padding: 13px 16px;
+        border: 1px solid var(--accent-border);
+        border-radius: var(--radius);
+        background: var(--accent-soft);
+        color: var(--text);
+        font-size: 12.5px;
+        line-height: 1.7;
+      }
+
+      .rec .tag-pick {
+        flex: none;
+        height: 22px;
+        padding: 0 8px;
+        border-radius: 6px;
+        background: var(--accent-fill);
+        color: #fff;
+        font-size: 11px;
+        font-weight: 700;
+        line-height: 22px;
+      }
+
+      .rec b { font-weight: 650; }
+
+      .foot { max-width: 1200px; margin: 26px auto 0; color: var(--text-faint); font-size: 11.5px; }
+
+      @media (max-width: 1080px) {
+        body { padding: 0 14px 40px; }
+        .demo { min-width: 980px; }
+        .scheme { overflow-x: auto; }
+        .scheme-meta { display: none; }
+        .notes, .spec-grid { grid-template-columns: 1fr; margin-left: 0; }
+        .notes { margin-left: 42px; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        * { transition-duration: 0.01ms !important; animation-duration: 0.01ms !important; }
+      }
+    </style>
+  </head>
+  <body>
+    <!-- 图标精灵 -->
+    <svg width="0" height="0" style="position: absolute" aria-hidden="true">
+      <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="6.5" /><path d="m16 16 4.5 4.5" /></symbol>
+      <symbol id="i-back" viewBox="0 0 24 24"><path d="M19 12H5m0 0 6-6m-6 6 6 6" /></symbol>
+      <symbol id="i-close" viewBox="0 0 24 24"><path d="M18 6 6 18M6 6l12 12" /></symbol>
+      <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M21 12a9 9 0 1 1-2.64-6.36" /><path d="M21 3v6h-6" /></symbol>
+      <symbol id="i-layers" viewBox="0 0 24 24"><path d="m12 3 9 5-9 5-9-5Z" /><path d="m3 12 9 5 9-5" /><path d="m3 16 9 5 9-5" /></symbol>
+      <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z" /></symbol>
+      <symbol id="i-plus" viewBox="0 0 24 24"><path d="M12 5v14M5 12h14" /></symbol>
+      <symbol id="i-more" viewBox="0 0 24 24"><circle cx="5" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="12" cy="12" r="1.2" fill="currentColor" stroke="none" /><circle cx="19" cy="12" r="1.2" fill="currentColor" stroke="none" /></symbol>
+      <symbol id="i-book" viewBox="0 0 24 24"><path d="M4 5.5A2.5 2.5 0 0 1 6.5 3H20v15H6.5A2.5 2.5 0 0 0 4 20.5Z" /><path d="M4 20.5A2.5 2.5 0 0 1 6.5 18H20" /></symbol>
+      <symbol id="i-gear" viewBox="0 0 24 24"><circle cx="12" cy="12" r="3.2" /><path d="M19.4 15a1.7 1.7 0 0 0 .34 1.87l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06A1.7 1.7 0 0 0 15 19.4a1.7 1.7 0 0 0-1 1.55V21a2 2 0 1 1-4 0v-.09A1.7 1.7 0 0 0 8.9 19.4a1.7 1.7 0 0 0-1.87.34l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.7 1.7 0 0 0 4.6 15a1.7 1.7 0 0 0-1.55-1H3a2 2 0 1 1 0-4h.09A1.7 1.7 0 0 0 4.6 9a1.7 1.7 0 0 0-.34-1.87l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.7 1.7 0 0 0 9 4.6a1.7 1.7 0 0 0 1-1.55V3a2 2 0 1 1 4 0v.09A1.7 1.7 0 0 0 15 4.6a1.7 1.7 0 0 0 1.87-.34l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.7 1.7 0 0 0 19.4 9c.13.37.4.68.76.87H21a2 2 0 1 1 0 4h-.09a1.7 1.7 0 0 0-1.51 1.13Z" /></symbol>
+      <symbol id="i-help" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M9.5 9.3a2.6 2.6 0 0 1 5 .8c0 1.7-2.5 2.1-2.5 3.9" /><path d="M12 17.5h.01" /></symbol>
+      <symbol id="i-info" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M12 11v5.5" /><path d="M12 7.6h.01" /></symbol>
+      <symbol id="i-plug" viewBox="0 0 24 24"><path d="M9 3v4M15 3v4" /><path d="M6.5 7h11v3.6a5.5 5.5 0 0 1-11 0Z" /><path d="M12 16.1V21" /></symbol>
+      <symbol id="i-globe" viewBox="0 0 24 24"><circle cx="12" cy="12" r="9" /><path d="M3 12h18M12 3a15 15 0 0 1 0 18 15 15 0 0 1 0-18Z" /></symbol>
+      <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8.5 8.5 0 0 1 9.5 4 8.5 8.5 0 1 0 20 14.5Z" /></symbol>
+      <symbol id="i-message" viewBox="0 0 24 24"><path d="M21 11.5a8.4 8.4 0 0 1-9 8.4L5 21l1.2-4.5A8.5 8.5 0 1 1 21 11.5Z" /></symbol>
+    </svg>
+
+    <header class="page-head">
+      <div>
+        <h1>全部会话 · 搜索方案</h1>
+        <p>
+          入口放在页头「全部会话」右侧、会话数标签左边。搜索范围是<b>当前视图的会话名称 + 会话消息内容</b>；
+          三个方案都可直接操作：点放大镜 → 输入 → 回车（方案 C 支持边输边搜）。试试
+          <kbd>git</kbd>、<kbd>token</kbd>、<kbd>搜索</kbd>、<kbd>暂存区</kbd>。
+        </p>
+      </div>
+      <button class="theme-toggle" id="themeToggle" type="button">
+        <svg class="ic" style="width: 15px; height: 15px"><use href="#i-info" /></svg>
+        <span id="themeText">深色预览</span>
+      </button>
+    </header>
+
+    <div class="howto">
+      <span class="pill">操作</span>
+      <span>
+        <b>方案 A</b>：输入即筛名称，回车再搜内容；<b>方案 B</b>：回车一次搜名称 + 内容，结果在浮层；
+        <b>方案 C</b>：标题让位、全宽搜索条，边输边搜并按项目/时间筛选。三个方案都支持
+        <kbd>Esc</kbd> 退出、点击结果打开会话。
+      </span>
+    </div>
+
+    <main>
+      <!-- ════════════════════════════ 方案 A ═══════════════════════════ -->
+      <section class="scheme" id="scheme-a">
+        <div class="scheme-head">
+          <span class="scheme-no">A</span>
+          <div>
+            <h2>就地两段式</h2>
+            <p class="lead">
+              输入时只筛会话名称，零延迟；按回车再请求服务端搜消息内容，结果以整页列表展示，
+              给命中片段留足空间。
+            </p>
+          </div>
+          <div class="scheme-meta">
+            <span>推荐</span>
+            <span>名称即时反馈</span>
+            <span class="warn">两段式需明确提示</span>
+          </div>
+        </div>
+
+        <div class="try">
+          演示关键词：
+          <button type="button" data-target="demo-a" data-q="git">git</button>
+          <button type="button" data-target="demo-a" data-q="token">token</button>
+          <button type="button" data-target="demo-a" data-q="搜索">搜索</button>
+          <button type="button" data-target="demo-a" data-q="暂存区">暂存区</button>
+        </div>
+
+        <div class="demo" id="demo-a" data-scheme="a"></div>
+
+        <div class="notes">
+          <div class="note">
+            <h4>交互步骤</h4>
+            <ul>
+              <li>点放大镜：280px 输入框在原位展开并聚焦，页头统计标签保留。</li>
+              <li><b>输入</b>：即时按名称过滤下方列表；列表上方出现「已按名称筛选 N 个会话 · 按 Enter 搜索会话内容」。</li>
+              <li><b>Enter</b>：请求服务端搜消息内容，列表切换为结果页；名称命中与内容命中合并，名称命中排前。</li>
+              <li>结果行显示项目、会话名、命中类型、命中次数与最多 2 条上下文片段；可「返回列表」继续改词。</li>
+              <li><b>Esc</b>：结果页先回列表，再按一次清空/退出；点击结果打开会话。</li>
+            </ul>
+          </div>
+          <div class="note">
+            <h4>取舍</h4>
+            <ul>
+              <li><b>优点</b>：名称筛选完全本地、零延迟；内容搜索只在回车时发一次请求，不会边打字边压后端。</li>
+              <li><b>优点</b>：结果页空间大，能放下多条片段、命中次数与项目信息，适合 34+ 会话的「全部会话」。</li>
+              <li><b>代价</b>：两段式需要清楚的提示，否则用户会以为只搜了名称。</li>
+              <li><b>代价</b>：结果页会暂时替换原列表，返回成本比浮层高一点。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════ 方案 B ═══════════════════════════ -->
+      <section class="scheme" id="scheme-b">
+        <div class="scheme-head">
+          <span class="scheme-no">B</span>
+          <div>
+            <h2>统一下拉结果</h2>
+            <p class="lead">
+              回车一次同时搜名称与内容，结果显示在输入框下方的浮层里；原列表保持不动，
+              适合快速定位后马上打开会话。
+            </p>
+          </div>
+          <div class="scheme-meta">
+            <span>一步完成</span>
+            <span>不打断列表</span>
+            <span class="warn">结果空间有限</span>
+          </div>
+        </div>
+
+        <div class="try">
+          演示关键词：
+          <button type="button" data-target="demo-b" data-q="git">git</button>
+          <button type="button" data-target="demo-b" data-q="token">token</button>
+          <button type="button" data-target="demo-b" data-q="搜索">搜索</button>
+          <button type="button" data-target="demo-b" data-q="暂存区">暂存区</button>
+        </div>
+
+        <div class="demo" id="demo-b" data-scheme="b"></div>
+
+        <div class="notes">
+          <div class="note">
+            <h4>交互步骤</h4>
+            <ul>
+              <li>点放大镜：输入框原位展开；输入阶段不发请求。</li>
+              <li><b>Enter</b>：一次检索名称 + 内容，输入框内显示加载环，下方浮出结果面板。</li>
+              <li>面板头部显示「N 个会话 · M 处命中」，每行显示项目、会话名、命中次数与最多 2 条片段。</li>
+              <li><b>↑ / ↓</b> 移动选中行，<b>Enter</b> 打开；点击行同样打开会话。</li>
+              <li><b>Esc</b>：先收面板，再按一次退出搜索；点面板外只收面板。</li>
+            </ul>
+          </div>
+          <div class="note">
+            <h4>取舍</h4>
+            <ul>
+              <li><b>优点</b>：一次回车完成「名称 + 内容」搜索，心智最简单；原列表不消失，随时可放弃。</li>
+              <li><b>优点</b>：与对话页的会话内搜索形态一致，用户不用学第二套交互。</li>
+              <li><b>代价</b>：浮层最大 460px 宽、420px 高，命中多时要滚动，看不到完整上下文。</li>
+              <li><b>代价</b>：没有名称即时筛选，输入阶段缺少反馈。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════ 方案 C ═══════════════════════════ -->
+      <section class="scheme" id="scheme-c">
+        <div class="scheme-head">
+          <span class="scheme-no">C</span>
+          <div>
+            <h2>全宽搜索模式</h2>
+            <p class="lead">
+              点开后标题让位，搜索条铺满页头，可切换「全部 / 标题 / 内容」；边输边搜，
+              结果页带项目、时间筛选，适合把搜索当成主要浏览方式。
+            </p>
+          </div>
+          <div class="scheme-meta">
+            <span>检索能力最强</span>
+            <span>有筛选与分面</span>
+            <span class="warn">实现与视觉最重</span>
+          </div>
+        </div>
+
+        <div class="try">
+          演示关键词：
+          <button type="button" data-target="demo-c" data-q="git">git</button>
+          <button type="button" data-target="demo-c" data-q="token">token</button>
+          <button type="button" data-target="demo-c" data-q="搜索">搜索</button>
+          <button type="button" data-target="demo-c" data-q="会话">会话</button>
+        </div>
+
+        <div class="demo" id="demo-c" data-scheme="c"></div>
+
+        <div class="notes">
+          <div class="note">
+            <h4>交互步骤</h4>
+            <ul>
+              <li>点放大镜：标题与统计标签让位，搜索条铺满页头；右侧出现「全部 / 标题 / 内容」范围切换。</li>
+              <li>输入 ≥ 1 个字符后 350ms 自动搜索（边输边搜）；<b>Enter</b> 立即搜索。</li>
+              <li>结果页顶部有「项目 / 时间」筛选标签，可与范围切换叠加；结果按名称命中优先、其次最近更新。</li>
+              <li>每个会话卡片最多展示 3 条片段，可继续展开；点击打开会话。</li>
+              <li><b>Esc</b> 或左侧返回箭头退出搜索模式，恢复「全部会话」列表与页头。</li>
+            </ul>
+          </div>
+          <div class="note">
+            <h4>取舍</h4>
+            <ul>
+              <li><b>优点</b>：检索能力最完整，名称/内容范围、项目/时间筛选、片段数量都可控。</li>
+              <li><b>优点</b>：边输边搜 + 分面适合会话很多、需要反复找的场景。</li>
+              <li><b>代价</b>：实现量最大；需要防抖、请求竞态、分面状态与结果页布局。</li>
+              <li><b>代价</b>：搜索时看不到「全部会话」标题与统计，视觉切换最明显。</li>
+            </ul>
+          </div>
+        </div>
+      </section>
+
+      <!-- ════════════════════════════ 设计约定 ═════════════════════════ -->
+      <section class="spec" id="spec">
+        <h2>功能设计约定</h2>
+        <p class="sub">三个方案共享以下口径；差异在展开形态、结果容器与是否边输边搜。</p>
+
+        <div class="spec-grid">
+          <article class="card">
+            <h3>1. 搜索范围与规则</h3>
+            <ul>
+              <li>范围：<b>当前视图</b>内的会话——「全部会话」视图搜全部项目，项目视图自动收窄到该项目。</li>
+              <li>命中对象：会话<b>标题</b> + 消息<b>正文</b>（user / assistant）；不搜思考、工具参数、工具输出、附件名。</li>
+              <li>只搜当前用户、未删除的会话与消息（服务端按 <code>UserId</code> 与 <code>IsDelete</code> 过滤）。</li>
+              <li>智能大小写：查询含大写字母时区分（<code>HEAD</code> 不命中 <code>ahead</code>），全小写/中文忽略大小写。</li>
+              <li>片段：命中位置前后各截 26 / 52 个字符，保留角色与时间；同一条消息最多 1 条，每会话默认 2 条、最多 3 条。</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>2. 键盘与状态</h3>
+            <ul>
+              <li><b>Enter</b>：A/B 提交搜索；C 立即刷新结果（平时为 350ms 防抖）。</li>
+              <li><b>Esc</b>：A 先回列表再退出；B 先收面板再退出；C 直接退出搜索模式。</li>
+              <li><b>↑ / ↓</b>：B 在结果面板内移动；A/C 聚焦结果卡片（可选）。</li>
+              <li>加载：输入框内显示 13px 加载环，结果区保留旧内容并轻微变暗，避免闪烁。</li>
+              <li>空结果：显示「没有找到“X”」+ 建议词（git / token / 暂存区），不隐藏搜索框。</li>
+              <li>截断：超过 50 个会话或 100 处命中时显示「结果过多，仅展示前 N 条」。</li>
+            </ul>
+          </article>
+
+          <article class="card">
+            <h3>3. 结果与跳转</h3>
+            <ul>
+              <li>排序：名称命中优先 → 内容命中；同组按会话最近更新时间倒序。</li>
+              <li>每会话一条结果，显示命中类型（名称/内容）、命中总次数与片段，避免同一会话刷屏。</li>
+              <li>点击结果打开会话；<b>v1</b> 落到最近历史，<b>v2</b> 可带 <code>messageId</code> 定位并高亮命中消息。</li>
+              <li>结果里的项目徽标、时间、消息数、累计 Token 与会话列表同口径。</li>
+              <li>搜索期间不改变会话归属、不触发已读/删除等副作用。</li>
+            </ul>
+          </article>
+        </div>
+
+        <table class="spec-table">
+          <thead>
+            <tr><th>维度</th><th>方案 A · 就地两段式</th><th>方案 B · 统一下拉</th><th>方案 C · 全宽搜索模式</th></tr>
+          </thead>
+          <tbody>
+            <tr><td>名称反馈</td><td class="pick">输入即筛，零延迟</td><td>需回车</td><td class="pick">边输边搜</td></tr>
+            <tr><td>内容检索</td><td>回车后一次请求</td><td class="pick">回车一次完成</td><td>防抖请求 + 回车立即</td></tr>
+            <tr><td>结果空间</td><td class="pick">整页列表，可放多条片段</td><td>460px 浮层，需滚动</td><td class="pick">整页 + 项目/时间分面</td></tr>
+            <tr><td>对列表打断</td><td>结果页替换列表</td><td class="pick">不打断</td><td>整页切换</td></tr>
+            <tr><td>实现成本</td><td>中</td><td class="pick">低</td><td>高</td></tr>
+            <tr><td>主要风险</td><td>两段式理解成本</td><td>结果多时局促</td><td>请求竞态与状态组合</td></tr>
+          </tbody>
+        </table>
+
+        <table class="spec-table">
+          <thead>
+            <tr><th>后端约定</th><th>建议</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td>接口</td>
+              <td><code>GET /session/search?query=...&amp;workspaceId=...&amp;scope=all|title|content&amp;limit=...</code>；服务端按当前用户过滤。</td>
+            </tr>
+            <tr>
+              <td>响应</td>
+              <td>返回 <code>totalSessions</code>、<code>totalMatches</code>、<code>truncated</code> 与会话数组；每个会话带标题命中标记、命中数、最多 3 条 <code>{ messageId, role, content, createdAt }</code> 片段。</td>
+            </tr>
+            <tr>
+              <td>查询</td>
+              <td>标题在已加载的用户会话集合里内存匹配；内容用 <code>ai_session_message.Content LIKE %q%</code>，限定 <code>Role IN ('user','assistant')</code>、<code>!IsDelete</code>，按会话取前 3 条、总量封顶 100。</td>
+            </tr>
+            <tr>
+              <td>性能</td>
+              <td>个人库先走 <code>LIKE</code> + 限量；若消息量增长到十万级，再引入 SQLite FTS5 虚表或独立检索列，接口形状不变。</td>
+            </tr>
+            <tr>
+              <td>防注入</td>
+              <td>转义 <code>%</code> / <code>_</code>；标题与内容均参数化查询，不在 SQL 里拼字符串。</td>
+            </tr>
+          </tbody>
+        </table>
+
+        <div class="rec">
+          <span class="tag-pick">建议</span>
+          <div>
+            <b>默认落方案 A</b>：名称即时筛选符合大家对会话列表的直觉，内容检索只在回车时发一次请求，
+            结果页也能完整展示片段与命中数，和「34 个会话、跨项目」的页面最匹配。
+            <b>如果更看重「一次回车、不打断列表」</b>，选 B；它的后端与 A 相同，只是结果容器换成浮层。
+            <b>C 建议作为后续增强</b>：等项目/时间分面和消息定位真正成为高频需求，再叠加，不必首版就上。
+          </div>
+        </div>
+      </section>
+
+      <p class="foot">
+        说明：本页为交互演示稿，会话与消息为静态示例；三案共用同一套搜索口径与后端契约，
+        差异只在入口展开方式、结果容器与触发时机。
+      </p>
+    </main>
+
+    <script>
+      (() => {
+        'use strict';
+
+        // ── 主题切换（仅设计稿） ─────────────────────────────────────────
+        const htmlEl = document.documentElement;
+        const themeBtn = document.getElementById('themeToggle');
+        const themeText = document.getElementById('themeText');
+        themeBtn.addEventListener('click', () => {
+          const dark = htmlEl.dataset.theme === 'dark';
+          htmlEl.dataset.theme = dark ? 'light' : 'dark';
+          themeText.textContent = dark ? '深色预览' : '浅色预览';
+        });
+
+        // ── 数据 ─────────────────────────────────────────────────────────
+        const PROJECTS = [
+          { name: 'lubanagent工作目录', initial: 'L', color: '#2b7fff' },
+          { name: '企微直达COE', initial: '企', color: '#12a150' },
+          { name: '视觉伴侣', initial: '视', color: '#8b5cf6' },
+          { name: '企服版', initial: '企', color: '#12a150' },
+          { name: '北白科研项目管理', initial: '北', color: '#12a150' },
+        ];
+
+        const YESTERDAY_TITLES = [
+          'LubanAgentWebHo',
+          '首页会话列表与新建按钮逻辑',
+          '右键菜单与搜索按钮调整',
+          '仪表盘时间筛选与默认项调整',
+          '视觉伴侣链接处理要求',
+          '增加会话token用量统计',
+          '视觉伴侣文件查看器',
+          '企微端新增直播与活动入口',
+        ];
+
+        const EARLIER_TITLES = [
+          '测试token用量',
+          '窗口大小与token消耗关系',
+          '发票额度异常排查',
+          '会话输入框与模型能力下拉优化',
+          '宠物贴边跟随鼠标动画方案',
+          '项目会话二级菜单与移除当前工作区',
+          '会话列表按项目分组展示',
+          '模型能力登记与上下文档位',
+          '云效DevOps工作台插件设计',
+          '桌宠音频资源打包',
+          'Token 用量总览面板',
+          '会话历史分页加载',
+          '工作区文件树搜索',
+          'Git 凭据作用域整理',
+          'MCP 连接器配置向导',
+          '知识库检索入口',
+          '新项目向导步骤校验',
+          '会话重命名交互',
+          '右键菜单删除确认',
+          '模型思考强度切换',
+          '上下文压缩分隔条',
+          '桌宠访友与邀请',
+          'WebHost 三平台安装包',
+          '主题切换与深色适配',
+          '插件安装面板',
+          '多语言语言包补齐',
+        ];
+
+        const SPECIAL_MESSAGES = {
+          LubanAgentWebHo: [
+            { role: '你', time: '11:22', text: '帮我看下刚才 git add 和 git commit 之间发生了什么，为什么提交没生效？工作区现在是什么状态？' },
+            { role: '助手', time: '11:30', text: '结论：在我 add 与 commit 之间，另一个进程完成了暂存并提交，把我的暂存内容一起带走了。HEAD = c8ed950，工作区无剩余，暂存区已空。' },
+          ],
+          '首页会话列表与新建按钮逻辑': [
+            { role: '你', time: '13:28', text: '首页会话列表要按项目筛选，新建按钮只在选中项目时显示，全部会话视图不要出现。' },
+            { role: '助手', time: '13:31', text: '已调整：全部会话视图隐藏新建按钮，项目视图保留；会话列表按项目分组，空项目给出引导。' },
+          ],
+          '右键菜单与搜索按钮调整': [
+            { role: '你', time: '11:53', text: '右键菜单里增加搜索按钮，搜索会话名和会话内容，别只搜标题。' },
+            { role: '助手', time: '11:55', text: '搜索按钮放到项目树右键菜单第一项；输入后回车搜索，名称命中优先，内容命中显示片段。' },
+          ],
+          '仪表盘时间筛选与默认项调整': [
+            { role: '你', time: '11:49', text: '仪表盘默认展示最近 7 天，时间筛选要记住上次选择。' },
+            { role: '助手', time: '11:51', text: '默认项改为最近 7 天，选择写入本地设置；跨天后自动推进时间窗口。' },
+          ],
+          '视觉伴侣链接处理要求': [
+            { role: '你', time: '11:33', text: '视觉伴侣里的链接处理要求：内部链接走路由，外链新窗口打开。' },
+            { role: '助手', time: '11:35', text: '已统一链接策略：站内使用路由跳转，外部地址加 rel=noopener 并在新窗口打开。' },
+          ],
+          '增加会话token用量统计': [
+            { role: '你', time: '11:31', text: '会话列表显示累计 token，顶栏显示当前上下文占用，token 统计口径要一致。' },
+            { role: '助手', time: '11:34', text: '已加累计 token 与会话数并排展示；顶栏圆环按当前窗口已用比例计算，二者口径分开。' },
+          ],
+          '视觉伴侣文件查看器': [
+            { role: '你', time: '11:21', text: '文件查看器要支持图片预览、代码高亮和 Markdown 渲染。' },
+            { role: '助手', time: '11:24', text: '已接入预览：图片走对象地址，代码按语言高亮，Markdown 走统一渲染管线。' },
+          ],
+          '企微端新增直播与活动入口': [
+            { role: '你', time: '09:58', text: '企微端新增直播入口和活动入口，权限按角色控制，普通成员只读。' },
+            { role: '助手', time: '10:02', text: '已加两个入口；角色权限在前端隐藏、后端校验，普通成员只读。' },
+          ],
+          '测试token用量': [
+            { role: '你', time: '前天', text: '测试 token 统计在不同模型、不同上下文档位下的差异。' },
+            { role: '助手', time: '前天', text: '测试结果：token 用量随上下文档位上升，缓存命中部分单独标记，不影响总额。' },
+          ],
+          '窗口大小与token消耗关系': [
+            { role: '你', time: '前天', text: '窗口大小与 token 消耗是什么关系？上下文档位越高是不是每次都更大？' },
+            { role: '助手', time: '前天', text: '窗口越大可容纳的历史越多，但单次请求只带当前上下文；档位影响压缩时机，不直接放大每次输入。' },
+          ],
+          '发票额度异常排查': [
+            { role: '你', time: '前天', text: '发票额度异常，接口返回的额度和页面展示对不上，排查一下。' },
+            { role: '助手', time: '前天', text: '定位到单位换算：接口返回分，页面按元展示；已统一换算并补测试。' },
+          ],
+          '会话输入框与模型能力下拉优化': [
+            { role: '你', time: '前天', text: '输入框下方的模型能力下拉要按模型能力过滤，不支持图片的模型不显示图片入口。' },
+            { role: '助手', time: '前天', text: '已按 supportsImage 与上下文能力过滤下拉项，未知能力保持乐观放行。' },
+          ],
+        };
+
+        const ASSIGNED_PROJECT = {
+          '视觉伴侣文件查看器': '视觉伴侣',
+          '视觉伴侣链接处理要求': '视觉伴侣',
+          '企微端新增直播与活动入口': '企微直达COE',
+          '测试token用量': '企服版',
+          '发票额度异常排查': '企服版',
+          '北白科研项目': '北白科研项目管理',
+        };
+
+        let sessionOrder = 0;
+        const SESSIONS = [
+          ...YESTERDAY_TITLES.map((title, index) => makeSession(title, 'yesterday', index)),
+          ...EARLIER_TITLES.map((title, index) => makeSession(title, 'earlier', index)),
+        ];
+
+        function makeSession(title, group, index) {
+          const projectName = ASSIGNED_PROJECT[title] ?? 'lubanagent工作目录';
+          const project = PROJECTS.find((item) => item.name === projectName) ?? PROJECTS[0];
+          const time = group === 'yesterday'
+            ? ['13:52', '13:28', '11:53', '11:49', '11:33', '11:31', '11:21', '09:58'][index] ?? '11:20'
+            : index < 3 ? '前天' : `${index + 1}天前`;
+          const messages = SPECIAL_MESSAGES[title] ?? [
+            { role: '你', time, text: `围绕「${title}」整理一下当前状态和下一步。` },
+            { role: '助手', time, text: `已按「${title}」处理：先确认现有实现，再补齐边界情况与验证。` },
+          ];
+          const tokens = group === 'yesterday'
+            ? [526.9, 647.8, 175.8, 72.1, 74, 54.7, 53, 1448.6][index] ?? 66
+            : [1.4, 1.6, 35.5, 24.2, 18.7, 9.3][index] ?? 12;
+          return {
+            id: `s-${group}-${index}`,
+            title,
+            project,
+            group,
+            time,
+            messages: group === 'yesterday' ? [20, 20, 18, 4, 6, 6, 6, 26][index] ?? 8 : [2, 2, 2, 4, 3, 2][index] ?? 3,
+            tokens,
+            msgs: messages,
+            order: sessionOrder++,
+          };
+        }
+
+        // ── 文本工具 ─────────────────────────────────────────────────────
+        const escapeHtml = (value) => String(value).replace(/[&<>"']/g, (char) => ({
+          '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;',
+        }[char]));
+
+        const caseSensitive = (query) => /[A-Z]/.test(query);
+
+        function findIndex(text, query) {
+          return caseSensitive(query) ? text.indexOf(query) : text.toLowerCase().indexOf(query.toLowerCase());
+        }
+
+        function contains(text, query) {
+          return findIndex(text, query) >= 0;
+        }
+
+        function highlightHtml(text, query) {
+          if (!query) return escapeHtml(text);
+          const needle = caseSensitive(query) ? query : query.toLowerCase();
+          const haystack = caseSensitive(query) ? text : text.toLowerCase();
+          let from = 0;
+          let index = haystack.indexOf(needle, from);
+          if (index < 0) return escapeHtml(text);
+
+          let html = '';
+          while (index >= 0) {
+            html += escapeHtml(text.slice(from, index));
+            html += `<mark>${escapeHtml(text.slice(index, index + needle.length))}</mark>`;
+            from = index + needle.length;
+            index = haystack.indexOf(needle, from);
+          }
+          html += escapeHtml(text.slice(from));
+          return html;
+        }
+
+        function countOccurrences(session, query) {
+          let total = 0;
+          for (const message of session.msgs) {
+            const haystack = caseSensitive(query) ? message.text : message.text.toLowerCase();
+            const needle = caseSensitive(query) ? query : query.toLowerCase();
+            let from = 0;
+            for (;;) {
+              const index = haystack.indexOf(needle, from);
+              if (index < 0) break;
+              total += 1;
+              from = index + needle.length;
+            }
+          }
+          return total;
+        }
+
+        function snippetsOf(session, query, limit = 6) {
+          const result = [];
+          const needle = caseSensitive(query) ? query : query.toLowerCase();
+          for (const message of session.msgs) {
+            const haystack = caseSensitive(query) ? message.text : message.text.toLowerCase();
+            // 同一条消息只取第一条片段；总命中次数另行统计，避免结果里重复同一段上下文
+            const index = haystack.indexOf(needle);
+            if (index < 0) continue;
+            const start = Math.max(0, index - 24);
+            const end = Math.min(message.text.length, index + needle.length + 48);
+            result.push({
+              role: message.role,
+              time: message.time,
+              before: message.text.slice(start, index),
+              match: message.text.slice(index, index + needle.length),
+              after: message.text.slice(index + needle.length, end),
+              lead: start > 0,
+              tail: end < message.text.length,
+            });
+            if (result.length >= limit) return result;
+          }
+          return result;
+        }
+
+        function searchAll(query, scope = 'all') {
+          const results = [];
+          for (const session of SESSIONS) {
+            const titleHit = scope !== 'content' && contains(session.title, query);
+            const snippets = scope !== 'title' ? snippetsOf(session, query) : [];
+            if (!titleHit && snippets.length === 0) continue;
+            const total = (titleHit ? 1 : 0) + (scope === 'title' ? 0 : countOccurrences(session, query));
+            results.push({ session, titleHit, snippets, total });
+          }
+          return results.sort((left, right) => (Number(right.titleHit) - Number(left.titleHit)) || (left.session.order - right.session.order));
+        }
+
+        function totalMatches(results) {
+          return results.reduce((sum, item) => sum + item.total, 0);
+        }
+
+        const roleClass = (role) => (role === '你' ? 'user' : 'assistant');
+
+        function sessionRowHtml(session, query = '') {
+          return `
+            <div class="session-row" role="button" tabindex="0" data-session-id="${session.id}">
+              <span class="side-badge" style="background:${session.project.color}">${escapeHtml(session.project.initial)}</span>
+              <span class="session-title">${highlightHtml(session.title, query)}</span>
+              <span class="session-meta"><span>${escapeHtml(session.time)}</span><span>·</span><span>${session.messages} 条</span></span>
+              <span class="session-tokens">${session.tokens}万</span>
+              <span class="session-actions"><button class="icon-btn" title="更多"><svg class="ic"><use href="#i-more" /></svg></button></span>
+            </div>`;
+        }
+
+        function renderList(container, query = '') {
+          const list = query ? SESSIONS.filter((session) => contains(session.title, query)) : SESSIONS;
+          const groups = [
+            { key: 'yesterday', title: '昨天', items: list.filter((session) => session.group === 'yesterday') },
+            { key: 'earlier', title: '更早', items: list.filter((session) => session.group === 'earlier') },
+          ].filter((group) => group.items.length > 0);
+
+          if (groups.length === 0) {
+            container.innerHTML = `<div class="filter-empty">没有名称匹配的会话<br />按 <b>Enter</b> 搜索会话内容</div>`;
+            return;
+          }
+
+          container.innerHTML = groups.map((group) => `
+            <div class="group">
+              <div class="group-head"><span class="group-title">${group.title}</span><span class="group-count">${group.items.length} 个会话</span></div>
+              ${group.items.map((session) => sessionRowHtml(session, query)).join('')}
+            </div>`).join('');
+        }
+
+        function snippetHtml(snippet, query) {
+          return `
+            <div class="snippet">
+              <span class="role">${escapeHtml(snippet.role)}</span>
+              <span class="text">${snippet.lead ? '…' : ''}${escapeHtml(snippet.before)}<mark>${escapeHtml(snippet.match)}</mark>${escapeHtml(snippet.after)}${snippet.tail ? '…' : ''}</span>
+            </div>`;
+        }
+
+        function resultCardHtml(result, query, limit = 2) {
+          const { session, titleHit, snippets, total } = result;
+          const contentTotal = total - (titleHit ? 1 : 0);
+          const more = Math.max(0, contentTotal - snippets.length);
+          return `
+            <div class="result-card" data-session-id="${session.id}">
+              <div class="result-top">
+                <span class="side-badge" style="background:${session.project.color}">${escapeHtml(session.project.initial)}</span>
+                <span class="result-name">${highlightHtml(session.title, query)}</span>
+                ${titleHit ? '<span class="hit-badge title">名称命中</span>' : ''}
+                ${snippets.length ? '<span class="hit-badge content">内容命中</span>' : ''}
+                <span class="result-meta">${escapeHtml(session.project.name)} · ${escapeHtml(session.time)} · ${total} 处</span>
+              </div>
+              ${snippets.slice(0, limit).map((snippet) => snippetHtml(snippet, query)).join('')}
+              <div class="result-foot">
+                <span>${more > 0 ? `另有 ${more} 处内容命中` : `${session.messages} 条消息 · ${session.tokens}万 tok`}</span>
+                <button class="open" type="button">打开会话 →</button>
+              </div>
+            </div>`;
+        }
+
+        function resultsHeadHtml(query, results) {
+          const count = results.length;
+          return `
+            <div class="results-head">
+              <button class="back-btn" type="button">← 返回列表</button>
+              <div class="results-title">搜索“${escapeHtml(query)}”<span>${count} 个会话 · ${totalMatches(results)} 处命中</span></div>
+              <span class="tag">当前用户</span>
+            </div>`;
+        }
+
+        function resultsHtml(query, results) {
+          if (results.length === 0) {
+            return `${resultsHeadHtml(query, results)}
+              <div class="results-empty">
+                <b>没有找到“${escapeHtml(query)}”</b>
+                <span>试试 git、token、暂存区，或换一个更短的关键词</span>
+              </div>`;
+          }
+          return `${resultsHeadHtml(query, results)}${results.map((result) => resultCardHtml(result, query, 2)).join('')}`;
+        }
+
+        function toast(demo, text) {
+          const el = demo.querySelector('.demo-toast');
+          if (!el) return;
+          el.textContent = text;
+          el.classList.add('show');
+          window.clearTimeout(el._timer);
+          el._timer = window.setTimeout(() => el.classList.remove('show'), 1800);
+        }
+
+        // ── 公共壳 ───────────────────────────────────────────────────────
+        function sidebarHtml() {
+          return `
+            <aside class="demo-side">
+              <div class="side-head"><svg class="ic" style="width:15px;height:15px"><use href="#i-folder" /></svg><span>项目</span><span class="grow"></span><svg class="ic" style="width:15px;height:15px;color:var(--text-faint)"><use href="#i-plus" /></svg></div>
+              <div class="side-search"><svg class="ic" style="width:14px;height:14px"><use href="#i-search" /></svg><span>搜索项目或会话</span></div>
+              <div class="side-scroll">
+                <div class="side-proj"><span class="side-badge orange">再</span>再鼎凯捷白求恩-沐...<span class="grow"></span><em>5</em></div>
+                <div class="side-proj"><span class="side-badge">企</span>企微直达COE<span class="grow"></span><em>2</em></div>
+                <div class="side-sess on"><span>创建dbx数据库连接MCP</span><em>6天前</em></div>
+                <div class="side-sess"><span>按钮不显示情况排查</span><em>6天前</em></div>
+                <div class="side-proj"><span class="side-badge green">北</span>北白科研项目管理<span class="grow"></span><em>1</em></div>
+                <div class="side-proj on"><span class="side-badge">L</span>lubanagent工作目录<span class="grow"></span><em>16</em></div>
+                <div class="side-sess"><span>LubanAgentWebHo</span><em>21小时前</em></div>
+                <div class="side-sess"><span>首页会话列表与新建按钮</span><em>22小时前</em></div>
+                <div class="side-sess"><span>右键菜单与搜索按钮调整</span><em>23小时前</em></div>
+                <div class="side-sess"><span>仪表盘时间筛选与默认项</span><em>23小时前</em></div>
+                <div class="side-sess"><span>视觉伴侣链接处理要求</span><em>昨天</em></div>
+                <div class="side-sess"><span>增加会话token用量统计</span><em>昨天</em></div>
+                <div class="side-proj"><span class="side-badge">企</span>企服版<span class="grow"></span><em>1</em></div>
+              </div>
+              <div class="side-foot">
+                <span><svg class="ic" style="width:14px;height:14px"><use href="#i-book" /></svg>知识库</span>
+                <span><svg class="ic" style="width:14px;height:14px"><use href="#i-gear" /></svg>设置</span>
+                <span><svg class="ic" style="width:14px;height:14px"><use href="#i-help" /></svg>帮助</span>
+                <span><svg class="ic" style="width:14px;height:14px"><use href="#i-info" /></svg>关于</span>
+                <span><svg class="ic" style="width:14px;height:14px"><use href="#i-plug" /></svg>插件</span>
+              </div>
+            </aside>`;
+        }
+
+        function tabsHtml() {
+          return `
+            <div class="app-tabs">
+              <div class="app-tab"><span>宠物贴边跟随鼠标动画</span><span class="x">×</span></div>
+              <div class="app-tab"><span>首页会话列表与新建按钮</span><span class="x">×</span></div>
+              <div class="app-tab"><span>LubanAgentWebHo</span><span class="x">×</span></div>
+              <div class="app-tab on"><span>lubanagentwebhost</span><span class="x">×</span></div>
+              <div class="grow"></div>
+              <div class="tab-actions">
+                <svg class="ic" style="width:15px;height:15px"><use href="#i-globe" /></svg>
+                <svg class="ic" style="width:15px;height:15px"><use href="#i-moon" /></svg>
+                <svg class="ic" style="width:15px;height:15px"><use href="#i-info" /></svg>
+              </div>
+            </div>`;
+        }
+
+        function searchFieldHtml(mode) {
+          if (mode === 'c') {
+            return `
+              <div class="search-slot">
+                <button class="icon-btn search-toggle" title="搜索会话名称或内容" aria-label="搜索会话名称或内容"><svg class="ic" style="width:17px;height:17px"><use href="#i-search" /></svg></button>
+                <div class="search-field">
+                  <button class="search-back" type="button" title="退出搜索"><svg class="ic" style="width:15px;height:15px"><use href="#i-back" /></svg></button>
+                  <svg class="s-ic" style="width:15px;height:15px"><use href="#i-search" /></svg>
+                  <input class="search-input" type="text" placeholder="搜索会话名称或内容" autocomplete="off" spellcheck="false" />
+                  <div class="scope-chips">
+                    <button type="button" data-scope="all" class="on">全部</button>
+                    <button type="button" data-scope="title">标题</button>
+                    <button type="button" data-scope="content">内容</button>
+                  </div>
+                  <span class="search-spinner" hidden></span>
+                  <span class="search-count" hidden></span>
+                  <button class="search-clear" type="button" title="清空">×</button>
+                </div>
+              </div>`;
+          }
+          return `
+            <div class="search-slot">
+              <button class="icon-btn search-toggle" title="搜索会话名称或内容" aria-label="搜索会话名称或内容"><svg class="ic" style="width:17px;height:17px"><use href="#i-search" /></svg></button>
+              <div class="search-field">
+                <svg class="s-ic" style="width:15px;height:15px"><use href="#i-search" /></svg>
+                <input class="search-input" type="text" placeholder="搜索会话名称或内容" autocomplete="off" spellcheck="false" />
+                <span class="search-spinner" hidden></span>
+                <button class="search-close" type="button" title="关闭搜索"><svg class="ic" style="width:13px;height:13px"><use href="#i-close" /></svg></button>
+              </div>
+            </div>`;
+        }
+
+        function buildShell(demo, mode) {
+          demo.innerHTML = `
+            ${tabsHtml()}
+            <div class="home-body">
+              ${sidebarHtml()}
+              <div class="demo-main">
+                <div class="phead">
+                  <span class="ws-badge muted" style="background:var(--surface-3);color:var(--text-dim)"><svg class="ic" style="width:14px;height:14px"><use href="#i-layers" /></svg></span>
+                  <div class="phead-main">
+                    <div class="phead-title"><span>全部会话</span></div>
+                    <div class="phead-sub">跨项目汇总，按最近更新排序</div>
+                  </div>
+                  ${searchFieldHtml(mode)}
+                  <span class="tag count-tag">34 个会话</span>
+                  <span class="tag mono token-tag">2.9万 tok</span>
+                  <button class="icon-btn" title="刷新"><svg class="ic" style="width:15px;height:15px"><use href="#i-refresh" /></svg></button>
+                </div>
+                <div class="demo-scroll">
+                  <div class="filter-hint" hidden></div>
+                  <div class="session-list"></div>
+                  <div class="results" hidden></div>
+                </div>
+              </div>
+            </div>
+            <div class="demo-toast"></div>`;
+
+          const list = demo.querySelector('.session-list');
+          renderList(list);
+          bindRows(demo);
+
+          // B：结果面板挂到搜索槽里
+          if (mode === 'b') {
+            const slot = demo.querySelector('.search-slot');
+            slot.insertAdjacentHTML('beforeend', `
+              <div class="search-panel" hidden>
+                <div class="panel-head"><span class="panel-summary"></span><span class="hint">↑ ↓ 选择 · Esc 关闭</span></div>
+                <div class="search-panel-list"></div>
+                <div class="panel-foot">仅搜索当前用户 · 名称命中优先</div>
+              </div>`);
+          }
+        }
+
+        function bindRows(demo) {
+          demo.addEventListener('click', (event) => {
+            const row = event.target.closest('[data-session-id]');
+            if (!row) return;
+            const session = SESSIONS.find((item) => item.id === row.dataset.sessionId);
+            if (session) toast(demo, `打开会话：${session.title}`);
+          });
+        }
+
+        // ── A：就地两段式 ───────────────────────────────────────────────
+        function setupA(demo) {
+          const slot = demo.querySelector('.search-slot');
+          const toggle = demo.querySelector('.search-toggle');
+          const input = demo.querySelector('.search-input');
+          const clear = demo.querySelector('.search-clear');
+          const close = demo.querySelector('.search-close');
+          const spinner = demo.querySelector('.search-spinner');
+          const countTag = demo.querySelector('.count-tag');
+          const hint = demo.querySelector('.filter-hint');
+          const list = demo.querySelector('.session-list');
+          const results = demo.querySelector('.results');
+          let timer = 0;
+          let resultsShown = false;
+          let loading = false;
+
+          const isOpen = () => slot.classList.contains('open');
+
+          function open() {
+            slot.classList.add('open');
+            requestAnimationFrame(() => input.focus());
+          }
+
+          function renderFiltered() {
+            const query = input.value.trim();
+            renderList(list, query);
+            countTag.textContent = query ? `${SESSIONS.filter((session) => contains(session.title, query)).length} 个会话` : '34 个会话';
+            if (!query || resultsShown) {
+              hint.hidden = true;
+            } else {
+              const matched = SESSIONS.filter((session) => contains(session.title, query)).length;
+              hint.hidden = false;
+              hint.innerHTML = `已按名称筛选 <b>${matched}</b> 个会话 · 按 <kbd>Enter</kbd> 搜索会话内容`;
+            }
+          }
+
+          function showList() {
+            resultsShown = false;
+            results.hidden = true;
+            list.hidden = false;
+            renderFiltered();
+          }
+
+          function runSearch() {
+            const query = input.value.trim();
+            if (!query || loading) return;
+            loading = true;
+            spinner.hidden = false;
+            hint.hidden = true;
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+              const data = searchAll(query, 'all');
+              results.innerHTML = resultsHtml(query, data);
+              results.hidden = false;
+              list.hidden = true;
+              resultsShown = true;
+              countTag.textContent = `${data.length} 个结果`;
+              spinner.hidden = true;
+              loading = false;
+            }, 360);
+          }
+
+          function closeAll() {
+            slot.classList.remove('open');
+            window.clearTimeout(timer);
+            loading = false;
+            spinner.hidden = true;
+            input.value = '';
+            resultsShown = false;
+            results.hidden = true;
+            list.hidden = false;
+            hint.hidden = true;
+            countTag.textContent = '34 个会话';
+            renderList(list);
+          }
+
+          toggle.addEventListener('click', open);
+          input.addEventListener('input', () => {
+            if (resultsShown) showList();
+            if (clear) clear.hidden = !input.value;
+            renderFiltered();
+          });
+          input.addEventListener('focus', () => { if (resultsShown) showList(); });
+          input.addEventListener('keydown', (event) => {
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              runSearch();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              if (resultsShown) showList();
+              else closeAll();
+            }
+          });
+          if (clear) {
+            clear.addEventListener('click', () => {
+              input.value = '';
+              clear.hidden = true;
+              if (resultsShown) showList();
+              else renderFiltered();
+              input.focus();
+            });
+          }
+          close.addEventListener('click', closeAll);
+          results.addEventListener('click', (event) => {
+            if (event.target.closest('.back-btn')) showList();
+          });
+
+          demo.__searchFor = (query) => {
+            open();
+            input.value = query;
+            if (clear) clear.hidden = !query;
+            runSearch();
+          };
+          if (clear) clear.hidden = true;
+          renderFiltered();
+        }
+
+        // ── B：统一下拉结果 ─────────────────────────────────────────────
+        function setupB(demo) {
+          const slot = demo.querySelector('.search-slot');
+          const toggle = demo.querySelector('.search-toggle');
+          const input = demo.querySelector('.search-input');
+          const clear = demo.querySelector('.search-clear');
+          const close = demo.querySelector('.search-close');
+          const spinner = demo.querySelector('.search-spinner');
+          const panel = demo.querySelector('.search-panel');
+          const summary = demo.querySelector('.panel-summary');
+          const panelList = demo.querySelector('.search-panel-list');
+          let timer = 0;
+          let loading = false;
+          let active = -1;
+          let current = null;
+
+          function open() {
+            slot.classList.add('open');
+            requestAnimationFrame(() => input.focus());
+          }
+
+          function closePanel() {
+            panel.hidden = true;
+            active = -1;
+          }
+
+          function renderPanel(query, results) {
+            summary.innerHTML = results.length
+              ? `<b>${results.length}</b> 个会话 · <b>${totalMatches(results)}</b> 处命中`
+              : '没有找到结果';
+            if (results.length === 0) {
+              panelList.innerHTML = `<div class="panel-empty">没有找到“<b>${escapeHtml(query)}</b>”<br />试试 git、token、暂存区</div>`;
+            } else {
+              panelList.innerHTML = results.map((result, index) => {
+                const { session, titleHit, snippets, total } = result;
+                return `
+                  <button class="panel-row${index === active ? ' on' : ''}" type="button" data-index="${index}" data-session-id="${session.id}">
+                    <span class="side-badge" style="background:${session.project.color}">${escapeHtml(session.project.initial)}</span>
+                    <span class="panel-main">
+                      <span class="panel-title"><b>${highlightHtml(session.title, query)}</b>${titleHit ? '<span class="hit-badge title">名称</span>' : ''}<span class="panel-meta">${total} 处</span></span>
+                      <span class="panel-meta">${escapeHtml(session.project.name)} · ${escapeHtml(session.time)}</span>
+                      ${snippets.slice(0, 2).map((snippet) => `<span class="panel-snippet">${snippet.lead ? '…' : ''}${escapeHtml(snippet.before)}<mark>${escapeHtml(snippet.match)}</mark>${escapeHtml(snippet.after)}${snippet.tail ? '…' : ''}</span>`).join('')}
+                    </span>
+                  </button>`;
+              }).join('');
+            }
+            panel.hidden = false;
+            if (active >= 0) {
+              panelList.querySelector(`[data-index="${active}"]`)?.scrollIntoView({ block: 'nearest' });
+            }
+          }
+
+          function runSearch() {
+            const query = input.value.trim();
+            if (!query || loading) return;
+            loading = true;
+            spinner.hidden = false;
+            current = query;
+            closePanel();
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+              const data = searchAll(query, 'all');
+              active = data.length ? 0 : -1;
+              renderPanel(query, data);
+              spinner.hidden = true;
+              loading = false;
+            }, 360);
+          }
+
+          function closeAll() {
+            slot.classList.remove('open');
+            window.clearTimeout(timer);
+            loading = false;
+            spinner.hidden = true;
+            input.value = '';
+            current = null;
+            closePanel();
+          }
+
+          function openActive() {
+            if (active < 0) return;
+            const row = panelList.querySelector(`[data-index="${active}"]`);
+            if (!row) return;
+            const session = SESSIONS.find((item) => item.id === row.dataset.sessionId);
+            if (session) toast(demo, `打开会话：${session.title}`);
+          }
+
+          toggle.addEventListener('click', open);
+          input.addEventListener('input', () => {
+            if (clear) clear.hidden = !input.value;
+            if (!panel.hidden) closePanel();
+          });
+          input.addEventListener('keydown', (event) => {
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              if (!panel.hidden && active >= 0) openActive();
+              else runSearch();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              if (!panel.hidden) closePanel();
+              else closeAll();
+            } else if (!panel.hidden && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) {
+              event.preventDefault();
+              const rows = panelList.querySelectorAll('.panel-row');
+              if (!rows.length) return;
+              active = (active + (event.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length;
+              rows.forEach((row, index) => row.classList.toggle('on', index === active));
+              rows[active].scrollIntoView({ block: 'nearest' });
+            }
+          });
+          if (clear) {
+            clear.addEventListener('click', () => {
+              input.value = '';
+              clear.hidden = true;
+              closePanel();
+              input.focus();
+            });
+          }
+          close.addEventListener('click', closeAll);
+          document.addEventListener('pointerdown', (event) => {
+            if (panel.hidden) return;
+            if (slot.contains(event.target)) return;
+            closePanel();
+          });
+          demo.__searchFor = (query) => {
+            open();
+            input.value = query;
+            if (clear) clear.hidden = !query;
+            runSearch();
+          };
+          if (clear) clear.hidden = true;
+        }
+
+        // ── C：全宽搜索模式 ─────────────────────────────────────────────
+        function setupC(demo) {
+          const phead = demo.querySelector('.phead');
+          const slot = demo.querySelector('.search-slot');
+          const toggle = demo.querySelector('.search-toggle');
+          const input = demo.querySelector('.search-input');
+          const clear = demo.querySelector('.search-clear');
+          const back = demo.querySelector('.search-back');
+          const spinner = demo.querySelector('.search-spinner');
+          const count = demo.querySelector('.search-count');
+          const scopes = demo.querySelectorAll('.scope-chips button');
+          const list = demo.querySelector('.session-list');
+          const results = demo.querySelector('.results');
+          let timer = 0;
+          let loading = false;
+          let scope = 'all';
+          let lastResults = [];
+          let lastQuery = '';
+          let activeProject = '';
+          let activeGroup = '';
+
+          function open() {
+            phead.classList.add('search-mode');
+            slot.classList.add('open');
+            requestAnimationFrame(() => input.focus());
+          }
+
+          function closeAll() {
+            phead.classList.remove('search-mode');
+            slot.classList.remove('open');
+            window.clearTimeout(timer);
+            loading = false;
+            spinner.hidden = true;
+            input.value = '';
+            clear.hidden = true;
+            count.hidden = true;
+            results.hidden = true;
+            list.hidden = false;
+            lastResults = [];
+            lastQuery = '';
+            activeProject = '';
+            activeGroup = '';
+            renderList(list);
+          }
+
+          function facetsHtml(results) {
+            const projects = new Map();
+            results.forEach(({ session }) => projects.set(session.project.name, (projects.get(session.project.name) ?? 0) + 1));
+            return `
+              <div class="facets">
+                <span class="facet-label">项目</span>
+                <button class="facet${activeProject ? '' : ' on'}" data-project="">全部</button>
+                ${[...projects].map(([name, total]) => `<button class="facet${activeProject === name ? ' on' : ''}" data-project="${escapeHtml(name)}">${escapeHtml(name)} ${total}</button>`).join('')}
+                <span class="facet-label" style="margin-left:8px">时间</span>
+                <button class="facet${activeGroup ? '' : ' on'}" data-group="">全部</button>
+                <button class="facet${activeGroup === 'yesterday' ? ' on' : ''}" data-group="yesterday">昨天</button>
+                <button class="facet${activeGroup === 'earlier' ? ' on' : ''}" data-group="earlier">更早</button>
+              </div>`;
+          }
+
+          function renderResults() {
+            const filtered = lastResults.filter(({ session }) =>
+              (!activeProject || session.project.name === activeProject) &&
+              (!activeGroup || session.group === activeGroup));
+            const summary = `${filtered.length} 个会话 · ${totalMatches(filtered)} 处命中`;
+            results.innerHTML = `
+              ${facetsHtml(lastResults)}
+              <div class="results-head">
+                <div class="results-title">搜索“${escapeHtml(lastQuery)}”<span>${summary}</span></div>
+                <span class="tag">范围：${scope === 'all' ? '全部' : scope === 'title' ? '标题' : '内容'}</span>
+              </div>
+              ${filtered.length
+                ? filtered.map((result) => resultCardHtml(result, lastQuery, 3)).join('')
+                : `<div class="results-empty"><b>没有符合当前筛选的结果</b><span>试试切回「全部项目」或缩短关键词</span></div>`}`;
+            results.hidden = false;
+            list.hidden = true;
+            count.hidden = false;
+            count.textContent = summary;
+          }
+
+          function runSearch() {
+            const query = input.value.trim();
+            if (!query) {
+              lastResults = [];
+              lastQuery = '';
+              results.hidden = true;
+              list.hidden = false;
+              count.hidden = true;
+              renderList(list);
+              return;
+            }
+            if (loading) return;
+            loading = true;
+            spinner.hidden = false;
+            window.clearTimeout(timer);
+            timer = window.setTimeout(() => {
+              lastQuery = query;
+              lastResults = searchAll(query, scope);
+              activeProject = '';
+              activeGroup = '';
+              renderResults();
+              spinner.hidden = true;
+              loading = false;
+            }, 320);
+          }
+
+          function debounceSearch() {
+            const query = input.value.trim();
+            clear.hidden = !query;
+            if (!query) {
+              window.clearTimeout(timer);
+              loading = false;
+              spinner.hidden = true;
+              runSearch();
+              return;
+            }
+            window.clearTimeout(timer);
+            timer = window.setTimeout(runSearch, 350);
+          }
+
+          toggle.addEventListener('click', open);
+          back.addEventListener('click', closeAll);
+          input.addEventListener('input', debounceSearch);
+          input.addEventListener('keydown', (event) => {
+            if (event.isComposing || event.keyCode === 229) return;
+            if (event.key === 'Enter') {
+              event.preventDefault();
+              window.clearTimeout(timer);
+              runSearch();
+            } else if (event.key === 'Escape') {
+              event.preventDefault();
+              closeAll();
+            }
+          });
+          clear.addEventListener('click', () => {
+            input.value = '';
+            clear.hidden = true;
+            window.clearTimeout(timer);
+            loading = false;
+            spinner.hidden = true;
+            count.hidden = true;
+            results.hidden = true;
+            lastResults = [];
+            lastQuery = '';
+            list.hidden = false;
+            renderList(list);
+            input.focus();
+          });
+          scopes.forEach((button) => button.addEventListener('click', () => {
+            scope = button.dataset.scope;
+            scopes.forEach((item) => item.classList.toggle('on', item === button));
+            if (input.value.trim()) {
+              window.clearTimeout(timer);
+              runSearch();
+            }
+          }));
+          results.addEventListener('click', (event) => {
+            const facet = event.target.closest('.facet');
+            if (!facet) return;
+            if (facet.dataset.project !== undefined) activeProject = facet.dataset.project;
+            if (facet.dataset.group !== undefined) activeGroup = facet.dataset.group;
+            renderResults();
+          });
+          demo.__searchFor = (query) => {
+            open();
+            input.value = query;
+            clear.hidden = !query;
+            window.clearTimeout(timer);
+            runSearch();
+          };
+          clear.hidden = true;
+          count.hidden = true;
+        }
+
+        // ── 装配 ─────────────────────────────────────────────────────────
+        const setups = { a: setupA, b: setupB, c: setupC };
+        document.querySelectorAll('.demo').forEach((demo) => {
+          const mode = demo.dataset.scheme;
+          buildShell(demo, mode);
+          setups[mode](demo);
+        });
+
+        document.querySelectorAll('.try button').forEach((button) => {
+          button.addEventListener('click', () => {
+            const demo = document.getElementById(button.dataset.target);
+            demo?.__searchFor?.(button.dataset.q || '');
+          });
+        });
+      })();
+    </script>
+  </body>
+</html>

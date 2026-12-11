@@ -17,6 +17,9 @@ public sealed record LoginRequest
 
     /// <summary>密码。</summary>
     public string Password { get; init; } = "";
+
+    /// <summary>是否勾选「保持登录」：是则签发长期令牌并写持久 Cookie。</summary>
+    public bool RememberMe { get; init; }
 }
 
 /// <summary>注册入参（需要邀请码）。</summary>
@@ -39,6 +42,9 @@ public sealed record RegisterRequest
 
     /// <summary>界面语言代码；为空或不受支持时按未设置处理。</summary>
     public string? Language { get; init; }
+
+    /// <summary>是否勾选「保持登录」：是则签发长期令牌并写持久 Cookie。</summary>
+    public bool RememberMe { get; init; }
 }
 
 /// <summary>用户信息（不含密码摘要）。</summary>

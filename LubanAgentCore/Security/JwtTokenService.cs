@@ -16,7 +16,8 @@ namespace LubanAgentCore.Security;
 /// <param name="Version">用户令牌版本；改密或禁用时递增。</param>
 /// <param name="IssuedAt">签发时间。</param>
 /// <param name="ExpiresAt">到期时间。</param>
-/// <param name="SessionStartedAt">会话起始时间（绝对上限从此刻算起）。</param>
+/// <param name="SessionStartedAt">会话起始时间（勾选保持登录时，有效窗口从此刻算起）。</param>
+/// <param name="RememberMe">是否勾选了「保持登录」：是则长期有效并写持久 Cookie，否则随页面活动续期。</param>
 public sealed record WebTokenClaims(
     string UserId,
     string UserName,
@@ -24,7 +25,8 @@ public sealed record WebTokenClaims(
     int Version,
     DateTimeOffset IssuedAt,
     DateTimeOffset ExpiresAt,
-    DateTimeOffset SessionStartedAt);
+    DateTimeOffset SessionStartedAt,
+    bool RememberMe = false);
 
 /// <summary>
 /// Web 浏览器会话令牌：HS256 签名的 JWT，无服务端会话表。
@@ -32,8 +34,8 @@ public sealed record WebTokenClaims(
 /// <remarks>
 /// <para>
 /// 只承载身份与有效期：签名密钥独立于用户口令，落盘在用户主目录，不进源码与日志。
-/// 「15 分钟到期 + 活动页面续期」由调用方按 <see cref="WebTokenClaims.ExpiresAt"/> 重新签发实现；
-/// 旧令牌在自身到期前仍然有效，等价于轮换后的宽限期。
+/// 未勾选「保持登录」时按短令牌签发、由活动页面续期（见 <see cref="WebTokenClaims.ExpiresAt"/> 与
+/// <see cref="WebTokenClaims.RememberMe"/>）；旧令牌在自身到期前仍然有效，等价于轮换后的宽限期。
 /// </para>
 /// <para>
 /// 不校验用户是否仍存在/禁用——那是数据库职责，由动作守卫（每请求一次）复核，
@@ -116,7 +118,8 @@ public sealed class JwtTokenService
             ["ver"] = claims.Version,
             ["iat"] = claims.IssuedAt.ToUnixTimeSeconds(),
             ["exp"] = claims.ExpiresAt.ToUnixTimeSeconds(),
-            ["sst"] = claims.SessionStartedAt.ToUnixTimeSeconds()
+            ["sst"] = claims.SessionStartedAt.ToUnixTimeSeconds(),
+            ["rem"] = claims.RememberMe
         });
 
         var body = $"{EncodedHeader}.{Base64UrlEncode(payload)}";
@@ -211,7 +214,9 @@ public sealed class JwtTokenService
                 version,
                 DateTimeOffset.FromUnixTimeSeconds(iat),
                 DateTimeOffset.FromUnixTimeSeconds(exp),
-                DateTimeOffset.FromUnixTimeSeconds(sst));
+                DateTimeOffset.FromUnixTimeSeconds(sst),
+                // 旧令牌没有 rem 声明：按「未勾选保持登录」处理
+                root.TryGetProperty("rem", out var rem) && rem.ValueKind == JsonValueKind.True);
             return true;
         }
     }

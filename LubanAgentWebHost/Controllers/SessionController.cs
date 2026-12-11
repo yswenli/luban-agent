@@ -43,6 +43,15 @@ public sealed class SessionController : Controller
     public Task<ActionResult> Previews(string? sessionIds, string? maxLength)
         => WebSessionService.PreviewsAsync(sessionIds, maxLength);
 
+    /// <summary>搜索当前用户的会话标题与消息正文。</summary>
+    /// <param name="query">关键词。</param>
+    /// <param name="workspaceId">可选工作区过滤。</param>
+    /// <param name="scope">all / title / content。</param>
+    /// <returns>命中的会话、次数与上下文片段。</returns>
+    [HttpGet]
+    public Task<ActionResult> Search(string? query, string? workspaceId, string? scope)
+        => WebSessionSearchService.SearchAsync(query, workspaceId, scope);
+
     /// <summary>按标识取会话。</summary>
     /// <param name="sessionId">会话标识。</param>
     /// <returns>会话详情。</returns>

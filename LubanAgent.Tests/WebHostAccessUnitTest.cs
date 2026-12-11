@@ -40,7 +40,7 @@ public class WebHostAccessUnitTest
         // --token 已让给「打印入口」命令，钉住固定令牌改走 --host-token
         var pinned = LubanAgentWebHost.Hosting.WebHostSettings.Create(configuration, ["--host-token", "abc_123"]);
         Assert.AreEqual("abc_123", pinned.Token);
-        Assert.AreEqual(24d, pinned.SessionMaxHours, "会话绝对上限默认 24 小时");
+        Assert.AreEqual(24d, pinned.SessionMaxHours, "保持登录窗口默认 24 小时");
 
         var byConfig = LubanAgentWebHost.Hosting.WebHostSettings.Create(
             new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
@@ -222,5 +222,14 @@ public class WebHostAccessUnitTest
             WebHostAccess.BuildAuthCookie("tok", secure: true),
             "; Secure",
             "HTTPS 下必须带 Secure，避免凭据被明文连接带走");
+
+        Assert.IsFalse(
+            WebHostAccess.BuildAuthCookie("tok").Contains("Max-Age", StringComparison.OrdinalIgnoreCase),
+            "未勾选保持登录时写会话 Cookie，关闭浏览器即失效");
+
+        StringAssert.Contains(
+            WebHostAccess.BuildAuthCookie("tok", maxAgeSeconds: 86400),
+            "; Max-Age=86400",
+            "勾选保持登录时写持久 Cookie，关闭浏览器后仍保留");
     }
 }

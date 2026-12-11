@@ -361,9 +361,13 @@ public static class WebHostAccess
     /// </remarks>
     /// <param name="token">浏览器会话令牌（轮换后的当前值）。</param>
     /// <param name="secure">是否为 HTTPS（HTTPS 时必须带 <c>Secure</c>）。</param>
+    /// <param name="maxAgeSeconds">持久化的有效秒数；为空表示会话 Cookie（关闭浏览器即失效）。</param>
     /// <returns>形如 <c>luban_auth=xxx; Path=/; HttpOnly; SameSite=Lax</c>。</returns>
-    public static string BuildAuthCookie(string token, bool secure = false)
-        => $"{AuthCookieName}={token}; Path=/; HttpOnly; SameSite=Lax" + (secure ? "; Secure" : string.Empty);
+    public static string BuildAuthCookie(string token, bool secure = false, int? maxAgeSeconds = null)
+    {
+        var cookie = $"{AuthCookieName}={token}; Path=/; HttpOnly; SameSite=Lax" + (secure ? "; Secure" : string.Empty);
+        return maxAgeSeconds is > 0 ? $"{cookie}; Max-Age={maxAgeSeconds.Value}" : cookie;
+    }
 
     /// <summary>构造清除登录 Cookie 的 <c>Set-Cookie</c> 头（登出用）。</summary>
     /// <param name="secure">是否为 HTTPS（HTTPS 时必须带 <c>Secure</c>）。</param>

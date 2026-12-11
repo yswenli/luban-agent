@@ -462,6 +462,13 @@ public static class WebWorkspaceService
             return denied;
         }
 
+        // 只要请求带了完整的手填凭据就记住，不等创建成功：
+        // 目标目录冲突、克隆失败（如目录无写权限）会让创建流程中途退出，凭据仍应进入「Git 凭据」。
+        if (gitInfo is { IsHttps: true } && HasManualCredential(input.GitCredential))
+        {
+            await SaveCredentialAsync(gitInfo, credentialUserName, credentialSecret).ConfigureAwait(false);
+        }
+
         var normalizedType = string.Equals(type, WorkspaceTypes.LlmWiki, StringComparison.OrdinalIgnoreCase)
             ? WorkspaceTypes.LlmWiki
             : WorkspaceTypes.Normal;
@@ -580,11 +587,6 @@ public static class WebWorkspaceService
                 .CreateWorkspaceAsync(rootPath, name, normalizedType)
                 .ConfigureAwait(false);
 
-            if (input.SaveCredential && gitInfo is { IsHttps: true })
-            {
-                await SaveCredentialAsync(gitInfo, credentialUserName, credentialSecret).ConfigureAwait(false);
-            }
-
             return WebApi.OkJson(WithReusedFlag(created, reused: false));
         }
         catch (InvalidOperationException)
@@ -596,14 +598,17 @@ public static class WebWorkspaceService
                 return WebApi.FailJson(500, "工作区创建失败");
             }
 
-            if (input.SaveCredential && gitInfo is { IsHttps: true })
-            {
-                await SaveCredentialAsync(gitInfo, credentialUserName, credentialSecret).ConfigureAwait(false);
-            }
-
             return WebApi.OkJson(WithReusedFlag(hit, reused: true));
         }
     });
+
+    /// <summary>
+    /// 请求是否携带完整的手填凭据（用户名与密码 / 令牌都不为空）。
+    /// </summary>
+    /// <param name="input">请求携带的凭据。</param>
+    /// <returns>用户名与密码都非空时返回 true。</returns>
+    private static bool HasManualCredential(GitCredentialInput? input)
+        => !string.IsNullOrWhiteSpace(input?.UserName) && !string.IsNullOrEmpty(input?.Secret);
 
     /// <summary>
     /// 解析本次请求要用的 HTTPS 凭据。
@@ -1209,6 +1214,12 @@ public static class WebWorkspaceService
 
         if (result.Succeeded)
         {
+            // 验证通过即把本次手填凭据写入「Git 凭据」：用户之后取消创建或克隆失败也不丢
+            if (info.IsHttps && HasManualCredential(request.GitCredential))
+            {
+                await SaveCredentialAsync(info, userName, secret).ConfigureAwait(false);
+            }
+
             return WebApi.OkJson(new GitVerifyResultDto(true, info.Scheme, info.Host, info.Port, null, null));
         }
 

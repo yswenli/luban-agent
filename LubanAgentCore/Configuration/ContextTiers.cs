@@ -13,14 +13,15 @@ namespace LubanAgentCore.Configuration;
 /// 上下文预算档位的派生规则。
 /// </summary>
 /// <remarks>
-/// 窗口低于 300K 时只有一个档位（等于窗口本身，等效固定）；达到 300K 后按 300K 倍数分档，
-/// 末档取实际窗口；默认档取末档（窗口本身），早期档位留给用户主动提前压缩。
+/// 预设档位为 300K / 600K / 1M（1M 取 1024K），只保留严格小于窗口的项，末尾追加实际窗口；
+/// 末档（窗口本身）在界面上就是「跟随模型」。窗口不超过 300K 时只有一个档位（等于窗口本身，等效固定）。
+/// 默认档取末档，早期档位留给用户主动提前压缩。
 /// 规则只依赖窗口一个数，改规则不需要迁移已存数据。
 /// </remarks>
 public static class ContextTiers
 {
-    /// <summary>分档步长（token）。</summary>
-    public const int Step = 300_000;
+    /// <summary>预设档位（token）；1M 取 1024K，与内置档案的 1M 窗口口径一致。</summary>
+    private static readonly int[] Presets = [300_000, 600_000, 1_048_576];
 
     /// <summary>
     /// 按窗口派生档位清单。
@@ -31,16 +32,13 @@ public static class ContextTiers
     {
         if (contextWindow is not { } window || window <= 0) return [];
 
-        if (window < Step) return [window];
-
         var tiers = new List<int>();
-        for (var tier = Step; tier <= window; tier += Step)
+        foreach (var preset in Presets)
         {
-            tiers.Add(tier);
+            if (preset < window) tiers.Add(preset);
         }
 
-        if (tiers.Count == 0) return [window];
-        if (window > tiers[^1]) tiers.Add(window);
+        tiers.Add(window);
         return tiers;
     }
 

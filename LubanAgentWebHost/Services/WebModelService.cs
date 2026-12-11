@@ -139,7 +139,8 @@ public static class WebModelService
                 profile?.ContextWindow,
                 ContextTiers.FromWindow(profile?.ContextWindow),
                 hasOverride,
-                supportsImage));
+                supportsImage,
+                ModelProfileDefaults.Get(model)?.ContextWindow));
         });
 
     /// <summary>写入模型能力档案。</summary>
@@ -203,7 +204,8 @@ public static class WebModelService
             profile?.ContextWindow,
             ContextTiers.FromWindow(profile?.ContextWindow),
             hasOverride,
-            capabilityService.TryGetVision(modelKey)));
+            capabilityService.TryGetVision(modelKey),
+            ModelProfileDefaults.Get(model)?.ContextWindow));
     });
 
     /// <summary>删除自定义模型。</summary>

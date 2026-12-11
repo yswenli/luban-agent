@@ -231,8 +231,6 @@ export interface CreateWorkspaceInput {
   name?: string;
   /** 本次填写的 HTTPS 凭据；缺省回落当前用户已保存的同域名凭据。 */
   gitCredential?: { userName?: string; secret?: string } | null;
-  /** 创建成功后保存本次凭据（按用户 + 域名覆盖）。 */
-  saveCredential?: boolean;
   reuseExisting?: boolean;
   /** 目录已被其他用户登记时，确认共用（服务端先返回 409 提示）。 */
   shareExisting?: boolean;
@@ -262,7 +260,6 @@ export async function createWorkspace(input: CreateWorkspaceInput): Promise<Crea
       subPath: input.subPath?.trim() || null,
       gitUrl: input.source === 'git' ? input.gitUrl?.trim() : null,
       gitCredential: input.source === 'git' ? input.gitCredential ?? null : null,
-      saveCredential: input.source === 'git' && input.saveCredential === true,
       reuseExisting: input.source === 'git' && input.reuseExisting === true,
       shareExisting: input.shareExisting === true,
       type: 'Normal',
@@ -448,6 +445,17 @@ export async function loadSessionGeneration(sessionId: string): Promise<void> {
   } catch {
     /* 拉不到就保持「跟随模型」，不打断对话 */
   }
+}
+
+/**
+ * 重新拉取所有已缓存会话的生成参数。
+ *
+ * 模型能力（档位 / 窗口）在设置里改动后，对话页已缓存的 `contextTiers` 不会自动刷新，
+ * 这里按已有条目重拉一次，避免保存后仍显示旧档位。
+ */
+export async function reloadSessionGenerations(): Promise<void> {
+  const ids = Object.keys(generationSettings());
+  await Promise.all(ids.map((id) => loadSessionGeneration(id)));
 }
 
 /**

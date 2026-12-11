@@ -91,14 +91,26 @@ public class ModelProfileUnitTest
     }
 
     [TestMethod]
-    public void ContextTiers_DeriveByStepAndKeepActualWindowAtTail()
+    public void ContextTiers_DeriveByPresetsAndKeepActualWindowAtTail()
     {
-        CollectionAssert.AreEqual(new[] { 128_000 }, ContextTiers.FromWindow(128_000).ToArray(), "低于 300K 只有一个档位");
+        CollectionAssert.AreEqual(new[] { 128_000 }, ContextTiers.FromWindow(128_000).ToArray(), "窗口低于 300K 只有一个档位");
         CollectionAssert.AreEqual(new[] { 300_000 }, ContextTiers.FromWindow(300_000).ToArray(), "正好 300K 只有一档");
         CollectionAssert.AreEqual(
-            new[] { 300_000, 600_000, 900_000, 1_048_576 },
+            new[] { 300_000, 400_000 },
+            ContextTiers.FromWindow(400_000).ToArray(),
+            "不足 600K 时只保留 300K 与窗口末档");
+        CollectionAssert.AreEqual(
+            new[] { 300_000, 600_000 },
+            ContextTiers.FromWindow(600_000).ToArray(),
+            "正好 600K 时末档与预设合并");
+        CollectionAssert.AreEqual(
+            new[] { 300_000, 600_000, 1_048_576 },
             ContextTiers.FromWindow(1_048_576).ToArray(),
-            "末档取实际窗口而不是继续按步长补齐");
+            "1M 窗口取 300K / 600K / 1M，末档即模型窗口");
+        CollectionAssert.AreEqual(
+            new[] { 300_000, 600_000, 1_048_576, 2_000_000 },
+            ContextTiers.FromWindow(2_000_000).ToArray(),
+            "超过 1M 的窗口追加实际窗口作为末档");
 
         Assert.AreEqual(0, ContextTiers.FromWindow(null).Count, "窗口未知时没有档位");
         Assert.AreEqual(0, ContextTiers.FromWindow(0).Count, "非正数窗口按未知处理");
@@ -112,7 +124,8 @@ public class ModelProfileUnitTest
         Assert.AreEqual(128_000, ContextTiers.DefaultTier(128_000), "窗口小于 300K 时默认档即窗口");
         Assert.IsNull(ContextTiers.DefaultTier(null));
 
-        Assert.AreEqual(900_000, ContextTiers.Normalize(1_048_576, 900_000), "合法档位原样返回");
+        Assert.AreEqual(600_000, ContextTiers.Normalize(1_048_576, 600_000), "预设档位原样返回");
+        Assert.IsNull(ContextTiers.Normalize(1_048_576, 900_000), "900K 已不在预设档位内");
         Assert.IsNull(ContextTiers.Normalize(262_144, 300_000), "超窗档位必须被判非法");
         Assert.IsNull(ContextTiers.Normalize(262_144, 0));
     }

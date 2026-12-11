@@ -481,6 +481,39 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     }
 
     /// <summary>
+    /// 批量统计各会话的压缩次数（`summary` 消息条数）。
+    /// </summary>
+    /// <remarks>
+    /// 会话列表只展示是否压缩过，不关心摘要正文；按 500 个一批切分，避免 SQLite 的 IN 参数上限。
+    /// 消息行没有用户列，调用方须先按用户过滤出会话标识再传入。
+    /// </remarks>
+    /// <param name="sessionIds">会话标识集合。</param>
+    /// <returns>会话标识到压缩次数的映射；没有压缩记录的会话不出现在结果里。</returns>
+    public async Task<Dictionary<string, int>> GetSummaryCountsAsync(IReadOnlyCollection<string> sessionIds)
+    {
+        if (sessionIds.Count == 0) return new Dictionary<string, int>();
+
+        var result = new Dictionary<string, int>(StringComparer.Ordinal);
+        foreach (var chunk in sessionIds.Chunk(500))
+        {
+            var ids = chunk.ToList();
+            var rows = await Context.Queryable<DbSessionMessage>()
+                .Where(m => ids.Contains(m.SessionId) && m.Role == "summary" && !m.IsDelete)
+                .GroupBy(m => m.SessionId)
+                .Select(m => new { m.SessionId, Count = SqlFunc.AggregateCount(m.Id) })
+                .ToListAsync()
+                .ConfigureAwait(false);
+
+            foreach (var row in rows)
+            {
+                result[row.SessionId] = row.Count;
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// 批量取会话消息的附件元数据 JSON（仅未删除消息、附件列非空）。
     /// </summary>
     /// <remarks>
@@ -539,6 +572,55 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
 
         messages.Reverse();
         return messages;
+    }
+
+    /// <summary>
+    /// 按正文关键词检索会话消息（仅未删除的 user / assistant），按时间倒序最多返回 <paramref name="maxRows"/> 条。
+    /// </summary>
+    /// <remarks>
+    /// SQL 侧用 LIKE 粗筛：SQLite 对 ASCII 默认不区分大小写，精确的大小写规则由调用方二次过滤；
+    /// 会话标识按 400 个一批切分，避免 SQLite 的 IN 参数上限。
+    /// </remarks>
+    /// <param name="sessionIds">已按用户过滤的会话标识。</param>
+    /// <param name="keyword">非空关键词。</param>
+    /// <param name="maxRows">最多取多少条，避免把整个消息表读进内存。</param>
+    /// <returns>命中的消息（时间倒序）。</returns>
+    public async Task<List<DbSessionMessage>> SearchContentAsync(
+        IReadOnlyCollection<string> sessionIds,
+        string keyword,
+        int maxRows)
+    {
+        if (sessionIds.Count == 0 || string.IsNullOrWhiteSpace(keyword) || maxRows <= 0)
+        {
+            return [];
+        }
+
+        var rows = new List<DbSessionMessage>();
+        foreach (var chunk in sessionIds.Chunk(400))
+        {
+            var remaining = maxRows - rows.Count;
+            if (remaining <= 0) break;
+
+            var ids = chunk.ToList();
+            var chunkRows = await AsQueryable()
+                .Where(m => ids.Contains(m.SessionId)
+                    && !m.IsDelete
+                    && (m.Role == "user" || m.Role == "assistant")
+                    && m.Content.Contains(keyword))
+                .OrderBy(m => m.CreateTime, OrderByType.Desc)
+                .OrderBy(m => m.Id, OrderByType.Desc)
+                .Take(remaining)
+                .ToListAsync()
+                .ConfigureAwait(false);
+
+            rows.AddRange(chunkRows);
+        }
+
+        return rows
+            .OrderByDescending(m => m.CreateTime)
+            .ThenByDescending(m => m.Id)
+            .Take(maxRows)
+            .ToList();
     }
 
     /// <summary>

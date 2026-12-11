@@ -40,7 +40,7 @@ public sealed class GenerationDefaults
     /// <summary>思考强度（<c>ReasoningEffort</c> 枚举名）；null=跟随模型。</summary>
     public string? ReasoningEffort { get; set; }
 
-    /// <summary>上下文预算档位（token）；null=按窗口取默认档（300K）。</summary>
+    /// <summary>上下文预算档位（token）；null=按窗口取默认档（跟随模型）。</summary>
     public int? ContextTier { get; set; }
 
     /// <summary>复制一份，避免调用方直接改到配置对象。</summary>

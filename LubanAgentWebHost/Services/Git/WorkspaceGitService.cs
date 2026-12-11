@@ -475,9 +475,9 @@ public static class WorkspaceGitService
         try
         {
             var push = await RunRemoteAsync(repoRoot, new[] { "push" }).ConfigureAwait(false);
-            if (push.ExitCode != 0)
+            if (push.Result.ExitCode != 0)
             {
-                return WebApi.FailJson(400, RemoteFailureText("push", push.StdErr));
+                return WebApi.FailJson(400, RemoteFailureText("push", push.Result.StdErr, push.WithCredential));
             }
 
             return WebApi.OkJson(new { pushed = true });
@@ -505,9 +505,9 @@ public static class WorkspaceGitService
         try
         {
             var pull = await RunRemoteAsync(repoRoot, new[] { "pull", "--no-rebase" }).ConfigureAwait(false);
-            if (pull.ExitCode != 0)
+            if (pull.Result.ExitCode != 0)
             {
-                return WebApi.FailJson(400, RemoteFailureText("pull", pull.StdErr));
+                return WebApi.FailJson(400, RemoteFailureText("pull", pull.Result.StdErr, pull.WithCredential));
             }
 
             // pull 成功也可能带冲突：冲突不是失败，转成列表交给前端引导解决
@@ -535,28 +535,39 @@ public static class WorkspaceGitService
     /// </summary>
     /// <param name="repoRoot">仓库根目录。</param>
     /// <param name="args">git 子命令与参数。</param>
-    /// <returns>执行结果。</returns>
-    private static async Task<GitRunResult> RunRemoteAsync(string repoRoot, string[] args)
+    /// <returns>执行结果，以及本次是否注入了用户凭据。</returns>
+    private static async Task<(GitRunResult Result, bool WithCredential)> RunRemoteAsync(string repoRoot, string[] args)
     {
         var resolver = RemoteCredentials;
         var credential = resolver is null ? null : await resolver(repoRoot).ConfigureAwait(false);
-        return credential is null
-            ? await Runner.RunAsync(repoRoot, args, RemoteTimeout).ConfigureAwait(false)
-            : await Runner
-                .RunWithCredentialAsync(repoRoot, args, RemoteTimeout, credential.Url, credential.UserName, credential.Secret)
-                .ConfigureAwait(false);
+        if (credential is null)
+        {
+            return (await Runner.RunAsync(repoRoot, args, RemoteTimeout).ConfigureAwait(false), false);
+        }
+
+        return (await Runner
+            .RunWithCredentialAsync(repoRoot, args, RemoteTimeout, credential.Url, credential.UserName, credential.Secret)
+            .ConfigureAwait(false), true);
     }
 
-    /// <summary>远端命令失败文案：因缺凭据退化成交互式提示时，补一句可操作的修复指引。</summary>
+    /// <summary>
+    /// 远端命令失败文案：认证类失败补可操作指引，区分「用户凭据失效」与「没有凭据」。
+    /// </summary>
     /// <param name="action">命令名（pull / push）。</param>
     /// <param name="stderr">git 标准错误。</param>
+    /// <param name="credentialApplied">本次是否注入了用户级凭据。</param>
     /// <returns>回传前端的文案。</returns>
-    private static string RemoteFailureText(string action, string stderr)
+    private static string RemoteFailureText(string action, string stderr, bool credentialApplied)
     {
         var text = $"git {action} 失败：{TruncateStderr(stderr)}";
-        return NeedsCredentialHint(stderr)
-            ? text + "（该仓库需要 HTTPS 凭据：请先在设置 → Git 凭据中为仓库域名保存用户名与令牌）"
-            : text;
+        if (!NeedsCredentialHint(stderr))
+        {
+            return text;
+        }
+
+        return text + (credentialApplied
+            ? "（该域名保存的 Git 凭据无效或已过期：请在设置 → Git 凭据中更新）"
+            : "（凭据无效或未配置 Git 凭据：请在设置 → Git 凭据中为仓库域名保存用户名与令牌，或在运行环境配置全局 git 凭据）");
     }
 
     /// <summary>stderr 是否说明「没有可用凭据，只能交互式要用户名」。</summary>
@@ -566,7 +577,10 @@ public static class WorkspaceGitService
         stderr.Contains("could not read Username", StringComparison.OrdinalIgnoreCase)
         || stderr.Contains("could not read Password", StringComparison.OrdinalIgnoreCase)
         || stderr.Contains("terminal prompts disabled", StringComparison.OrdinalIgnoreCase)
-        || stderr.Contains("Authentication failed", StringComparison.OrdinalIgnoreCase);
+        || stderr.Contains("Authentication failed", StringComparison.OrdinalIgnoreCase)
+        || stderr.Contains("Access denied", StringComparison.OrdinalIgnoreCase)
+        || stderr.Contains("returned error: 401", StringComparison.OrdinalIgnoreCase)
+        || stderr.Contains("returned error: 403", StringComparison.OrdinalIgnoreCase);
 
     /// <summary>
     /// 读 <c>remote.origin.url</c> 并查当前请求用户已保存的 HTTPS 凭据。

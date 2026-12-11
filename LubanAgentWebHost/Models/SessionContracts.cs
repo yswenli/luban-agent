@@ -21,6 +21,7 @@ namespace LubanAgentWebHost.Models;
 /// <param name="ModelName">模型名。</param>
 /// <param name="TitleTokens">自动命名消耗的 Token；未触发或未采集到时为 null。</param>
 /// <param name="LastInputTokens">最近一次 LLM 请求的输入 Token（当前上下文占用）；未采集到时为 null。</param>
+/// <param name="CompactionCount">已压缩次数（`summary` 消息条数）；未压缩过为 0。</param>
 public sealed record SessionSummaryDto(
     string SessionId,
     string? Title,
@@ -32,7 +33,55 @@ public sealed record SessionSummaryDto(
     string? Provider,
     string? ModelName,
     int? TitleTokens = null,
-    int? LastInputTokens = null);
+    int? LastInputTokens = null,
+    int CompactionCount = 0);
+
+/// <summary>会话搜索中的一条消息片段。</summary>
+/// <param name="MessageId">消息标识。</param>
+/// <param name="Role">消息角色（user / assistant）。</param>
+/// <param name="Content">带省略号的上下文片段。</param>
+/// <param name="CreatedAt">消息时间。</param>
+public sealed record SessionSearchSnippetDto(
+    long MessageId,
+    string Role,
+    string Content,
+    DateTime CreatedAt);
+
+/// <summary>会话搜索结果中的单个会话。</summary>
+/// <param name="SessionId">会话标识。</param>
+/// <param name="Title">标题。</param>
+/// <param name="CreatedAt">创建时间。</param>
+/// <param name="UpdatedAt">更新时间。</param>
+/// <param name="MessageCount">消息数。</param>
+/// <param name="TotalTokens">累计 Token。</param>
+/// <param name="WorkspaceId">所属工作区。</param>
+/// <param name="TitleMatched">标题是否命中。</param>
+/// <param name="MatchCount">命中总数：标题命中记 1，内容按出现次数累计。</param>
+/// <param name="Snippets">最多 3 条内容片段。</param>
+public sealed record SessionSearchSessionDto(
+    string SessionId,
+    string? Title,
+    DateTime CreatedAt,
+    DateTime? UpdatedAt,
+    int MessageCount,
+    int TotalTokens,
+    string? WorkspaceId,
+    bool TitleMatched,
+    int MatchCount,
+    IReadOnlyList<SessionSearchSnippetDto> Snippets);
+
+/// <summary>会话搜索结果。</summary>
+/// <param name="Query">归一化后的关键词。</param>
+/// <param name="TotalSessions">命中的会话总数（未按展示上限截断）。</param>
+/// <param name="TotalMatches">命中总次数（未按展示上限截断）。</param>
+/// <param name="Truncated">是否因结果过多只下发了部分会话。</param>
+/// <param name="Sessions">命中会话（标题命中优先，其次最近更新）。</param>
+public sealed record SessionSearchResultDto(
+    string Query,
+    int TotalSessions,
+    int TotalMatches,
+    bool Truncated,
+    IReadOnlyList<SessionSearchSessionDto> Sessions);
 
 /// <summary>会话历史的一页消息。</summary>
 /// <param name="Items">消息列表（时间正序）。</param>

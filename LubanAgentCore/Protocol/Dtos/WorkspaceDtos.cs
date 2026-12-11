@@ -75,9 +75,6 @@ public sealed record WorkspaceCreateRequest
 
     /// <summary>本次请求携带的 HTTPS 凭据；为空时回落到当前用户已保存的同域名凭据。</summary>
     public GitCredentialInput? GitCredential { get; init; }
-
-    /// <summary>创建成功后是否保存本次凭据（按用户 + 域名覆盖）。</summary>
-    public bool SaveCredential { get; init; }
 }
 
 /// <summary>HTTPS 用户名与密码 / 令牌。</summary>

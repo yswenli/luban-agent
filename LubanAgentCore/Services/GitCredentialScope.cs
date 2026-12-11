@@ -29,7 +29,7 @@ namespace LubanAgentCore.Services;
 /// <para>
 /// 调用方还需清空凭据助手（<c>-c credential.helper=</c>）并设 <c>GIT_TERMINAL_PROMPT=0</c>，
 /// 保证认证失败立刻返回而不是弹窗或等待输入；同一份配置可被多个执行器复用
-/// （<see cref="GitProcess"/> 与 WebHost 的 Git 面板执行器）。
+/// （<see cref="GitProcess"/>、WebHost 的 Git 面板执行器与 Agent 的 git 工具）。
 /// </para>
 /// </remarks>
 public sealed class GitCredentialScope : IDisposable

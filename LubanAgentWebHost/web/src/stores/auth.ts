@@ -73,9 +73,9 @@ export async function loadAuthStatus(): Promise<AuthStatus | null> {
 }
 
 /** 登录；成功返回 null，失败返回可展示的错误文案。 */
-export async function login(userName: string, password: string): Promise<string | null> {
+export async function login(userName: string, password: string, rememberMe = false): Promise<string | null> {
   try {
-    await post('/auth/login', { userName, password }, { blockOnAuth: false });
+    await post('/auth/login', { userName, password, rememberMe }, { blockOnAuth: false });
     return null;
   } catch (error) {
     return (error as Error).message;
@@ -92,6 +92,8 @@ export interface RegisterInput {
   inviteCode: string;
   /** 界面语言；随注册一起落库，新账号登录后无需再选一次。 */
   language?: string;
+  /** 是否勾选「保持登录」：是则签发长期令牌并写持久 Cookie。 */
+  rememberMe?: boolean;
 }
 
 /** 注册并登录；成功返回 null，失败返回可展示的错误文案。 */

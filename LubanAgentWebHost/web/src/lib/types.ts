@@ -82,6 +82,8 @@ export interface ModelProfile {
   reasoningEfforts?: string[] | null;
   /** 上下文窗口（token）；`null` 表示未知。 */
   contextWindow?: number | null;
+  /** 内置表登记的窗口（token）；`null` 表示该模型没有内置值。 */
+  builtinContextWindow?: number | null;
   /** 按窗口派生的上下文预算档位。 */
   contextTiers: number[];
   /** 是否已有用户登记（决定「恢复内置默认」是否可用）。 */
@@ -122,6 +124,41 @@ export interface SessionSummary {
   titleTokens?: number | null;
   /** 最近一次 LLM 请求的输入 Token（当前上下文占用）；未采集到时为空。 */
   lastInputTokens?: number | null;
+  /** 已压缩次数（历史 `summary` 消息条数）；未压缩过为 0。 */
+  compactionCount?: number;
+}
+
+/** 会话搜索中的一条消息片段。 */
+export interface SessionSearchSnippet {
+  messageId: number;
+  role: string;
+  /** 带省略号的上下文片段。 */
+  content: string;
+  createdAt: string;
+}
+
+/** 会话搜索命中的一个会话。 */
+export interface SessionSearchSession {
+  sessionId: string;
+  title?: string | null;
+  createdAt: string;
+  updatedAt?: string | null;
+  messageCount: number;
+  totalTokens: number;
+  workspaceId?: string | null;
+  titleMatched: boolean;
+  /** 标题命中记 1，内容按出现次数累计。 */
+  matchCount: number;
+  snippets: SessionSearchSnippet[];
+}
+
+/** 会话搜索结果。 */
+export interface SessionSearchResult {
+  query: string;
+  totalSessions: number;
+  totalMatches: number;
+  truncated: boolean;
+  sessions: SessionSearchSession[];
 }
 
 export interface SessionMessage {

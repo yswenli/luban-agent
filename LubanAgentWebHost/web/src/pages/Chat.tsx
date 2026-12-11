@@ -11,6 +11,14 @@ import { ScreenshotOverlay } from '../components/screenshot/ScreenshotOverlay';
 import { isCaptureSupported } from '../components/screenshot/capture';
 import { WorkspacePanel } from '../components/WorkspacePanel';
 import { post } from '../lib/api';
+import {
+  applyChatSearchHighlight,
+  CHAT_SEARCH_MATCH_LIMIT,
+  clearChatSearchHighlight,
+  collectChatSearchMatches,
+  type ChatSearchMatch,
+  type ChatSearchRole,
+} from '../lib/chatSearch';
 import { composerHistory, rememberComposerInput } from '../lib/composerHistory';
 import {
   formatBytes,
@@ -58,6 +66,7 @@ import {
   refreshProviderModels,
   refreshSessions,
   renameSession,
+  revealProjectSessions,
   saveSessionGeneration,
   selectProject,
   selectSessionModel,
@@ -126,6 +135,22 @@ function effortLabel(value: string): string {
   }
 }
 
+/** 会话内搜索结果的来源标签；未知来源不显示标签，只保留时间。 */
+function searchRoleLabel(role: ChatSearchRole): string {
+  switch (role) {
+    case 'user':
+      return t('chat.searchRoleUser');
+    case 'assistant':
+      return t('chat.searchRoleAssistant');
+    case 'tool':
+      return t('chat.searchRoleTool');
+    case 'notice':
+      return t('chat.searchRoleNotice');
+    default:
+      return '';
+  }
+}
+
 /**
  * 会破坏数据、执行前必须二次确认的命令动作。
  * `/clear` 经 messageRepo 物理删除当前会话全部消息（含软删标记），不可恢复。
@@ -165,13 +190,15 @@ function parseToolArguments(text: string): Record<string, unknown> {
 
 /**
  * 档位刻度：预算档位按 K/M 展示（300K、600K、1M），与设计口径一致；
+ * 1M 固定按 1024K 展示，其余窗口最多两位小数（1.05M），避免 1,050,000 被四舍五入成 1.1M；
  * 实际用量仍用「万」（`formatTokenCompact`），两者语义不同不要混用。
  */
 function formatTier(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return '0';
+  if (tokens === 1_048_576) return '1M';
   if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}K`;
-  const value = (tokens / 1_000_000).toFixed(1);
-  return `${value.endsWith('.0') ? value.slice(0, -2) : value}M`;
+  const value = (tokens / 1_000_000).toFixed(2).replace(/\.?0+$/, '');
+  return `${value}M`;
 }
 
 export function ChatPage(props: { sessionId: string }) {
@@ -208,6 +235,16 @@ export function ChatPage(props: { sessionId: string }) {
   const [toolClock, setToolClock] = createSignal(Date.now());
   /** 历史与活跃轮次探活都结束（探活失败也算落定）：右侧面板据此冻结默认页签。 */
   const [historySettled, setHistorySettled] = createSignal(false);
+
+  /** 会话内搜索：输入草稿、已提交关键词、命中集与当前序号相互独立。 */
+  const [searchOpen, setSearchOpen] = createSignal(false);
+  const [searchDraft, setSearchDraft] = createSignal('');
+  const [searchQuery, setSearchQuery] = createSignal('');
+  const [searchMatches, setSearchMatches] = createSignal<ChatSearchMatch[]>([]);
+  const [searchIndex, setSearchIndex] = createSignal(-1);
+  const [searchTruncated, setSearchTruncated] = createSignal(false);
+  /** 结果面板单独开合：点面板外只收面板，保留高亮。 */
+  const [searchPanelOpen, setSearchPanelOpen] = createSignal(false);
 
   /** 单个工具执行多久算「长耗时」：超过这个时长才显示状态条。 */
   const LONG_TOOL_MS = 60_000;
@@ -339,6 +376,193 @@ export function ChatPage(props: { sessionId: string }) {
   /** 历史写入触发的 onInput 不算用户编辑，否则一召回就退出浏览状态。 */
   let historyApplying = false;
   let fileInputEl!: HTMLInputElement;
+  let searchSlotEl!: HTMLDivElement;
+  let searchInputEl!: HTMLInputElement;
+  let searchPanelEl: HTMLDivElement | undefined;
+
+  /** 放弃当前命中集：输入变化、重新提交、关闭搜索都走这里，保证高亮与计数同步清掉。 */
+  function discardSearchResults(): void {
+    setSearchQuery('');
+    setSearchMatches([]);
+    setSearchIndex(-1);
+    setSearchTruncated(false);
+    setSearchPanelOpen(false);
+    clearChatSearchHighlight();
+  }
+
+  function openChatSearch(): void {
+    setSearchOpen(true);
+    requestAnimationFrame(() => {
+      searchInputEl?.focus();
+      searchInputEl?.select();
+    });
+  }
+
+  function closeChatSearch(): void {
+    setSearchOpen(false);
+    setSearchDraft('');
+    discardSearchResults();
+  }
+
+  /** 退出搜索后把焦点还给图标，键盘用户不会停在被隐藏的输入框里。 */
+  function focusSearchToggle(): void {
+    searchSlotEl?.querySelector<HTMLButtonElement>('.chat-search-toggle')?.focus({ preventScroll: true });
+  }
+
+  /** 命中可能在视口外：按滚动容器的中心线定位，不依赖 scrollIntoView 的祖先链。 */
+  function scrollToSearchMatch(match: ChatSearchMatch): void {
+    const rect = match.range.getBoundingClientRect();
+    if (!rect.width && !rect.height) return;
+    const box = scrollEl.getBoundingClientRect();
+    const top = scrollEl.scrollTop + rect.top - box.top - scrollEl.clientHeight / 2 + rect.height / 2;
+    scrollEl.scrollTo({ top, behavior: 'smooth' });
+  }
+
+  function runChatSearch(raw: string): void {
+    const query = raw.trim();
+    if (!query) {
+      discardSearchResults();
+      return;
+    }
+
+    const result = collectChatSearchMatches(threadEl, query);
+    setSearchQuery(query);
+    setSearchMatches(result.matches);
+    setSearchTruncated(result.truncated);
+    setSearchPanelOpen(result.matches.length > 0);
+
+    const index = result.matches.length > 0 ? 0 : -1;
+    setSearchIndex(index);
+    applyChatSearchHighlight(result.matches, index);
+    if (index >= 0) scrollToSearchMatch(result.matches[index]);
+  }
+
+  function stepChatSearch(direction: 1 | -1): void {
+    const matches = searchMatches();
+    if (matches.length === 0) return;
+    const index = (searchIndex() + direction + matches.length) % matches.length;
+    setSearchIndex(index);
+    applyChatSearchHighlight(matches, index);
+    scrollToSearchMatch(matches[index]);
+  }
+
+  /** 上/下按钮也承担「首次提交」：输入后不按回车、直接点箭头也能开始搜索。 */
+  function onSearchStep(direction: 1 | -1): void {
+    const draft = searchDraft().trim();
+    if (!draft) return;
+    if (searchQuery() !== draft || searchMatches().length === 0) runChatSearch(draft);
+    else stepChatSearch(direction);
+    searchInputEl.focus();
+  }
+
+  function jumpToSearchMatch(index: number): void {
+    const matches = searchMatches();
+    if (!matches[index]) return;
+    setSearchIndex(index);
+    applyChatSearchHighlight(matches, index);
+    scrollToSearchMatch(matches[index]);
+    // 点结果行后把焦点还给输入框，Enter 可以继续下一处，不用再点回搜索框
+    searchInputEl.focus({ preventScroll: true });
+  }
+
+  function onSearchInput(event: InputEvent & { currentTarget: HTMLInputElement }): void {
+    const value = event.currentTarget.value;
+    setSearchDraft(value);
+    // 已提交关键词被改动：旧命中立即失效，等下一次回车重新搜
+    if (value.trim() !== searchQuery()) discardSearchResults();
+  }
+
+  function onSearchKeyDown(event: KeyboardEvent & { currentTarget: HTMLInputElement }): void {
+    // 中文输入法组词期间的回车只用于选词，不能当搜索提交
+    if (event.isComposing || event.keyCode === 229) return;
+
+    if (event.key === 'Enter') {
+      event.preventDefault();
+      const draft = searchDraft().trim();
+      if (!draft) return;
+      if (searchQuery() === draft && searchMatches().length > 0) {
+        stepChatSearch(event.shiftKey ? -1 : 1);
+      } else {
+        runChatSearch(draft);
+      }
+      return;
+    }
+
+    if (event.key === 'Escape') {
+      event.preventDefault();
+      closeChatSearch();
+      focusSearchToggle();
+      return;
+    }
+
+    if ((event.key === 'ArrowDown' || event.key === 'ArrowUp') && searchQuery() === searchDraft().trim()) {
+      event.preventDefault();
+      stepChatSearch(event.key === 'ArrowDown' ? 1 : -1);
+    }
+  }
+
+  // 换会话时旧搜索没有意义：关掉并清空，避免高亮落在新消息上
+  createEffect(on(() => props.sessionId, () => closeChatSearch(), { defer: true }));
+
+  // 流式输出与加载更早历史都会重写线程 DOM：结束后重算一次，尽量保持当前序号
+  createEffect(on(
+    () => [chat.streaming(), chat.items().length, chat.loadingEarlier()] as const,
+    ([streaming, , loadingEarlier]) => {
+      const query = searchQuery();
+      if (!searchOpen() || !query || streaming || loadingEarlier) return;
+      const previous = searchIndex();
+      requestAnimationFrame(() => {
+        if (!searchOpen() || searchQuery() !== query) return;
+        const result = collectChatSearchMatches(threadEl, query);
+        setSearchMatches(result.matches);
+        setSearchTruncated(result.truncated);
+        const next = result.matches.length === 0
+          ? -1
+          : previous < 0
+            ? 0
+            : Math.min(previous, result.matches.length - 1);
+        setSearchIndex(next);
+        setSearchPanelOpen((open) => open && result.matches.length > 0);
+        applyChatSearchHighlight(result.matches, next);
+      });
+    },
+    { defer: true },
+  ));
+
+  // 点结果面板外只收面板，保留已提交的高亮
+  createEffect(() => {
+    if (!searchPanelOpen()) return;
+    const onPointerDown = (event: PointerEvent) => {
+      const target = event.target as Node | null;
+      if (target && searchSlotEl?.contains(target)) return;
+      setSearchPanelOpen(false);
+    };
+    document.addEventListener('pointerdown', onPointerDown, true);
+    onCleanup(() => document.removeEventListener('pointerdown', onPointerDown, true));
+  });
+
+  // 当前命中换行/换段时，把结果列表里的对应行滚进视野
+  createEffect(() => {
+    const index = searchIndex();
+    if (!searchPanelOpen() || index < 0) return;
+    searchPanelEl?.querySelector<HTMLElement>(`[data-search-index="${index}"]`)?.scrollIntoView({ block: 'nearest' });
+  });
+
+  onMount(() => {
+    const onFindShortcut = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey) || event.altKey) return;
+      if (event.key.toLowerCase() !== 'f') return;
+      // 预览里的代码编辑器保留自己的查找；会话页其它位置一律接管
+      const target = event.target as HTMLElement | null;
+      if (target?.closest('.cm-editor')) return;
+      event.preventDefault();
+      openChatSearch();
+    };
+    window.addEventListener('keydown', onFindShortcut);
+    onCleanup(() => window.removeEventListener('keydown', onFindShortcut));
+  });
+
+  onCleanup(() => clearChatSearchHighlight());
 
   /** 距底部容差：滚轮惯性与小数像素下，这个距离内仍按「贴底」处理。 */
   const FOLLOW_THRESHOLD = 32;
@@ -393,34 +617,28 @@ export function ChatPage(props: { sessionId: string }) {
     return tiers.length > 0 ? Math.max(...tiers) : 0;
   });
   /**
-   * 圆环旁的展示数字 = 会话累计 Token 对上下文阈值取余（跨过一个整窗口即回卷）。
-   * 累计不足一个窗口时余数就是累计值，按实际用量展示；
-   * 余数为 0 且累计不为 0 说明刚好用满整数个窗口，按满窗口显示，避免误判成「没用」。
-   * 圆环比例也按这个余数 / 阈值画，因此圆环与数字口径一致。
+   * 当前上下文占用 = 最近一次 LLM 请求的输入 token。
+   * 会话累计 token 是一轮内所有工具往返的合计，不能当上下文用；旧会话未采集时保持 null。
    */
-  const tokenUsedInWindow = createMemo(() => {
-    const limit = tokenLimit();
-    const total = totalTokens();
-    if (limit <= 0) return total;
-    const rest = total % limit;
-    return rest === 0 && total > 0 ? limit : rest;
-  });
-  /** 圆环比例 = 窗口内已用 ÷ 窗口；窗口未知时为 0（不画环，只留数字）。 */
+  const contextTokens = createMemo(() => session()?.lastInputTokens ?? null);
+  /** 圆环比例 = 当前上下文占用 ÷ 触发阈值；上下文未知或窗口未知时为 0（不画环）。 */
   const tokenRatio = createMemo(() => {
+    const used = contextTokens();
     const limit = tokenLimit();
-    return limit > 0 ? Math.min(1, Math.max(0, tokenUsedInWindow() / limit)) : 0;
+    return used != null && limit > 0 ? Math.min(1, Math.max(0, used / limit)) : 0;
   });
-  /** 悬停提示：窗口内用量 / 窗口与百分比，并附会话累计值；窗口来自预算档位时标注为估算。 */
+  /** 悬停提示：当前上下文 / 阈值与百分比，并附会话累计值；窗口来自预算档位时标注为估算。 */
   const tokenUsageTitle = () => {
     const total = formatNumber(totalTokens());
+    const used = contextTokens();
     const limit = tokenLimit();
-    if (limit <= 0) return t('chat.tokenTotalOnly', { total });
+    if (used == null) return t('chat.tokenContextUnknown', { total });
+    if (limit <= 0) return t('chat.tokenContextOnly', { used: formatNumber(used), total });
     const percent = (tokenRatio() * 100).toFixed(1);
     const fromWindow = (generation()?.contextWindow ?? 0) > 0;
-    const used = formatNumber(tokenUsedInWindow());
     const window = formatNumber(limit);
     return t('chat.tokenWindowUsage', {
-      used,
+      used: formatNumber(used),
       window,
       percent,
       total,
@@ -442,6 +660,11 @@ export function ChatPage(props: { sessionId: string }) {
     const current = generation();
     return current ? (current.contextWindow ?? 0) : (bootstrap()?.contextWindow ?? 0);
   };
+  /** 末档即模型窗口：界面语义是「跟随模型」，不是提前压缩档。 */
+  const followTier = () => {
+    const tiers = tierOptions();
+    return tiers.length > 0 ? Math.max(...tiers) : null;
+  };
   /**
    * 选中的档位：服务端 `contextBudget` 是用户挑的原始档位；
    * 它缺失时按后端默认（末档，即窗口本身）勾选——`contextTier` 是留白后的触发点，不能直接比对。
@@ -449,13 +672,33 @@ export function ChatPage(props: { sessionId: string }) {
   const currentTier = () => {
     const selected = generation()?.contextBudget;
     if (selected != null) return selected;
-    const tiers = tierOptions();
-    return tiers.length > 0 ? Math.max(...tiers) : null;
+    return followTier();
   };
   /** 上下文 pill 的展示值：多档显示选中档位，单档（窗口 < 300K）显示窗口本身。 */
   const contextPillValue = () => {
     const tiers = tierOptions();
     return tiers.length > 1 ? (currentTier() ?? Math.max(...tiers)) : (tierWindow() || tiers[0] || 0);
+  };
+  /** 多档 pill 文案：选中末档显示「跟随模型」，其余显示具体档位刻度。 */
+  const contextPillText = () => {
+    const current = currentTier();
+    return current != null && current === followTier() ? t('effort.followModel') : formatTier(contextPillValue());
+  };
+  /** 菜单顺序：跟随模型（窗口末档）置顶，其余档位升序；显示名相同的项合并，避免自定义窗口与预设刻度重复。 */
+  const ctxMenuTiers = () => {
+    const tiers = tierOptions();
+    const follow = followTier();
+    if (follow == null) return [];
+
+    const seen = new Set<string>();
+    const items: number[] = [];
+    for (const tier of [follow, ...tiers.filter((value) => value !== follow)]) {
+      const label = formatTier(tier);
+      if (seen.has(label)) continue;
+      seen.add(label);
+      items.push(tier);
+    }
+    return items;
   };
 
   const commandQuery = createMemo(() => {
@@ -1179,6 +1422,21 @@ export function ChatPage(props: { sessionId: string }) {
     else openSessions();
   };
 
+  /** 点标题栏项目名：选中并展开该项目、回到会话列表；知识库会话走知识库页。 */
+  const goToProject = () => {
+    const workspaceId = session()?.workspaceId;
+    if (!workspaceId) {
+      openSessions();
+      return;
+    }
+    if (wikiWorkspaceIds().has(workspaceId)) {
+      openWiki();
+      return;
+    }
+    revealProjectSessions(workspaceId);
+    openSessions();
+  };
+
   const narrow = useNarrowViewport();
   /** 知识库会话不启用 todo 工具，别给它常驻一个永远空态的页签。 */
   const todoPanelEnabled = () => !wikiWorkspaceIds().has(session()?.workspaceId ?? '');
@@ -1248,10 +1506,140 @@ export function ChatPage(props: { sessionId: string }) {
         </span>
         <span class="chat-title" title={`${workspaceName(session()?.workspaceId)} / ${title()}`}>
           <Show when={workspaceName(session()?.workspaceId)}>
-            <span class="faint">{workspaceName(session()?.workspaceId)} / </span>
+            <button class="chat-title-project" title={t('chat.backToList')} onClick={goToProject}>
+              <span class="faint">{workspaceName(session()?.workspaceId)} / </span>
+            </button>
           </Show>
           {title()}
         </span>
+        <div
+          class="chat-search"
+          classList={{ open: searchOpen(), nomatch: searchQuery() !== '' && searchMatches().length === 0 }}
+          ref={searchSlotEl}
+        >
+          <button
+            class="icon-btn chat-search-toggle"
+            title={t('chat.search')}
+            aria-label={t('chat.search')}
+            aria-expanded={searchOpen()}
+            onClick={openChatSearch}
+          >
+            <Icon name="search" size={18} />
+          </button>
+          <div class="chat-search-field">
+            <Icon name="search" size={15} class="chat-search-icon" />
+            <input
+              ref={searchInputEl}
+              class="chat-search-input"
+              type="text"
+              value={searchDraft()}
+              placeholder={t('chat.search')}
+              aria-label={t('chat.search')}
+              autocomplete="off"
+              spellcheck={false}
+              tabIndex={searchOpen() ? 0 : -1}
+              onInput={onSearchInput}
+              onKeyDown={onSearchKeyDown}
+              onFocus={() => {
+                if (searchMatches().length > 0) setSearchPanelOpen(true);
+              }}
+            />
+            <Show when={searchQuery()}>
+              <span
+                class="chat-search-count"
+                classList={{ empty: searchMatches().length === 0 }}
+                aria-live="polite"
+              >
+                {searchMatches().length > 0
+                  ? `${searchIndex() + 1}/${searchMatches().length}`
+                  : t('chat.searchNoMatch')}
+              </span>
+            </Show>
+            <button
+              type="button"
+              class="chat-search-step"
+              title={t('chat.searchPrev')}
+              aria-label={t('chat.searchPrev')}
+              disabled={searchMatches().length === 0}
+              onClick={() => onSearchStep(-1)}
+            >
+              <Icon name="arrow-up" size={13} />
+            </button>
+            <button
+              type="button"
+              class="chat-search-step"
+              title={t('chat.searchNext')}
+              aria-label={t('chat.searchNext')}
+              disabled={searchMatches().length === 0}
+              onClick={() => onSearchStep(1)}
+            >
+              <Icon name="arrow-down" size={13} />
+            </button>
+            <button
+              type="button"
+              class="chat-search-step chat-search-close"
+              title={t('chat.searchClose')}
+              aria-label={t('chat.searchClose')}
+              onClick={() => {
+                closeChatSearch();
+                focusSearchToggle();
+              }}
+            >
+              <Icon name="close" size={13} />
+            </button>
+          </div>
+          <Show when={searchPanelOpen() && searchMatches().length > 0}>
+            <div class="chat-search-panel" ref={searchPanelEl}>
+              <div class="chat-search-panel-head">
+                <span class="chat-search-panel-count">
+                  {t('chat.searchResults', { count: searchMatches().length })}
+                </span>
+                <Show when={chat.hasMoreHistory()}>
+                  <span class="chat-search-loaded-only">{t('chat.searchLoadedOnly')}</span>
+                </Show>
+                <span class="chat-search-panel-hint">{t('chat.searchHint')}</span>
+              </div>
+              <div class="chat-search-results">
+                <For each={searchMatches()}>
+                  {(match, index) => {
+                    const meta = [
+                      searchRoleLabel(match.role),
+                      match.time ? formatMessageTime(match.time) : '',
+                    ].filter(Boolean).join(' · ');
+                    return (
+                      <button
+                        type="button"
+                        class="chat-search-result"
+                        classList={{ current: index() === searchIndex() }}
+                        data-search-index={index()}
+                        onClick={() => jumpToSearchMatch(index())}
+                      >
+                        <span class="chat-search-result-index">{index() + 1}</span>
+                        <span class="chat-search-result-main">
+                          <Show when={meta}>
+                            <span class="chat-search-result-meta">{meta}</span>
+                          </Show>
+                          <span class="chat-search-result-snippet">
+                            {match.lead ? '…' : ''}
+                            {match.before}
+                            <b>{searchQuery()}</b>
+                            {match.after}
+                            {match.tail ? '…' : ''}
+                          </span>
+                        </span>
+                      </button>
+                    );
+                  }}
+                </For>
+              </div>
+              <Show when={searchTruncated()}>
+                <div class="chat-search-panel-foot">
+                  {t('chat.searchTruncated', { limit: CHAT_SEARCH_MATCH_LIMIT })}
+                </div>
+              </Show>
+            </div>
+          </Show>
+        </div>
         <div class="spacer" />
         <Show when={totalTokens() > 0}>
           <button
@@ -1260,12 +1648,14 @@ export function ChatPage(props: { sessionId: string }) {
             aria-label={t('usage.openHint')}
             onClick={requestUsageTab}
           >
-            <Show when={tokenLimit() > 0}>
+            <Show when={tokenLimit() > 0 && contextTokens() != null}>
               <span class="token-ring" aria-hidden="true">
                 <span class="token-ring-value" style={{ '--p': tokenRatio() }} />
               </span>
             </Show>
-            <span class="token-usage-text">{formatTokenCompact(tokenUsedInWindow())}</span>
+            <span class="token-usage-text">
+              {contextTokens() == null ? '—' : formatTokenCompact(contextTokens()!)}
+            </span>
           </button>
         </Show>
         <button
@@ -1821,7 +2211,7 @@ export function ChatPage(props: { sessionId: string }) {
                     }}
                   >
                     <Icon name="layers" size={13} />
-                    {t('chat.ctxLabel', { tier: formatTier(contextPillValue()) })}
+                    {t('chat.ctxLabel', { tier: contextPillText() })}
                     <Icon name="chevron-down" size={13} />
                   </button>
                 </Show>
@@ -2046,22 +2436,24 @@ export function ChatPage(props: { sessionId: string }) {
                 </Show>
               </div>
               <div class="menu-ctx-note">{t('chat.ctxNote')}</div>
-              <For each={tierOptions()}>
+              <For each={ctxMenuTiers()}>
                 {(tier) => {
-                  const isDefault = tier === Math.max(...tierOptions());
+                  const isFollow = tier === followTier();
                   return (
                     <button
                       class="menu-item"
                       classList={{ active: currentTier() === tier }}
-                      title={t('chat.ctxTierTitle')}
+                      title={isFollow ? t('chat.ctxNote') : t('chat.ctxTierTitle')}
                       onClick={() => {
                         setCtxMenu(null);
                         // 档位按整体替换提交：带上当前思考强度，避免切档位时把它清掉
                         void saveSessionGeneration(props.sessionId, currentEffort(), tier);
                       }}
                     >
-                      <span class="tier">{formatTier(tier)}</span>
-                      <span class="hint-role">{isDefault ? t('chat.tierDefault') : t('chat.tierEarly')}</span>
+                      <span class="tier">
+                        {isFollow ? t('chat.ctxFollowWindow', { window: formatTier(tier) }) : formatTier(tier)}
+                      </span>
+                      <span class="hint-role">{isFollow ? t('chat.tierDefault') : t('chat.tierEarly')}</span>
                       <div class="spacer" />
                       <Show when={currentTier() === tier}>
                         <Icon name="check" size={15} />
@@ -2397,7 +2789,7 @@ function ChatRow(props: {
 
       <Show when={user()}>
         {(item) => (
-          <div class="msg msg-user">
+          <div class="msg msg-user" data-msg-role="user" data-msg-time={item().time}>
             <Show when={item().attachments.length > 0}>
               <div class="attachments">
                 <Index each={item().attachments}>
@@ -2442,7 +2834,7 @@ function ChatRow(props: {
       <Show when={assistant()}>
         {(item) => (
           <Show when={assistantSections().length > 0}>
-            <div class="msg msg-assistant">
+            <div class="msg msg-assistant" data-msg-role="assistant" data-msg-time={item().time}>
               <Index each={assistantSections()}>
                 {(section, index) => (
                   <Switch>

@@ -20,10 +20,10 @@ public sealed record WebHostSettings
     /// <summary>访问令牌；为空表示启动时随机生成，仅本次运行有效（重启即换）。只用于 <c>Authorization: Bearer</c>。</summary>
     public string? Token { get; init; }
 
-    /// <summary>浏览器登录令牌的有效期（分钟）；剩余不足一半时自动换新。</summary>
+    /// <summary>浏览器登录令牌的有效期（分钟）：未勾选「保持登录」时生效，剩余不足一半时自动换新。</summary>
     public double SessionTokenMinutes { get; init; } = 15;
 
-    /// <summary>浏览器登录的绝对上限（小时），默认 24；<c>0</c> 表示不设上限。</summary>
+    /// <summary>勾选「保持登录」后的空闲有效期（小时），默认 24；每次活动顺延，关闭页面/浏览器后从最后一次活动起算。</summary>
     public double SessionMaxHours { get; init; } = 24;
 
     /// <summary>

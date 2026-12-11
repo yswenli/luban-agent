@@ -47,6 +47,10 @@ public static class WebSessionService
             .GetUserSessionsAsync(WebApi.UserId)
             .ConfigureAwait(false);
 
+        var compactionCounts = await scope.GetRequiredService<SessionMessageRepository>()
+            .GetSummaryCountsAsync(sessions.Select(s => s.SessionId).ToList())
+            .ConfigureAwait(false);
+
         return WebApi.OkJson(sessions
             .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
             .Select(s => new SessionSummaryDto(
@@ -60,7 +64,8 @@ public static class WebSessionService
                 s.Provider,
                 s.ModelName,
                 s.TitleTokens,
-                s.LastInputTokens))
+                s.LastInputTokens,
+                compactionCounts.GetValueOrDefault(s.SessionId)))
             .ToList());
     });
 

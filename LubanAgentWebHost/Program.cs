@@ -215,6 +215,11 @@ public static class Program
                 // 取文件链接工具：模型拿到工作区文件后据此给出可点击的宿主绝对地址
                 services.AddScoped<ILuBanToolPlugin, WebFileLinkToolPlugin>();
 
+                // Git 工具的网络命令（clone/fetch/pull/push）按会话用户注入已保存的 HTTPS 凭据；
+                // 返回 null 时沿用宿主全局 git 配置（credential.helper / 代理 / insteadOf）
+                services.AddScoped<LuBan.AIAgent.Tools.Git.IGitProcessEnvironmentProvider,
+                    LubanAgentWebHost.Services.Git.WebGitProcessEnvironmentProvider>();
+
                 // 视觉伴侣：Web 宿主直接用自身端口出面板，不拉起 node 进程；
                 // 覆盖框架默认的 node 实现（同一接口，工具与清理钩子无感切换）
                 services.AddSingleton<WebVisualCompanionServer>();
@@ -321,10 +326,8 @@ public static class Program
             }
 
             Report($"   本机入口：  {WebHostAccess.BuildLocalCodeEntryUrl(settings.Port, entryCode, settings.UseHttps)}");
-            Report($"   浏览器登录令牌每 {settings.SessionTokenMinutes:0.##} 分钟自动续期，"
-                + (settings.SessionMaxHours > 0
-                    ? $"会话最长 {settings.SessionMaxHours:0.##} 小时；到期后重新登录。"
-                    : "会话不设绝对上限，宿主重启后重新登录。"));
+            Report($"   浏览器登录令牌每 {settings.SessionTokenMinutes:0.##} 分钟自动续期（未勾选保持登录）；"
+                + $"勾选「保持登录」后，关闭页面/浏览器 {runtime.Auth.RememberLifetime.TotalHours:0.##} 小时内仍免登录（每次活动顺延）。");
 
             // 二维码只能编码一个地址：取排序第一的局域网入口，其余网卡地址只以文本打印
             PrintEntryQr(lanEntryUrls[0]);

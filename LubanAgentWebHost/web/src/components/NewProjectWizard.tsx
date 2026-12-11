@@ -48,7 +48,6 @@ export function NewProjectWizard(props: {
   const [gitUrl, setGitUrl] = createSignal('');
   const [gitUser, setGitUser] = createSignal('');
   const [gitSecret, setGitSecret] = createSignal('');
-  const [saveCredential, setSaveCredential] = createSignal(true);
   const [savedCredentialUser, setSavedCredentialUser] = createSignal<string | null>(null);
   /** 上次由系统自动带出的用户名；地址换成没有凭据的域名时据此撤回，避免串到别的仓库。 */
   const [autoFilledUser, setAutoFilledUser] = createSignal<string | null>(null);
@@ -205,6 +204,8 @@ export function NewProjectWizard(props: {
       setGitResult(result);
       if (result.ok) {
         setVerifiedKey(attemptKey());
+        // 手填凭据已在服务端随验证成功入库：刷新一次状态，清空密码后可直接沿用已保存令牌
+        if (userName && secret) void checkSavedCredential();
         return true;
       }
 
@@ -328,7 +329,6 @@ export function NewProjectWizard(props: {
           source() === 'git' && userName && secret
             ? { userName, secret }
             : null,
-        saveCredential: source() === 'git' && saveCredential() && userName.length > 0 && secret.length > 0,
         reuseExisting,
         shareExisting,
       });
@@ -636,14 +636,7 @@ export function NewProjectWizard(props: {
               </div>
               <div class="field-hint">{t('wizard.credentialHint')}</div>
               <Show when={gitUser().length > 0 && gitSecret().length > 0}>
-                <label class="check-field">
-                  <input
-                    type="checkbox"
-                    checked={saveCredential()}
-                    onChange={(event) => setSaveCredential(event.currentTarget.checked)}
-                  />
-                  <span>{t('wizard.saveCredential')}</span>
-                </label>
+                <div class="field-hint">{t('wizard.saveCredential')}</div>
               </Show>
             </div>
           </Show>
@@ -680,7 +673,7 @@ export function NewProjectWizard(props: {
                 <span class="summary-key">{t('wizard.summaryCredential')}</span>
                 <span class="summary-value">
                   {gitUser() && gitSecret()
-                    ? `${gitUser()}${saveCredential() ? ' · ' + t('wizard.saveCredential') : ''}`
+                    ? gitUser()
                     : usingSavedCredential()
                       ? t('wizard.credentialUsing', { user: savedCredentialUser() || '' })
                       : gitUser()

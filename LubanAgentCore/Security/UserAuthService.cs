@@ -51,8 +51,8 @@ public sealed class UserAuthService
 
     /// <summary>创建认证服务。</summary>
     /// <param name="tokens">JWT 签发器。</param>
-    /// <param name="lifetime">单个令牌有效期。</param>
-    /// <param name="maxLifetime">整个会话的绝对上限；<see cref="TimeSpan.Zero"/> 表示不设上限。</param>
+    /// <param name="lifetime">未勾选「保持登录」时的令牌有效期（随页面活动续期）。</param>
+    /// <param name="maxLifetime">勾选「保持登录」后的空闲有效期（每次活动顺延）；<see cref="TimeSpan.Zero"/> 时按 24 小时。</param>
     /// <param name="time">时间源（单测注入）。</param>
     public UserAuthService(JwtTokenService tokens, TimeSpan lifetime, TimeSpan maxLifetime, TimeProvider? time = null)
     {
@@ -72,8 +72,11 @@ public sealed class UserAuthService
         _time = time ?? TimeProvider.System;
     }
 
-    /// <summary>单个令牌有效期。</summary>
+    /// <summary>未勾选「保持登录」时的令牌有效期（页面活动时剩余过半即续期）。</summary>
     public TimeSpan TokenLifetime => _lifetime;
+
+    /// <summary>勾选「保持登录」后的空闲有效期；配置未给出正数时按 24 小时。</summary>
+    public TimeSpan RememberLifetime => _maxLifetime > TimeSpan.Zero ? _maxLifetime : TimeSpan.FromHours(24);
 
     /// <summary>当前时间（UTC）。</summary>
     public DateTimeOffset Now => _time.GetUtcNow();
@@ -149,9 +152,11 @@ public sealed class UserAuthService
     /// </summary>
     /// <param name="userName">登录名。</param>
     /// <param name="password">明文密码。</param>
+    /// <param name="rememberMe">是否勾选「保持登录」：是则签发长期令牌并写持久 Cookie。</param>
     /// <returns>用户、令牌与到期时刻。</returns>
     /// <exception cref="AuthException">用户名或密码错误、账号被禁用。</exception>
-    public async Task<(DbAgentUser User, string Token, DateTimeOffset ExpiresAt)> LoginAsync(string? userName, string? password)
+    public async Task<(DbAgentUser User, string Token, DateTimeOffset ExpiresAt)> LoginAsync(
+        string? userName, string? password, bool rememberMe = false)
     {
         if (string.IsNullOrWhiteSpace(userName) || string.IsNullOrEmpty(password))
         {
@@ -214,7 +219,7 @@ public sealed class UserAuthService
         await _users.TouchLoginAsync(user.UserId, _time.GetUtcNow().UtcDateTime).ConfigureAwait(false);
         user.LastLoginAt = _time.GetUtcNow().UtcDateTime;
 
-        var claims = BuildClaims(user, _time.GetUtcNow());
+        var claims = BuildClaims(user, _time.GetUtcNow(), rememberMe);
         return (user, _tokens.Create(claims), claims.ExpiresAt);
     }
 
@@ -365,7 +370,7 @@ public sealed class UserAuthService
                 throw new AuthException(409, "邀请码已被使用");
             }
 
-            var claims = BuildClaims(user, _time.GetUtcNow());
+            var claims = BuildClaims(user, _time.GetUtcNow(), request.RememberMe);
             return (user, _tokens.Create(claims), claims.ExpiresAt);
         }
         catch
@@ -400,17 +405,28 @@ public sealed class UserAuthService
         ArgumentNullException.ThrowIfNull(claims);
 
         var now = _time.GetUtcNow();
-        var expires = now + _lifetime;
-        if (_maxLifetime > TimeSpan.Zero)
-        {
-            var limit = claims.SessionStartedAt + _maxLifetime;
-            if (expires > limit)
-            {
-                expires = limit;
-            }
-        }
-
+        var expires = ResolveRenewalExpiry(claims, now, _lifetime, RememberLifetime);
         return _tokens.Create(claims with { IssuedAt = now, ExpiresAt = expires });
+    }
+
+    /// <summary>
+    /// 计算续期后的到期时刻：两种令牌都从当前时刻顺延。
+    /// 勾选保持登录的令牌在每次活动时重签，因此页面一直开着就不会掉线；
+    /// 关闭页面后没有请求，令牌在最后一次活动 + 窗口时长到期。
+    /// </summary>
+    /// <param name="claims">原声明。</param>
+    /// <param name="now">当前时刻。</param>
+    /// <param name="lifetime">未勾选时的短令牌时长。</param>
+    /// <param name="rememberLifetime">勾选后的空闲窗口时长。</param>
+    /// <returns>续期后的到期时刻。</returns>
+    internal static DateTimeOffset ResolveRenewalExpiry(
+        WebTokenClaims claims,
+        DateTimeOffset now,
+        TimeSpan lifetime,
+        TimeSpan rememberLifetime)
+    {
+        ArgumentNullException.ThrowIfNull(claims);
+        return now + (claims.RememberMe ? rememberLifetime : lifetime);
     }
 
     /// <summary>
@@ -421,12 +437,6 @@ public sealed class UserAuthService
     public async Task<DbAgentUser?> ValidateAsync(WebTokenClaims claims)
     {
         ArgumentNullException.ThrowIfNull(claims);
-
-        if (_maxLifetime > TimeSpan.Zero
-            && _time.GetUtcNow() - claims.SessionStartedAt >= _maxLifetime)
-        {
-            return null;
-        }
 
         var user = await _users.GetByUserIdAsync(claims.UserId).ConfigureAwait(false);
         if (user is null || user.Disabled || user.TokenVersion != claims.Version)
@@ -447,9 +457,10 @@ public sealed class UserAuthService
     /// 为指定用户签发一个入口令牌（供宿主运维入口与二维码使用）。
     /// </summary>
     /// <param name="userId">用户标识。</param>
+    /// <param name="rememberMe">是否继承「保持登录」：长期令牌 + 持久 Cookie。</param>
     /// <returns>令牌与到期时刻。</returns>
     /// <exception cref="AuthException">用户不存在。</exception>
-    public async Task<(string Token, DateTimeOffset ExpiresAt)> CreateEntryTokenAsync(string userId)
+    public async Task<(string Token, DateTimeOffset ExpiresAt)> CreateEntryTokenAsync(string userId, bool rememberMe = false)
     {
         var user = await _users.GetByUserIdAsync(userId).ConfigureAwait(false)
                    ?? throw new AuthException(404, "宿主身份对应用户不存在");
@@ -458,7 +469,7 @@ public sealed class UserAuthService
             throw new AuthException(403, "宿主身份对应账号已被禁用");
         }
 
-        var claims = BuildClaims(user, _time.GetUtcNow());
+        var claims = BuildClaims(user, _time.GetUtcNow(), rememberMe);
         return (_tokens.Create(claims), claims.ExpiresAt);
     }
 
@@ -801,14 +812,13 @@ public sealed class UserAuthService
             user.LockedUntil,
             user.Language);
 
-    private WebTokenClaims BuildClaims(DbAgentUser user, DateTimeOffset now)
+    private WebTokenClaims BuildClaims(DbAgentUser user, DateTimeOffset now, bool rememberMe)
     {
-        var expires = now + _lifetime;
-        if (_maxLifetime > TimeSpan.Zero && expires > now + _maxLifetime)
-        {
-            expires = now + _maxLifetime;
-        }
+        var lifetime = rememberMe ? RememberLifetime : _lifetime;
+        var expires = now + lifetime;
 
+        // 未勾选保持登录时只按短令牌 + 活动续期，不设绝对上限；
+        // 勾选后每次活动都把空闲窗口顺延一整段，页面开着不会掉线，关闭后从最后一次活动起算。
         return new WebTokenClaims(
             user.UserId,
             user.UserName,
@@ -816,7 +826,8 @@ public sealed class UserAuthService
             user.TokenVersion,
             now,
             expires,
-            now);
+            now,
+            rememberMe);
     }
 
     private InviteCodeDto ToDto(DbInviteCode code)

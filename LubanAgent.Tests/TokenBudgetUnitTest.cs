@@ -551,8 +551,10 @@ public class TokenBudgetUnitTest
 
         // 1M 窗口：300K 是合法档位，直接采用
         Assert.AreEqual(300_000, ContextTiers.Normalize(window1M, 300_000));
-        // 会话已存 900K：尊重会话值
-        Assert.AreEqual(900_000, ContextTiers.Normalize(window1M, 900_000));
+        // 600K 是预设档位，仍然合法
+        Assert.AreEqual(600_000, ContextTiers.Normalize(window1M, 600_000));
+        // 900K 已不在预设档位内：按非法处理，回落到默认末档
+        Assert.IsNull(ContextTiers.Normalize(window1M, 900_000));
         // 128K 窗口：300K 非法，回退到窗口本身，不会把模型抬超窗
         Assert.IsNull(ContextTiers.Normalize(131_072, 300_000));
         Assert.AreEqual(131_072, ContextTiers.DefaultTier(131_072));

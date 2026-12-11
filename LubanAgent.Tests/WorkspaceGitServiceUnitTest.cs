@@ -574,6 +574,34 @@ public class WorkspaceGitServiceUnitTest
         StringAssert.Contains(envelope.Message!, "设置 → Git 凭据");
     }
 
+    [TestMethod]
+    public async Task PullAsync_WithCredentialAuthFailure_AppendsInvalidCredentialHint()
+    {
+        CreateRepo("repo1");
+        var url = new GitUrlInfo(
+            "https://codeup.aliyun.com/tjc/TJCES/TJCES-Mixed.git",
+            GitUrlKind.Https,
+            "https",
+            "codeup.aliyun.com",
+            443,
+            null);
+        WorkspaceGitService.RemoteCredentials = _ => Task.FromResult<GitRemoteCredential?>(
+            new GitRemoteCredential(url, "tjc-dev", "stale-token"));
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "pull" => new GitRunResult(128, "", "remote: HTTP Basic: Access denied", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.PullCoreAsync(
+            Payload(new GitRepoRequest("ws", "repo1"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "无效或已过期");
+        Assert.AreEqual(1, _runner.CredentialCalls.Count);
+    }
+
     // ---- BranchesAsync / CheckoutAsync ----
 
     [TestMethod]

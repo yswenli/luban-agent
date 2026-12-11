@@ -3,12 +3,22 @@ import { createEffect, createSignal, For, Show } from 'solid-js';
 import { Modal } from '../../components/Dialog';
 import { resetAgent, settingsApi } from '../../lib/settings';
 import type { ModelItem, ModelProfile, ProviderListItem } from '../../lib/types';
-import { selectModel, selection, showToast } from '../../stores/app';
+import { reloadSessionGenerations, selectModel, selection, showToast } from '../../stores/app';
 import { FormActions, SettingsPane, TextField } from './Shared';
 import { t, type MessageKey } from '../../i18n';
 
 /** 标准链路能发出的思考档位，顺序即弹窗里的勾选顺序。 */
 const SENDABLE_EFFORTS = ['None', 'Low', 'Medium', 'High', 'ExtraHigh'] as const;
+
+/** 上下文窗口下拉的预设值；与对话页档位刻度一致，1M 取 1024K。 */
+const WINDOW_PRESETS = [
+  { value: 128_000, label: '128K' },
+  { value: 200_000, label: '200K' },
+  { value: 300_000, label: '300K' },
+  { value: 400_000, label: '400K' },
+  { value: 600_000, label: '600K' },
+  { value: 1_048_576, label: '1M' },
+] as const;
 
 /** 档位显示名；与对话页保持一致。 */
 const EFFORT_LABELS: Record<string, MessageKey> = {
@@ -38,6 +48,8 @@ export function ModelTab() {
   const [profileMode, setProfileMode] = createSignal<'unknown' | 'none' | 'some'>('unknown');
   const [profileEfforts, setProfileEfforts] = createSignal<string[]>([]);
   const [profileWindow, setProfileWindow] = createSignal('');
+  /** 窗口编辑态：跟随内置 / 命中预设 / 自定义数值（自定义时才显示数字框）。 */
+  const [profileWindowMode, setProfileWindowMode] = createSignal<'follow' | 'preset' | 'custom'>('follow');
   const [profileBusy, setProfileBusy] = createSignal(false);
 
   const providerLabel = (name: string) => providers().find((item) => item.name === name)?.displayName ?? name;
@@ -190,7 +202,21 @@ export function ModelTab() {
     const efforts = info.reasoningEfforts;
     setProfileMode(efforts == null ? 'unknown' : efforts.length === 0 ? 'none' : 'some');
     setProfileEfforts([...(efforts ?? [])]);
-    setProfileWindow(info.contextWindow != null ? String(info.contextWindow) : '');
+
+    const windowText = info.contextWindow != null ? String(info.contextWindow) : '';
+    const builtin = info.builtinContextWindow ?? null;
+    setProfileWindow(windowText);
+    // 用户档案整体覆盖内置：窗口为空时统一归一为跟随内置，避免「未知」下拉选不中或保存后被当成删除登记。
+    if (windowText === '') {
+      setProfileWindow(builtin != null ? String(builtin) : '');
+      setProfileWindowMode('follow');
+    } else if (builtin != null && Number(windowText) === builtin) {
+      setProfileWindowMode('follow');
+    } else if (WINDOW_PRESETS.some((item) => String(item.value) === windowText)) {
+      setProfileWindowMode('preset');
+    } else {
+      setProfileWindowMode('custom');
+    }
   };
 
   const openProfile = async (model: ModelItem) => {
@@ -202,6 +228,7 @@ export function ModelTab() {
     setProfileMode('unknown');
     setProfileEfforts([]);
     setProfileWindow('');
+    setProfileWindowMode('follow');
     setProfileBusy(true);
     try {
       const info = await settingsApi.getModelProfile(providerId, model.modelId);
@@ -215,6 +242,32 @@ export function ModelTab() {
 
   const toggleEffort = (name: string) => {
     setProfileEfforts((list) => (list.includes(name) ? list.filter((item) => item !== name) : [...list, name]));
+  };
+
+  /** 窗口下拉当前值：跟随内置 / 命中预设的数值 / 自定义。 */
+  const windowSelectValue = () => {
+    if (profileWindowMode() === 'follow') return 'follow';
+    if (profileWindowMode() === 'preset' && WINDOW_PRESETS.some((item) => String(item.value) === profileWindow())) {
+      return profileWindow();
+    }
+    return 'custom';
+  };
+
+  /** 切换窗口来源：跟随内置回填内置值、预设写具体 token、自定义保留当前值继续编辑。 */
+  const selectWindow = (value: string) => {
+    if (value === 'follow') {
+      const builtin = profile()?.builtinContextWindow ?? null;
+      setProfileWindowMode('follow');
+      // 用户档案会整体覆盖内置，所以「跟随」必须落成显式值，否则窗口会变成未知。
+      setProfileWindow(builtin != null ? String(builtin) : '');
+      return;
+    }
+    if (value === 'custom') {
+      setProfileWindowMode('custom');
+      return;
+    }
+    setProfileWindowMode('preset');
+    setProfileWindow(value);
   };
 
   /** 按三态把勾选结果翻译成请求字段：未知=null、明确不支持=[]、指定档位=勾选集合。 */
@@ -240,7 +293,9 @@ export function ModelTab() {
     }
 
     const windowText = profileWindow().trim();
-    const window = windowText === '' ? null : Number(windowText);
+    // 空值等价于「跟随模型」：有内置值就落成内置窗口，没有则保持未知；
+    // 避免保存成 null 后界面又显示「跟随模型」、实际窗口却是未知。
+    const window = windowText === '' ? (profile()?.builtinContextWindow ?? null) : Number(windowText);
     if (!reset) {
       if (window !== null && (!Number.isInteger(window) || window <= 0)) {
         showToast(t('model.windowInvalid'), 'error');
@@ -260,6 +315,8 @@ export function ModelTab() {
       applyProfile(info);
       // 配置已落盘；重建 Agent 让下一次对话立刻按新档位下发
       await resetAgent();
+      // 对话页缓存的档位/窗口不会随重置自动刷新，重拉一次避免仍显示旧值
+      await reloadSessionGenerations();
       showToast(reset ? t('model.restored') : t('model.profileSaved'), 'success');
     } catch (error) {
       showToast((error as Error).message, 'error');
@@ -425,14 +482,27 @@ export function ModelTab() {
               </div>
               <div class="field">
                 <div class="section-label">{t('model.windowSection')}</div>
-                <input
-                  class="text-input mono"
-                  type="number"
-                  min="1"
-                  placeholder={t('model.windowPlaceholder')}
-                  value={profileWindow()}
-                  onInput={(event) => setProfileWindow(event.currentTarget.value)}
-                />
+                <select
+                  class="text-input"
+                  value={windowSelectValue()}
+                  onChange={(event) => selectWindow(event.currentTarget.value)}
+                >
+                  <option value="follow">{t('model.windowFollow')}</option>
+                  <For each={WINDOW_PRESETS}>
+                    {(item) => <option value={String(item.value)}>{item.label}</option>}
+                  </For>
+                  <option value="custom">{t('model.custom')}</option>
+                </select>
+                <Show when={profileWindowMode() === 'custom'}>
+                  <input
+                    class="text-input mono"
+                    type="number"
+                    min="1"
+                    placeholder={t('model.windowPlaceholder')}
+                    value={profileWindow()}
+                    onInput={(event) => setProfileWindow(event.currentTarget.value)}
+                  />
+                </Show>
                 <div class="field-hint">
                   {profile()?.contextTiers?.length
                     ? t('model.windowTiers', { tiers: profile()!.contextTiers.join(' / ') })

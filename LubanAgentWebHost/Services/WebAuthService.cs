@@ -60,10 +60,10 @@ public static class WebAuthService
         try
         {
             var (user, token, expiresAt) = await WebApi.Runtime.Auth
-                .LoginAsync(request!.UserName, request.Password)
+                .LoginAsync(request!.UserName, request.Password, request.RememberMe)
                 .ConfigureAwait(false);
 
-            SetAuthCookie(token);
+            SetAuthCookie(token, request.RememberMe);
             return WebApi.OkJson(new AuthSessionDto(UserAuthService.ToDto(user), expiresAt));
         }
         catch (AuthException ex)
@@ -90,7 +90,7 @@ public static class WebAuthService
                 .RegisterAsync(request!)
                 .ConfigureAwait(false);
 
-            SetAuthCookie(token);
+            SetAuthCookie(token, request!.RememberMe);
             return WebApi.OkJson(new AuthSessionDto(UserAuthService.ToDto(user), expiresAt));
         }
         catch (AuthException ex)
@@ -268,8 +268,10 @@ public static class WebAuthService
                 // 令牌版本已递增，旧 Cookie 从下一次动作起失效；Bearer 客户端不持有 Cookie，无需换发
                 if (!WebApi.IsBearerRequest)
                 {
-                    var entry = await WebApi.Runtime.Auth.CreateEntryTokenAsync(user.UserId).ConfigureAwait(false);
-                    SetAuthCookie(entry.Token);
+                    var entry = await WebApi.Runtime.Auth
+                        .CreateEntryTokenAsync(user.UserId, WebApi.CurrentClaims?.RememberMe == true)
+                        .ConfigureAwait(false);
+                    SetAuthCookie(entry.Token, WebApi.CurrentClaims?.RememberMe == true);
                 }
 
                 return WebApi.OkJson();
@@ -505,8 +507,12 @@ public static class WebAuthService
 
     /// <summary>把登录令牌写进 HttpOnly Cookie。</summary>
     /// <param name="token">JWT。</param>
-    private static void SetAuthCookie(string token)
-        => WebApi.Response.Headers["Set-Cookie"] = WebHostAccess.BuildAuthCookie(token, IsSecureRequest());
+    /// <param name="rememberMe">是否勾选「保持登录」：是则写持久 Cookie，关闭浏览器后仍保留。</param>
+    private static void SetAuthCookie(string token, bool rememberMe = false)
+        => WebApi.Response.Headers["Set-Cookie"] = WebHostAccess.BuildAuthCookie(
+            token,
+            IsSecureRequest(),
+            rememberMe ? (int)WebApi.Runtime.Auth.RememberLifetime.TotalSeconds : null);
 
     /// <summary>
     /// 账号删除后清理与本进程绑定的用户状态：桌宠社交状态（名字缓存、在线心跳、配对与邀请）

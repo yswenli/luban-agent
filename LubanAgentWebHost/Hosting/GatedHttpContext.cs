@@ -133,7 +133,7 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
             if (!string.IsNullOrEmpty(issueToken)
                 && !string.Equals(issueToken, cookieToken, StringComparison.Ordinal))
             {
-                Response.Headers["Set-Cookie"] = WebHostAccess.BuildAuthCookie(issueToken, secureCookie);
+                Response.Headers["Set-Cookie"] = WebHostAccess.BuildAuthCookie(issueToken, secureCookie, MaxAgeOf(claims));
             }
 
             return ContinueRouting();
@@ -142,7 +142,7 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
         if (decision == WebEntryDecision.Redirect && !string.IsNullOrEmpty(issueToken))
         {
             // 令牌已换成 Cookie：地址栏回到干净路径，避免令牌留在历史记录与分享链接里
-            Response.Headers["Set-Cookie"] = WebHostAccess.BuildAuthCookie(issueToken, secureCookie);
+            Response.Headers["Set-Cookie"] = WebHostAccess.BuildAuthCookie(issueToken, secureCookie, MaxAgeOf(claims));
             if (!IsReadRequest())
             {
                 // 302 会把非 GET/HEAD 改成 GET 并丢掉请求体；这类请求直接按令牌已校验放行
@@ -170,6 +170,21 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
     private static Task<IHttpResult> ContinueRouting()
     {
         return Task.FromResult<IHttpResult>(null!);
+    }
+
+    /// <summary>勾选保持登录的令牌换发持久 Cookie 时写入的窗口秒数；其余保持会话 Cookie。</summary>
+    /// <param name="claims">本次令牌声明。</param>
+    /// <returns>Max-Age 秒数；会话 Cookie 返回 null。</returns>
+    private static int? MaxAgeOf(WebTokenClaims? claims)
+    {
+        if (claims is not { RememberMe: true })
+        {
+            return null;
+        }
+
+        // 勾选保持登录的令牌每次请求都会重签为「当前时刻 + 窗口」，Cookie 与令牌同步顺延
+        var seconds = (int)Math.Ceiling(AgentWebRuntime.Current.Auth.RememberLifetime.TotalSeconds);
+        return seconds > 0 ? seconds : null;
     }
 
     /// <summary>
@@ -236,7 +251,7 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
     <ul>
       <li>不知道密码？内置管理员初始密码在首次启动宿主的终端里只打印一次。</li>
       <li>忘记密码：请联系管理员在「设置 → 用户」重置，或由管理员在宿主机执行 <code>LubanAgentWebHost --token</code> 取管理员入口地址。</li>
-      <li>浏览器会话会持续续期，但默认 24 小时后需重新登录（<code>SessionMaxHours</code> 可调）。</li>
+      <li>浏览器会话在页面打开时持续续期；登录页勾选「保持登录」后，关闭页面/浏览器的一段时间内（<code>SessionMaxHours</code> 可调）仍可免登录，每次活动都会顺延。</li>
       <li>停止常驻实例：<code>LubanAgentWebHost --stop</code>。</li>
       <li>登录凭据等同于完整操作权限，不要转发给他人。</li>
     </ul>

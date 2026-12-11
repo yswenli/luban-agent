@@ -126,6 +126,7 @@ public sealed record ModelAddRequest
 /// <param name="ContextTiers">按窗口派生的上下文预算档位。</param>
 /// <param name="HasOverride">用户是否手工登记过（决定「恢复内置默认」是否可用）。</param>
 /// <param name="SupportsImage">是否支持图片输入；<c>null</c> 表示未知（未登记，乐观放行）。</param>
+/// <param name="BuiltinContextWindow">内置表登记的窗口（token）；<c>null</c> 表示该模型没有内置值。</param>
 public sealed record ModelProfileDto(
     string ProviderId,
     string ModelId,
@@ -133,7 +134,8 @@ public sealed record ModelProfileDto(
     int? ContextWindow,
     IReadOnlyList<int> ContextTiers,
     bool HasOverride,
-    bool? SupportsImage = null);
+    bool? SupportsImage = null,
+    int? BuiltinContextWindow = null);
 
 /// <summary>写入模型能力档案。</summary>
 public sealed record ModelProfileSaveRequest

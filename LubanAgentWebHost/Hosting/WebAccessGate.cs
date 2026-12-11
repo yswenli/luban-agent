@@ -172,9 +172,10 @@ public static class WebAccessGate
 
         if (auth.TryValidateToken(cookieToken, out claims) && claims is not null)
         {
-            // 活动页面在令牌过半时换新，等价于旧实现的"轮换 + 宽限"
+            // 未勾选时在令牌过半时换新，等价于旧实现的"轮换 + 宽限"；
+            // 勾选保持登录时每次活动都重签，让空闲窗口从最后一次活动重新起算，页面开着就不会掉线
             var remaining = claims.ExpiresAt - auth.Now;
-            if (remaining <= auth.TokenLifetime / 2)
+            if (claims.RememberMe || remaining <= auth.TokenLifetime / 2)
             {
                 issueToken = auth.RenewToken(claims);
             }

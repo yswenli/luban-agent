@@ -35,6 +35,8 @@ export function LoginPage(props: { notice?: string | null }) {
   const [displayName, setDisplayName] = createSignal('');
   const [petName, setPetName] = createSignal('');
   const [inviteCode, setInviteCode] = createSignal(linkedInvite);
+  // 勾选后签发长期令牌并写持久 Cookie：关闭页面/浏览器后仍可在会话窗口内免登录
+  const [rememberMe, setRememberMe] = createSignal(true);
   const [error, setError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
 
@@ -79,7 +81,7 @@ export function LoginPage(props: { notice?: string | null }) {
     setError(null);
     const message =
       mode() === 'login'
-        ? await login(name, password())
+        ? await login(name, password(), rememberMe())
         : await register({
             userName: name,
             password: password(),
@@ -88,6 +90,7 @@ export function LoginPage(props: { notice?: string | null }) {
             inviteCode: inviteCode().trim(),
             // 匿名阶段可能已经选过语言，注册时一并落库，免得登录后再选一次
             language: locale(),
+            rememberMe: rememberMe(),
           });
     setBusy(false);
 
@@ -219,6 +222,15 @@ export function LoginPage(props: { notice?: string | null }) {
             <span>{error()}</span>
           </div>
         </Show>
+
+        <label class="auth-remember">
+          <input
+            type="checkbox"
+            checked={rememberMe()}
+            onChange={(event) => setRememberMe(event.currentTarget.checked)}
+          />
+          <span>{t('login.rememberMe')}</span>
+        </label>
 
         <button class="btn primary auth-submit" type="submit" disabled={busy()}>
           {busy() ? t('login.submitting') : mode() === 'login' ? t('login.submit') : t('login.submitRegister')}

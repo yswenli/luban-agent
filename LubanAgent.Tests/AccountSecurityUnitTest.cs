@@ -26,8 +26,8 @@ public class AccountSecurityUnitTest
         public override DateTimeOffset GetUtcNow() => Now;
     }
 
-    private static WebTokenClaims Claims(DateTimeOffset now, TimeSpan lifetime)
-        => new("alice", "Alice", IsAdmin: false, Version: 3, now, now + lifetime, now);
+    private static WebTokenClaims Claims(DateTimeOffset now, TimeSpan lifetime, bool rememberMe = false)
+        => new("alice", "Alice", IsAdmin: false, Version: 3, now, now + lifetime, now, rememberMe);
 
     [TestMethod]
     public void PasswordHash_RoundTrips_AndRejectsWrongPassword()
@@ -161,6 +161,59 @@ public class AccountSecurityUnitTest
     public void Jwt_KeyShorterThan32Bytes_Throws()
     {
         Assert.ThrowsExactly<ArgumentException>(() => new JwtTokenService(new byte[31]));
+    }
+
+    [TestMethod]
+    public void Jwt_RememberMe_RoundTrips()
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var tokens = new JwtTokenService(new byte[48], new ManualTimeProvider(now));
+
+        var token = tokens.Create(Claims(now, TimeSpan.FromHours(24), rememberMe: true));
+
+        Assert.IsTrue(tokens.TryValidate(token, out var claims));
+        Assert.IsTrue(claims!.RememberMe, "保持登录标记要能随令牌往返，续期时据此决定封顶");
+    }
+
+    [TestMethod]
+    public void Jwt_OldTokenWithoutRememberFlag_TreatedAsTransient()
+    {
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var tokens = new JwtTokenService(new byte[48], new ManualTimeProvider(now));
+
+        // 本次改动之前签发的令牌没有 rem 声明，按「未勾选保持登录」处理即可
+        Assert.IsTrue(tokens.TryValidate(tokens.Create(Claims(now, TimeSpan.FromMinutes(15))), out var claims));
+        Assert.IsFalse(claims!.RememberMe);
+    }
+
+    [TestMethod]
+    public void 未勾选保持登录_续期不设绝对上限()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var now = start.AddHours(30);
+
+        var expires = UserAuthService.ResolveRenewalExpiry(
+            Claims(start, TimeSpan.FromMinutes(15)),
+            now,
+            TimeSpan.FromMinutes(15),
+            TimeSpan.FromHours(24));
+
+        Assert.AreEqual(now.AddMinutes(15), expires, "页面活动时一直续期，不再受 24 小时绝对上限约束");
+    }
+
+    [TestMethod]
+    public void 勾选保持登录_续期按最后活动顺延()
+    {
+        var start = DateTimeOffset.FromUnixTimeMilliseconds(1_800_000_000_000);
+        var now = start.AddHours(20);
+
+        var expires = UserAuthService.ResolveRenewalExpiry(
+            Claims(start, TimeSpan.FromHours(24), rememberMe: true),
+            now,
+            TimeSpan.FromMinutes(15),
+            TimeSpan.FromHours(24));
+
+        Assert.AreEqual(now.AddHours(24), expires, "每次活动都把窗口顺延，页面开着不会因登录满 24 小时掉线");
     }
 
     [TestMethod]
