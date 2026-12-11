@@ -20,6 +20,9 @@ public enum GitFailureKind
     /// <summary>认证失败（用户名/令牌错误或权限不足）。</summary>
     Auth,
 
+    /// <summary>目标目录无法创建或写入（本机磁盘权限，不是仓库凭据问题）。</summary>
+    Permission,
+
     /// <summary>仓库不存在或当前账号无权限看到。</summary>
     NotFound,
 
@@ -52,6 +55,35 @@ public static class GitErrorClassifier
         "the requested url returned error: 401",
         "the requested url returned error: 403",
         "remote: unauthorized",
+    ];
+
+    /// <summary>本机目录 / 文件写入被拒特征。</summary>
+    /// <remarks>
+    /// 必须排在认证之前：git 建目录被拒时输出的是
+    /// <c>could not create work tree dir ...: Permission denied</c>，
+    /// 而 <c>permission denied</c> 本身也在认证特征里，先判认证会误报成「凭据错误」。
+    /// </remarks>
+    private static readonly string[] PermissionMarkers =
+    [
+        "could not create work tree dir",
+        "could not create leading directories",
+        "could not create directory",
+        "cannot create directory",
+        "unable to create directory",
+        "could not create file",
+        "cannot create file",
+        "unable to create file",
+        "permission denied",
+        "read-only file system",
+        "operation not permitted",
+    ];
+
+    /// <summary>远端 SSH 拒绝特征：<c>Permission denied (publickey)</c> 属于认证，不是本机目录权限。</summary>
+    private static readonly string[] SshAuthMarkers =
+    [
+        "publickey",
+        "host key verification failed",
+        "no matching host key",
     ];
 
     /// <summary>仓库不存在特征。</summary>
@@ -103,7 +135,14 @@ public static class GitErrorClassifier
             return GitFailureKind.Unknown;
         }
 
-        // 认证先判：401/403 的文本里也可能出现 "unable to access"，不能落到网络类
+        // 本机目录权限先判：建目录被拒的输出里也含 "permission denied"，先判认证会误报
+        if (PermissionMarkers.Any(marker => text.Contains(marker, StringComparison.Ordinal))
+            && !SshAuthMarkers.Any(marker => text.Contains(marker, StringComparison.Ordinal)))
+        {
+            return GitFailureKind.Permission;
+        }
+
+        // 认证先于「仓库不存在」：401/403 的文本里也可能出现 "unable to access"，不能落到网络类
         if (AuthMarkers.Any(marker => text.Contains(marker, StringComparison.Ordinal)))
         {
             return GitFailureKind.Auth;
@@ -126,10 +165,11 @@ public static class GitErrorClassifier
     /// 失败原因对应的前端 reason。
     /// </summary>
     /// <param name="kind">失败原因。</param>
-    /// <returns><c>git-auth</c> / <c>git-not-found</c> / <c>git-network</c> / <c>git-timeout</c> / <c>git-unknown</c>。</returns>
+    /// <returns><c>git-auth</c> / <c>git-permission</c> / <c>git-not-found</c> / <c>git-network</c> / <c>git-timeout</c> / <c>git-unknown</c>。</returns>
     public static string ToReason(GitFailureKind kind) => kind switch
     {
         GitFailureKind.Auth => "git-auth",
+        GitFailureKind.Permission => "git-permission",
         GitFailureKind.NotFound => "git-not-found",
         GitFailureKind.Network => "git-network",
         GitFailureKind.Timeout => "git-timeout",

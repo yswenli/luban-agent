@@ -62,7 +62,35 @@ public sealed class GitRunner : IGitRunner
     internal string ExecutableFileName { get; set; } = "git";
 
     /// <inheritdoc />
-    public async Task<GitRunResult> RunAsync(string repoRoot, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct = default)
+    public Task<GitRunResult> RunAsync(string repoRoot, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct = default)
+        => RunCoreAsync(repoRoot, args, timeout, null, null, null, ct);
+
+    /// <inheritdoc />
+    public async Task<GitRunResult> RunWithCredentialAsync(
+        string repoRoot,
+        IReadOnlyList<string> args,
+        TimeSpan timeout,
+        GitUrlInfo url,
+        string userName,
+        string secret,
+        CancellationToken ct = default)
+    {
+        using var credential = await GitCredentialScope
+            .CreateAsync(url, userName, secret, ct)
+            .ConfigureAwait(false);
+
+        return await RunCoreAsync(repoRoot, args, timeout, credential, userName, secret, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>执行子进程；<paramref name="credential"/> 非 null 时注入一次性 git 配置与凭据助手清空。</summary>
+    private async Task<GitRunResult> RunCoreAsync(
+        string repoRoot,
+        IReadOnlyList<string> args,
+        TimeSpan timeout,
+        GitCredentialScope? credential,
+        string? userName,
+        string? secret,
+        CancellationToken ct)
     {
         if (string.IsNullOrWhiteSpace(repoRoot))
         {
@@ -86,6 +114,16 @@ public sealed class GitRunner : IGitRunner
             RedirectStandardError = true,
             CreateNoWindow = true,
         };
+
+        // 凭据注入：先清空凭据助手（否则可能读环境里的其它助手），再走 -C 与子命令
+        if (credential is not null)
+        {
+            startInfo.ArgumentList.Add("-c");
+            startInfo.ArgumentList.Add("credential.helper=");
+            startInfo.Environment["GIT_CONFIG_GLOBAL"] = credential.ConfigPath;
+            startInfo.Environment["GIT_TERMINAL_PROMPT"] = "0";
+            startInfo.Environment["GCM_INTERACTIVE"] = "Never";
+        }
 
         // git 全局开关：在指定仓库根下执行；逐项 Add 保证含空格/引号的路径不被拆解
         startInfo.ArgumentList.Add("-C");
@@ -135,14 +173,18 @@ public sealed class GitRunner : IGitRunner
 
             var stdOut = await stdOutTask.ConfigureAwait(false);
             var stdErr = await stdErrTask.ConfigureAwait(false);
+            // 只有注入凭据时才脱敏：无凭据的 read 类命令（log/diff/show）输出的是用户真实内容，
+            // 不能因为看起来像 URL 内嵌凭据就被改写
+            var stdOutText = credential is null ? stdOut.Text : GitCredentialScope.Sanitize(stdOut.Text, userName, secret);
+            var stdErrText = credential is null ? stdErr.Text : GitCredentialScope.Sanitize(stdErr.Text, userName, secret);
 
             if (timedOut)
             {
-                var timeoutMessage = string.IsNullOrEmpty(stdErr.Text) ? "git 命令超时" : stdErr.Text + Environment.NewLine + "git 命令超时";
-                return new GitRunResult(-1, stdOut.Text, timeoutMessage, stdOut.Truncated || stdErr.Truncated);
+                var timeoutMessage = string.IsNullOrEmpty(stdErrText) ? "git 命令超时" : stdErrText + Environment.NewLine + "git 命令超时";
+                return new GitRunResult(-1, stdOutText, timeoutMessage, stdOut.Truncated || stdErr.Truncated);
             }
 
-            return new GitRunResult(process.ExitCode, stdOut.Text, stdErr.Text, stdOut.Truncated || stdErr.Truncated);
+            return new GitRunResult(process.ExitCode, stdOutText, stdErrText, stdOut.Truncated || stdErr.Truncated);
         }
     }
 

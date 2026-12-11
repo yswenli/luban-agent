@@ -50,6 +50,8 @@ export function NewProjectWizard(props: {
   const [gitSecret, setGitSecret] = createSignal('');
   const [saveCredential, setSaveCredential] = createSignal(true);
   const [savedCredentialUser, setSavedCredentialUser] = createSignal<string | null>(null);
+  /** 上次由系统自动带出的用户名；地址换成没有凭据的域名时据此撤回，避免串到别的仓库。 */
+  const [autoFilledUser, setAutoFilledUser] = createSignal<string | null>(null);
 
   const [browse, setBrowse] = createSignal<WorkspaceBrowse | null>(null);
   const [browseOpen, setBrowseOpen] = createSignal(false);
@@ -66,6 +68,27 @@ export function NewProjectWizard(props: {
   /** 本次输入对应的校验指纹：URL 或凭据一变就要重新验证。 */
   const attemptKey = () => `${gitUrl().trim()}\n${gitUser().trim()}\n${gitSecret()}`;
   const verified = () => verifiedKey() !== null && verifiedKey() === attemptKey();
+
+  /**
+   * 当前输入是否沿用该域名已保存的凭据：用户名留空或等于已保存用户名，且没有另填令牌。
+   *
+   * 密码按设置页约定「只写不读」，服务端验证 / 克隆时自动取用；前端只负责带出用户名。
+   */
+  const usingSavedCredential = () => {
+    const saved = savedCredentialUser();
+    if (saved === null || gitSecret().length > 0) return false;
+    const user = gitUser().trim();
+    return user.length === 0 || user === saved;
+  };
+
+  /** 凭据是否缺一半：只填令牌必须报错；只填用户名时仅允许是当前域名已保存的那个。 */
+  const credentialIncomplete = () => {
+    const user = gitUser().trim();
+    const secret = gitSecret();
+    if (user.length === 0) return secret.length > 0;
+    if (secret.length > 0) return false;
+    return !usingSavedCredential();
+  };
 
   /** 实际落点：git 留空时与服务端一致，取仓库名作为子目录。 */
   const effectiveSubPath = () =>
@@ -166,7 +189,7 @@ export function NewProjectWizard(props: {
 
     const userName = gitUser().trim();
     const secret = gitSecret();
-    if ((userName.length > 0) !== (secret.length > 0)) {
+    if (credentialIncomplete()) {
       setError(t('wizard.credentialRequired'));
       return false;
     }
@@ -177,7 +200,7 @@ export function NewProjectWizard(props: {
     try {
       const result = await verifyGitRepository(
         url,
-        userName ? { userName, secret } : undefined,
+        userName && secret ? { userName, secret } : undefined,
       );
       setGitResult(result);
       if (result.ok) {
@@ -201,19 +224,42 @@ export function NewProjectWizard(props: {
     }
   };
 
+  /** 应用查询结果：回填用户名；新域名没有已保存凭据时撤回上次自动带出的值。 */
+  const applySavedCredential = (savedUser: string | null) => {
+    setSavedCredentialUser(savedUser);
+
+    const current = gitUser().trim();
+    const autoFilled = autoFilledUser();
+    if (savedUser) {
+      // 用户自己改过用户名就不覆盖；空着或仍是上次自动带出的值才回填
+      if (current.length === 0 || current === autoFilled) {
+        setGitUser(savedUser);
+        setAutoFilledUser(savedUser);
+      }
+      return;
+    }
+
+    if (autoFilled !== null && current === autoFilled) {
+      setGitUser('');
+    }
+    setAutoFilledUser(null);
+  };
+
   const checkSavedCredential = async () => {
     if (source() !== 'git') return;
     const url = gitUrl().trim();
     if (!url) {
-      setSavedCredentialUser(null);
+      applySavedCredential(null);
       return;
     }
 
     try {
       const status = await getGitCredentialStatus(url);
-      setSavedCredentialUser(status.saved ? status.userName ?? '' : null);
+      // 查询期间地址又被改掉：丢弃这次过期结果
+      if (url !== gitUrl().trim()) return;
+      applySavedCredential(status.saved ? status.userName ?? '' : null);
     } catch {
-      setSavedCredentialUser(null);
+      if (url === gitUrl().trim()) applySavedCredential(null);
     }
   };
 
@@ -232,6 +278,11 @@ export function NewProjectWizard(props: {
     if (!root()) {
       setError(t('wizard.noRoots'));
       return;
+    }
+
+    // 地址可能刚改过：先刷新同域名已保存凭据，避免用上一次的自动带出值做校验
+    if (source() === 'git' && gitUrl().trim()) {
+      await checkSavedCredential();
     }
 
     if (source() === 'directory' && subPath().trim().length === 0) {
@@ -257,7 +308,7 @@ export function NewProjectWizard(props: {
 
     const userName = gitUser().trim();
     const secret = gitSecret();
-    if (source() === 'git' && (userName.length > 0) !== (secret.length > 0)) {
+    if (source() === 'git' && credentialIncomplete()) {
       setConflict(null);
       setStep(2);
       setError(t('wizard.credentialRequired'));
@@ -274,7 +325,7 @@ export function NewProjectWizard(props: {
         gitUrl: source() === 'git' ? gitUrl().trim() : undefined,
         name: name().trim() || undefined,
         gitCredential:
-          source() === 'git' && userName
+          source() === 'git' && userName && secret
             ? { userName, secret }
             : null,
         saveCredential: source() === 'git' && saveCredential() && userName.length > 0 && secret.length > 0,
@@ -294,23 +345,28 @@ export function NewProjectWizard(props: {
       } else if (result.code === 409 && result.reason === 'target-not-empty') {
         setConflict(null);
         setVerifiedKey(null);
+        setGitResult(null);
         setStep(2);
         setError(result.error ?? t('wizard.targetNotEmpty'));
       } else if (result.reason === 'target-file') {
         setConflict(null);
         setVerifiedKey(null);
+        setGitResult(null);
         setStep(2);
         setError(result.error ?? t('sidebar.targetExists'));
       } else if (result.reason === 'root-missing') {
         setConflict(null);
         setVerifiedKey(null);
+        setGitResult(null);
         setStep(2);
         setError(result.error ?? t('wizard.noRoots'));
         void loadRoots();
-      } else if (result.reason?.startsWith('git-')) {
-        // 地址 / 网络 / 凭据问题都要回到上一步改仓库地址或凭据，重新验证
+      } else if (result.reason?.startsWith('git-') || result.reason === 'target-permission') {
+        // 仓库地址 / 网络 / 凭据 / 目录权限问题都要回到上一步重新处理；
+        // 上一次「验证可用」的结果已不代表本次失败原因，一并清掉避免红色错误旁还挂绿色通过提示
         setConflict(null);
         setVerifiedKey(null);
+        setGitResult(null);
         setStep(2);
         setError(result.error ?? t('wizard.gitVerifyFailed'));
       } else {
@@ -543,7 +599,7 @@ export function NewProjectWizard(props: {
 
             <div class="field">
               <div class="section-label">{t('wizard.credentialTitle')}</div>
-              <Show when={savedCredentialUser() !== null && !gitUser() && !gitSecret()}>
+              <Show when={usingSavedCredential()}>
                 <div class="field-hint">
                   {t('wizard.credentialUsing', { user: savedCredentialUser() || t('wizard.gitUser') })}
                 </div>
@@ -568,6 +624,7 @@ export function NewProjectWizard(props: {
                     class="text-input"
                     type="password"
                     autocomplete="current-password"
+                    placeholder={usingSavedCredential() ? '••••••••' : undefined}
                     value={gitSecret()}
                     disabled={saving()}
                     onInput={(event) => {
@@ -622,11 +679,13 @@ export function NewProjectWizard(props: {
               <div class="summary-row">
                 <span class="summary-key">{t('wizard.summaryCredential')}</span>
                 <span class="summary-value">
-                  {gitUser()
+                  {gitUser() && gitSecret()
                     ? `${gitUser()}${saveCredential() ? ' · ' + t('wizard.saveCredential') : ''}`
-                    : savedCredentialUser() !== null
+                    : usingSavedCredential()
                       ? t('wizard.credentialUsing', { user: savedCredentialUser() || '' })
-                      : t('wizard.credentialAnonymous')}
+                      : gitUser()
+                        ? gitUser()
+                        : t('wizard.credentialAnonymous')}
                 </span>
               </div>
             </Show>

@@ -8,6 +8,7 @@
 *****************************************************************************/
 
 using System.Diagnostics;
+using System.Text;
 using LubanAgentWebHost.Services.Git;
 
 namespace LubanAgent.Tests;
@@ -81,6 +82,52 @@ public class GitRunnerUnitTest
     }
 
     // ---- 非 0 退出码透传 ----
+
+    [TestMethod]
+    public async Task RunAsync_PlainOutput_IsNotSanitized()
+    {
+        // 无凭据的 read 类命令（log/diff/show）输出的是用户真实内容，不能因为像 URL 内嵌凭据被改写
+        var runner = CreateRunner(WriteFakeCommand("@echo https://user:pw@example.com/x"));
+
+        var result = await runner.RunAsync(_root, new[] { "log" }, TimeSpan.FromSeconds(30));
+
+        Assert.AreEqual(0, result.ExitCode);
+        StringAssert.Contains(result.StdOut, "https://user:pw@example.com/x");
+    }
+
+    [TestMethod]
+    public async Task RunWithCredentialAsync_InjectsHelperResetAndGlobalConfig()
+    {
+        // 假命令回显完整命令行与 GIT_CONFIG_GLOBAL 指向的临时配置内容，
+        // 验证「-c credential.helper=」在最前、一次性 gitconfig 在子进程内可见且输出已脱敏
+        // （cmd 的 %1..%9 会吞掉参数尾部的 '='，故用 %* 取完整命令行）
+        var runner = CreateRunner(WriteFakeCommand(
+            "@echo %*" + "\r\n" +
+            "@type \"%GIT_CONFIG_GLOBAL%\""));
+
+        var url = new GitUrlInfo(
+            "https://codeup.aliyun.com/tjc/x.git",
+            GitUrlKind.Https,
+            "https",
+            "codeup.aliyun.com",
+            443,
+            null);
+        var result = await runner.RunWithCredentialAsync(
+            _root,
+            new[] { "pull" },
+            TimeSpan.FromSeconds(30),
+            url,
+            "tjc-dev",
+            "token-123");
+
+        Assert.AreEqual(0, result.ExitCode);
+        StringAssert.Contains(result.StdOut, "-c credential.helper= -C");
+        StringAssert.Contains(result.StdOut, "[http \"https://codeup.aliyun.com/\"]");
+        // 子进程确实读到了注入的 Basic 头（base64 在回显时已被脱敏）
+        StringAssert.Contains(result.StdOut, "extraHeader = Authorization: Basic ");
+        var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes("tjc-dev:token-123"));
+        Assert.IsFalse(result.StdOut.Contains(basic, StringComparison.Ordinal), "凭据头回显时必须被脱敏");
+    }
 
     [TestMethod]
     public async Task RunAsync_NonZeroExitCode_IsPassedThrough()

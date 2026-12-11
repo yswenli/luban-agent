@@ -4,6 +4,7 @@ import { Icon } from './components/Icons';
 import { FilePreviewDialog } from './components/FilePreviewDialog';
 import { AboutDialog, ConnectionHelpDialog } from './components/InfoDialogs';
 import { LoginPage } from './components/LoginPage';
+import { CopyFallbackDialog } from './components/CopyFallbackDialog';
 import { ToastStack } from './components/ToastStack';
 import { TopBar } from './components/TopBar';
 import { t } from './i18n';
@@ -127,6 +128,7 @@ export function App() {
                         <PluginsOverlay onClose={closePlugins} />
                       </Show>
                       <FilePreviewDialog />
+                      <CopyFallbackDialog />
                       <PetMount sessionId={activeSessionId()} />
                     </div>
                   }

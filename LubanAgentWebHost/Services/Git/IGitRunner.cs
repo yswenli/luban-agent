@@ -38,4 +38,27 @@ public interface IGitRunner
     /// <param name="ct">外部取消令牌，取消时杀掉进程树并抛 <see cref="OperationCanceledException"/>。</param>
     /// <returns>执行结果（退出码/标准输出/标准错误/是否截断）。</returns>
     Task<GitRunResult> RunAsync(string repoRoot, IReadOnlyList<string> args, TimeSpan timeout, CancellationToken ct = default);
+
+    /// <summary>
+    /// 在 <paramref name="repoRoot"/> 下执行 <c>git &lt;args&gt;</c>，并注入 HTTPS 凭据
+    /// （一次性 <c>http.&lt;url&gt;.extraHeader</c>，命令结束即删）。
+    /// </summary>
+    /// <remarks>用于需要访问远端的命令（<c>pull</c> / <c>push</c>）：容器内没有终端也没有凭据助手，
+    /// 不注入就只能退化成交互式提示并失败。</remarks>
+    /// <param name="repoRoot">仓库根目录，不能为空白。</param>
+    /// <param name="args">git 子命令及其参数，逐项独立传参。</param>
+    /// <param name="timeout">超时时间，超时后杀掉整个进程树并返回 ExitCode=-1。</param>
+    /// <param name="url">远端地址解析结果（必须是支持用户名 + 令牌的协议）。</param>
+    /// <param name="userName">凭据用户名。</param>
+    /// <param name="secret">凭据密码 / 访问令牌。</param>
+    /// <param name="ct">外部取消令牌。</param>
+    /// <returns>执行结果（标准输出 / 标准错误已按凭据脱敏）。</returns>
+    Task<GitRunResult> RunWithCredentialAsync(
+        string repoRoot,
+        IReadOnlyList<string> args,
+        TimeSpan timeout,
+        GitUrlInfo url,
+        string userName,
+        string secret,
+        CancellationToken ct = default);
 }

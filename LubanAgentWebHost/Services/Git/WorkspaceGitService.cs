@@ -53,6 +53,12 @@ public static class WorkspaceGitService
     internal static IGitRunner Runner { get; set; } = new GitRunner();
 
     /// <summary>
+    /// 仓库远端凭据解析委托：读 <c>remote.origin.url</c>，按当前请求用户查已保存的 HTTPS 凭据。
+    /// <b>仅测试用</b>替换；置 null 时远端命令一律匿名执行。
+    /// </summary>
+    internal static Func<string, Task<GitRemoteCredential?>>? RemoteCredentials { get; set; } = ResolveRemoteCredentialAsync;
+
+    /// <summary>
     /// 工作区根路径解析委托（入参为已 Trim 的 workspaceId，返回根绝对路径，无根返回 null）。
     /// <b>仅测试用</b>替换；默认走 <c>WebApi.Runtime</c> 请求作用域里的 <c>IWorkspaceManager</c>。
     /// </summary>
@@ -468,10 +474,10 @@ public static class WorkspaceGitService
 
         try
         {
-            var push = await Runner.RunAsync(repoRoot, new[] { "push" }, RemoteTimeout).ConfigureAwait(false);
+            var push = await RunRemoteAsync(repoRoot, new[] { "push" }).ConfigureAwait(false);
             if (push.ExitCode != 0)
             {
-                return WebApi.FailJson(400, "git push 失败：" + TruncateStderr(push.StdErr));
+                return WebApi.FailJson(400, RemoteFailureText("push", push.StdErr));
             }
 
             return WebApi.OkJson(new { pushed = true });
@@ -498,10 +504,10 @@ public static class WorkspaceGitService
 
         try
         {
-            var pull = await Runner.RunAsync(repoRoot, new[] { "pull", "--no-rebase" }, RemoteTimeout).ConfigureAwait(false);
+            var pull = await RunRemoteAsync(repoRoot, new[] { "pull", "--no-rebase" }).ConfigureAwait(false);
             if (pull.ExitCode != 0)
             {
-                return WebApi.FailJson(400, "git pull 失败：" + TruncateStderr(pull.StdErr));
+                return WebApi.FailJson(400, RemoteFailureText("pull", pull.StdErr));
             }
 
             // pull 成功也可能带冲突：冲突不是失败，转成列表交给前端引导解决
@@ -521,6 +527,74 @@ public static class WorkspaceGitService
         {
             return WebApi.FailJson(503, ex.Message);
         }
+    }
+
+    /// <summary>
+    /// 执行需要访问远端的 git 命令（pull / push）：有当前用户已保存的 HTTPS 凭据就注入，
+    /// 没有则匿名执行（公开仓库仍可用）。
+    /// </summary>
+    /// <param name="repoRoot">仓库根目录。</param>
+    /// <param name="args">git 子命令与参数。</param>
+    /// <returns>执行结果。</returns>
+    private static async Task<GitRunResult> RunRemoteAsync(string repoRoot, string[] args)
+    {
+        var resolver = RemoteCredentials;
+        var credential = resolver is null ? null : await resolver(repoRoot).ConfigureAwait(false);
+        return credential is null
+            ? await Runner.RunAsync(repoRoot, args, RemoteTimeout).ConfigureAwait(false)
+            : await Runner
+                .RunWithCredentialAsync(repoRoot, args, RemoteTimeout, credential.Url, credential.UserName, credential.Secret)
+                .ConfigureAwait(false);
+    }
+
+    /// <summary>远端命令失败文案：因缺凭据退化成交互式提示时，补一句可操作的修复指引。</summary>
+    /// <param name="action">命令名（pull / push）。</param>
+    /// <param name="stderr">git 标准错误。</param>
+    /// <returns>回传前端的文案。</returns>
+    private static string RemoteFailureText(string action, string stderr)
+    {
+        var text = $"git {action} 失败：{TruncateStderr(stderr)}";
+        return NeedsCredentialHint(stderr)
+            ? text + "（该仓库需要 HTTPS 凭据：请先在设置 → Git 凭据中为仓库域名保存用户名与令牌）"
+            : text;
+    }
+
+    /// <summary>stderr 是否说明「没有可用凭据，只能交互式要用户名」。</summary>
+    /// <param name="stderr">git 标准错误。</param>
+    /// <returns>需要提示补凭据时为 true。</returns>
+    private static bool NeedsCredentialHint(string stderr) =>
+        stderr.Contains("could not read Username", StringComparison.OrdinalIgnoreCase)
+        || stderr.Contains("could not read Password", StringComparison.OrdinalIgnoreCase)
+        || stderr.Contains("terminal prompts disabled", StringComparison.OrdinalIgnoreCase)
+        || stderr.Contains("Authentication failed", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 读 <c>remote.origin.url</c> 并查当前请求用户已保存的 HTTPS 凭据。
+    /// </summary>
+    /// <remarks>本地路径 / SSH 地址与没存过凭据的仓库返回 null，由调用方退回匿名执行。</remarks>
+    /// <param name="repoRoot">仓库根目录。</param>
+    /// <returns>远端地址与凭据；匿名可用时为 null。</returns>
+    private static async Task<GitRemoteCredential?> ResolveRemoteCredentialAsync(string repoRoot)
+    {
+        var remote = await Runner
+            .RunAsync(repoRoot, new[] { "remote", "get-url", "origin" }, GitTimeout)
+            .ConfigureAwait(false);
+        if (remote.ExitCode != 0)
+        {
+            return null;
+        }
+
+        var text = remote.StdOut.Trim();
+        if (text.Length == 0 || !GitUrl.TryParse(text, out var url) || !url.SupportsCredential)
+        {
+            return null;
+        }
+
+        var saved = await new GitCredentialRepository()
+            .GetAsync(WebApi.UserId, url.Scheme, url.Host, url.Port)
+            .ConfigureAwait(false);
+
+        return saved is null ? null : new GitRemoteCredential(url, saved.UserName, saved.Secret);
     }
 
     /// <summary>本地分支列表（当前分支按 <c>%(HEAD)</c> 标记）。</summary>
@@ -1375,3 +1449,9 @@ public static class WorkspaceGitService
         return new GitFileEntryDto(entry.Path, state, entry.Staged, entry.Unstaged, false, false, entry.Partial);
     }
 }
+
+/// <summary>仓库远端地址与当前用户的 HTTPS 凭据（一次性使用，不落盘）。</summary>
+/// <param name="Url">远端地址解析结果。</param>
+/// <param name="UserName">用户名。</param>
+/// <param name="Secret">密码 / 访问令牌。</param>
+internal sealed record GitRemoteCredential(GitUrlInfo Url, string UserName, string Secret);

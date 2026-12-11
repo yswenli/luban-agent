@@ -1,6 +1,6 @@
 import { createEffect, createSignal, on, Show } from 'solid-js';
 
-import { writeClipboard } from '../../lib/clipboard';
+import { copyText } from '../../lib/copyText';
 import { settingsApi } from '../../lib/settings';
 import type { AgentsMdInfo, AgentsMdResult } from '../../lib/types';
 import { bootstrap, refreshWorkspaces, showToast } from '../../stores/app';
@@ -148,11 +148,7 @@ export function WorkspaceTab(props: { workspaceId: string }) {
 
   const copyVerification = async () => {
     if (!verification()) return;
-    if (!(await writeClipboard(verification()))) {
-      showToast(t('workspace.clipboardDenied'), 'error');
-      return;
-    }
-    showToast(t('workspace.verificationCopied'), 'success');
+    await copyText(verification(), 'workspace.verificationCopied', 'workspace.clipboardDenied');
   };
 
   return (

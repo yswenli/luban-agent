@@ -23,6 +23,7 @@ public class WorkspaceGitServiceUnitTest
     private IGitRunner _originalRunner = null!;
     private Func<string, Task<string?>> _originalResolver = null!;
     private Func<string, CancellationToken, Task<string?>>? _originalGenerator = null!;
+    private Func<string, Task<GitRemoteCredential?>>? _originalCredentials = null!;
 
     [TestInitialize]
     public void Initialize()
@@ -33,8 +34,11 @@ public class WorkspaceGitServiceUnitTest
         _originalRunner = WorkspaceGitService.Runner;
         _originalResolver = WorkspaceGitService.WorkspaceRootResolver;
         _originalGenerator = WorkspaceGitService.MessageGenerator;
+        _originalCredentials = WorkspaceGitService.RemoteCredentials;
         WorkspaceGitService.Runner = _runner;
         WorkspaceGitService.WorkspaceRootResolver = _ => Task.FromResult<string?>(_root);
+        // 默认关闭凭据解析：避免每个用例多一条 remote get-url 调用；凭据用例单独注入
+        WorkspaceGitService.RemoteCredentials = null;
     }
 
     [TestCleanup]
@@ -44,6 +48,7 @@ public class WorkspaceGitServiceUnitTest
         WorkspaceGitService.Runner = _originalRunner;
         WorkspaceGitService.WorkspaceRootResolver = _originalResolver;
         WorkspaceGitService.MessageGenerator = _originalGenerator;
+        WorkspaceGitService.RemoteCredentials = _originalCredentials;
         try
         {
             Directory.Delete(_root, recursive: true);
@@ -492,6 +497,81 @@ public class WorkspaceGitServiceUnitTest
         Assert.IsFalse(envelope.Success);
         Assert.AreEqual(400, envelope.Code);
         StringAssert.Contains(envelope.Message!, "fatal");
+    }
+
+    [TestMethod]
+    public async Task PullAsync_SavedHttpsCredential_RunsWithCredential()
+    {
+        CreateRepo("repo1");
+        var url = new GitUrlInfo(
+            "https://codeup.aliyun.com/tjc/TJCES/TJCES-Mixed.git",
+            GitUrlKind.Https,
+            "https",
+            "codeup.aliyun.com",
+            443,
+            null);
+        WorkspaceGitService.RemoteCredentials = _ => Task.FromResult<GitRemoteCredential?>(
+            new GitRemoteCredential(url, "tjc-dev", "token"));
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "pull" => new GitRunResult(0, "", "", false),
+            "status" => new GitRunResult(0, "", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        DataOf<ConflictsPayload>(await WorkspaceGitService.PullCoreAsync(
+            Payload(new GitRepoRequest("ws", "repo1"))));
+
+        Assert.AreEqual(1, _runner.CredentialCalls.Count);
+        CollectionAssert.AreEqual(new[] { "pull", "--no-rebase" }, _runner.CredentialCalls[0].Args);
+        Assert.AreEqual("tjc-dev", _runner.CredentialCalls[0].UserName);
+        Assert.AreEqual("https://codeup.aliyun.com/tjc/TJCES/TJCES-Mixed.git", _runner.CredentialCalls[0].Url.Url);
+        CollectionAssert.AreEqual(new[] { "status", "--porcelain" }, _runner.Calls[0].Args);
+    }
+
+    [TestMethod]
+    public async Task PushAsync_SavedHttpsCredential_RunsWithCredential()
+    {
+        CreateRepo("repo1");
+        var url = new GitUrlInfo(
+            "https://codeup.aliyun.com/tjc/TJCES/TJCES-Mixed.git",
+            GitUrlKind.Https,
+            "https",
+            "codeup.aliyun.com",
+            443,
+            null);
+        WorkspaceGitService.RemoteCredentials = _ => Task.FromResult<GitRemoteCredential?>(
+            new GitRemoteCredential(url, "tjc-dev", "token"));
+        _runner.Responder = (_, _) => new GitRunResult(0, "", "", false);
+
+        DataOf<FlagPayload>(await WorkspaceGitService.PushCoreAsync(
+            Payload(new GitRepoRequest("ws", "repo1"))));
+
+        Assert.AreEqual(1, _runner.CredentialCalls.Count);
+        CollectionAssert.AreEqual(new[] { "push" }, _runner.CredentialCalls[0].Args);
+        Assert.AreEqual(0, _runner.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task PullAsync_NoCredentialPromptError_AppendsCredentialHint()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "pull" => new GitRunResult(
+                128,
+                "",
+                "fatal: could not read Username for 'https://codeup.aliyun.com': No such device or address",
+                false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.PullCoreAsync(
+            Payload(new GitRepoRequest("ws", "repo1"))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "设置 → Git 凭据");
     }
 
     // ---- BranchesAsync / CheckoutAsync ----
@@ -1174,6 +1254,8 @@ public class WorkspaceGitServiceUnitTest
     {
         public List<(string RepoRoot, string[] Args)> Calls { get; } = new();
 
+        public List<(string RepoRoot, string[] Args, GitUrlInfo Url, string UserName, string Secret)> CredentialCalls { get; } = new();
+
         public Func<string, IReadOnlyList<string>, GitRunResult> Responder { get; set; }
             = (_, _) => new GitRunResult(0, "", "", false);
 
@@ -1181,6 +1263,20 @@ public class WorkspaceGitServiceUnitTest
         {
             var copied = args.ToArray();
             Calls.Add((repoRoot, copied));
+            return Task.FromResult(Responder(repoRoot, copied));
+        }
+
+        public Task<GitRunResult> RunWithCredentialAsync(
+            string repoRoot,
+            IReadOnlyList<string> args,
+            TimeSpan timeout,
+            GitUrlInfo url,
+            string userName,
+            string secret,
+            CancellationToken ct = default)
+        {
+            var copied = args.ToArray();
+            CredentialCalls.Add((repoRoot, copied, url, userName, secret));
             return Task.FromResult(Responder(repoRoot, copied));
         }
     }

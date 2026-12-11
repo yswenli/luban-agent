@@ -529,7 +529,19 @@ public static class WebWorkspaceService
                     var parent = Path.GetDirectoryName(rootPath);
                     if (!string.IsNullOrEmpty(parent))
                     {
-                        Directory.CreateDirectory(parent);
+                        try
+                        {
+                            Directory.CreateDirectory(parent);
+                        }
+                        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+                        {
+                            // 建父目录就失败时 git 还没开始跑，提前给出目录权限口径而不是笼统的 500
+                            AgentWebRuntime.Log($"创建克隆目标父目录失败：{parent}：{ex.Message}");
+                            return WebApi.FailJson(
+                                409,
+                                $"无法创建目标目录：{rootPath}。请检查根目录与子目录的写入权限。",
+                                new { reason = "target-permission" });
+                        }
                     }
 
                     var git = new GitProcess(new LuBan.AIAgent.Infrastructure.ProcessRunner());
@@ -720,6 +732,7 @@ public static class WebWorkspaceService
     private static string GitErrorMessage(GitFailureKind kind) => kind switch
     {
         GitFailureKind.Auth => "Git 认证失败：请检查用户名与密码 / 访问令牌，或先在设置页为这个域名保存凭据。",
+        GitFailureKind.Permission => "无法创建或写入目标目录：请检查所选根目录与子目录的权限，或换一个可写的子目录。",
         GitFailureKind.NotFound => "仓库不存在，或当前账号没有访问权限，请检查地址与权限。",
         GitFailureKind.Network => "无法连接仓库：请检查网络、代理与证书配置。",
         GitFailureKind.Timeout => "连接仓库超时，请检查网络或稍后重试。",

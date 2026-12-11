@@ -1,10 +1,9 @@
 import { createSignal, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
-import { writeClipboard } from '../../lib/clipboard';
+import { copyText } from '../../lib/copyText';
 import { fileToBase64, pluginsApi } from '../../lib/plugins';
 import type { PluginChangeResult } from '../../lib/types';
-import { showToast } from '../../stores/app';
 import { t } from '../../i18n';
 
 /** 单个插件包上限，与服务端校验一致；超限直接在前端拦掉，不浪费一次上传。 */
@@ -77,9 +76,7 @@ export function InstallPanel(props: {
   };
 
   const copySample = () => {
-    void writeClipboard(manifestSample()).then((copied) =>
-      showToast(t(copied ? 'plugins.install.sampleCopied' : 'plugins.install.copyFailed'), copied ? 'success' : 'error'),
-    );
+    void copyText(manifestSample(), 'plugins.install.sampleCopied', 'plugins.install.copyFailed');
   };
 
   return (

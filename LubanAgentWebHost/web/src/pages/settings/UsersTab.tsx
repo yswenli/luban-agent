@@ -1,6 +1,6 @@
 import { createSignal, onMount, Show } from 'solid-js';
 
-import { writeClipboard } from '../../lib/clipboard';
+import { copyText } from '../../lib/copyText';
 import { formatServerDateTime, parseServerUtc } from '../../lib/format';
 import { showToast } from '../../stores/app';
 import { listUsers, deleteUser, resetPassword, unlockUser, userLabel, currentUser, type AuthUser } from '../../stores/auth';
@@ -114,11 +114,7 @@ export function UsersTab() {
   };
 
   const copy = async (text: string): Promise<void> => {
-    if (!(await writeClipboard(text))) {
-      showToast(t('common.copyFailed'), 'error');
-      return;
-    }
-    showToast(t('common.copied'), 'success');
+    await copyText(text);
   };
 
   const entries = () =>

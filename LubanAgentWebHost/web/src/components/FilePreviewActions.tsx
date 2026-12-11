@@ -1,8 +1,7 @@
 import { Show, type JSX } from 'solid-js';
 
-import { writeClipboard } from '../lib/clipboard';
+import { copyText } from '../lib/copyText';
 import { fileDownloadUrl, filePreviewName, type FilePreviewContent } from '../lib/filePreview';
-import { showToast } from '../stores/app';
 
 import { Icon } from './Icons';
 import { t } from '../i18n';
@@ -39,11 +38,11 @@ export function FilePreviewActions(props: {
 
   const copy = async () => {
     const text = plainText();
-    if (!(await writeClipboard(text || props.path))) {
-      showToast(t('fileActions.copyFailed'), 'error');
-      return;
-    }
-    showToast(text ? t('fileActions.copiedContent') : t('fileActions.copiedPath'), 'success');
+    await copyText(
+      text || props.path,
+      text ? 'fileActions.copiedContent' : 'fileActions.copiedPath',
+      'fileActions.copyFailed',
+    );
   };
 
   return (

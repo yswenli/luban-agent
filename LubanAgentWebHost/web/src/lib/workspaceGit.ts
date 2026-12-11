@@ -31,7 +31,7 @@ export interface GitVerifyResult {
   kind: string;
   host: string;
   port: number;
-  /** git-auth / git-not-found / git-network / git-timeout / git-unknown / git-ssh-unsupported */
+  /** git-auth / git-permission / git-not-found / git-network / git-timeout / git-unknown / git-ssh-unsupported */
   reason?: string | null;
   message?: string | null;
 }
