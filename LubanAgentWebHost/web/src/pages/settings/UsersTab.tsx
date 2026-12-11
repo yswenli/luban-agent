@@ -113,10 +113,6 @@ export function UsersTab() {
     }
   };
 
-  const copy = async (text: string): Promise<void> => {
-    await copyText(text);
-  };
-
   const entries = () =>
     users().map((user) => ({
       key: user.userId,
@@ -203,7 +199,7 @@ export function UsersTab() {
                 {t('users.unlock')}
               </button>
               <Show when={newPassword()}>
-                <button class="btn" onClick={() => void copy(newPassword())}>
+                <button class="btn" onClick={() => void copyText(newPassword())}>
                   {t('users.copyPassword')}
                 </button>
               </Show>

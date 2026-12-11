@@ -122,10 +122,6 @@ export function InviteTab() {
   const inviteLink = (code: string): string =>
     `${window.location.origin}/?invite=${encodeURIComponent(code)}`;
 
-  const copy = async (text: string): Promise<void> => {
-    await copyText(text);
-  };
-
   return (
     <SettingsPane
       title={t('invite.title')}
@@ -194,10 +190,10 @@ export function InviteTab() {
               />
             </div>
             <FormActions>
-              <button class="btn" onClick={() => void copy(invite().code)}>
+              <button class="btn" onClick={() => void copyText(invite().code)}>
                 {t('invite.copyCode')}
               </button>
-              <button class="btn" onClick={() => void copy(inviteLink(invite().code))}>
+              <button class="btn" onClick={() => void copyText(inviteLink(invite().code))}>
                 {t('invite.copyLink')}
               </button>
               <Show when={!invite().usedBy && !invite().expired}>
