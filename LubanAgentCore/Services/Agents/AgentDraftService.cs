@@ -150,6 +150,12 @@ public sealed class AgentDraftService : IAgentDraftService
     /// <summary>草稿持久化与接口结构同构，用 Web 命名策略统一为 camelCase。</summary>
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
+    /// <summary>提示词里的当前草稿保持中文可读，不做 Unicode 转义。</summary>
+    private static readonly JsonSerializerOptions PromptJsonOptions = new(JsonOptions)
+    {
+        Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
     private readonly IManagedAgentDraftRepository _drafts;
     private readonly IAgentDraftModel _model;
     private readonly IAgentCatalogService _catalog;
@@ -253,7 +259,7 @@ public sealed class AgentDraftService : IAgentDraftService
         messages = Trim(messages);
 
         var completion = await _model
-            .CompleteAsync(BuildSystemPrompt(catalog, projects), messages, ct)
+            .CompleteAsync(BuildSystemPrompt(catalog, projects, previous), messages, ct)
             .ConfigureAwait(false);
 
         // 解析失败由解析器降级：回复原文、保留上一版草稿，不向上抛
@@ -356,17 +362,20 @@ public sealed class AgentDraftService : IAgentDraftService
         规则：
         1. 先澄清再起草；一轮最多问两个问题，信息够了就直接给出草稿。
         2. 只输出一个 JSON 对象，不要 Markdown 代码围栏，也不要任何解释文字。
-        3. 输出的 JSON 结构固定为：
+        3. 每轮都返回完整的草稿，JSON 结构固定为：
            {"reply":"给用户看的自然语言","draft":{"name":"","groupName":"","description":"","definition":"","provider":null,"modelName":null,"defaultWorkspaceId":null,"skillKeys":[],"mcpKeys":[],"connectorKeys":[]}}
-        4. 只能从下面附上的清单里选取能力与项目，不得编造 key；没有合适的就留空数组或 null。
+        4. 本轮没有变化的字段，必须原样复制「当前草稿」里的值（包括空字符串与空数组），不要用空字符串、空数组或 null 表示「保持不变」。空数组代表明确清空；null 只用于当前没有值且你确实不知道的字段。
         5. definition 是给 Agent 的行为定义，控制在 4000 字以内，写清楚目标、边界与输出要求。
-        6. 用户没有提到的字段保持 null 或空串，不要凭空补全。
+        6. 能力和项目只能从下面附上的清单里选取，不得编造 key；清单里没有合适项时保留「当前草稿」里的值。
         """;
 
     /// <summary>
-    /// 拼装服务端固定的系统指令，并附上本轮可引用的能力与项目清单。
+    /// 拼装服务端固定的系统指令，并附上当前草稿与本轮可引用的能力、项目清单。
     /// </summary>
-    private static string BuildSystemPrompt(AgentCatalog catalog, IReadOnlyList<AgentWorkspaceRef> projects)
+    private static string BuildSystemPrompt(
+        AgentCatalog catalog,
+        IReadOnlyList<AgentWorkspaceRef> projects,
+        AgentDraftData current)
     {
         var skills = catalog.Skills.Count == 0
             ? "（无可用技能）"
@@ -381,8 +390,14 @@ public sealed class AgentDraftService : IAgentDraftService
             ? "（无可用项目）"
             : string.Join("\n", projects.Select(x => $"- {x.WorkspaceId}（{x.Name}）：{x.RootPath}"));
 
+        // 草稿必须整体回显给模型，否则模型无从「原样复制未变化字段」
+        var currentDraft = JsonSerializer.Serialize(current, PromptJsonOptions);
+
         return $"""
             {SystemPromptRules}
+
+            ## 当前草稿
+            {currentDraft}
 
             ## 可用技能
             {skills}

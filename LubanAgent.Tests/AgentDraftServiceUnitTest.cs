@@ -214,6 +214,43 @@ public class AgentDraftServiceUnitTest
     }
 
     [TestMethod]
+    public async Task ChatAsync_第二轮_提示带当前草稿且模型整体回显时只改分组不丢名称与技能()
+    {
+        var repo = new FakeDraftRepo();
+        var draft = Draft(name: "巡检");
+        draft.Draft = JsonSerializer.Serialize(
+            AgentDraftData.Empty with
+            {
+                Name = "巡检",
+                Definition = "盯发布",
+                SkillKeys = ["code-review"]
+            },
+            JsonOptions);
+        repo.Rows.Add(draft);
+
+        // 模拟模型按新指令整体回显当前草稿，只改分组名
+        const string echo =
+            "{\"reply\":\"已归到运维分组\",\"draft\":{\"name\":\"巡检\",\"groupName\":\"运维\"," +
+            "\"description\":\"\",\"definition\":\"盯发布\",\"provider\":null,\"modelName\":null," +
+            "\"defaultWorkspaceId\":null,\"skillKeys\":[\"code-review\"],\"mcpKeys\":[],\"connectorKeys\":[]}}";
+        var model = new FakeModel { Reply = echo };
+        var catalog = new FakeCatalog
+        {
+            Catalog = new AgentCatalog([new AgentCapability("code-review", "代码审查", "enabled")], [], [])
+        };
+        var svc = Create(repo, model, catalog, new FakeManagement(), new FakeWorkspaceLookup());
+
+        var turn = await svc.ChatAsync("u1", "d1", "放到运维分组");
+
+        StringAssert.Contains(model.LastSystemPrompt, "## 当前草稿", "提示词必须附上当前草稿");
+        StringAssert.Contains(model.LastSystemPrompt, "巡检", "当前草稿的名称要原样带给模型");
+        StringAssert.Contains(model.LastSystemPrompt, "原样复制", "必须明确要求未变化字段原样复制");
+        Assert.AreEqual("巡检", turn.Draft.Name, "只改分组时名称不能被清掉");
+        Assert.AreEqual("运维", turn.Draft.GroupName);
+        CollectionAssert.AreEqual(new[] { "code-review" }, turn.Draft.SkillKeys.ToArray(), "只改分组时技能不能被清掉");
+    }
+
+    [TestMethod]
     public async Task ChatAsync_草稿不存在_抛NotFound()
     {
         var svc = Create(new FakeDraftRepo());
