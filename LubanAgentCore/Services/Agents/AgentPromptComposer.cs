@@ -1,0 +1,78 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本： .net10.0
+*命名空间：LubanAgentCore.Services.Agents
+*文件名： AgentPromptComposer
+*创建时间：2026/12/13
+*描述：按固定顺序拼装系统提示词：基础人设 → Agent 角色块 → 桌宠段 → 待办指令；
+*      没有可追加内容时返回 null，让框架按工作区 Profile 决定人设。
+*
+*****************************************************************************/
+
+using LubanAgentCore.Agents;
+
+namespace LubanAgentCore.Services.Agents;
+
+/// <summary>
+/// 系统提示词拼装器。纯函数，不依赖模型与存储。
+/// </summary>
+public static class AgentPromptComposer
+{
+    /// <summary>
+    /// 拼装系统提示词。
+    /// </summary>
+    /// <param name="userSystem">用户或工作区已有的系统提示词，作为基础人设。</param>
+    /// <param name="petSection">桌宠段落，未启用桌宠时传 null。</param>
+    /// <param name="todoDirective">待办收尾指令，不需要注入时传 null。</param>
+    /// <param name="agentName">Agent 名称，用于角色块标题。</param>
+    /// <param name="agentDefinition">Agent 行为定义，空白时视为没有 Agent。</param>
+    /// <param name="allowAgent">当前工作区是否允许套用 Agent，false 时完全忽略 Agent 参数。</param>
+    /// <returns>拼装后的系统提示词；什么都追加不了时返回 null，沿用 Profile 默认人设。</returns>
+    public static string? Compose(
+        string? userSystem,
+        string? petSection,
+        string? todoDirective,
+        string? agentName,
+        string? agentDefinition,
+        bool allowAgent)
+    {
+        var hasBase = !string.IsNullOrWhiteSpace(userSystem);
+        var hasAgent = allowAgent && !string.IsNullOrWhiteSpace(agentDefinition);
+        var hasPet = !string.IsNullOrWhiteSpace(petSection);
+        var hasTodo = !string.IsNullOrWhiteSpace(todoDirective);
+
+        if (!hasBase && !hasAgent && !hasPet && !hasTodo)
+        {
+            return null;
+        }
+
+        var parts = new List<string>(4);
+
+        // 需要追加时用 Normal 默认人设打底：这段兜底与 WebAgentService.ChatAsync 现有分支一致
+        if (hasBase)
+        {
+            parts.Add(userSystem!);
+        }
+        else
+        {
+            parts.Add(new NormalAgentProfile().SystemPrompt);
+        }
+
+        if (hasAgent)
+        {
+            parts.Add($"## 你的角色（Agent：{agentName ?? string.Empty}）\n{agentDefinition}");
+        }
+
+        if (hasPet)
+        {
+            parts.Add(petSection!);
+        }
+
+        if (hasTodo)
+        {
+            parts.Add(todoDirective!);
+        }
+
+        return string.Join("\n\n", parts);
+    }
+}
