@@ -10,7 +10,7 @@
 using System.Text.Json;
 
 using LuBan.AIAgent.Orchestration.Models;
-using LubanAgentCore.Agents;
+using LubanAgentCore.Services.Agents;
 
 namespace LubanAgentWebHost.Services;
 
@@ -297,6 +297,7 @@ public static class WebAgentService
         var userId = WebApi.UserId;
         SessionResolution resolution;
         WorkspaceDescriptor workspace;
+        DbAgent? agent = null;
         await using (var probe = WebApi.Runtime.CreateRequestScope(userId))
         {
             if (probe.GetService(typeof(IAgentHost)) is not IAgentHost)
@@ -322,6 +323,17 @@ public static class WebAgentService
             workspace = await probe.GetRequiredService<IAgentWorkspaceResolver>()
                 .ResolveAsync(resolution.SessionId)
                 .ConfigureAwait(false);
+
+            // 会话来源 Agent 在 probe scope 内读出：轮次起跑后请求上下文已释放，
+            // 且读取失败（Agent 已删）只按普通会话处理，不影响本轮对话。
+            var session = await probe.GetRequiredService<SessionRepository>()
+                .GetBySessionIdAsync(resolution.SessionId, userId)
+                .ConfigureAwait(false);
+            if (!string.IsNullOrEmpty(session?.AgentId)
+                && probe.GetService(typeof(IManagedAgentRepository)) is IManagedAgentRepository agentRepository)
+            {
+                agent = await agentRepository.GetAsync(session.AgentId).ConfigureAwait(false);
+            }
         }
 
         // 桌宠档案：GetMine 走静态仓储、自管连接，不依赖上面的 probe scope。
@@ -394,31 +406,33 @@ public static class WebAgentService
                     titleNotifier.Changed += OnTitleChanged;
                 }
 
-                // SystemPrompt：无桌宠档案时保持原状——null 让框架按工作区 Profile 决定人设，
+                // SystemPrompt：基础人设 → Agent 角色块 → 桌宠 → 待办收尾。
+                // 没有可追加内容时保持 null，让框架按工作区 Profile 决定人设；
                 // 不能用 NormalAgentProfile 顶替（LlmWiki 的专属人设与检索硬约束会被覆盖）。
-                // 有桌宠档案时，基线取前端覆盖或 Normal 默认（此分支已排除 LlmWiki 工作区），
-                // 追加后仍交给 BuildFullPrompt 处理工作区上下文、AGENTS.md 等框架层拼接。
-                string? systemPrompt = string.IsNullOrWhiteSpace(input.System) ? null : input.System;
-                if (pet is not null)
-                {
-                    systemPrompt = (systemPrompt ?? new NormalAgentProfile().SystemPrompt)
-                        + "\n\n" + PetPromptSection.Build(pet);
-                }
+                var petSection = pet is null ? null : PetPromptSection.Build(pet);
 
                 // 上一份待办未完时并入强制收尾指令：只跑一次 agent，不产生额外回合，
                 // 也不会让 token/耗时统计被第二次运行重置。LlmWiki 不启用 todo 工具组。
+                var shouldInjectTodo = false;
                 if (workspace.Type != WorkspaceTypes.LlmWiki
                     && handle.Host.Services.GetService<ISessionManager>() is { } todoSessionManager)
                 {
                     var recent = await todoSessionManager
                         .GetLatestMessagesAsync(resolution.SessionId, TodoHistoryScanDepth)
                         .ConfigureAwait(false);
-                    if (ShouldInjectTodoDirective(recent, UserAskedToStop(prompt)))
-                    {
-                        systemPrompt = (systemPrompt ?? new NormalAgentProfile().SystemPrompt)
-                            + "\n\n" + TodoEnforcementDirective;
-                    }
+                    shouldInjectTodo = ShouldInjectTodoDirective(recent, UserAskedToStop(prompt));
                 }
+
+                var todoDirective = shouldInjectTodo ? TodoEnforcementDirective : null;
+
+                // Agent 只对普通工作区生效：知识库人设带检索硬约束，注入角色块会把它顶掉
+                var systemPrompt = AgentPromptComposer.Compose(
+                    input.System,
+                    petSection,
+                    todoDirective,
+                    agent?.Name,
+                    agent?.Definition,
+                    allowAgent: workspace.Type == WorkspaceTypes.Normal);
 
                 var request = new AgentRunRequest
                 {

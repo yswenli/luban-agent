@@ -9,6 +9,7 @@
 namespace LubanAgentWebHost;
 
 using LubanAgentCore.Infrastructure.Settings;
+using LubanAgentCore.Services.Agents;
 
 /// <summary>
 /// 程序入口。
@@ -214,6 +215,15 @@ public static class Program
 
                 // 取文件链接工具：模型拿到工作区文件后据此给出可点击的宿主绝对地址
                 services.AddScoped<ILuBanToolPlugin, WebFileLinkToolPlugin>();
+
+                // Agent 管理与草稿对话：两个查询缝（工作区 / 默认模型）只有 Web 侧有实现，
+                // 核心管理 / 草稿服务依赖它们，故整套按请求作用域放在这里注册，不放 AgentHostBuilder
+                services.AddScoped<IAgentWorkspaceLookup, WebAgentWorkspaceLookup>();
+                services.AddScoped<IAgentModelLookup, WebAgentModelLookup>();
+                services.AddScoped<IAgentCatalogService, AgentCatalogService>();
+                services.AddScoped<IAgentManagementService, AgentManagementService>();
+                services.AddScoped<IAgentDraftService, AgentDraftService>();
+                services.AddScoped<IAgentDraftModel, WebAgentDraftModel>();
 
                 // Git 工具的网络命令（clone/fetch/pull/push）按会话用户注入已保存的 HTTPS 凭据；
                 // 返回 null 时沿用宿主全局 git 配置（credential.helper / 代理 / insteadOf）
