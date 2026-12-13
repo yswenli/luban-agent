@@ -89,9 +89,9 @@ public sealed class AgentManagementService : IAgentManagementService
         return new AgentDetail(
             summary,
             agent.Definition,
-            isOwner ? agent.Provider : null,
-            isOwner ? agent.ModelName : null,
-            isOwner ? agent.DefaultWorkspaceId : null,
+            agent.Provider,
+            agent.ModelName,
+            agent.DefaultWorkspaceId,
             MapCapabilities(agent.SkillKeys, catalog.Skills, isOwner),
             MapCapabilities(agent.McpKeys, catalog.Mcps, isOwner),
             MapCapabilities(agent.ConnectorKeys, catalog.Connectors, isOwner),
@@ -239,7 +239,7 @@ public sealed class AgentManagementService : IAgentManagementService
     }
 
     /// <inheritdoc />
-    public async Task<AgentSummary?> CopyAsync(string userId, string agentId)
+    public async Task<CopyAgentResult?> CopyAsync(string userId, string agentId)
     {
         var source = await _repository.GetAsync(agentId).ConfigureAwait(false);
         if (source is null)
@@ -249,12 +249,15 @@ public sealed class AgentManagementService : IAgentManagementService
         if (!isOwner && source.Visibility != SharedVisibility)
             return null;
 
-        // 复制到自己的环境：作者登记的默认项目 / 模型对自己不可用时清空。
+        var warnings = new List<string>();
+
+        // 复制到自己的环境：作者登记的默认项目 / 模型对自己不可用时清空并提示。
         var defaultWorkspaceId = source.DefaultWorkspaceId;
         if (!string.IsNullOrWhiteSpace(defaultWorkspaceId)
             && await _workspaceLookup.GetAsync(userId, defaultWorkspaceId).ConfigureAwait(false) is null)
         {
             defaultWorkspaceId = null;
+            warnings.Add("默认项目不可用，已清空");
         }
 
         var provider = source.Provider;
@@ -264,6 +267,7 @@ public sealed class AgentManagementService : IAgentManagementService
         {
             provider = null;
             modelName = null;
+            warnings.Add("默认模型不可用，已清空");
         }
 
         var copy = new DbAgent
@@ -288,7 +292,8 @@ public sealed class AgentManagementService : IAgentManagementService
         if (!await _repository.InsertAsync(copy).ConfigureAwait(false))
             return null;
 
-        return (await BuildSummariesAsync(userId, [copy]).ConfigureAwait(false)).Single();
+        var summary = (await BuildSummariesAsync(userId, [copy]).ConfigureAwait(false)).Single();
+        return new CopyAgentResult(summary, warnings);
     }
 
     /// <inheritdoc />
@@ -388,7 +393,9 @@ public sealed class AgentManagementService : IAgentManagementService
         if (keys.Count == 0)
             return [];
 
-        var byKey = catalogItems.ToDictionary(x => x.Key, StringComparer.Ordinal);
+        var byKey = catalogItems
+            .GroupBy(x => x.Key, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
         var result = new List<AgentCapability>(keys.Count);
         foreach (var key in keys)
         {

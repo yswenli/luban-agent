@@ -81,9 +81,9 @@ public sealed record AgentSessionRef(string SessionId, string Title, DateTime? U
 /// </summary>
 /// <param name="Summary">列表行信息与用量。</param>
 /// <param name="Definition">行为定义。</param>
-/// <param name="Provider">默认模型供应商；非作者查看时为 null。</param>
-/// <param name="ModelName">默认模型名；非作者查看时为 null。</param>
-/// <param name="DefaultWorkspaceId">默认项目；非作者查看时为 null。</param>
+/// <param name="Provider">默认模型供应商（只读展示，非作者开会话时不套用）。</param>
+/// <param name="ModelName">默认模型名（只读展示，非作者开会话时不套用）。</param>
+/// <param name="DefaultWorkspaceId">默认项目（只读展示，非作者开会话时不套用）。</param>
 /// <param name="Skills">技能引用与状态。</param>
 /// <param name="Mcps">MCP 引用与状态。</param>
 /// <param name="Connectors">连接器引用与状态。</param>
@@ -132,6 +132,13 @@ public sealed record SaveAgentCommand(
 /// <param name="AgentId">保存后的 Agent 标识。</param>
 /// <param name="Warnings">校验中丢弃或清空内容时的提示。</param>
 public sealed record SaveAgentResult(string AgentId, IReadOnlyList<string> Warnings);
+
+/// <summary>
+/// 复制结果。
+/// </summary>
+/// <param name="Summary">复制出的 Agent 列表行。</param>
+/// <param name="Warnings">因当前用户环境不可用而被清空的默认值提示。</param>
+public sealed record CopyAgentResult(AgentSummary Summary, IReadOnlyList<string> Warnings);
 
 /// <summary>
 /// 同一用户同一分组内已存在同名 Agent。

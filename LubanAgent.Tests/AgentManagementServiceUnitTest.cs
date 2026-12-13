@@ -51,6 +51,20 @@ public class AgentManagementServiceUnitTest
     }
 
     [TestMethod]
+    public async Task List_用量字段按轮次会话Token顺序映射()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent { AgentId = "a1", UserId = "u1", Name = "x" });
+        repo.UsageRows.Add(new AgentUsageRow("a1", Sessions: 3, Turns: 7, Tokens: 42));
+
+        var summary = (await Create(repo).ListAsync("u1")).Single();
+
+        Assert.AreEqual(7, summary.Usage.Turns);
+        Assert.AreEqual(3, summary.Usage.Sessions);
+        Assert.AreEqual(42L, summary.Usage.Tokens);
+    }
+
+    [TestMethod]
     public async Task Copy_清空不可用的项目与模型并追加副本序号()
     {
         var repo = new FakeRepo();
@@ -64,9 +78,10 @@ public class AgentManagementServiceUnitTest
 
         var copy = await svc.CopyAsync("u1", "a1");
 
-        Assert.AreEqual("共享 副本 2", copy!.Name);
-        Assert.IsNull(repo.Rows.Single(x => x.AgentId == copy.AgentId).DefaultWorkspaceId);
-        Assert.IsNull(repo.Rows.Single(x => x.AgentId == copy.AgentId).ModelName);
+        Assert.AreEqual("共享 副本 2", copy!.Summary.Name);
+        Assert.IsTrue(copy.Warnings.Count > 0, "清空不可用默认值时必须给出提示");
+        Assert.IsNull(repo.Rows.Single(x => x.AgentId == copy.Summary.AgentId).DefaultWorkspaceId);
+        Assert.IsNull(repo.Rows.Single(x => x.AgentId == copy.Summary.AgentId).ModelName);
     }
 
     [TestMethod]
@@ -112,7 +127,28 @@ public class AgentManagementServiceUnitTest
     }
 
     [TestMethod]
-    public async Task Detail_共享_不暴露作者的默认项目与模型()
+    public async Task Detail_目录重复key_不抛异常()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent
+        {
+            AgentId = "a1", UserId = "u1", Name = "x",
+            SkillKeys = JsonSerializer.Serialize(new[] { "s-dup" })
+        });
+        var catalog = new FakeCatalog(new AgentCatalog(
+            [new AgentCapability("s-dup", "旧名", "disabled"), new AgentCapability("s-dup", "新名", "enabled")],
+            [],
+            []));
+
+        var detail = await Create(repo, catalog).GetDetailAsync("u1", "a1");
+
+        var skill = detail!.Skills.Single();
+        Assert.AreEqual("s-dup", skill.Key);
+        Assert.AreEqual("disabled", skill.State, "重复 key 取目录中的第一项");
+    }
+
+    [TestMethod]
+    public async Task Detail_共享_默认值对查看者只读可见()
     {
         var repo = new FakeRepo();
         repo.Rows.Add(new DbAgent
@@ -127,9 +163,9 @@ public class AgentManagementServiceUnitTest
         Assert.AreEqual("m-own", owner.ModelName);
 
         var other = await svc.GetDetailAsync("u2", "a1");
-        Assert.IsNull(other!.DefaultWorkspaceId);
-        Assert.IsNull(other.Provider);
-        Assert.IsNull(other.ModelName);
+        Assert.AreEqual("w-own", other!.DefaultWorkspaceId, "默认值对查看者只读可见，是否套用由开会话规则决定");
+        Assert.AreEqual("p-own", other.Provider);
+        Assert.AreEqual("m-own", other.ModelName);
     }
 
     [TestMethod]
@@ -220,14 +256,17 @@ public class AgentManagementServiceUnitTest
 
         var copy = await Create(repo).CopyAsync("u1", "a1");
 
-        var row = repo.Rows.Single(x => x.AgentId == copy!.AgentId);
+        var row = repo.Rows.Single(x => x.AgentId == copy!.Summary.AgentId);
         Assert.AreEqual("w-own", row.DefaultWorkspaceId);
         Assert.AreEqual("m-own", row.ModelName);
+        Assert.AreEqual(0, copy.Warnings.Count);
     }
 
     private sealed class FakeRepo : IManagedAgentRepository
     {
         public List<DbAgent> Rows { get; } = [];
+
+        public List<AgentUsageRow> UsageRows { get; } = [];
 
         public Task<List<DbAgent>> ListVisibleAsync(string userId) =>
             Task.FromResult(Rows
@@ -273,10 +312,17 @@ public class AgentManagementServiceUnitTest
             return Task.FromResult(rows.Count);
         }
 
-        public Task<IReadOnlyList<AgentUsageRow>> GetUsageAsync(IReadOnlyCollection<string> agentIds) =>
-            Task.FromResult<IReadOnlyList<AgentUsageRow>>(agentIds
-                .Select(id => new AgentUsageRow(id, 0, 0, 0))
-                .ToList());
+        public Task<IReadOnlyList<AgentUsageRow>> GetUsageAsync(IReadOnlyCollection<string> agentIds)
+        {
+            var rows = UsageRows.Where(r => agentIds.Contains(r.AgentId)).ToList();
+            foreach (var id in agentIds)
+            {
+                if (rows.All(r => r.AgentId != id))
+                    rows.Add(new AgentUsageRow(id, 0, 0, 0));
+            }
+
+            return Task.FromResult<IReadOnlyList<AgentUsageRow>>(rows);
+        }
 
         public Task<IReadOnlyList<AgentSessionRow>> GetRecentSessionsAsync(string agentId, string userId, int limit) =>
             Task.FromResult<IReadOnlyList<AgentSessionRow>>([]);

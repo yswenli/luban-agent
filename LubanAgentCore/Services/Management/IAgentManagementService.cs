@@ -71,9 +71,9 @@ public interface IAgentManagementService
     /// </summary>
     /// <param name="userId">当前用户。</param>
     /// <param name="agentId">被复制的 Agent 标识。</param>
-    /// <returns>复制出的列表行；不存在或不可见时为 <c>null</c>。</returns>
+    /// <returns>复制出的列表行与清空提示；不存在或不可见时为 <c>null</c>。</returns>
     /// <remarks>复制结果固定为未分组、私有，名称依次追加「副本 N」。</remarks>
-    Task<AgentSummary?> CopyAsync(string userId, string agentId);
+    Task<CopyAgentResult?> CopyAsync(string userId, string agentId);
 
     /// <summary>
     /// 重命名分组；把成员移到未分组即删除分组。
