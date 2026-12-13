@@ -1261,6 +1261,7 @@ const zhTW = {
   'sidebar.gitRepo': 'Git 儲存庫',
   'sidebar.projectActions': '專案操作',
   'sidebar.noProjects': '還沒有專案，點右上角新建。',
+  'agents.manage': 'Agent 管理',
   'sidebar.wiki': '知識庫',
   'sidebar.plugins': '外掛',
   'sidebar.settings': '設定',

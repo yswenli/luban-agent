@@ -1251,6 +1251,7 @@ const ko = {
   'sidebar.gitRepo': 'Git 저장소',
   'sidebar.projectActions': '프로젝트 작업',
   'sidebar.noProjects': '아직 프로젝트가 없습니다. 오른쪽 위에서 새로 만드세요.',
+  'agents.manage': '에이전트',
   'sidebar.wiki': '지식 베이스',
   'sidebar.plugins': '플러그인',
   'sidebar.settings': '설정',

@@ -1330,6 +1330,7 @@ const ru = {
   'sidebar.gitRepo': 'Git-репозиторий',
   'sidebar.projectActions': 'Действия с проектом',
   'sidebar.noProjects': 'Проектов пока нет — создайте в правом верхнем углу.',
+  'agents.manage': 'Агенты',
   'sidebar.wiki': 'База знаний',
   'sidebar.plugins': 'Плагины',
   'sidebar.settings': 'Настройки',

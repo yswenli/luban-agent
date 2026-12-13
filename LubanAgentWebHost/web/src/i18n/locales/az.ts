@@ -1324,6 +1324,7 @@ const az = {
   'sidebar.gitRepo': 'Git repo',
   'sidebar.projectActions': 'Layihə əməliyyatları',
   'sidebar.noProjects': 'Hələ layihə yoxdur, sağ yuxarıdan yenisini yaradın.',
+  'agents.manage': 'Agentlər',
   'sidebar.wiki': 'Bilik bazası',
   'sidebar.plugins': 'Plaginlər',
   'sidebar.settings': 'Parametrlər',

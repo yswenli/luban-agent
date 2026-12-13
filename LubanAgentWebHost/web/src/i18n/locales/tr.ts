@@ -1263,6 +1263,7 @@ const tr = {
   'sidebar.gitRepo': 'Git deposu',
   'sidebar.projectActions': 'Proje işlemleri',
   'sidebar.noProjects': 'Henüz proje yok; sağ üstten yeni oluşturun.',
+  'agents.manage': 'Ajanlar',
   'sidebar.wiki': 'Bilgi tabanı',
   'sidebar.plugins': 'Eklentiler',
   'sidebar.settings': 'Ayarlar',

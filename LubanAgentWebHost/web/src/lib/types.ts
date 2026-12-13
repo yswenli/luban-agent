@@ -572,3 +572,145 @@ export interface PluginChangeResult {
   warnings: string[];
   plugin?: PluginItem | null;
 }
+
+/* ── Agent 管理 ───────────────────────────────────────────────────────── */
+
+/** Agent 用量摘要（服务端 `AgentUsage`）。 */
+export interface AgentUsage {
+  /** 使用次数：关联会话中用户消息的条数。 */
+  turns: number;
+  /** 关联且未删除的会话数。 */
+  sessions: number;
+  /** 累计 Token。 */
+  tokens: number;
+}
+
+/**
+ * Agent 引用的一项能力。
+ *
+ * `state`：`enabled` 可用、`disabled` 已停用、`missing` 作者环境缺失、
+ * `author-only` 仅在作者环境可用。
+ */
+export interface AgentCapability {
+  key: string;
+  name: string;
+  state: string;
+}
+
+/** Agent 列表行。 */
+export interface AgentSummary {
+  agentId: string;
+  name: string;
+  /** 分组名；空串表示未分组。 */
+  groupName: string;
+  description: string;
+  /** `private` 或 `shared`。 */
+  visibility: string;
+  isOwner: boolean;
+  /** 作者显示名；仅他人共享的 Agent 有值。 */
+  ownerName?: string | null;
+  usage: AgentUsage;
+}
+
+/** Agent 详情里的最近会话。 */
+export interface AgentSessionRef {
+  sessionId: string;
+  title: string;
+  updatedAt?: string | null;
+  totalTokens: number;
+}
+
+/** Agent 详情。 */
+export interface AgentDetail {
+  summary: AgentSummary;
+  definition: string;
+  /** 默认模型供应商；非作者开会话时不套用。 */
+  provider?: string | null;
+  /** 默认模型名；非作者开会话时不套用。 */
+  modelName?: string | null;
+  /** 默认项目；非作者开会话时不套用。 */
+  defaultWorkspaceId?: string | null;
+  skills: AgentCapability[];
+  mcps: AgentCapability[];
+  connectors: AgentCapability[];
+  /** 当前查看者自己的最近会话。 */
+  recentSessions: AgentSessionRef[];
+}
+
+/** 新建或更新 Agent 的请求体。 */
+export interface AgentSaveBody {
+  /** 为空表示新建；非空表示更新。 */
+  agentId?: string | null;
+  name: string;
+  groupName: string;
+  description: string;
+  definition: string;
+  provider?: string | null;
+  modelName?: string | null;
+  defaultWorkspaceId?: string | null;
+  skillKeys: string[];
+  mcpKeys: string[];
+  connectorKeys: string[];
+}
+
+/** 保存结果。 */
+export interface AgentSaveResult {
+  agentId: string;
+  /** 校验中丢弃或清空内容时的提示。 */
+  warnings: string[];
+}
+
+/** 复制结果。 */
+export interface AgentCopyResult {
+  agent: AgentSummary;
+  warnings: string[];
+}
+
+/** 当前项目作用域下可关联的能力目录。 */
+export interface AgentCatalog {
+  skills: AgentCapability[];
+  mcps: AgentCapability[];
+  connectors: AgentCapability[];
+}
+
+/** 从 Agent 发起会话的结果。 */
+export interface AgentStartSessionResult {
+  sessionId: string;
+}
+
+/** 草稿字段与保存结构同构，便于草稿卡直接回填。 */
+export interface AgentDraftData {
+  name: string;
+  groupName: string;
+  description: string;
+  definition: string;
+  provider?: string | null;
+  modelName?: string | null;
+  defaultWorkspaceId?: string | null;
+  skillKeys: string[];
+  mcpKeys: string[];
+  connectorKeys: string[];
+}
+
+/** 开始草稿对话的结果。 */
+export interface AgentDraftStart {
+  draftId: string;
+  /** 固定开场白。 */
+  reply: string;
+  draft: AgentDraftData;
+}
+
+/** 草稿对话的一轮结果。 */
+export interface AgentDraftChat {
+  reply: string;
+  /** 与上一版合并后的草稿。 */
+  draft: AgentDraftData;
+  /** 解析与校验中的降级提示。 */
+  warnings: string[];
+}
+
+/** 结束草稿对话的结果。 */
+export interface AgentDraftFinish {
+  agentId: string;
+  warnings: string[];
+}

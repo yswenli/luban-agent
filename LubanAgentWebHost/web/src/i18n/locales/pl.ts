@@ -1264,6 +1264,7 @@ const pl = {
   'sidebar.gitRepo': 'Repozytorium Git',
   'sidebar.projectActions': 'Akcje projektu',
   'sidebar.noProjects': 'Brak projektów — kliknij „Nowy” w prawym górnym rogu.',
+  'agents.manage': 'Agenci',
   'sidebar.wiki': 'Baza wiedzy',
   'sidebar.plugins': 'Wtyczki',
   'sidebar.settings': 'Ustawienia',

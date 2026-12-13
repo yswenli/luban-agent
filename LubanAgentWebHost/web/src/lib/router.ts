@@ -6,12 +6,13 @@ export type Route =
   | { name: 'settings'; tab: string }
   | { name: 'wiki' }
   | { name: 'plugins' }
-  | { name: 'plugin'; pluginId: string; entryId: string };
+  | { name: 'plugin'; pluginId: string; entryId: string }
+  | { name: 'agents'; agentId?: string; creating?: boolean };
 
 /**
  * SAEA.MVC 只按 `/{controller}/{action}` 派发、没有 SPA 回退，
  * 所以路由必须全部放在 hash 里（`#/`、`#/s/<id>`、`#/settings/<tab>`、`#/wiki`、
- * `#/plugins`、`#/plugin/<pluginId>/<entryId>`）。
+ * `#/plugins`、`#/plugin/<pluginId>/<entryId>`、`#/agents`、`#/agents/a/<id>`、`#/agents/new`）。
  */
 export function parseHash(hash: string): Route {
   const value = hash.replace(/^#/, '');
@@ -19,6 +20,14 @@ export function parseHash(hash: string): Route {
 
   const chat = value.match(/^\/s\/([^/?#]+)/);
   if (chat) return { name: 'chat', sessionId: decodeURIComponent(chat[1]) };
+
+  // 顺序要求：「新建」先于「详情」再于列表，否则 `/agents/new` 会被当成 agentId
+  if (/^\/agents\/new(?:[/?#]|$)/.test(value)) return { name: 'agents', creating: true };
+
+  const agent = value.match(/^\/agents\/a\/([^/?#]+)/);
+  if (agent) return { name: 'agents', agentId: decodeURIComponent(agent[1]) };
+
+  if (/^\/agents(?:[/?#]|$)/.test(value)) return { name: 'agents' };
 
   const settings = value.match(/^\/settings(?:\/([^/?#]+))?/);
   // 省略页签时落到导航第一项（账号），与侧栏「设置」入口的预期一致
@@ -82,6 +91,24 @@ export function openPlugin(pluginId: string, entryId: string): void {
   navigate(`#/plugin/${encodeURIComponent(pluginId)}/${encodeURIComponent(entryId)}`);
 }
 
+/** Agent 视图的 hash：浮层关闭与页面跳转共用同一份拼装规则。 */
+export function agentHash(route: Route): string {
+  if (route.name !== 'agents') return '#/agents';
+  if (route.creating) return '#/agents/new';
+  if (route.agentId) return `#/agents/a/${encodeURIComponent(route.agentId)}`;
+  return '#/agents';
+}
+
+/** 打开 Agent 页；带 id 时直达详情。 */
+export function openAgents(agentId?: string): void {
+  navigate(agentHash({ name: 'agents', agentId: agentId ?? undefined }));
+}
+
+/** 打开对话式新建 Agent。 */
+export function openNewAgent(): void {
+  navigate(agentHash({ name: 'agents', creating: true }));
+}
+
 const isOverlay = (route: Route) => route.name === 'settings' || route.name === 'plugins';
 
 const initialView = parseHash(window.location.hash);
@@ -119,6 +146,7 @@ function closeOverlay(): void {
   const view = lastView();
   if (view.name === 'chat') navigate(`#/s/${encodeURIComponent(view.sessionId)}`);
   else if (view.name === 'wiki') navigate('#/wiki');
+  else if (view.name === 'agents') navigate(agentHash(view));
   else if (view.name === 'plugin') navigate(`#/plugin/${encodeURIComponent(view.pluginId)}/${encodeURIComponent(view.entryId)}`);
   else navigate('#/');
 }

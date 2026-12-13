@@ -1352,6 +1352,7 @@ const es = {
   'sidebar.gitRepo': 'Repositorio Git',
   'sidebar.projectActions': 'Acciones del proyecto',
   'sidebar.noProjects': 'Aún no hay proyectos; cree uno arriba a la derecha.',
+  'agents.manage': 'Agentes',
   'sidebar.wiki': 'Base de conocimiento',
   'sidebar.plugins': 'Plugins',
   'sidebar.settings': 'Ajustes',

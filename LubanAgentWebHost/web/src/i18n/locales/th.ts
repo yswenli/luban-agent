@@ -1241,6 +1241,7 @@ const th = {
   'sidebar.gitRepo': 'ที่เก็บ Git',
   'sidebar.projectActions': 'การดำเนินการโปรเจกต์',
   'sidebar.noProjects': 'ยังไม่มีโปรเจกต์ กดสร้างที่มุมขวาบน',
+  'agents.manage': 'เอเจนต์',
   'sidebar.wiki': 'คลังความรู้',
   'sidebar.plugins': 'ปลั๊กอิน',
   'sidebar.settings': 'การตั้งค่า',

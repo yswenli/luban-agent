@@ -1263,6 +1263,7 @@ const ja = {
   'sidebar.gitRepo': 'Git リポジトリ',
   'sidebar.projectActions': 'プロジェクト操作',
   'sidebar.noProjects': 'プロジェクトがまだありません。右上から新規作成してください。',
+  'agents.manage': 'エージェント',
   'sidebar.wiki': 'ナレッジベース',
   'sidebar.plugins': 'プラグイン',
   'sidebar.settings': '設定',

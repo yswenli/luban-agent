@@ -8,7 +8,7 @@ import { PopMenu, menuAt } from './PopMenu';
 import { createSessionActions } from './SessionActions';
 import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
-import { openPlugin, openPlugins, openSession, openSessions, openSettings, openWiki, useRoute } from '../lib/router';
+import { openAgents, openPlugin, openPlugins, openSession, openSessions, openSettings, openWiki, useRoute } from '../lib/router';
 import { sidebarCollapsed, sideWidth, toggleSidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { SessionSummary, Workspace } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
@@ -521,6 +521,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
         </div>
 
         <div class="side-links">
+          <button class="side-link" title={t('agents.manage')} onClick={() => openAgents()}>
+            <Icon name="agents" size={16} />
+            <Show when={!collapsed()}>{t('agents.manage')}</Show>
+          </button>
           <button class="side-link" title={t('sidebar.wiki')} onClick={() => openWiki()}>
             <Icon name="file" size={16} />
             <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>

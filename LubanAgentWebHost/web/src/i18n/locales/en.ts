@@ -1323,6 +1323,7 @@ const en = {
   'sidebar.gitRepo': 'Git repository',
   'sidebar.projectActions': 'Project actions',
   'sidebar.noProjects': 'No projects yet; click New in the top-right corner.',
+  'agents.manage': 'Agents',
   'sidebar.wiki': 'Knowledge base',
   'sidebar.plugins': 'Plugins',
   'sidebar.settings': 'Settings',

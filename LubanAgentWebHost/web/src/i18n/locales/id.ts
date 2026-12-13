@@ -1264,6 +1264,7 @@ const id = {
   'sidebar.gitRepo': 'Repositori Git',
   'sidebar.projectActions': 'Aksi proyek',
   'sidebar.noProjects': 'Belum ada proyek; klik buat di kanan atas.',
+  'agents.manage': 'Agent',
   'sidebar.wiki': 'Basis pengetahuan',
   'sidebar.plugins': 'Plugin',
   'sidebar.settings': 'Pengaturan',

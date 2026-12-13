@@ -1268,6 +1268,7 @@ const zhCN = {
   'sidebar.gitRepo': 'Git 仓库',
   'sidebar.projectActions': '项目操作',
   'sidebar.noProjects': '还没有项目，点右上角新建。',
+  'agents.manage': 'Agent 管理',
   'sidebar.wiki': '知识库',
   'sidebar.plugins': '插件',
   'sidebar.settings': '设置',

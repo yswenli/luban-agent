@@ -13,6 +13,7 @@ import { useDocumentTitle } from './lib/documentTitle';
 import { hydrateNotifyFromServer } from './lib/notify';
 import { closePlugins, closeSettings, lastView, useRoute } from './lib/router';
 import { PetMount } from './pet/PetMount';
+import { AgentsPage } from './pages/Agents';
 import { ChatPage } from './pages/Chat';
 import { LlmWikiPage } from './pages/LlmWiki';
 import { PluginPage } from './pages/plugins/PluginPage';
@@ -109,6 +110,9 @@ export function App() {
                         <Switch fallback={<SessionListPage />}>
                           <Match when={showWiki()}>
                             <LlmWikiPage />
+                          </Match>
+                          <Match when={view().name === 'agents'}>
+                            <AgentsPage />
                           </Match>
                           <Match when={pluginRoute()}>
                             {(target) => (
