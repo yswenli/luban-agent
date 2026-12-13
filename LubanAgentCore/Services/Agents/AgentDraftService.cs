@@ -143,6 +143,9 @@ public sealed class AgentDraftService : IAgentDraftService
     /// <summary>上下文总字符上限。</summary>
     private const int MaxContextCharacters = 24000;
 
+    /// <summary>单条用户消息的字符上限。</summary>
+    private const int MaxMessageLength = 4000;
+
     /// <summary>草稿过期天数。</summary>
     private const int DraftRetentionDays = 7;
 
@@ -166,6 +169,9 @@ public sealed class AgentDraftService : IAgentDraftService
     private readonly IAgentCatalogService _catalog;
     private readonly IAgentManagementService _management;
     private readonly IAgentWorkspaceLookup _workspaces;
+
+    /// <summary>按草稿串行化「读—模型—写」，避免两个标签页互相覆盖消息与 token。</summary>
+    private readonly KeyedAsyncLock _draftGate = new();
 
     /// <summary>
     /// 创建草稿对话服务。
@@ -224,6 +230,12 @@ public sealed class AgentDraftService : IAgentDraftService
         var text = (message ?? string.Empty).Trim();
         if (text.Length == 0)
             throw new ArgumentException("消息不能为空", nameof(message));
+        if (text.Length > MaxMessageLength)
+            throw new ArgumentException($"单条消息不能超过 {MaxMessageLength} 字", nameof(message));
+
+        // 同一草稿的并发请求串行化：整段「读→调模型→解析→回写」必须是一个整体，
+        // 否则两个标签页各自读到旧行，后写的一次会丢掉前一轮的消息与 token。
+        using var lease = await _draftGate.LockAsync(draftId).ConfigureAwait(false);
 
         await _drafts.DeleteExpiredAsync(userId, DateTime.Now.AddDays(-DraftRetentionDays)).ConfigureAwait(false);
 
@@ -290,6 +302,9 @@ public sealed class AgentDraftService : IAgentDraftService
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
+
+        // 与 ChatAsync 共用同一把草稿锁：结束创建时不让另一页签插入一轮对话
+        using var lease = await _draftGate.LockAsync(draftId).ConfigureAwait(false);
 
         var draft = await _drafts.GetAsync(draftId, userId).ConfigureAwait(false)
                     ?? throw new AgentDraftNotFoundException();
@@ -398,7 +413,7 @@ public sealed class AgentDraftService : IAgentDraftService
             : string.Join("\n", catalog.Connectors.Select(x => $"- {x.Key}（{x.Name}）"));
         var workspaceList = projects.Count == 0
             ? "（无可用项目）"
-            : string.Join("\n", projects.Select(x => $"- {x.WorkspaceId}（{x.Name}）：{x.RootPath}"));
+            : string.Join("\n", projects.Select(x => $"- {x.WorkspaceId}（{x.Name}）"));
 
         // 草稿必须整体回显给模型，否则模型无从「原样复制未变化字段」
         var currentDraft = JsonSerializer.Serialize(current, PromptJsonOptions);
@@ -444,6 +459,70 @@ public sealed class AgentDraftService : IAgentDraftService
         catch (JsonException)
         {
             return [];
+        }
+    }
+
+    /// <summary>
+    /// 进程内按 key 串行化：同一草稿的请求排队，不同草稿互不阻塞。
+    /// </summary>
+    /// <remarks>
+    /// 条目按等待者计数，最后一个释放时移除，避免长期运行时按草稿数积累。
+    /// 只在本进程内生效：多实例部署下仍需靠数据库层的并发控制。
+    /// </remarks>
+    private sealed class KeyedAsyncLock
+    {
+        private readonly Dictionary<string, Entry> _entries = new(StringComparer.Ordinal);
+
+        /// <summary>
+        /// 取得 key 对应的独占权；释放返回的对象即解锁。
+        /// </summary>
+        public async Task<IDisposable> LockAsync(string key)
+        {
+            Entry entry;
+            lock (_entries)
+            {
+                if (!_entries.TryGetValue(key, out entry!))
+                {
+                    entry = new Entry();
+                    _entries[key] = entry;
+                }
+
+                entry.Waiters++;
+            }
+
+            await entry.Semaphore.WaitAsync().ConfigureAwait(false);
+            return new Releaser(this, key, entry);
+        }
+
+        private void Release(string key, Entry entry)
+        {
+            entry.Semaphore.Release();
+
+            lock (_entries)
+            {
+                entry.Waiters--;
+                if (entry.Waiters == 0)
+                    _entries.Remove(key);
+            }
+        }
+
+        private sealed class Entry
+        {
+            public SemaphoreSlim Semaphore { get; } = new(1, 1);
+
+            /// <summary>持有者与排队者之和；为 0 时条目可以移除。</summary>
+            public int Waiters { get; set; }
+        }
+
+        private sealed class Releaser(KeyedAsyncLock owner, string key, Entry entry) : IDisposable
+        {
+            private int _released;
+
+            public void Dispose()
+            {
+                if (Interlocked.Exchange(ref _released, 1) == 0)
+                    owner.Release(key, entry);
+            }
         }
     }
 }

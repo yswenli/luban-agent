@@ -29,7 +29,7 @@ public class AgentDraftServiceUnitTest
 
     private static AgentDraftService Create(
         FakeDraftRepo repo,
-        FakeModel model,
+        IAgentDraftModel model,
         FakeCatalog catalog,
         FakeManagement management,
         FakeWorkspaceLookup workspaces) =>
@@ -136,6 +136,7 @@ public class AgentDraftServiceUnitTest
         Assert.IsTrue(turn.Warnings.Count > 0);
         Assert.IsTrue(model.LastSystemPrompt.Contains("w-normal"), "附给模型的项目清单应含普通项目");
         Assert.IsFalse(model.LastSystemPrompt.Contains("w-wiki"), "附给模型的项目清单应过滤知识库");
+        Assert.IsFalse(model.LastSystemPrompt.Contains(@"D:\proj"), "提示词不能带本地绝对路径");
     }
 
     [TestMethod]
@@ -260,6 +261,74 @@ public class AgentDraftServiceUnitTest
     }
 
     [TestMethod]
+    public async Task ChatAsync_单条消息超四千字_抛参数异常且不落库()
+    {
+        var repo = new FakeDraftRepo();
+        repo.Rows.Add(Draft());
+        var svc = Create(repo);
+
+        var ex = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            svc.ChatAsync("u1", "d1", new string('x', 4001)));
+
+        StringAssert.Contains(ex.Message, "4000");
+        Assert.AreEqual(0, ReadMessages(repo.Rows.Single().Messages).Count, "超长消息不能落库");
+    }
+
+    [TestMethod]
+    public async Task ChatAsync_并发两轮_消息与token都不丢()
+    {
+        var repo = new FakeDraftRepo();
+        repo.Rows.Add(Draft());
+        var model = new GatedModel(tokensPerCall: 10);
+        var svc = Create(repo, model, new FakeCatalog(), new FakeManagement(), new FakeWorkspaceLookup());
+
+        var first = svc.ChatAsync("u1", "d1", "第一轮");
+        var second = svc.ChatAsync("u1", "d1", "第二轮");
+
+        // 无锁时两个调用会同时进入模型；有锁时只有一个进入，另一个在拿到锁前排队
+        await WaitUntilAsync(() => model.Entered >= 2, TimeSpan.FromMilliseconds(300));
+        model.Release(2);
+
+        await Task.WhenAll(first, second);
+
+        var messages = ReadMessages(repo.Rows.Single().Messages);
+        CollectionAssert.AreEquivalent(
+            new[] { "第一轮", "第二轮" },
+            messages.Where(m => m.Role == "user").Select(m => m.Content).ToArray(),
+            "两轮用户消息都要保留");
+        Assert.AreEqual(2, messages.Count(m => m.Role == "assistant"), "两轮助手消息都要保留");
+        Assert.AreEqual(20, repo.Rows.Single().TotalTokens, "并发两轮 token 必须累加而不是互相覆盖");
+    }
+
+    [TestMethod]
+    public async Task ChatAsync_同一草稿并发_后到的一轮能看到前一轮消息()
+    {
+        var repo = new FakeDraftRepo();
+        repo.Rows.Add(Draft());
+        var model = new GatedModel(tokensPerCall: 5);
+        var svc = Create(repo, model, new FakeCatalog(), new FakeManagement(), new FakeWorkspaceLookup());
+
+        var first = svc.ChatAsync("u1", "d1", "第一轮");
+        var second = svc.ChatAsync("u1", "d1", "第二轮");
+
+        await WaitUntilAsync(() => model.Entered >= 2, TimeSpan.FromMilliseconds(300));
+        model.Release(2);
+        await Task.WhenAll(first, second);
+
+        // 后进入模型的一轮，其上下文里必须已经带上上一轮的助手消息
+        var secondCall = model.Prompts.Single(p => p.Count(m => m.Role == "user") == 2);
+        Assert.IsTrue(secondCall.Count(m => m.Role == "assistant") >= 1,
+            "第二轮必须看到第一轮已落库的助手消息");
+    }
+
+    private static async Task WaitUntilAsync(Func<bool> condition, TimeSpan timeout)
+    {
+        var deadline = DateTime.UtcNow + timeout;
+        while (!condition() && DateTime.UtcNow < deadline)
+            await Task.Delay(10);
+    }
+
+    [TestMethod]
     [DataRow("", "定义")]
     [DataRow("名字", "")]
     public async Task FinishAsync_名称或定义为空_抛不完整且不删草稿(string name, string definition)
@@ -363,44 +432,62 @@ public class AgentDraftServiceUnitTest
 
     private sealed class FakeDraftRepo : IManagedAgentDraftRepository
     {
+        private readonly object _sync = new();
+
         public List<DbAgentDraft> Rows { get; } = [];
 
         public DateTime? ExpiredBefore { get; private set; }
 
-        public Task<DbAgentDraft?> GetAsync(string draftId, string userId) =>
-            Task.FromResult(Rows.FirstOrDefault(d => d.DraftId == draftId && d.UserId == userId && !d.IsDelete));
+        public Task<DbAgentDraft?> GetAsync(string draftId, string userId)
+        {
+            lock (_sync)
+            {
+                return Task.FromResult(
+                    Rows.FirstOrDefault(d => d.DraftId == draftId && d.UserId == userId && !d.IsDelete));
+            }
+        }
 
         public Task<bool> InsertAsync(DbAgentDraft draft)
         {
-            // 真实仓储在插入时回填创建时间，假件同样处理，否则会被 7 天清理误删
-            if (draft.CreateTime == default)
-                draft.CreateTime = DateTime.Now;
+            lock (_sync)
+            {
+                // 真实仓储在插入时回填创建时间，假件同样处理，否则会被 7 天清理误删
+                if (draft.CreateTime == default)
+                    draft.CreateTime = DateTime.Now;
 
-            Rows.Add(draft);
-            return Task.FromResult(true);
+                Rows.Add(draft);
+                return Task.FromResult(true);
+            }
         }
 
         public Task<bool> UpdateAsync(DbAgentDraft draft)
         {
-            var index = Rows.FindIndex(d => d.DraftId == draft.DraftId);
-            if (index < 0)
-                return Task.FromResult(false);
+            lock (_sync)
+            {
+                var index = Rows.FindIndex(d => d.DraftId == draft.DraftId);
+                if (index < 0)
+                    return Task.FromResult(false);
 
-            Rows[index] = draft;
-            return Task.FromResult(true);
+                Rows[index] = draft;
+                return Task.FromResult(true);
+            }
         }
 
         public Task<int> DeleteAsync(string draftId, string userId)
         {
-            var removed = Rows.RemoveAll(d => d.DraftId == draftId && d.UserId == userId);
-            return Task.FromResult(removed);
+            lock (_sync)
+            {
+                return Task.FromResult(Rows.RemoveAll(d => d.DraftId == draftId && d.UserId == userId));
+            }
         }
 
         public Task<int> DeleteExpiredAsync(string userId, DateTime before)
         {
-            ExpiredBefore = before;
-            var removed = Rows.RemoveAll(d => d.UserId == userId && d.CreateTime < before);
-            return Task.FromResult(removed);
+            lock (_sync)
+            {
+                ExpiredBefore = before;
+                return Task.FromResult(Rows.RemoveAll(d => d.UserId == userId && d.CreateTime < before));
+            }
         }
     }
 
@@ -425,6 +512,46 @@ public class AgentDraftServiceUnitTest
             LastSystemPrompt = systemPrompt;
             LastMessages = messages.ToList();
             return Task.FromResult(new AgentDraftCompletion(Reply, Tokens));
+        }
+    }
+
+    /// <summary>
+    /// 会卡住直到测试放行的假模型：用来制造「两个请求同时进入模型」的并发窗口。
+    /// </summary>
+    private sealed class GatedModel(int tokensPerCall) : IAgentDraftModel
+    {
+        private readonly SemaphoreSlim _gate = new(0);
+        private readonly List<IReadOnlyList<AgentDraftMessage>> _prompts = [];
+        private int _entered;
+
+        public int Entered => Volatile.Read(ref _entered);
+
+        public IReadOnlyList<IReadOnlyList<AgentDraftMessage>> Prompts
+        {
+            get
+            {
+                lock (_prompts)
+                    return _prompts.ToList();
+            }
+        }
+
+        public async Task<AgentDraftCompletion> CompleteAsync(
+            string systemPrompt,
+            IReadOnlyList<AgentDraftMessage> messages,
+            CancellationToken ct = default)
+        {
+            Interlocked.Increment(ref _entered);
+            lock (_prompts)
+                _prompts.Add(messages.ToList());
+
+            await _gate.WaitAsync(ct).ConfigureAwait(false);
+            return new AgentDraftCompletion(ReplyJson, tokensPerCall);
+        }
+
+        public void Release(int count)
+        {
+            for (var i = 0; i < count; i++)
+                _gate.Release();
         }
     }
 
@@ -478,6 +605,9 @@ public class AgentDraftServiceUnitTest
         }
 
         public Task<IReadOnlyList<AgentSummary>> ListAsync(string userId) => throw new NotSupportedException();
+
+        public Task<AgentSummary?> PatchMetaAsync(string userId, string agentId, string name, string? groupName) =>
+            throw new NotSupportedException();
 
         public Task<AgentDetail?> GetDetailAsync(string userId, string agentId) => throw new NotSupportedException();
 

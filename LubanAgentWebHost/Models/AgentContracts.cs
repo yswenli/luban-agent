@@ -45,6 +45,12 @@ public sealed record AgentSaveRequest(
 /// <param name="AgentId">Agent 标识。</param>
 public sealed record AgentIdRequest(string? AgentId);
 
+/// <summary>只更新 Agent 的名称与分组的请求（重命名 / 移动）。</summary>
+/// <param name="AgentId">Agent 标识。</param>
+/// <param name="Name">新名称。</param>
+/// <param name="GroupName">目标分组；空串表示未分组。</param>
+public sealed record AgentPatchMetaRequest(string? AgentId, string? Name, string? GroupName);
+
 /// <summary>发布或取消发布请求。</summary>
 /// <param name="AgentId">Agent 标识。</param>
 /// <param name="Shared"><c>true</c> 发布为共享；<c>false</c> 取消发布。</param>

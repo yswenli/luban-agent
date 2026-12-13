@@ -40,8 +40,9 @@ namespace LubanAgentCore.Services.Management;
 public interface IMcpManagementService
 {
     /// <summary>三个来源合并后的 MCP 客户端列表（含「已禁用的内置 / 配置」条目）。</summary>
-    /// <param name="workspaceRoot">工作区根；为 null 时只合并全局与 config 来源，不猜工作区。</param>
+    /// <param name="workspaceRoot">工作区根；为空时只合并全局与 config 来源，不猜工作区。</param>
     /// <param name="ct">取消令牌。</param>
+    /// <remarks>传入工作区根时会先并入该工作区 <c>.luban-agent/mcps</c> 下的配置。</remarks>
     Task<IReadOnlyList<McpInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default);
 
     /// <summary>新增 config.json 外部 MCP 服务器；重名或名称为空时抛异常（消息面向用户）。</summary>

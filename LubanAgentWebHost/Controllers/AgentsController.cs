@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Controllers
 *文件名： AgentsController
-*描述：Agent 管理接口：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 分组重命名 / 开会话 / 能力目录
+*描述：Agent 管理接口：列表 / 详情 / 保存 / 元数据更新 / 删除 / 发布 / 复制 / 分组重命名 / 开会话 / 能力目录
 *
 *****************************************************************************/
 
@@ -45,6 +45,12 @@ public sealed class AgentsController : Controller
     /// <returns>删除结果。</returns>
     [HttpPost]
     public Task<ActionResult> Delete(string payload) => WebAgentManagementService.DeleteAsync(payload);
+
+    /// <summary>只更新 Agent 的名称与分组（重命名 / 移动）。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentPatchMetaRequest"/> JSON。</param>
+    /// <returns><c>{ agent }</c>。</returns>
+    [HttpPost]
+    public Task<ActionResult> PatchMeta(string payload) => WebAgentManagementService.PatchMetaAsync(payload);
 
     /// <summary>发布或取消发布 Agent。</summary>
     /// <param name="payload">包装后的 <see cref="AgentPublishRequest"/> JSON。</param>

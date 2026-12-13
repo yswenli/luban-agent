@@ -56,7 +56,7 @@ public class AgentCatalogServiceUnitTest
     }
 
     [TestMethod]
-    public async Task GetAsync_状态映射_技能按启用_MCP按启用且连接_连接器按Enabled()
+    public async Task GetAsync_状态映射_技能按启用_MCP三种状态_连接器按Enabled()
     {
         var skills = new FakeSkills(
             new SkillListItem("s-on", "开", "", "", [], IsEnabled: true, ManagedOrigin.File),
@@ -80,8 +80,10 @@ public class AgentCatalogServiceUnitTest
         Assert.AreEqual(AgentCapability.Disabled, catalog.Skills.Single(x => x.Key == "s-off").State);
 
         Assert.AreEqual(AgentCapability.Enabled, catalog.Mcps.Single(x => x.Key == "m-on").State);
-        Assert.AreEqual(AgentCapability.Disabled, catalog.Mcps.Single(x => x.Key == "m-enabled-only").State);
-        Assert.AreEqual(AgentCapability.Disabled, catalog.Mcps.Single(x => x.Key == "m-connected-only").State);
+        Assert.AreEqual(AgentCapability.Disconnected, catalog.Mcps.Single(x => x.Key == "m-enabled-only").State,
+            "已启用但未连接的 MCP 要单独标出，仍可选");
+        Assert.AreEqual(AgentCapability.Disabled, catalog.Mcps.Single(x => x.Key == "m-connected-only").State,
+            "未启用的 MCP 即使有连接也算停用");
         Assert.AreEqual(AgentCapability.Disabled, catalog.Mcps.Single(x => x.Key == "m-off").State);
 
         Assert.AreEqual(AgentCapability.Enabled, catalog.Connectors.Single(x => x.Key == "c-enabled").State);

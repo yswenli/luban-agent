@@ -11,6 +11,7 @@
 
 using System.Text.Json;
 using LubanAgentCore.Entities;
+using LubanAgentCore.Models;
 using LubanAgentCore.Repositories;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
@@ -22,12 +23,6 @@ namespace LubanAgentCore.Services.Management;
 /// </summary>
 public sealed class AgentManagementService : IAgentManagementService
 {
-    /// <summary>私有可见性。</summary>
-    private const string PrivateVisibility = "private";
-
-    /// <summary>共享可见性。</summary>
-    private const string SharedVisibility = "shared";
-
     /// <summary>详情里返回的最近会话条数。</summary>
     private const int RecentSessionLimit = 5;
 
@@ -79,7 +74,7 @@ public sealed class AgentManagementService : IAgentManagementService
             return null;
 
         var isOwner = agent.UserId == userId;
-        if (!isOwner && agent.Visibility != SharedVisibility)
+        if (!isOwner && agent.Visibility != AgentVisibility.Shared)
             return null;
 
         var summary = (await BuildSummariesAsync(userId, [agent]).ConfigureAwait(false)).Single();
@@ -148,10 +143,19 @@ public sealed class AgentManagementService : IAgentManagementService
             : command.DefaultWorkspaceId.Trim();
 
         // 默认项目必须属于当前用户；取不到直接判参数错误，不静默清空。
-        if (defaultWorkspaceId is not null
-            && await _workspaceLookup.GetAsync(userId, defaultWorkspaceId).ConfigureAwait(false) is null)
+        // 知识库工作区不能作为默认项目：Agent 定义会顶掉知识库人设里的检索硬约束。
+        if (defaultWorkspaceId is not null)
         {
-            throw new ArgumentException($"默认项目不存在或不可用：{defaultWorkspaceId}", nameof(command));
+            var workspace = await _workspaceLookup.GetAsync(userId, defaultWorkspaceId).ConfigureAwait(false);
+            if (workspace is null)
+            {
+                throw new ArgumentException($"默认项目不存在或不可用：{defaultWorkspaceId}", nameof(command));
+            }
+
+            if (workspace.Type == WorkspaceTypes.LlmWiki)
+            {
+                throw new ArgumentException("默认项目不能是知识库工作区", nameof(command));
+            }
         }
 
         var warnings = new List<string>();
@@ -178,7 +182,7 @@ public sealed class AgentManagementService : IAgentManagementService
             {
                 AgentId = Guid.NewGuid().ToString("N"),
                 UserId = userId,
-                Visibility = PrivateVisibility,
+                Visibility = AgentVisibility.Private,
                 SortOrder = await NextSortOrderAsync(userId, groupName).ConfigureAwait(false)
             };
 
@@ -205,6 +209,45 @@ public sealed class AgentManagementService : IAgentManagementService
     }
 
     /// <inheritdoc />
+    public async Task<AgentSummary?> PatchMetaAsync(string userId, string agentId, string name, string? groupName)
+    {
+        var trimmedName = (name ?? string.Empty).Trim();
+        if (trimmedName.Length == 0)
+            throw new ArgumentException("Agent 名称不能为空", nameof(name));
+        if (trimmedName.Length > MaxNameLength)
+            throw new ArgumentException($"Agent 名称不能超过 {MaxNameLength} 字", nameof(name));
+
+        var trimmedGroup = (groupName ?? string.Empty).Trim();
+        if (trimmedGroup.Length > MaxNameLength)
+            throw new ArgumentException($"分组名不能超过 {MaxNameLength} 字", nameof(groupName));
+
+        // 重命名 / 移动只对作者开放；他人的 Agent 一律按不存在处理。
+        var agent = await _repository.GetAsync(agentId).ConfigureAwait(false);
+        if (agent is null || agent.UserId != userId)
+            return null;
+
+        if (await _repository
+                .IsNameTakenAsync(userId, trimmedGroup, trimmedName, agent.AgentId)
+                .ConfigureAwait(false))
+        {
+            throw new AgentNameConflictException(trimmedName, trimmedGroup);
+        }
+
+        // 换组时排到目标组末尾；同组内保持原排序。定义与能力不在本方法职责内。
+        if (agent.GroupName != trimmedGroup)
+            agent.SortOrder = await NextSortOrderAsync(userId, trimmedGroup).ConfigureAwait(false);
+
+        agent.Name = trimmedName;
+        agent.GroupName = trimmedGroup;
+        agent.UpdateTime = DateTime.Now;
+
+        if (!await _repository.UpdateAsync(agent).ConfigureAwait(false))
+            return null;
+
+        return (await BuildSummariesAsync(userId, [agent]).ConfigureAwait(false)).Single();
+    }
+
+    /// <inheritdoc />
     public async Task<bool> DeleteAsync(string userId, string agentId, bool isAdmin)
     {
         var agent = await _repository.GetAsync(agentId).ConfigureAwait(false);
@@ -214,7 +257,7 @@ public sealed class AgentManagementService : IAgentManagementService
         var isOwner = agent.UserId == userId;
 
         // 管理员看不到他人的私有 Agent，实际只能删他人的共享 Agent。
-        if (!isOwner && (!isAdmin || agent.Visibility != SharedVisibility))
+        if (!isOwner && (!isAdmin || agent.Visibility != AgentVisibility.Shared))
             return false;
 
         // 仓储的删除谓词带归属用户；管理员删共享时传作者标识，而不是当前管理员。
@@ -232,13 +275,13 @@ public sealed class AgentManagementService : IAgentManagementService
         if (!isOwner)
         {
             // 发布只允许作者；取消发布允许管理员，但只能作用于已共享的 Agent。
-            if (agent.Visibility != SharedVisibility)
+            if (agent.Visibility != AgentVisibility.Shared)
                 return null;
             if (shared || !isAdmin)
                 return null;
         }
 
-        agent.Visibility = shared ? SharedVisibility : PrivateVisibility;
+        agent.Visibility = shared ? AgentVisibility.Shared : AgentVisibility.Private;
         agent.PublishedAt = shared ? DateTime.Now : null;
 
         if (!await _repository.UpdateAsync(agent).ConfigureAwait(false))
@@ -255,7 +298,7 @@ public sealed class AgentManagementService : IAgentManagementService
             return null;
 
         var isOwner = source.UserId == userId;
-        if (!isOwner && source.Visibility != SharedVisibility)
+        if (!isOwner && source.Visibility != AgentVisibility.Shared)
             return null;
 
         var warnings = new List<string>();
@@ -293,7 +336,7 @@ public sealed class AgentManagementService : IAgentManagementService
             DefaultWorkspaceId = defaultWorkspaceId,
             Provider = provider,
             ModelName = modelName,
-            Visibility = PrivateVisibility,
+            Visibility = AgentVisibility.Private,
             PublishedAt = null,
             SortOrder = await NextSortOrderAsync(userId, string.Empty).ConfigureAwait(false)
         };

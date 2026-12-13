@@ -43,8 +43,20 @@ public interface IAgentManagementService
     /// <param name="command">保存命令。</param>
     /// <returns>保存结果；更新时目标不存在或不属于当前用户时为 <c>null</c>。</returns>
     /// <exception cref="AgentNameConflictException">同一用户同一分组内已有同名 Agent。</exception>
-    /// <exception cref="ArgumentException">名称为空、超长或默认项目不可用。</exception>
+    /// <exception cref="ArgumentException">名称为空、超长或默认项目不可用 / 为知识库工作区。</exception>
     Task<SaveAgentResult?> SaveAsync(string userId, SaveAgentCommand command);
+
+    /// <summary>
+    /// 只更新名称与分组（重命名 / 移动），不改定义、能力与默认值。
+    /// </summary>
+    /// <param name="userId">当前用户。</param>
+    /// <param name="agentId">Agent 标识。</param>
+    /// <param name="name">新名称，同一分组内唯一。</param>
+    /// <param name="groupName">目标分组；空串表示未分组。</param>
+    /// <returns>更新后的列表行；不存在或非作者时为 <c>null</c>。</returns>
+    /// <exception cref="AgentNameConflictException">同一用户同一分组内已有同名 Agent。</exception>
+    /// <exception cref="ArgumentException">名称为空、超长或分组名超长。</exception>
+    Task<AgentSummary?> PatchMetaAsync(string userId, string agentId, string name, string? groupName);
 
     /// <summary>
     /// 删除 Agent（软删除）。

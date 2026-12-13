@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Services
 *文件名： WebAgentManagementService
-*描述：Agent 管理接口：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 分组重命名 / 能力目录 / 从 Agent 开会话
+*描述：Agent 管理接口：列表 / 详情 / 保存 / 元数据更新 / 删除 / 发布 / 复制 / 分组重命名 / 能力目录 / 从 Agent 开会话
 *
 *****************************************************************************/
 
@@ -95,6 +95,38 @@ public static class WebAgentManagementService
         catch (InvalidOperationException ex)
         {
             return WebApi.FailJson(503, ex.Message);
+        }
+    });
+
+    /// <summary>只更新 Agent 的名称与分组（重命名 / 移动）。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentPatchMetaRequest"/> JSON。</param>
+    /// <returns><c>{ agent }</c>：更新后的列表行。</returns>
+    public static Task<ActionResult> PatchMetaAsync(string payload) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!WebApi.TryReadPayload<AgentPatchMetaRequest>(payload, out var input) || input is null
+            || string.IsNullOrWhiteSpace(input.AgentId))
+        {
+            return WebApi.FailJson(400, "agentId 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var service = scope.GetRequiredService<IAgentManagementService>();
+        try
+        {
+            var summary = await service
+                .PatchMetaAsync(WebApi.UserId, input.AgentId.Trim(), input.Name ?? string.Empty, input.GroupName)
+                .ConfigureAwait(false);
+            return summary is null
+                ? WebApi.FailJson(404, "Agent 不存在或无权修改")
+                : WebApi.OkJson(new { agent = summary });
+        }
+        catch (AgentNameConflictException ex)
+        {
+            return WebApi.FailJson(409, ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return WebApi.FailJson(400, ex.Message);
         }
     });
 
@@ -294,7 +326,12 @@ public static class WebAgentManagementService
                 .ConfigureAwait(false);
 
             var sessionRepository = scope.GetRequiredService<SessionRepository>();
-            await sessionRepository.SetAgentIdAsync(session.SessionId, userId, agentId).ConfigureAwait(false);
+            if (!await sessionRepository.SetAgentIdAsync(session.SessionId, userId, agentId).ConfigureAwait(false))
+            {
+                // 绑定失败不能当成功返回：否则用户拿到一个不会注入 Agent 定义的普通会话
+                await sessionRepository.SoftDeleteAsync(session.SessionId, userId).ConfigureAwait(false);
+                return WebApi.FailJson(503, "会话绑定 Agent 失败，请稍后重试");
+            }
 
             // 共享 Agent 的默认模型只对作者生效，避免他人会话起跑时报「模型不可用」
             if (plan.ApplyDefaultModel

@@ -6,7 +6,7 @@
 *创建时间：2026/10/27
 *描述：Task 16 搬迁到 Core 的两个管理服务单测。
 *      ① MCP「文件型」后端：mcps/<name>.json 往返不丢字段、改名即删旧文件、
-*        名称排序、路径穿越拒绝；
+*        名称排序、路径穿越拒绝、传工作区根时并入工作区配置；
 *      ② 连接器探测（TestAsync）的三条早退分支：未声明 / 提供方未注册 / 凭据缺失。
 *      只测不触碰注册表与实例宿主的分支，故相关依赖传 null 或空实现。
 *
@@ -126,6 +126,30 @@ public class McpConnectorManagementUnitTest
             () => svc.SaveFile(null, new McpServerConfig { Name = "   " }, _workspaceRoot));
     }
 
+    [TestMethod]
+    public void Mcp_ListAsync_工作区JSON只在传入根时可见()
+    {
+        var svc = NewListMcpService();
+
+        var mcpsDir = Path.Combine(_workspaceRoot, ".luban-agent", "mcps");
+        Directory.CreateDirectory(mcpsDir);
+        File.WriteAllText(Path.Combine(mcpsDir, "workspace-only.json"), """
+            {
+              "name": "workspace-only",
+              "transport": "http",
+              "url": "https://example.invalid/mcp",
+              "enabled": true
+            }
+            """);
+
+        var before = svc.ListAsync().GetAwaiter().GetResult();
+        Assert.IsFalse(before.Any(x => x.Name == "workspace-only"), "空根不能并入任何工作区的 MCP");
+
+        var after = svc.ListAsync(_workspaceRoot).GetAwaiter().GetResult();
+        var item = after.Single(x => x.Name == "workspace-only");
+        Assert.IsTrue(item.IsEnabled, "工作区 JSON 未启用时不会进合并视图");
+    }
+
     // ---------------- 连接器探测（TestAsync 早退分支） ----------------
 
     [TestMethod]
@@ -190,6 +214,22 @@ public class McpConnectorManagementUnitTest
             frameworkClients: Array.Empty<LuBan.AIAgent.MCP.IMCPClient>(),
             resolver: null!,
             mcpOptions: Options.Create(new McpOptions()));
+
+    /// <summary>
+    /// 带真实注册表与空配置的列表服务：用于验证「传根才并入工作区 MCP」。
+    /// </summary>
+    private McpManagementService NewListMcpService()
+    {
+        var config = new ConfigManager(Path.Combine(_workspaceRoot, "config.json"));
+        var registry = new MCPRegistry(Array.Empty<IMCPClient>());
+
+        return new McpManagementService(
+            config: config,
+            registry: registry,
+            frameworkClients: Array.Empty<IMCPClient>(),
+            resolver: null!,
+            mcpOptions: Options.Create(new McpOptions()));
+    }
 
     private ConnectorManagementService NewConnectorService(IAppConfigReader reader, ConnectorFactoryRegistry factories)
     {

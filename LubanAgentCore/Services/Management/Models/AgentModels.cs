@@ -11,6 +11,18 @@
 namespace LubanAgentCore.Services.Management.Models;
 
 /// <summary>
+/// Agent 可见性取值。
+/// </summary>
+public static class AgentVisibility
+{
+    /// <summary>仅作者可见。</summary>
+    public const string Private = "private";
+
+    /// <summary>全站可见（他人只读）。</summary>
+    public const string Shared = "shared";
+}
+
+/// <summary>
 /// Agent 用量摘要。
 /// </summary>
 /// <param name="Turns">使用次数：关联会话中用户消息的条数（共享 Agent 为全站合计）。</param>
@@ -28,8 +40,8 @@ public sealed record AgentUsage(int Turns, int Sessions, long Tokens)
 /// <param name="Key">能力 key。</param>
 /// <param name="Name">展示名；目录里没有该条目时回退为 key。</param>
 /// <param name="State">
-/// 状态：<c>enabled</c> 可用、<c>disabled</c> 已停用、<c>missing</c> 作者环境缺失、
-/// <c>author-only</c> 仅在作者环境可用。
+/// 状态：<c>enabled</c> 可用、<c>disabled</c> 已停用、<c>disconnected</c> 已启用但未连接、
+/// <c>missing</c> 作者环境缺失、<c>author-only</c> 仅在作者环境可用。
 /// </param>
 public sealed record AgentCapability(string Key, string Name, string State)
 {
@@ -38,6 +50,9 @@ public sealed record AgentCapability(string Key, string Name, string State)
 
     /// <summary>能力存在但已停用。</summary>
     public const string Disabled = "disabled";
+
+    /// <summary>能力已启用但当前未连接（如未连接的 MCP）。</summary>
+    public const string Disconnected = "disconnected";
 
     /// <summary>作者自己的目录里也找不到。</summary>
     public const string Missing = "missing";

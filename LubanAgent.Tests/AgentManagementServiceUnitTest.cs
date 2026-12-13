@@ -25,6 +25,9 @@ public class AgentManagementServiceUnitTest
     private static AgentManagementService Create(FakeRepo repo, IAgentCatalogService catalog) =>
         new(repo, catalog, new FakeWorkspaceLookup(), new FakeModelLookup());
 
+    private static AgentManagementService Create(FakeRepo repo, IAgentWorkspaceLookup workspaces) =>
+        new(repo, FakeCatalog.Empty, workspaces, new FakeModelLookup());
+
     [TestMethod]
     public async Task Save_同名_抛冲突()
     {
@@ -179,6 +182,20 @@ public class AgentManagementServiceUnitTest
     }
 
     [TestMethod]
+    public async Task Save_默认项目是知识库_抛参数异常()
+    {
+        var lookup = new FakeWorkspaceLookup();
+        lookup.Items.Add(new AgentWorkspaceRef("w-wiki", WorkspaceTypes.LlmWiki, "知识库"));
+        var svc = Create(new FakeRepo(), lookup);
+
+        var ex = await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            svc.SaveAsync("u1", new SaveAgentCommand(
+                null, "新 Agent", "", "", "定义", null, null, "w-wiki", [], [], [])));
+
+        StringAssert.Contains(ex.Message, "知识库");
+    }
+
+    [TestMethod]
     public async Task Save_定义为空_抛参数异常()
     {
         var svc = Create(new FakeRepo());
@@ -325,6 +342,67 @@ public class AgentManagementServiceUnitTest
         Assert.AreEqual("新", repo.Rows.Single(r => r.AgentId == "a2").GroupName);
     }
 
+    [TestMethod]
+    public async Task PatchMeta_作者改名并移动分组_只改元数据()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent
+        {
+            AgentId = "a1", UserId = "u1", Name = "旧名", GroupName = "旧组", SortOrder = 0,
+            Definition = "原定义", DefaultWorkspaceId = "w-own",
+            SkillKeys = JsonSerializer.Serialize(new[] { "s1" })
+        });
+        repo.Rows.Add(new DbAgent { AgentId = "a2", UserId = "u1", Name = "同伴", GroupName = "新组", SortOrder = 6 });
+        var svc = Create(repo);
+
+        var summary = await svc.PatchMetaAsync("u1", "a1", "  新名  ", "新组");
+
+        Assert.AreEqual("新名", summary!.Name, "名称应去掉首尾空白");
+        Assert.AreEqual("新组", summary.GroupName);
+        var row = repo.Rows.Single(x => x.AgentId == "a1");
+        Assert.AreEqual("原定义", row.Definition, "重命名不能改定义");
+        Assert.AreEqual("w-own", row.DefaultWorkspaceId, "重命名不能改默认项目");
+        Assert.AreEqual("[\"s1\"]", row.SkillKeys, "重命名不能改能力");
+        Assert.AreEqual(7, row.SortOrder, "换组时排到目标组末尾");
+        Assert.IsNotNull(row.UpdateTime);
+    }
+
+    [TestMethod]
+    public async Task PatchMeta_非作者_返回空且不改行()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent { AgentId = "a1", UserId = "u2", Name = "他人", GroupName = "" });
+
+        Assert.IsNull(await Create(repo).PatchMetaAsync("u1", "a1", "改名", ""));
+        Assert.AreEqual("他人", repo.Rows.Single().Name);
+    }
+
+    [TestMethod]
+    public async Task PatchMeta_目标组同名_抛冲突且不改行()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent { AgentId = "a1", UserId = "u1", Name = "甲", GroupName = "旧组" });
+        repo.Rows.Add(new DbAgent { AgentId = "a2", UserId = "u1", Name = "乙", GroupName = "新组" });
+
+        await Assert.ThrowsExactlyAsync<AgentNameConflictException>(() =>
+            Create(repo).PatchMetaAsync("u1", "a1", "乙", "新组"));
+
+        Assert.AreEqual("甲", repo.Rows.Single(x => x.AgentId == "a1").Name, "冲突时不能改行");
+        Assert.AreEqual("旧组", repo.Rows.Single(x => x.AgentId == "a1").GroupName);
+    }
+
+    [TestMethod]
+    public async Task PatchMeta_同组内改名_保持原排序()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent { AgentId = "a1", UserId = "u1", Name = "旧名", GroupName = "组", SortOrder = 3 });
+        var svc = Create(repo);
+
+        await svc.PatchMetaAsync("u1", "a1", "新名", "组");
+
+        Assert.AreEqual(3, repo.Rows.Single(x => x.AgentId == "a1").SortOrder, "同组改名不重排");
+    }
+
     private sealed class FakeRepo : IManagedAgentRepository
     {
         public List<DbAgent> Rows { get; } = [];
@@ -397,14 +475,14 @@ public class AgentManagementServiceUnitTest
 
     private sealed class FakeWorkspaceLookup : IAgentWorkspaceLookup
     {
+        public List<AgentWorkspaceRef> Items { get; } =
+            [new AgentWorkspaceRef("w-own", WorkspaceTypes.Normal, "我的项目")];
+
         public Task<AgentWorkspaceRef?> GetAsync(string userId, string workspaceId) =>
-            Task.FromResult(workspaceId == "w-own"
-                ? new AgentWorkspaceRef("w-own", WorkspaceTypes.Normal, "我的项目")
-                : null);
+            Task.FromResult(Items.FirstOrDefault(w => w.WorkspaceId == workspaceId));
 
         public Task<IReadOnlyList<AgentWorkspaceRef>> ListAsync(string userId) =>
-            Task.FromResult<IReadOnlyList<AgentWorkspaceRef>>(
-                [new AgentWorkspaceRef("w-own", WorkspaceTypes.Normal, "我的项目")]);
+            Task.FromResult<IReadOnlyList<AgentWorkspaceRef>>(Items);
     }
 
     private sealed class FakeModelLookup : IAgentModelLookup

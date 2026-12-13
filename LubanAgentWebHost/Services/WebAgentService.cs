@@ -11,6 +11,7 @@ using System.Text.Json;
 
 using LuBan.AIAgent.Orchestration.Models;
 using LubanAgentCore.Services.Agents;
+using LubanAgentCore.Services.Management.Models;
 
 namespace LubanAgentWebHost.Services;
 
@@ -332,7 +333,14 @@ public static class WebAgentService
             if (!string.IsNullOrEmpty(session?.AgentId)
                 && probe.GetService(typeof(IManagedAgentRepository)) is IManagedAgentRepository agentRepository)
             {
-                agent = await agentRepository.GetAsync(session.AgentId).ConfigureAwait(false);
+                var source = await agentRepository.GetAsync(session.AgentId).ConfigureAwait(false);
+
+                // 只注入查看者自己的 Agent 或已共享的 Agent：作者取消共享后，他人的旧会话不再带其定义运行
+                if (source is not null
+                    && (source.UserId == userId || source.Visibility == AgentVisibility.Shared))
+                {
+                    agent = source;
+                }
             }
         }
 
