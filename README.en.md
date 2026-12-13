@@ -158,6 +158,7 @@ The "Agents" entry in the left rail opens a two-pane page (the splitter can be d
 - **Create by chatting**: describe what the Agent is responsible for and how it should answer; the draft card fills in the name, group, definition and capability links as the conversation goes. You can also skip the chat and fill the card in directly. The Agent appears in the rail as soon as you save.
 - **Detail and usage**: definition, linked skills / MCP servers / connectors (marked as enabled, disconnected or author-environment), default project / model, plus turns, sessions, cumulative tokens and recent sessions.
 - **Start a chat**: creates a session under the default project and records the Agent as its source; every turn appends the definition to the system prompt without replacing the base persona. When the Agent is shared or the default project is unavailable, pick a project first.
+- **Switch inside a session**: type `#` in any normal session's composer to open the Agent picker (your own + those shared with you). Selecting one switches the current session to that Agent from the next turn on; "No Agent" clears it. Switching does not change the session's model or generation settings; switching to a shared Agent asks for confirmation, and knowledge-base sessions are not supported.
 - **Groups and renaming**: groups can be renamed or deleted (members fall back to Ungrouped), and Agents can move between groups; rename/move only touches metadata and never rewrites the definition or capabilities.
 - **Sharing boundary**: the author can publish an Agent to everyone; others get read-only access and can copy it into their own Agents. A shared definition runs with the viewer's own tools and credentials, and starting a chat asks for confirmation. Unpublishing stops its definition from being injected into other users' existing sessions.
 - **v1 boundaries**: capability links are declarative and displayed, not enforced as a permission boundary; knowledge-base workspaces do not support Agent sessions; the CLI / desktop client do not inject Agent definitions.
@@ -726,8 +727,8 @@ luban-agent/
 | `POST /agent/autoSessionName` | Summarise a conversation into a session title of at most 15 characters |
 | `GET` / `POST` `/agent/sessionSettings`, `/agent/saveSessionSettings` | Read / write the reasoning tier and context budget tier effective for a session (global defaults when no session is given) |
 | `POST /agent/reset` | Drop the server-cached Agent for a session |
-| `/agents/*` | Agent management: list / detail / save / delete / publish / copy / metadata-only rename and move / start a session from an Agent / capability catalog |
-| `/agentDraft/*` | Create an Agent by chatting: start a draft, one chat turn, finish with the card's final fields and persist |
+| `/agents/*` | Agent management: list / detail / save / delete / publish / copy / metadata-only rename and move / start a session from an Agent / read or switch the session's current Agent / capability catalog |
+| `/agentDraft/*` | Create an Agent by chatting: start a draft, one chat turn, finish with the card's final fields and persist (served by `AgentsController`) |
 | `/session/*` | Session CRUD, messages, statistics, switching, todo truth |
 | `/workspace/*` | Workspace list/create/switch/delete/rename, authorization and config directory, cache scanning |
 | `GET /system/cache`, `POST /system/cacheClean` | Scan temp files and uploaded attachments per workspace, and clean them by retention period |

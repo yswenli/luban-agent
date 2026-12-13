@@ -142,6 +142,8 @@
 | POST | `/agents/copy` | 复制为我的私有 Agent（共享 Agent 对非作者的唯一写路径） |
 | POST | `/agents/renameGroup` | `{from, to}`：批量改当前用户该分组全部 Agent 的 `GroupName`（`to` 为空串 = 移到未分组，目标组同名冲突 409）；返回 `{renamed}` |
 | POST | `/agents/startSession` | `{agentId, workspaceId?}`：解析项目（含共享 / LlmWiki 规则）→ 建会话 → 写 `AgentId` 与默认模型 → 返回 `sessionId` |
+| GET | `/agents/sessionAgent?sessionId=` | 会话当前 Agent 的列表行；未绑定或已不可见时返回 null |
+| POST | `/agents/attachSession` | `{sessionId, agentId?}`：把已有会话切到某 Agent（空值清除）；校验会话归属、Agent 可见性与工作区类型，不改模型 |
 | GET | `/agents/catalog?workspaceId=` | 可关联的技能 / MCP / 连接器（含状态）；未给 workspaceId 时只返回全局 |
 | POST | `/agentDraft/start` | 空请求 → 新草稿（只用于新建，不支持对话式修改已有 Agent） |
 | POST | `/agentDraft/chat` | `{draftId, message}` → `{reply, draft, warnings}`；每轮按草稿当前 `defaultWorkspaceId` 重算目录 |
@@ -205,6 +207,7 @@
 - 左栏行：首字头像 + 名称 + 用量次数；悬浮显示用量与分组；行尾 `more` 菜单：重命名 / 移动到分组 / 复制 / 发布（或取消发布）/ 删除。
 - 分组行：展开箭头 + 名称 + 计数；菜单：重命名分组 / 删除分组（成员移到未分组）。
 - 右栏详情：头（头像 / 名称 / 分组 / 共享徽标 / 开始对话 / 编辑 / 复制 / 删除）→ 四张统计卡（使用次数 / 会话数 / 累计 Token / 平均每轮）→ 定义（等宽块，超长折叠）→ 能力（技能 / MCP / 连接器 / 默认项目 / 默认模型，含状态 chip）→ 最近会话（仅自己的，点击跳 `#/s/<id>`）。
+- 会话内切换：输入框行首或空白后输入 `#` 弹出 Agent 选择器（自己的 + 他人共享的，可过滤）；`↑`/`↓` 选择、`Enter`/`Tab` 切换、`Esc` 关闭。选中后删除 `#query`、把 `ai_session.AgentId` 改为目标并从下一轮生效；「不使用 Agent」清除；共享 Agent 切换前确认；知识库会话与未绑定工作区会话不开放。切换不改模型与生成参数。
 - 「编辑」= 字段表单模式（复用草稿卡的字段组件，不经过模型），直接调 `/agents/save`（带 `agentId`）。v1 不提供「和它聊着改」；对话只用于新建。
 - 右栏新建：对话消息列表 + 草稿卡（字段可直接改：名称、分组、默认项目、默认模型、定义、能力 chips）+ 输入框。保存成功 → 跳详情并刷新左栏。
 - 点「开始对话」：先 `refreshSessions()` 再 `openSession(sessionId)`；否则新会话不会立刻出现在项目左栏与会话页左栏。
