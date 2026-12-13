@@ -1,4 +1,4 @@
-import { createSignal, For, Show } from 'solid-js';
+import { createSignal, For, onMount, Show } from 'solid-js';
 
 import { Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
@@ -20,6 +20,12 @@ export function AgentProjectPicker(props: {
 }) {
   const projects = () => props.workspaces.filter((item) => item.type !== LLM_WIKI_TYPE);
   const [selected, setSelected] = createSignal(projects()[0]?.workspaceId ?? '');
+  let listEl: HTMLDivElement | undefined;
+
+  // 弹窗一开就把焦点放到第一个选项：键盘用户可直接方向键切换、回车确认
+  onMount(() => {
+    listEl?.querySelector<HTMLInputElement>('input[type="radio"]')?.focus();
+  });
 
   return (
     <Modal
@@ -53,7 +59,7 @@ export function AgentProjectPicker(props: {
           </div>
         }
       >
-        <div class="agents-picker-list" role="radiogroup" aria-label={t('agents.picker.title')}>
+        <div class="agents-picker-list" role="radiogroup" aria-label={t('agents.picker.title')} ref={listEl}>
           <For each={projects()}>
             {(project) => (
               <label class="agents-picker-item" classList={{ selected: selected() === project.workspaceId }}>

@@ -8,6 +8,7 @@ import { openSession } from '../../lib/router';
 import type { AgentDetail as AgentDetailData, AgentSummary } from '../../lib/types';
 import { workspaceColor, workspaceInitial } from '../../lib/workspace';
 import { bootstrap, showToast, workspaceName } from '../../stores/app';
+import { currentUser } from '../../stores/auth';
 import { t } from '../../i18n';
 import {
   AgentFields,
@@ -153,6 +154,14 @@ export function AgentDetail(props: {
 
   const summary = () => detail()?.summary ?? null;
   const canEdit = () => summary()?.isOwner === true;
+  /**
+   * 管理员对他人共享的 Agent 只有「取消发布 / 删除」两项：他人私有 Agent 管理员看不到，
+   * 因此这里只认 `shared`；编辑与发布仍只属于作者。
+   */
+  const canModerate = () =>
+    summary()?.isOwner === false
+    && summary()?.visibility === 'shared'
+    && currentUser()?.isAdmin === true;
   const usage = () => detail()?.summary.usage;
   const averageTokens = () => {
     const value = usage();
@@ -317,7 +326,7 @@ export function AgentDetail(props: {
                     <Icon name="copy" size={15} />
                     {t('common.copy')}
                   </button>
-                  <Show when={canEdit()}>
+                  <Show when={canEdit() || canModerate()}>
                     <button
                       class="btn ghost"
                       disabled={editing()}

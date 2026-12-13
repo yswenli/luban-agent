@@ -8798,6 +8798,14 @@ a.nav-item {
   font-variant-numeric: tabular-nums;
 }
 
+/* 左栏共享标记：只标作者自己的共享 Agent，他人共享已在「共享」组内 */
+.agents-row-tag {
+  flex: 0 0 auto;
+  padding: 0 6px;
+  font-size: 10px;
+  line-height: 16px;
+}
+
 /* 首字头像：底色由 workspaceColor 内联给出，白字始终可读 */
 .agents-avatar {
   flex: 0 0 auto;
@@ -9008,13 +9016,13 @@ a.nav-item {
 }
 
 .agents-definition {
-  max-height: 320px;
-  overflow: hidden;
   position: relative;
 }
 
+/* 只有真折叠时才限高：窄栏下短定义不该被无声截断 */
 .agents-definition.clamped {
   max-height: 180px;
+  overflow: hidden;
   -webkit-mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
   mask-image: linear-gradient(to bottom, #000 72%, transparent 100%);
 }
@@ -9227,13 +9235,14 @@ a.nav-item {
   font-size: 11.5px;
 }
 
-.text-input.invalid,
-.text-area.invalid {
+/* 校验红框只作用于 Agent 表单，避免影响其它页面的 .invalid */
+.agents-fields .text-input.invalid,
+.agents-fields .text-area.invalid {
   border-color: var(--danger);
 }
 
-.text-input.invalid:focus,
-.text-area.invalid:focus {
+.agents-fields .text-input.invalid:focus,
+.agents-fields .text-area.invalid:focus {
   box-shadow: 0 0 0 3px var(--danger-soft);
 }
 

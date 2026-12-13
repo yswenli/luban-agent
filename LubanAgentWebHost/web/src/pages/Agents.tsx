@@ -34,6 +34,7 @@ import { useNarrowViewport } from '../lib/sidebar';
 import type { AgentDetail as AgentDetailData, AgentSummary } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { bootstrap, LLM_WIKI_TYPE, refreshSessions, showToast } from '../stores/app';
+import { currentUser } from '../stores/auth';
 import { t } from '../i18n';
 import { AgentDetail } from './agents/AgentDetail';
 import { AgentDraftView } from './agents/AgentDraftView';
@@ -73,7 +74,11 @@ function MoveAgentDialog(props: {
   onConfirm: (groupName: string) => void;
 }) {
   const listId = `agents-move-${++moveListSeed}`;
+  /** 输入框与 datalist 不能共用同一个 id：label 指向输入框，`list` 指向候选列表。 */
+  const inputId = `${listId}-input`;
   const [group, setGroup] = createSignal(props.agent.groupName ?? '');
+  let inputEl: HTMLInputElement | undefined;
+  onMount(() => inputEl?.focus());
   const confirm = () => {
     if (props.busy) return;
     props.onConfirm(group().trim());
@@ -97,11 +102,12 @@ function MoveAgentDialog(props: {
     >
       <div class="form-stack">
         <div class="field">
-          <label class="field-label" for={listId}>
+          <label class="field-label" for={inputId}>
             {t('agents.field.group')}
           </label>
           <input
-            id={listId}
+            id={inputId}
+            ref={inputEl}
             class="text-input"
             list={listId}
             value={group()}
@@ -148,6 +154,38 @@ function MoveAgentDialog(props: {
 }
 
 /**
+ * 共享 Agent 开聊确认：默认聚焦「继续」，键盘用户回车即可进入项目选择。
+ */
+function SharedStartDialog(props: {
+  detail: AgentDetailData;
+  onCancel: () => void;
+  onContinue: () => void;
+}) {
+  let confirmEl: HTMLButtonElement | undefined;
+  onMount(() => confirmEl?.focus());
+  return (
+    <Modal
+      title={t('agents.sharedConfirmTitle')}
+      onClose={props.onCancel}
+      footer={
+        <>
+          <button class="btn ghost" onClick={props.onCancel}>
+            {t('common.cancel')}
+          </button>
+          <button ref={confirmEl} class="btn primary" onClick={props.onContinue}>
+            {t('agents.sharedConfirmContinue')}
+          </button>
+        </>
+      }
+    >
+      <p style={{ margin: '0 0 6px' }}>
+        {t('agents.sharedConfirmMessage', { name: props.detail.summary.name })}
+      </p>
+    </Modal>
+  );
+}
+
+/**
  * Agent 管理页：左栏分组树、右栏详情 / 对话式新建。
  *
  * 列表独立取数（不进首页 store），左栏宽度与收起态走 `lib/agentPanel.ts`。
@@ -165,7 +203,8 @@ export function AgentsPage() {
   const [agentMenu, setAgentMenu] = createSignal<{ agent: AgentSummary; x: number; y: number } | null>(null);
   const [groupMenu, setGroupMenu] = createSignal<{ group: AgentGroup; x: number; y: number } | null>(null);
   const [dialog, setDialog] = createSignal<DialogState | null>(null);
-  const [busy, setBusy] = createSignal(false);
+  /** 移动分组弹窗自身的提交态：弹窗留在原地等请求结束，不提前关闭。 */
+  const [moving, setMoving] = createSignal(false);
   const [info, setInfo] = createSignal<'help' | 'about' | null>(null);
   const [detailVersion, setDetailVersion] = createSignal(0);
   /** 详情处于编辑态且有未保存改动；离开前需确认。 */
@@ -184,16 +223,24 @@ export function AgentsPage() {
   const creating = () => routeAgents()?.creating === true;
   const hasPane = () => creating() || !!selectedId();
 
+  /** 列表请求序号：只让最新一次响应落到列表，慢请求不覆盖新数据。 */
+  let reloadSeq = 0;
+
   const reload = async (silent = false): Promise<void> => {
+    const seq = ++reloadSeq;
     if (!silent) setLoading(true);
     try {
-      setItems(await listAgents());
+      const list = await listAgents();
+      if (seq !== reloadSeq) return;
+      setItems(list);
       setLoadError(null);
     } catch (cause) {
+      if (seq !== reloadSeq) return;
       setLoadError((cause as Error).message);
       if (silent) showToast((cause as Error).message, 'error');
     } finally {
-      if (!silent) setLoading(false);
+      // 无论本次是否静默，最新一次请求都要收掉 loading：否则被静默请求顶掉的首屏请求会让列表卡在加载态
+      if (seq === reloadSeq) setLoading(false);
     }
   };
 
@@ -253,6 +300,17 @@ export function AgentsPage() {
       .filter((group) => !group.shared && group.raw)
       .map((group) => group.name);
 
+  /**
+   * 管理员可管理他人共享的 Agent（取消发布 / 删除），但只能读、不能编辑或发布。
+   * 他人私有 Agent 管理员看不到，因此这里只认 `shared`。
+   */
+  const canModerate = (agent: AgentSummary): boolean =>
+    !agent.isOwner && agent.visibility === 'shared' && currentUser()?.isAdmin === true;
+
+  /** 搜索过滤后的分组只保留命中成员，计数与操作要回到未过滤的那一份。 */
+  const fullGroup = (group: AgentGroup): AgentGroup =>
+    groups().find((item) => item.key === group.key) ?? group;
+
   const expanded = (group: AgentGroup): boolean =>
     query().trim().length > 0 || !collapsedGroups().includes(group.key);
 
@@ -274,7 +332,8 @@ export function AgentsPage() {
   const openAgentMenu = (event: MouseEvent, agent: AgentSummary) => {
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const rows = agent.isOwner ? 5 : 1;
+    // 菜单项数：作者 5 项；管理员对他人共享 Agent 只有复制 / 取消发布 / 删除 3 项
+    const rows = agent.isOwner ? 5 : canModerate(agent) ? 3 : 1;
     const position = menuAt(rect, {
       width: 196,
       height: rows * MENU_ITEM_HEIGHT + 12,
@@ -329,8 +388,12 @@ export function AgentsPage() {
   };
 
   const moveAgent = async (agent: AgentSummary, groupName: string): Promise<void> => {
-    if ((agent.groupName ?? '').trim() === groupName) return;
-    setBusy(true);
+    if ((agent.groupName ?? '').trim() === groupName) {
+      setDialog(null);
+      return;
+    }
+    if (moving()) return;
+    setMoving(true);
     try {
       await patchAgentMeta(agent.agentId, agent.name, groupName);
       await reload(true);
@@ -339,14 +402,15 @@ export function AgentsPage() {
     } catch (cause) {
       showToast((cause as Error).message, 'error');
     } finally {
-      setBusy(false);
+      setMoving(false);
+      // 弹窗留到请求结束再关：中途关掉会让用户以为已经移动成功
+      setDialog(null);
     }
   };
 
   /** 重命名 / 删除分组：后端一条语句原子改完，不逐成员重存，能力与默认值原样保留。 */
   const applyGroupChange = async (from: string, to: string): Promise<void> => {
     if (from === to) return;
-    setBusy(true);
     try {
       await renameGroupApi(from, to);
       await reload(true);
@@ -354,13 +418,10 @@ export function AgentsPage() {
       showToast(to ? t('agents.group.renamed') : t('agents.group.deleted'), 'success');
     } catch (cause) {
       showToast((cause as Error).message, 'error');
-    } finally {
-      setBusy(false);
     }
   };
 
   const copy = async (agent: AgentSummary): Promise<void> => {
-    setBusy(true);
     try {
       const result = await copyAgent(agent.agentId);
       await reload(true);
@@ -368,13 +429,10 @@ export function AgentsPage() {
       applyWarnings(result.warnings);
     } catch (cause) {
       showToast((cause as Error).message, 'error');
-    } finally {
-      setBusy(false);
     }
   };
 
   const publish = async (agent: AgentSummary, shared: boolean): Promise<void> => {
-    setBusy(true);
     try {
       await publishAgent(agent.agentId, shared);
       await reload(true);
@@ -382,13 +440,10 @@ export function AgentsPage() {
       showToast(shared ? t('agents.published') : t('agents.unpublished'), 'success');
     } catch (cause) {
       showToast((cause as Error).message, 'error');
-    } finally {
-      setBusy(false);
     }
   };
 
   const remove = async (agent: AgentSummary): Promise<void> => {
-    setBusy(true);
     try {
       await deleteAgent(agent.agentId);
       await reload(true);
@@ -396,8 +451,6 @@ export function AgentsPage() {
       showToast(t('agents.deleted'), 'success');
     } catch (cause) {
       showToast((cause as Error).message, 'error');
-    } finally {
-      setBusy(false);
     }
   };
 
@@ -424,7 +477,7 @@ export function AgentsPage() {
 
   const startChat = (detail: AgentDetailData): void => {
     if (starting()) return;
-    // 共享 Agent 的定义由他人编写，第一次开聊前先确认会用查看者自己的工具与凭据运行
+    // 共享 Agent 由他人编写，非作者每次开聊前都确认：将以查看者自己的工具与凭据运行
     if (!detail.summary.isOwner) {
       setDialog({ kind: 'startShared', detail });
       return;
@@ -463,6 +516,9 @@ export function AgentsPage() {
         {workspaceInitial(agent.name)}
       </span>
       <span class="agents-row-name">{agent.name}</span>
+      <Show when={agent.isOwner && agent.visibility === 'shared'}>
+        <span class="tag agents-row-tag">{t('agents.sharedGroup')}</span>
+      </Show>
       <span class="agents-row-count" title={t('agents.stat.turns')}>
         {formatNumber(agent.usage.turns)}
       </span>
@@ -582,7 +638,8 @@ export function AgentsPage() {
                           <button
                             class="side-chevron"
                             aria-expanded={expanded(group)}
-                            title={t('agents.title')}
+                            title={expanded(group) ? t('sidebar.collapse') : t('sidebar.expand')}
+                            aria-label={expanded(group) ? t('sidebar.collapse') : t('sidebar.expand')}
                             onClick={(event) => {
                               event.stopPropagation();
                               toggleGroup(group);
@@ -770,7 +827,7 @@ export function AgentsPage() {
               <Icon name="copy" size={15} />
               {t('common.copy')}
             </button>
-            <Show when={menu().agent.isOwner}>
+            <Show when={menu().agent.isOwner || canModerate(menu().agent)}>
               <button
                 class="menu-item"
                 onClick={() => {
@@ -886,10 +943,14 @@ export function AgentsPage() {
         {(state) => (
           <ConfirmActionDialog
             title={t('agents.group.delete')}
-            message={t('agents.group.deleteMessage', { name: state().group.name, count: state().group.items.length })}
+            message={t('agents.group.deleteMessage', {
+              name: state().group.name,
+              // 搜索过滤后的分组只剩命中的成员，这里要用未过滤的一份算人数
+              count: fullGroup(state().group).items.length,
+            })}
             onClose={() => setDialog(null)}
             onConfirm={() => {
-              const from = state().group.raw;
+              const from = fullGroup(state().group).raw;
               setDialog(null);
               void applyGroupChange(from, '');
             }}
@@ -954,44 +1015,26 @@ export function AgentsPage() {
           <MoveAgentDialog
             agent={state().agent}
             groups={groupNames()}
-            busy={busy()}
-            onClose={() => setDialog(null)}
-            onConfirm={(groupName) => {
-              const agent = state().agent;
-              setDialog(null);
-              void moveAgent(agent, groupName);
+            busy={moving()}
+            onClose={() => {
+              if (!moving()) setDialog(null);
             }}
+            onConfirm={(groupName) => void moveAgent(state().agent, groupName)}
           />
         )}
       </Show>
 
       <Show when={dialog()?.kind === 'startShared' ? (dialog() as Extract<DialogState, { kind: 'startShared' }>) : null}>
         {(state) => (
-          <Modal
-            title={t('agents.sharedConfirmTitle')}
-            onClose={() => setDialog(null)}
-            footer={
-              <>
-                <button class="btn ghost" onClick={() => setDialog(null)}>
-                  {t('common.cancel')}
-                </button>
-                <button
-                  class="btn primary"
-                  onClick={() => {
-                    const detail = state().detail;
-                    setDialog(null);
-                    setPicker(detail);
-                  }}
-                >
-                  {t('agents.sharedConfirmContinue')}
-                </button>
-              </>
-            }
-          >
-            <p style={{ margin: '0 0 6px' }}>
-              {t('agents.sharedConfirmMessage', { name: state().detail.summary.name })}
-            </p>
-          </Modal>
+          <SharedStartDialog
+            detail={state().detail}
+            onCancel={() => setDialog(null)}
+            onContinue={() => {
+              const detail = state().detail;
+              setDialog(null);
+              setPicker(detail);
+            }}
+          />
         )}
       </Show>
 

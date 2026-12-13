@@ -94,7 +94,7 @@ export function AgentDraftView(props: {
     void start();
   });
 
-  // 新消息到达后滚到底：草稿卡会随时变高，不能只在挂载时定位一次
+  // 新消息到达时滚到底：只跟踪消息条数，卡片自身变高不会触发这里
   createEffect(() => {
     void messages().length;
     queueMicrotask(() => {
@@ -129,6 +129,11 @@ export function AgentDraftView(props: {
       setWarnings(result.warnings);
     } catch (cause) {
       showToast((cause as Error).message, 'error');
+      // 撤掉刚追加的这条用户消息：保留会让重试在列表里出现两条一样的提问
+      setMessages((list) => {
+        const last = list[list.length - 1];
+        return last?.role === 'user' && last.text === text ? list.slice(0, -1) : list;
+      });
       // 请求失败把输入还回去，用户不必重打
       setInput(text);
     } finally {
@@ -159,10 +164,14 @@ export function AgentDraftView(props: {
     try {
       // 草稿卡上的字段作为最终值一并提交：模型没回复时用户也能直接填完保存
       const finish = await finishAgentDraft(id, draftDataFromFields(value));
-      const warningCount = finish.warnings.length;
       showToast(t('agents.draft.saved'), 'success');
-      if (warningCount > 0) {
-        showToast(t('agents.draft.warnings', { count: warningCount }), 'info');
+      if (finish.warnings.length > 0) {
+        // 先给前两条正文（与重命名 / 移动的提示同一写法），还有更多再补总数
+        const shown = finish.warnings.slice(0, 2).join(t('common.listSeparator'));
+        const more = finish.warnings.length > 2
+          ? `${t('common.listSeparator')}${t('agents.draft.warnings', { count: finish.warnings.length })}`
+          : '';
+        showToast(`${shown}${more}`, 'info');
       }
       props.onSaved(finish.agentId);
     } catch (cause) {
@@ -229,7 +238,7 @@ export function AgentDraftView(props: {
               <Show when={waiting()}>
                 <div class="agents-msg">
                   <span class="agents-msg-who">{t('agents.draft.ai')}</span>
-                  <div class="agents-bubble thinking">
+                  <div class="agents-bubble thinking" role="status">
                     <span class="agents-spinner" aria-hidden="true" />
                     {t('agents.draft.thinking')}
                   </div>

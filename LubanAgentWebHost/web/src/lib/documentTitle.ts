@@ -12,9 +12,6 @@ import type { Route } from './router';
  */
 const APP_TITLE = 'LuBan Agent';
 
-/** Agent 管理页的固定标题：页内切换列表 / 详情不改变标签页文案。 */
-const AGENTS_TITLE = 'Agent 管理';
-
 /** 「工作区 / 会话」的分隔符；与顶栏标签 `title` 属性同一写法。 */
 const TITLE_SEPARATOR = ' / ';
 
@@ -29,7 +26,7 @@ export function useDocumentTitle(view: () => Route): void {
   createEffect(() => {
     const current = view();
     if (current.name === 'chat') document.title = sessionTitleOf(current.sessionId);
-    else if (current.name === 'agents') document.title = AGENTS_TITLE;
+    else if (current.name === 'agents') document.title = t('agents.manage');
     else document.title = APP_TITLE;
   });
 }
