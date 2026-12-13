@@ -69,6 +69,7 @@ public static class DatabaseInitializer
         EnsureGitCredentialTable();
         EnsurePetTable(messages);
         EnsureSettingTables();
+        EnsureAgentTables();
 
         return messages;
     }
@@ -233,6 +234,7 @@ public static class DatabaseInitializer
             var names = ResolveColumnNames(context, typeof(DbSession), table);
             EnsureColumn(context, table, existing, names, nameof(DbSession.TitleTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.LastInputTokens), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSession.AgentId), "TEXT NULL");
         }
         catch (Exception ex)
         {
@@ -427,6 +429,22 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("初始化全局/用户设置表失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保 Agent 与草稿对话表存在。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
+    /// </summary>
+    private static void EnsureAgentTables()
+    {
+        try
+        {
+            new ManagedAgentRepository().Context.CodeFirst.InitTables<DbAgent, DbAgentDraft>();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("创建 Agent 表失败", ex);
         }
     }
 

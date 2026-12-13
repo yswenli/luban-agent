@@ -93,6 +93,15 @@ public class DbSession : EntityBase
     /// </summary>
     [SugarColumn(ColumnDescription = "上下文档位", IsNullable = true)]
     public int? ContextTier { get; set; }
+
+    /// <summary>
+    /// 会话来源 Agent 标识；空表示不是从 Agent 打开的会话。
+    /// </summary>
+    /// <remarks>
+    /// 只记录来源，不设外键：Agent 被软删除后历史会话仍然保留，读取时按空处理。
+    /// </remarks>
+    [SugarColumn(ColumnDescription = "Agent标识", Length = 64, IsNullable = true)]
+    public string? AgentId { get; set; }
 }
 
 /// <summary>

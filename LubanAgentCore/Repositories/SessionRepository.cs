@@ -248,6 +248,20 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
+    /// 写入会话来源 Agent（限所属用户）；传 null 表示清除关联。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="agentId">来源 Agent 标识；null 表示不是从 Agent 打开的会话。</param>
+    /// <returns>是否命中并更新了该会话。</returns>
+    public async Task<bool> SetAgentIdAsync(string sessionId, string userId, string? agentId)
+    {
+        return await UpdateAsync(
+            s => new DbSession { AgentId = agentId },
+            s => s.SessionId == sessionId && s.UserId == userId && !s.IsDelete);
+    }
+
+    /// <summary>
     /// 取会话单独选定的生成参数（限所属用户）。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
