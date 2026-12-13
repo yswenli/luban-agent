@@ -1315,7 +1315,7 @@ const pl = {
   'agents.cap.authorOnly': 'Możliwości środowiska autora',
   'agents.cap.disabled': 'Wyłączone',
   'agents.cap.disconnected': 'Nie połączono',
-  'agents.cap.missing': 'Brak',
+  'agents.cap.missing': 'Brakuje',
   'agents.defaultProject': 'Projekt domyślny',
   'agents.defaultProjectNone': 'Nie ustawiono (wybór przy każdej rozmowie)',
   'agents.defaultProjectMissing': 'Projekt domyślny nie jest już dostępny',
