@@ -211,6 +211,11 @@ public sealed class AgentManagementService : IAgentManagementService
     /// <inheritdoc />
     public async Task<AgentSummary?> PatchMetaAsync(string userId, string agentId, string name, string? groupName)
     {
+        // 归属先判：他人的 Agent 一律按不存在处理，不暴露名称/分组校验规则。
+        var agent = await _repository.GetAsync(agentId).ConfigureAwait(false);
+        if (agent is null || agent.UserId != userId)
+            return null;
+
         var trimmedName = (name ?? string.Empty).Trim();
         if (trimmedName.Length == 0)
             throw new ArgumentException("Agent 名称不能为空", nameof(name));
@@ -220,11 +225,6 @@ public sealed class AgentManagementService : IAgentManagementService
         var trimmedGroup = (groupName ?? string.Empty).Trim();
         if (trimmedGroup.Length > MaxNameLength)
             throw new ArgumentException($"分组名不能超过 {MaxNameLength} 字", nameof(groupName));
-
-        // 重命名 / 移动只对作者开放；他人的 Agent 一律按不存在处理。
-        var agent = await _repository.GetAsync(agentId).ConfigureAwait(false);
-        if (agent is null || agent.UserId != userId)
-            return null;
 
         if (await _repository
                 .IsNameTakenAsync(userId, trimmedGroup, trimmedName, agent.AgentId)
