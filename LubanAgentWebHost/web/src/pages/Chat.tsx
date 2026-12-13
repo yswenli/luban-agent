@@ -2187,7 +2187,12 @@ export function ChatPage(props: { sessionId: string }) {
           <Show when={activeAgent()}>
             {(agent) => (
               <div class="composer-agent-chip">
-                <Icon name="spark" size={13} />
+                <span
+                  class="composer-agent-chip-avatar"
+                  style={{ background: workspaceColor(agent().agentId) }}
+                >
+                  {workspaceInitial(agent().name)}
+                </span>
                 <span class="composer-agent-chip-name" title={t('chat.agentLabel')}>
                   {switching() ? t('chat.agentSwitching') : agent().name}
                 </span>
@@ -2270,7 +2275,7 @@ export function ChatPage(props: { sessionId: string }) {
 
             <ComposerEditor
               api={(handle) => (composerApi = handle)}
-              placeholder={t('chat.composerPlaceholder', { count: bootstrap()?.attachments.maxCount ?? 5 })}
+              placeholder={`${t('chat.composerPlaceholder', { count: bootstrap()?.attachments.maxCount ?? 5 })} · ${t('chat.composerShortcuts')}`}
               disabled={optimizing() || unassigned()}
               resolveSkill={(id) => {
                 const skill = mentionSkills().find((item) => item.id === id);
