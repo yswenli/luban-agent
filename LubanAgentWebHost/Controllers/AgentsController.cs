@@ -75,4 +75,33 @@ public sealed class AgentsController : Controller
     /// <returns>新会话标识。</returns>
     [HttpPost]
     public Task<ActionResult> StartSession(string payload) => WebAgentManagementService.StartSessionAsync(payload);
+
+    /// <summary>读取会话当前绑定的 Agent。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns><c>{ agent }</c>；未绑定或已不可见时为 null。</returns>
+    [HttpGet]
+    public Task<ActionResult> SessionAgent(string? sessionId) => WebAgentManagementService.SessionAgentAsync(sessionId);
+
+    /// <summary>把已有会话切换到指定 Agent（空 AgentId 表示清除）。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentAttachSessionRequest"/> JSON。</param>
+    /// <returns><c>{ agent }</c>：切换后的当前 Agent。</returns>
+    [HttpPost]
+    public Task<ActionResult> AttachSession(string payload) => WebAgentManagementService.AttachSessionAsync(payload);
+
+    /// <summary>开始草稿对话（固定开场白，不调用模型）。</summary>
+    /// <returns>草稿标识、开场白与空草稿。</returns>
+    [HttpPost("agentDraft/start")]
+    public Task<ActionResult> StartDraft() => WebAgentDraftService.StartAsync();
+
+    /// <summary>推进一步草稿对话。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentDraftChatRequest"/> JSON。</param>
+    /// <returns>本轮回复、合并后的草稿与降级提示。</returns>
+    [HttpPost("agentDraft/chat")]
+    public Task<ActionResult> ChatDraft(string payload) => WebAgentDraftService.ChatAsync(payload);
+
+    /// <summary>结束草稿对话并按草稿新建 Agent。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentDraftFinishRequest"/> JSON。</param>
+    /// <returns>新 Agent 标识与降级提示。</returns>
+    [HttpPost("agentDraft/finish")]
+    public Task<ActionResult> FinishDraft(string payload) => WebAgentDraftService.FinishAsync(payload);
 }

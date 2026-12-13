@@ -266,6 +266,108 @@ public static class WebAgentManagementService
         }
     });
 
+    /// <summary>读取会话当前绑定的 Agent；未绑定或对当前用户不可见时返回 null。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns><c>{ agent }</c>。</returns>
+    public static Task<ActionResult> SessionAgentAsync(string? sessionId) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        var userId = WebApi.UserId;
+        await using var scope = WebApi.Runtime.CreateRequestScope(userId);
+        var session = await scope.GetRequiredService<SessionRepository>()
+            .GetBySessionIdAsync(sessionId.Trim(), userId)
+            .ConfigureAwait(false);
+        if (session is null)
+        {
+            return WebApi.FailJson(404, "会话不存在或无权访问");
+        }
+
+        if (string.IsNullOrEmpty(session.AgentId))
+        {
+            return WebApi.OkJson(new AgentSessionAgentResponse(null));
+        }
+
+        var summary = await scope.GetRequiredService<IAgentManagementService>()
+            .GetSummaryAsync(userId, session.AgentId)
+            .ConfigureAwait(false);
+        return WebApi.OkJson(new AgentSessionAgentResponse(summary));
+    });
+
+    /// <summary>把已有会话切换到指定 Agent；空 AgentId 表示清除。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentAttachSessionRequest"/> JSON。</param>
+    /// <returns><c>{ agent }</c>：切换后的当前 Agent。</returns>
+    public static Task<ActionResult> AttachSessionAsync(string payload) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!WebApi.TryReadPayload<AgentAttachSessionRequest>(payload, out var input) || input is null
+            || string.IsNullOrWhiteSpace(input.SessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        var userId = WebApi.UserId;
+        var sessionId = input.SessionId.Trim();
+        var agentId = string.IsNullOrWhiteSpace(input.AgentId) ? null : input.AgentId.Trim();
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(userId);
+        var sessions = scope.GetRequiredService<SessionRepository>();
+        var session = await sessions.GetBySessionIdAsync(sessionId, userId).ConfigureAwait(false);
+        if (session is null)
+        {
+            return WebApi.FailJson(404, "会话不存在或无权访问");
+        }
+
+        var workspaceId = await scope.GetRequiredService<ISessionWorkspaceQuery>()
+            .GetSessionWorkspaceIdAsync(sessionId, userId)
+            .ConfigureAwait(false);
+        if (string.IsNullOrWhiteSpace(workspaceId))
+        {
+            return WebApi.FailJson(409, "会话未绑定工作区，无法使用 Agent");
+        }
+
+        var workspace = await scope.GetRequiredService<IAgentWorkspaceLookup>()
+            .GetAsync(userId, workspaceId)
+            .ConfigureAwait(false);
+        if (workspace is null)
+        {
+            return WebApi.FailJson(404, "会话工作区不存在或无权访问");
+        }
+
+        // Agent 只在普通工作区生效；知识库人设带检索硬约束，注入会把「必须先检索」顶掉
+        if (workspace.Type == WorkspaceTypes.LlmWiki)
+        {
+            return WebApi.FailJson(400, "知识库会话不支持 Agent");
+        }
+
+        DbAgent? agent = null;
+        if (agentId is not null)
+        {
+            agent = await scope.GetRequiredService<IManagedAgentRepository>()
+                .GetAsync(agentId)
+                .ConfigureAwait(false);
+            if (agent is null
+                || (agent.UserId != userId && agent.Visibility != AgentVisibility.Shared))
+            {
+                return WebApi.FailJson(404, "Agent 不存在或无权访问");
+            }
+        }
+
+        if (!await sessions.SetAgentIdAsync(sessionId, userId, agent?.AgentId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "会话不存在或无权访问");
+        }
+
+        var summary = agent is null
+            ? null
+            : await scope.GetRequiredService<IAgentManagementService>()
+                .GetSummaryAsync(userId, agent.AgentId)
+                .ConfigureAwait(false);
+        return WebApi.OkJson(new AgentSessionAgentResponse(summary));
+    });
+
     /// <summary>从 Agent 发起会话：解析项目、建会话、绑定 Agent 与默认模型。</summary>
     /// <param name="payload">包装后的 <see cref="AgentStartSessionRequest"/> JSON。</param>
     /// <returns><c>{ sessionId }</c>。</returns>

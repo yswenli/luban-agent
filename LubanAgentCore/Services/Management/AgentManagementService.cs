@@ -98,6 +98,21 @@ public sealed class AgentManagementService : IAgentManagementService
     }
 
     /// <inheritdoc />
+    public async Task<AgentSummary?> GetSummaryAsync(string userId, string agentId)
+    {
+        var agent = await _repository.GetAsync(agentId).ConfigureAwait(false);
+        if (agent is null)
+            return null;
+
+        var isOwner = agent.UserId == userId;
+        if (!isOwner && agent.Visibility != AgentVisibility.Shared)
+            return null;
+
+        var rows = await BuildSummariesAsync(userId, [agent]).ConfigureAwait(false);
+        return rows.Count == 0 ? null : rows[0];
+    }
+
+    /// <inheritdoc />
     public async Task<SaveAgentResult?> SaveAsync(string userId, SaveAgentCommand command)
     {
         ArgumentNullException.ThrowIfNull(command);

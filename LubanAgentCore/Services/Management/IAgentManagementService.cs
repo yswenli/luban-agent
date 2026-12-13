@@ -37,6 +37,14 @@ public interface IAgentManagementService
     Task<AgentDetail?> GetDetailAsync(string userId, string agentId);
 
     /// <summary>
+    /// 取单个 Agent 的列表行（含用量摘要），不加载能力目录与最近会话。
+    /// </summary>
+    /// <param name="userId">当前用户。</param>
+    /// <param name="agentId">Agent 标识。</param>
+    /// <returns>列表行；不存在、已删除或他人私有时为 <c>null</c>。</returns>
+    Task<AgentSummary?> GetSummaryAsync(string userId, string agentId);
+
+    /// <summary>
     /// 新建或更新 Agent。
     /// </summary>
     /// <param name="userId">当前用户。</param>

@@ -65,6 +65,15 @@ public sealed record AgentStartSessionRequest(string? AgentId, string? Workspace
 /// <param name="SessionId">新建的会话标识。</param>
 public sealed record AgentStartSessionResponse(string SessionId);
 
+/// <summary>把已有会话切换到某个 Agent（或缺省清除）的请求。</summary>
+/// <param name="SessionId">会话标识。</param>
+/// <param name="AgentId">目标 Agent；空表示清除当前 Agent。</param>
+public sealed record AgentAttachSessionRequest(string? SessionId, string? AgentId);
+
+/// <summary>会话当前 Agent 的响应。</summary>
+/// <param name="Agent">当前 Agent 的列表行；未绑定或已不可见时为 null。</param>
+public sealed record AgentSessionAgentResponse(AgentSummary? Agent);
+
 /// <summary>能力目录响应。</summary>
 /// <param name="Skills">可关联技能。</param>
 /// <param name="Mcps">可关联 MCP。</param>

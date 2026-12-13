@@ -611,6 +611,8 @@ public class AgentDraftServiceUnitTest
 
         public Task<AgentDetail?> GetDetailAsync(string userId, string agentId) => throw new NotSupportedException();
 
+        public Task<AgentSummary?> GetSummaryAsync(string userId, string agentId) => throw new NotSupportedException();
+
         public Task<bool> DeleteAsync(string userId, string agentId, bool isAdmin) => throw new NotSupportedException();
 
         public Task<AgentSummary?> SetPublishedAsync(string userId, string agentId, bool shared, bool isAdmin) =>
