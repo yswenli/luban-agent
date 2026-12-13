@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, onMount, Show } from 'solid-js';
 
+import { Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { chatAgentDraft, finishAgentDraft, startAgentDraft } from '../../lib/agents';
 import type { AgentDraftData } from '../../lib/types';
@@ -44,11 +45,27 @@ function draftDataFromFields(value: AgentFieldValue): AgentDraftData {
   };
 }
 
+/** 卡片字段是否与最近一次服务端草稿一致；数组按元素顺序比较。 */
+function sameFields(left: AgentFieldValue, right: AgentFieldValue): boolean {
+  const sameKeys = (a: string[], b: string[]): boolean =>
+    a.length === b.length && a.every((key, index) => key === b[index]);
+  return left.name === right.name
+    && left.groupName === right.groupName
+    && left.description === right.description
+    && left.definition === right.definition
+    && left.provider === right.provider
+    && left.modelName === right.modelName
+    && left.defaultWorkspaceId === right.defaultWorkspaceId
+    && sameKeys(left.skillKeys, right.skillKeys)
+    && sameKeys(left.mcpKeys, right.mcpKeys)
+    && sameKeys(left.connectorKeys, right.connectorKeys);
+}
+
 /**
  * 对话式新建 Agent。
  *
  * 草稿由服务端保存（`/agentDraft/*`），卡片上的本地修改不在服务端草稿里；
- * 保存时先结束草稿，再把卡片上的最终字段补写一次，避免用户改动被静默丢弃。
+ * 保存时把卡片当前字段作为最终值一并提交，避免用户改动被静默丢弃。
  */
 export function AgentDraftView(props: {
   narrow: boolean;
@@ -59,6 +76,9 @@ export function AgentDraftView(props: {
   const [draftId, setDraftId] = createSignal('');
   const [messages, setMessages] = createSignal<DraftMessage[]>([]);
   const [draft, setDraft] = createSignal<AgentFieldValue>(emptyAgentFields());
+  /** 最近一次服务端草稿：与卡片不一致说明有本地修改，下一轮回复会覆盖它们。 */
+  const [serverDraft, setServerDraft] = createSignal<AgentFieldValue>(emptyAgentFields());
+  const [pendingSend, setPendingSend] = createSignal<string | null>(null);
   const [warnings, setWarnings] = createSignal<string[]>([]);
   const [input, setInput] = createSignal('');
   const [starting, setStarting] = createSignal(true);
@@ -77,6 +97,7 @@ export function AgentDraftView(props: {
       setMessages([{ role: 'ai', text: result.reply }]);
       const value = fieldsFromDraft(result.draft);
       setDraft(value);
+      setServerDraft(value);
       setWarnings([]);
     } catch (cause) {
       setError((cause as Error).message);
@@ -108,8 +129,7 @@ export function AgentDraftView(props: {
 
   const busy = () => starting() || waiting() || saving();
 
-  const send = async () => {
-    const text = input().trim();
+  const sendText = async (text: string) => {
     const id = draftId();
     if (!text || !id || busy()) return;
     setInput('');
@@ -118,8 +138,10 @@ export function AgentDraftView(props: {
     try {
       const result = await chatAgentDraft(id, text);
       setMessages((list) => [...list, { role: 'ai', text: result.reply }]);
+      // 服务端回复整段替换卡片：先在确认弹窗里说明，确认后这里的覆盖才不是静默丢失
       const value = fieldsFromDraft(result.draft);
       setDraft(value);
+      setServerDraft(value);
       setWarnings(result.warnings);
     } catch (cause) {
       showToast((cause as Error).message, 'error');
@@ -128,6 +150,17 @@ export function AgentDraftView(props: {
     } finally {
       setWaiting(false);
     }
+  };
+
+  const send = () => {
+    const text = input().trim();
+    if (!text || !draftId() || busy()) return;
+    // 卡片上有本地修改时，下一轮回复会覆盖它们；先让用户确认，取消则保留输入
+    if (!sameFields(draft(), serverDraft())) {
+      setPendingSend(text);
+      return;
+    }
+    void sendText(text);
   };
 
   const save = async () => {
@@ -278,6 +311,33 @@ export function AgentDraftView(props: {
           {t('agents.draft.send')}
         </button>
       </div>
+
+      <Show when={pendingSend()}>
+        {(text) => (
+          <Modal
+            title={t('agents.draft.overwriteTitle')}
+            onClose={() => setPendingSend(null)}
+            footer={
+              <>
+                <button class="btn ghost" onClick={() => setPendingSend(null)}>
+                  {t('common.cancel')}
+                </button>
+                <button
+                  class="btn primary"
+                  onClick={() => {
+                    setPendingSend(null);
+                    void sendText(text());
+                  }}
+                >
+                  {t('agents.draft.overwriteConfirm')}
+                </button>
+              </>
+            }
+          >
+            <p style={{ margin: '0 0 6px' }}>{t('agents.draft.overwriteMessage')}</p>
+          </Modal>
+        )}
+      </Show>
     </div>
   );
 }

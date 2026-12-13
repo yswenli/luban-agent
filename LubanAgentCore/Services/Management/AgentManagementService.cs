@@ -37,6 +37,9 @@ public sealed class AgentManagementService : IAgentManagementService
     /// <summary>描述列宽。</summary>
     private const int MaxDescriptionLength = 200;
 
+    /// <summary>行为定义长度上限；草稿卡与详情编辑框同口径。</summary>
+    private const int MaxDefinitionLength = 8000;
+
     private readonly IManagedAgentRepository _repository;
     private readonly IAgentCatalogService _catalog;
     private readonly IAgentWorkspaceLookup _workspaceLookup;
@@ -118,6 +121,12 @@ public sealed class AgentManagementService : IAgentManagementService
         if (description.Length > MaxDescriptionLength)
             throw new ArgumentException($"描述不能超过 {MaxDescriptionLength} 字", nameof(command));
 
+        var definition = (command.Definition ?? string.Empty).Trim();
+        if (definition.Length == 0)
+            throw new ArgumentException("Agent 定义不能为空", nameof(command));
+        if (definition.Length > MaxDefinitionLength)
+            throw new ArgumentException($"Agent 定义不能超过 {MaxDefinitionLength} 字", nameof(command));
+
         // 更新只对作者开放；他人的 Agent 一律按不存在处理。
         DbAgent? existing = null;
         if (!string.IsNullOrEmpty(command.AgentId))
@@ -173,7 +182,7 @@ public sealed class AgentManagementService : IAgentManagementService
                 SortOrder = await NextSortOrderAsync(userId, groupName).ConfigureAwait(false)
             };
 
-            Apply(existing, name, groupName, description, command.Definition, provider, modelName,
+            Apply(existing, name, groupName, description, definition, provider, modelName,
                 defaultWorkspaceId, skillKeys, mcpKeys, connectorKeys);
 
             if (!await _repository.InsertAsync(existing).ConfigureAwait(false))
@@ -185,7 +194,7 @@ public sealed class AgentManagementService : IAgentManagementService
             if (existing.GroupName != groupName)
                 existing.SortOrder = await NextSortOrderAsync(userId, groupName).ConfigureAwait(false);
 
-            Apply(existing, name, groupName, description, command.Definition, provider, modelName,
+            Apply(existing, name, groupName, description, definition, provider, modelName,
                 defaultWorkspaceId, skillKeys, mcpKeys, connectorKeys);
 
             if (!await _repository.UpdateAsync(existing).ConfigureAwait(false))

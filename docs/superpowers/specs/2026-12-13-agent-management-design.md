@@ -140,11 +140,12 @@
 | POST | `/agents/delete` | 软删除（`LogicDeleteAsync`）；owner 或管理员（管理员看不到他人的私有 Agent，实际只可能删共享的） |
 | POST | `/agents/publish` | `{agentId, shared:true|false}`；发布只允许 owner，取消发布允许 owner 或管理员 |
 | POST | `/agents/copy` | 复制为我的私有 Agent（共享 Agent 对非作者的唯一写路径） |
+| POST | `/agents/renameGroup` | `{from, to}`：批量改当前用户该分组全部 Agent 的 `GroupName`（`to` 为空串 = 移到未分组，目标组同名冲突 409）；返回 `{renamed}` |
 | POST | `/agents/startSession` | `{agentId, workspaceId?}`：解析项目（含共享 / LlmWiki 规则）→ 建会话 → 写 `AgentId` 与默认模型 → 返回 `sessionId` |
 | GET | `/agents/catalog?workspaceId=` | 可关联的技能 / MCP / 连接器（含状态）；未给 workspaceId 时只返回全局 |
 | POST | `/agentDraft/start` | 空请求 → 新草稿（只用于新建，不支持对话式修改已有 Agent） |
 | POST | `/agentDraft/chat` | `{draftId, message}` → `{reply, draft, warnings}`；每轮按草稿当前 `defaultWorkspaceId` 重算目录 |
-| POST | `/agentDraft/finish` | `{draftId}`：校验后**新建** Agent（不更新已有 Agent），删除草稿，返回 `{agentId, warnings}` |
+| POST | `/agentDraft/finish` | `{draftId, draft?}`：校验后**新建** Agent（不更新已有 Agent），删除草稿，返回 `{agentId, warnings}`；可选 `draft` 为草稿卡上的最终字段，缺省时用服务端草稿 |
 
 鉴权与归属：
 
@@ -231,6 +232,11 @@
   - 自己共享的 Agent 留在原分组，名称旁显示「共享」徽标。
   - 编辑（含改名、改定义、改默认项目）只对作者开放；他人的唯一写路径是复制。管理员可以取消发布或删除共享 Agent，但不能改内容。
   - 复制：`Name = 原名 + " 副本"`，`Visibility=private`，`GroupName=""`，其余字段原样；若复制者没有该默认项目或其供应商，复制时清空对应字段并写入 `warnings`。未分组里已有同名时依次追加 `副本 2`、`副本 3`，不返回 409。
+
+- **共享 Agent 的信任边界（v1 定案）**：任何登录用户都可以发布 Agent，v1 **不引入审批流**。他人共享 Agent 的定义会以查看者自己的工具、凭据与权限运行，因此必须在界面上把边界写明而不是靠隔离：
+  - 详情页对非作者显示常驻提示：定义由其他用户编写，会用你自己的工具与权限运行，使用前请先核对内容。
+  - 从他人共享 Agent 开始对话前做一次确认（同一个按钮点击内完成），明确会话将以查看者自己的工具与凭据运行。
+  - 这条边界与 §5.5 的「只读 + 复制」互补：他人不能改定义，但「用共享 Agent 开会话」仍等于执行他人的指令，风险由查看者确认后承担。
 
 ### 5.6 用量口径
 

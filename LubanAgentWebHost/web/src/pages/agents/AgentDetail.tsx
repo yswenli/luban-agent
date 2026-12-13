@@ -312,11 +312,14 @@ export function AgentDetail(props: {
 
               <div class="home-scroll agents-detail-scroll">
                 <Show when={!data().summary.isOwner}>
-                  <div class="notice agents-readonly-notice">
+                  <div class="notice warn agents-readonly-notice">
                     <span class="notice-icon">
                       <Icon name="shield" size={15} />
                     </span>
-                    <span>{t('agents.readonlyHint')}</span>
+                    <div>
+                      <div>{t('agents.sharedNotice')}</div>
+                      <div class="field-hint">{t('agents.readonlyHint')}</div>
+                    </div>
                   </div>
                 </Show>
 

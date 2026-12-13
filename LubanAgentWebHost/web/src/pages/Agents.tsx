@@ -61,7 +61,8 @@ type DialogState =
   | { kind: 'deleteAgent'; agent: AgentSummary }
   | { kind: 'copyAgent'; agent: AgentSummary }
   | { kind: 'publishAgent'; agent: AgentSummary; shared: boolean }
-  | { kind: 'moveAgent'; agent: AgentSummary };
+  | { kind: 'moveAgent'; agent: AgentSummary }
+  | { kind: 'startShared'; detail: AgentDetailData };
 
 /** 菜单项高度：仅用于把浮层夹在视口内，按行高 34px 估。 */
 const MENU_ITEM_HEIGHT = 34;
@@ -156,7 +157,7 @@ function MoveAgentDialog(props: {
  * Agent 管理页：左栏分组树、右栏详情 / 对话式新建。
  *
  * 列表独立取数（不进首页 store），左栏宽度与收起态走 `lib/agentPanel.ts`。
- * 分组就是 `groupName` 字符串：重命名 / 删除分组 = 逐个改成员的 `groupName`。
+ * 分组就是 `groupName` 字符串：重命名 / 删除分组走后端 `/agents/renameGroup` 一条语句批量改，不逐成员保存。
  */
 export function AgentsPage() {
   const route = useRoute();
@@ -417,7 +418,12 @@ export function AgentsPage() {
 
   const startChat = (detail: AgentDetailData): void => {
     if (starting()) return;
-    if (detail.summary.isOwner && usableWorkspace(detail.defaultWorkspaceId)) {
+    // 共享 Agent 的定义由他人编写，第一次开聊前先确认会用查看者自己的工具与凭据运行
+    if (!detail.summary.isOwner) {
+      setDialog({ kind: 'startShared', detail });
+      return;
+    }
+    if (usableWorkspace(detail.defaultWorkspaceId)) {
       void launch(detail.summary.agentId);
       return;
     }
@@ -932,6 +938,36 @@ export function AgentsPage() {
               void moveAgent(agent, groupName);
             }}
           />
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'startShared' ? (dialog() as Extract<DialogState, { kind: 'startShared' }>) : null}>
+        {(state) => (
+          <Modal
+            title={t('agents.sharedConfirmTitle')}
+            onClose={() => setDialog(null)}
+            footer={
+              <>
+                <button class="btn ghost" onClick={() => setDialog(null)}>
+                  {t('common.cancel')}
+                </button>
+                <button
+                  class="btn primary"
+                  onClick={() => {
+                    const detail = state().detail;
+                    setDialog(null);
+                    setPicker(detail);
+                  }}
+                >
+                  {t('agents.sharedConfirmContinue')}
+                </button>
+              </>
+            }
+          >
+            <p style={{ margin: '0 0 6px' }}>
+              {t('agents.sharedConfirmMessage', { name: state().detail.summary.name })}
+            </p>
+          </Modal>
         )}
       </Show>
 

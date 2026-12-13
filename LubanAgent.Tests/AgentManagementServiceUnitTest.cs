@@ -179,6 +179,40 @@ public class AgentManagementServiceUnitTest
     }
 
     [TestMethod]
+    public async Task Save_定义为空_抛参数异常()
+    {
+        var svc = Create(new FakeRepo());
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            svc.SaveAsync("u1", new SaveAgentCommand(
+                null, "新 Agent", "", "", "   ", null, null, null, [], [], [])));
+    }
+
+    [TestMethod]
+    public async Task Save_定义超长_抛参数异常()
+    {
+        var svc = Create(new FakeRepo());
+        var definition = new string('定', 8001);
+
+        await Assert.ThrowsExactlyAsync<ArgumentException>(() =>
+            svc.SaveAsync("u1", new SaveAgentCommand(
+                null, "新 Agent", "", "", definition, null, null, null, [], [], [])));
+    }
+
+    [TestMethod]
+    public async Task Save_定义恰好八千字_保存成功()
+    {
+        var repo = new FakeRepo();
+        var svc = Create(repo);
+        var definition = new string('定', 8000);
+
+        var result = await svc.SaveAsync("u1", new SaveAgentCommand(
+            null, "新 Agent", "", "", definition, null, null, null, [], [], []));
+
+        Assert.AreEqual(definition, repo.Rows.Single(x => x.AgentId == result!.AgentId).Definition);
+    }
+
+    [TestMethod]
     public async Task Save_新建_排序值为同组最大值加一()
     {
         var repo = new FakeRepo();

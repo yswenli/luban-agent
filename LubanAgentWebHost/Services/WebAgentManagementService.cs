@@ -7,6 +7,8 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Entities;
+using LubanAgentCore.Repositories;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
 
@@ -245,68 +247,62 @@ public static class WebAgentManagementService
 
         var userId = WebApi.UserId;
         await using var scope = WebApi.Runtime.CreateRequestScope(userId);
-        var management = scope.GetRequiredService<IAgentManagementService>();
         var agentId = input.AgentId.Trim();
+        var repository = scope.GetRequiredService<IManagedAgentRepository>();
 
-        AgentDetail? detail;
+        DbAgent? agent;
         try
         {
-            detail = await management.GetDetailAsync(userId, agentId).ConfigureAwait(false);
+            agent = await repository.GetAsync(agentId).ConfigureAwait(false);
         }
         catch (InvalidOperationException)
         {
             return WebApi.FailJson(503, "加载 Agent 失败，请稍后重试");
         }
 
-        if (detail is null)
+        if (agent is null)
         {
             return WebApi.FailJson(404, "Agent 不存在或无权访问");
         }
 
-        var isOwner = detail.Summary.IsOwner;
         var lookup = scope.GetRequiredService<IAgentWorkspaceLookup>();
+        var plan = await AgentSessionStartPlan.ResolveAsync(
+                new AgentSessionStartRequest(
+                    agent.UserId,
+                    agent.Visibility,
+                    agent.DefaultWorkspaceId,
+                    userId,
+                    input.WorkspaceId),
+                lookup)
+            .ConfigureAwait(false);
 
-        // 显式指定的项目必须属于当前用户；给了但查不到时不再回退默认项目，避免悄悄开到别的目录
-        AgentWorkspaceRef? requested = null;
-        if (!string.IsNullOrWhiteSpace(input.WorkspaceId))
+        if (plan.ErrorCode == AgentSessionStartPlan.AgentNotFound)
         {
-            requested = await lookup.GetAsync(userId, input.WorkspaceId.Trim()).ConfigureAwait(false);
-            if (requested is null)
-            {
-                return WebApi.FailJson(400, "选中的项目不存在或无权访问，请重新选择");
-            }
+            return WebApi.FailJson(404, "Agent 不存在或无权访问");
         }
 
-        // 默认项目按用户维度存储，只有作者本人能用；他人共享一律现场选
-        AgentWorkspaceRef? agentDefault = null;
-        if (isOwner && !string.IsNullOrWhiteSpace(detail.DefaultWorkspaceId))
+        if (plan.ErrorCode is not null)
         {
-            agentDefault = await lookup.GetAsync(userId, detail.DefaultWorkspaceId).ConfigureAwait(false);
-        }
-
-        var target = AgentSessionTarget.Resolve(isOwner, requested, agentDefault);
-        if (target.ErrorCode is not null)
-        {
-            return WebApi.FailJson(400, DescribeSessionError(target.ErrorCode));
+            return WebApi.FailJson(400, DescribeSessionError(plan.ErrorCode));
         }
 
         try
         {
             var sessions = scope.GetRequiredService<ISessionManager>();
             var session = await sessions
-                .CreateSessionAsync(detail.Summary.Name, target.WorkspaceId)
+                .CreateSessionAsync(agent.Name, plan.WorkspaceId)
                 .ConfigureAwait(false);
 
-            var repository = scope.GetRequiredService<SessionRepository>();
-            await repository.SetAgentIdAsync(session.SessionId, userId, agentId).ConfigureAwait(false);
+            var sessionRepository = scope.GetRequiredService<SessionRepository>();
+            await sessionRepository.SetAgentIdAsync(session.SessionId, userId, agentId).ConfigureAwait(false);
 
             // 共享 Agent 的默认模型只对作者生效，避免他人会话起跑时报「模型不可用」
-            if (target.ApplyDefaultModel
-                && !string.IsNullOrWhiteSpace(detail.Provider)
-                && !string.IsNullOrWhiteSpace(detail.ModelName))
+            if (plan.ApplyDefaultModel
+                && !string.IsNullOrWhiteSpace(agent.Provider)
+                && !string.IsNullOrWhiteSpace(agent.ModelName))
             {
-                await repository
-                    .UpdateModelAsync(session.SessionId, userId, detail.Provider, detail.ModelName)
+                await sessionRepository
+                    .UpdateModelAsync(session.SessionId, userId, agent.Provider, agent.ModelName)
                     .ConfigureAwait(false);
             }
 
@@ -323,7 +319,8 @@ public static class WebAgentManagementService
     /// <returns>面向用户的提示。</returns>
     private static string DescribeSessionError(string errorCode) => errorCode switch
     {
-        AgentSessionTarget.WorkspaceLlmWiki => "知识库项目不支持 Agent 会话，请选择其他项目",
+        AgentSessionStartPlan.WorkspaceLlmWiki => "知识库项目不支持 Agent 会话，请选择其他项目",
+        AgentSessionStartPlan.WorkspaceNotFound => "选中的项目不存在或无权访问，请重新选择",
         _ => "请先选择要打开的项目"
     };
 }

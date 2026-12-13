@@ -367,6 +367,7 @@ export function AgentFields(props: {
           class="text-area agents-definition-input"
           classList={{ invalid: props.errors?.definition }}
           rows={7}
+          maxLength={8000}
           value={props.value.definition}
           disabled={props.disabled}
           placeholder={t('agents.field.definitionPlaceholder')}
