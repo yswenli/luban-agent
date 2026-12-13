@@ -11,6 +11,7 @@ import {
   getAgent,
   listAgents,
   publishAgent,
+  renameGroup as renameGroupApi,
   saveAgent,
   startAgentSession,
 } from '../lib/agents';
@@ -113,6 +114,8 @@ function MoveAgentDialog(props: {
             placeholder={t('agents.moveNewPlaceholder')}
             onInput={(event) => setGroup(event.currentTarget.value)}
             onKeyDown={(event) => {
+              // 中文输入法组词期间的回车只用于选词，不能当确认提交
+              if (event.isComposing || event.keyCode === 229) return;
               if (event.key === 'Enter') confirm();
             }}
           />
@@ -333,30 +336,20 @@ export function AgentsPage() {
     }
   };
 
-  /** 重命名 / 删除分组：逐个成员改 `groupName`，失败计数后汇总提示。 */
-  const renameGroup = async (from: string, to: string): Promise<void> => {
-    const members = items().filter((item) => item.isOwner && (item.groupName ?? '').trim() === from);
-    if (members.length === 0 || from === to) return;
+  /** 重命名 / 删除分组：后端一条语句原子改完，不逐成员重存，能力与默认值原样保留。 */
+  const applyGroupChange = async (from: string, to: string): Promise<void> => {
+    if (from === to) return;
     setBusy(true);
-    let failed = 0;
-    let firstError = '';
-    for (const agent of members) {
-      try {
-        const detail = await getAgent(agent.agentId);
-        await saveDetailPatch(detail, { groupName: to });
-      } catch (cause) {
-        failed += 1;
-        if (!firstError) firstError = (cause as Error).message;
-      }
+    try {
+      await renameGroupApi(from, to);
+      await reload(true);
+      setDetailVersion((value) => value + 1);
+      showToast(to ? t('agents.group.renamed') : t('agents.group.deleted'), 'success');
+    } catch (cause) {
+      showToast((cause as Error).message, 'error');
+    } finally {
+      setBusy(false);
     }
-    setBusy(false);
-    await reload(true);
-    setDetailVersion((value) => value + 1);
-    if (failed > 0) {
-      showToast(t('agents.group.partial', { count: failed, message: firstError }), 'error');
-      return;
-    }
-    showToast(to ? t('agents.group.renamed') : t('agents.group.deleted'), 'success');
   };
 
   const copy = async (agent: AgentSummary): Promise<void> => {
@@ -853,7 +846,7 @@ export function AgentsPage() {
             onConfirm={(value) => {
               const from = state().group.raw;
               setDialog(null);
-              void renameGroup(from, value.trim());
+              void applyGroupChange(from, value.trim());
             }}
           />
         )}
@@ -868,7 +861,7 @@ export function AgentsPage() {
             onConfirm={() => {
               const from = state().group.raw;
               setDialog(null);
-              void renameGroup(from, '');
+              void applyGroupChange(from, '');
             }}
           />
         )}

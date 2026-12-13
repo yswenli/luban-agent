@@ -86,11 +86,11 @@ public static class WebAgentDraftService
     });
 
     /// <summary>结束草稿对话并按草稿新建 Agent。</summary>
-    /// <param name="payload">包装后的 <see cref="AgentDraftIdRequest"/> JSON。</param>
+    /// <param name="payload">包装后的 <see cref="AgentDraftFinishRequest"/> JSON。</param>
     /// <returns><c>{ agentId, warnings }</c>。</returns>
     public static Task<ActionResult> FinishAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
-        if (!WebApi.TryReadPayload<AgentDraftIdRequest>(payload, out var input) || input is null
+        if (!WebApi.TryReadPayload<AgentDraftFinishRequest>(payload, out var input) || input is null
             || string.IsNullOrWhiteSpace(input.DraftId))
         {
             return WebApi.FailJson(400, "draftId 不能为空");
@@ -100,7 +100,7 @@ public static class WebAgentDraftService
         try
         {
             var result = await scope.GetRequiredService<IAgentDraftService>()
-                .FinishAsync(WebApi.UserId, input.DraftId.Trim(), WebApi.Runtime.ShutdownToken)
+                .FinishAsync(WebApi.UserId, input.DraftId.Trim(), input.Draft, WebApi.Runtime.ShutdownToken)
                 .ConfigureAwait(false);
             return result is null
                 ? WebApi.FailJson(404, "草稿不存在或已失效，请重新开始创建")

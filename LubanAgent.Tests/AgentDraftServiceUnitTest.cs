@@ -323,6 +323,44 @@ public class AgentDraftServiceUnitTest
         Assert.AreEqual(1, repo.Rows.Count, "保存失败时保留草稿，用户可以改名后重试");
     }
 
+    [TestMethod]
+    public async Task FinishAsync_使用覆盖草稿_按覆盖值新建()
+    {
+        var repo = new FakeDraftRepo();
+        // 服务端草稿仍为空：用户在卡片上直接填完字段后保存
+        repo.Rows.Add(Draft());
+        var management = new FakeManagement();
+        var svc = Create(repo, new FakeModel(), new FakeCatalog(), management, new FakeWorkspaceLookup());
+        var overrideData = new AgentDraftData(
+            "手填", "运维", "描述", "定义", null, null, null, ["code-review"], [], []);
+
+        var result = await svc.FinishAsync("u1", "d1", overrideData);
+
+        Assert.AreEqual("agent-1", result!.AgentId);
+        Assert.AreEqual(1, management.SaveCalls);
+        Assert.AreEqual("手填", management.LastCommand!.Name);
+        Assert.AreEqual("运维", management.LastCommand.GroupName);
+        Assert.AreEqual("定义", management.LastCommand.Definition);
+        CollectionAssert.AreEqual(new[] { "code-review" }, management.LastCommand.SkillKeys.ToArray());
+        Assert.AreEqual(0, repo.Rows.Count, "保存成功后删除草稿");
+    }
+
+    [TestMethod]
+    public async Task FinishAsync_覆盖草稿不完整_抛异常且保留草稿()
+    {
+        var repo = new FakeDraftRepo();
+        repo.Rows.Add(Draft());
+        var management = new FakeManagement();
+        var svc = Create(repo, new FakeModel(), new FakeCatalog(), management, new FakeWorkspaceLookup());
+        var incomplete = new AgentDraftData("只有名字", "", "", "", null, null, null, [], [], []);
+
+        await Assert.ThrowsExactlyAsync<AgentDraftIncompleteException>(() =>
+            svc.FinishAsync("u1", "d1", incomplete));
+
+        Assert.AreEqual(1, repo.Rows.Count, "不完整时不能删除草稿");
+        Assert.AreEqual(0, management.SaveCalls);
+    }
+
     private sealed class FakeDraftRepo : IManagedAgentDraftRepository
     {
         public List<DbAgentDraft> Rows { get; } = [];

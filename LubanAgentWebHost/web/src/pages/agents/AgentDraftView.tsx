@@ -1,11 +1,11 @@
 import { createEffect, createSignal, For, onMount, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
-import { chatAgentDraft, finishAgentDraft, saveAgent, startAgentDraft } from '../../lib/agents';
+import { chatAgentDraft, finishAgentDraft, startAgentDraft } from '../../lib/agents';
 import type { AgentDraftData } from '../../lib/types';
 import { showToast } from '../../stores/app';
 import { t } from '../../i18n';
-import { AgentFields, emptyAgentFields, saveBodyFromFields, type AgentFieldValue } from './AgentFields';
+import { AgentFields, emptyAgentFields, type AgentFieldValue } from './AgentFields';
 
 interface DraftMessage {
   role: 'ai' | 'user';
@@ -28,6 +28,22 @@ function fieldsFromDraft(data: AgentDraftData): AgentFieldValue {
   };
 }
 
+/** 表单值 → 结束草稿时的最终字段（与 `AgentDraftData` 同构）。 */
+function draftDataFromFields(value: AgentFieldValue): AgentDraftData {
+  return {
+    name: value.name,
+    groupName: value.groupName,
+    description: value.description,
+    definition: value.definition,
+    provider: value.provider,
+    modelName: value.modelName,
+    defaultWorkspaceId: value.defaultWorkspaceId,
+    skillKeys: value.skillKeys,
+    mcpKeys: value.mcpKeys,
+    connectorKeys: value.connectorKeys,
+  };
+}
+
 /**
  * 对话式新建 Agent。
  *
@@ -43,7 +59,6 @@ export function AgentDraftView(props: {
   const [draftId, setDraftId] = createSignal('');
   const [messages, setMessages] = createSignal<DraftMessage[]>([]);
   const [draft, setDraft] = createSignal<AgentFieldValue>(emptyAgentFields());
-  const [serverDraft, setServerDraft] = createSignal<AgentFieldValue | null>(null);
   const [warnings, setWarnings] = createSignal<string[]>([]);
   const [input, setInput] = createSignal('');
   const [starting, setStarting] = createSignal(true);
@@ -62,7 +77,6 @@ export function AgentDraftView(props: {
       setMessages([{ role: 'ai', text: result.reply }]);
       const value = fieldsFromDraft(result.draft);
       setDraft(value);
-      setServerDraft(value);
       setWarnings([]);
     } catch (cause) {
       setError((cause as Error).message);
@@ -106,7 +120,6 @@ export function AgentDraftView(props: {
       setMessages((list) => [...list, { role: 'ai', text: result.reply }]);
       const value = fieldsFromDraft(result.draft);
       setDraft(value);
-      setServerDraft(value);
       setWarnings(result.warnings);
     } catch (cause) {
       showToast((cause as Error).message, 'error');
@@ -127,21 +140,12 @@ export function AgentDraftView(props: {
     }
     setSaving(true);
     try {
-      const finish = await finishAgentDraft(id);
-      const allWarnings = [...finish.warnings];
-      const remote = serverDraft();
-      // 卡片上改过字段：结束草稿后按最终值补一次保存
-      if (remote && JSON.stringify(remote) !== JSON.stringify(value)) {
-        try {
-          const saved = await saveAgent(saveBodyFromFields(value, finish.agentId));
-          allWarnings.push(...saved.warnings);
-        } catch {
-          showToast(t('agents.draft.partial'), 'error');
-        }
-      }
+      // 草稿卡上的字段作为最终值一并提交：模型没回复时用户也能直接填完保存
+      const finish = await finishAgentDraft(id, draftDataFromFields(value));
+      const warningCount = finish.warnings.length;
       showToast(t('agents.draft.saved'), 'success');
-      if (allWarnings.length > 0) {
-        showToast(t('agents.draft.warnings', { count: allWarnings.length }), 'info');
+      if (warningCount > 0) {
+        showToast(t('agents.draft.warnings', { count: warningCount }), 'info');
       }
       props.onSaved(finish.agentId);
     } catch (cause) {
@@ -261,6 +265,8 @@ export function AgentDraftView(props: {
           placeholder={t('agents.draft.placeholder')}
           onInput={(event) => setInput(event.currentTarget.value)}
           onKeyDown={(event) => {
+            // 中文输入法组词期间的回车只用于选词，不能当发送提交
+            if (event.isComposing || event.keyCode === 229) return;
             if (event.key === 'Enter' && !event.shiftKey) {
               event.preventDefault();
               void send();

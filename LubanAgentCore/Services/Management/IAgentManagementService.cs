@@ -82,5 +82,6 @@ public interface IAgentManagementService
     /// <param name="fromGroupName">原分组名。</param>
     /// <param name="toGroupName">新分组名；空串表示未分组。</param>
     /// <returns>受影响的 Agent 数。</returns>
+    /// <exception cref="AgentNameConflictException">目标分组内已有同名 Agent；整批不生效。</exception>
     Task<int> RenameGroupAsync(string userId, string fromGroupName, string toGroupName);
 }

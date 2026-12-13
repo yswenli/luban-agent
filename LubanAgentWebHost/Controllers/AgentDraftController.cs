@@ -30,7 +30,7 @@ public sealed class AgentDraftController : Controller
     public Task<ActionResult> Chat(string payload) => WebAgentDraftService.ChatAsync(payload);
 
     /// <summary>结束草稿对话并按草稿新建 Agent。</summary>
-    /// <param name="payload">包装后的 <see cref="AgentDraftIdRequest"/> JSON。</param>
+    /// <param name="payload">包装后的 <see cref="AgentDraftFinishRequest"/> JSON。</param>
     /// <returns>新 Agent 标识与降级提示。</returns>
     [HttpPost("agentDraft/finish")]
     public Task<ActionResult> Finish(string payload) => WebAgentDraftService.FinishAsync(payload);

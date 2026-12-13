@@ -90,4 +90,10 @@ public sealed record AgentDraftChatResponse(
 
 /// <summary>结束草稿对话的请求。</summary>
 /// <param name="DraftId">草稿标识。</param>
-public sealed record AgentDraftIdRequest(string? DraftId);
+/// <param name="Draft">草稿卡上的最终字段；缺省时按服务端保存的草稿创建。</param>
+public sealed record AgentDraftFinishRequest(string? DraftId, AgentDraftData? Draft);
+
+/// <summary>重命名分组的请求。</summary>
+/// <param name="From">原分组名。</param>
+/// <param name="To">新分组名；空串表示移到未分组。</param>
+public sealed record AgentGroupRenameRequest(string? From, string? To);

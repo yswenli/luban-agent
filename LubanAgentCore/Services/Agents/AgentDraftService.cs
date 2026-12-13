@@ -87,11 +87,16 @@ public interface IAgentDraftService
     /// </summary>
     /// <param name="userId">当前用户。</param>
     /// <param name="draftId">草稿标识。</param>
+    /// <param name="draftOverride">草稿卡上的最终字段；为空时使用服务端保存的草稿。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>保存结果；保存失败时抛异常且保留草稿。</returns>
     /// <exception cref="AgentDraftNotFoundException">草稿不存在、不属于该用户或已过期。</exception>
     /// <exception cref="AgentDraftIncompleteException">名称或行为定义仍为空。</exception>
-    Task<SaveAgentResult?> FinishAsync(string userId, string draftId, CancellationToken ct = default);
+    Task<SaveAgentResult?> FinishAsync(
+        string userId,
+        string draftId,
+        AgentDraftData? draftOverride = null,
+        CancellationToken ct = default);
 }
 
 /// <summary>
@@ -278,14 +283,19 @@ public sealed class AgentDraftService : IAgentDraftService
     }
 
     /// <inheritdoc />
-    public async Task<SaveAgentResult?> FinishAsync(string userId, string draftId, CancellationToken ct = default)
+    public async Task<SaveAgentResult?> FinishAsync(
+        string userId,
+        string draftId,
+        AgentDraftData? draftOverride = null,
+        CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
         var draft = await _drafts.GetAsync(draftId, userId).ConfigureAwait(false)
                     ?? throw new AgentDraftNotFoundException();
 
-        var data = ReadDraft(draft.Draft);
+        // 草稿卡上的最终字段优先：模型还没回复时用户也能直接填完保存
+        var data = draftOverride ?? ReadDraft(draft.Draft);
         if (string.IsNullOrWhiteSpace(data.Name))
             throw new AgentDraftIncompleteException("还没有名称：先在对话里把 Agent 名称定下来");
         if (string.IsNullOrWhiteSpace(data.Definition))

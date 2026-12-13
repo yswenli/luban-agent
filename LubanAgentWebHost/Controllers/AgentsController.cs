@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Controllers
 *文件名： AgentsController
-*描述：Agent 管理接口：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 开会话 / 能力目录
+*描述：Agent 管理接口：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 分组重命名 / 开会话 / 能力目录
 *
 *****************************************************************************/
 
@@ -57,6 +57,12 @@ public sealed class AgentsController : Controller
     /// <returns>复制结果。</returns>
     [HttpPost]
     public Task<ActionResult> Copy(string payload) => WebAgentManagementService.CopyAsync(payload);
+
+    /// <summary>重命名分组；`to` 为空串表示把成员移到未分组。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentGroupRenameRequest"/> JSON。</param>
+    /// <returns><c>{ renamed }</c>：受影响的 Agent 数。</returns>
+    [HttpPost]
+    public Task<ActionResult> RenameGroup(string payload) => WebAgentManagementService.RenameGroupAsync(payload);
 
     /// <summary>从 Agent 发起会话。</summary>
     /// <param name="payload">包装后的 <see cref="AgentStartSessionRequest"/> JSON。</param>

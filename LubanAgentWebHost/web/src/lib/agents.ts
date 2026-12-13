@@ -4,6 +4,7 @@ import type {
   AgentCopyResult,
   AgentDetail,
   AgentDraftChat,
+  AgentDraftData,
   AgentDraftFinish,
   AgentDraftStart,
   AgentSaveBody,
@@ -47,6 +48,12 @@ export function copyAgent(agentId: string): Promise<AgentCopyResult> {
   return post<AgentCopyResult>('/agents/copy', { agentId });
 }
 
+/** 重命名分组；`to` 为空串表示把成员移到未分组。返回受影响的 Agent 数。 */
+export async function renameGroup(from: string, to: string): Promise<number> {
+  const data = await post<{ renamed: number }>('/agents/renameGroup', { from, to });
+  return data?.renamed ?? 0;
+}
+
 /** 从 Agent 发起会话；缺省项目时作者可用 Agent 的默认项目。 */
 export function startAgentSession(agentId: string, workspaceId?: string): Promise<AgentStartSessionResult> {
   return post<AgentStartSessionResult>('/agents/startSession', { agentId, workspaceId });
@@ -67,7 +74,7 @@ export function chatAgentDraft(draftId: string, message: string): Promise<AgentD
   return post<AgentDraftChat>('/agentDraft/chat', { draftId, message });
 }
 
-/** 结束草稿对话并按草稿新建 Agent。 */
-export function finishAgentDraft(draftId: string): Promise<AgentDraftFinish> {
-  return post<AgentDraftFinish>('/agentDraft/finish', { draftId });
+/** 结束草稿对话并按草稿新建 Agent；`draft` 为草稿卡上的最终字段，缺省时用服务端草稿。 */
+export function finishAgentDraft(draftId: string, draft?: AgentDraftData | null): Promise<AgentDraftFinish> {
+  return post<AgentDraftFinish>('/agentDraft/finish', { draftId, draft: draft ?? null });
 }

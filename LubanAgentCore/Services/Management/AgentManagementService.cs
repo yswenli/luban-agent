@@ -309,6 +309,22 @@ public sealed class AgentManagementService : IAgentManagementService
         if (string.Equals(from, to, StringComparison.Ordinal))
             return 0;
 
+        // 先查目标组同名：批量改名是一条 SQL，若中途遇到同名会留下半应用状态
+        var owned = (await _repository.ListVisibleAsync(userId).ConfigureAwait(false))
+            .Where(a => a.UserId == userId && !a.IsDelete)
+            .ToList();
+        var members = owned.Where(a => a.GroupName == from).ToList();
+        if (members.Count == 0)
+            return 0;
+
+        var targetNames = owned
+            .Where(a => a.GroupName == to)
+            .Select(a => a.Name)
+            .ToHashSet(StringComparer.Ordinal);
+        var conflict = members.FirstOrDefault(a => targetNames.Contains(a.Name));
+        if (conflict is not null)
+            throw new AgentNameConflictException(conflict.Name, to);
+
         return await _repository.RenameGroupAsync(userId, from, to).ConfigureAwait(false);
     }
 

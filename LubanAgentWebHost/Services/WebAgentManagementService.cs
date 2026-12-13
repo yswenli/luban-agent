@@ -3,7 +3,7 @@
 *CLR版本： .net10.0
 *命名空间：LubanAgentWebHost.Services
 *文件名： WebAgentManagementService
-*描述：Agent 管理接口：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 能力目录 / 从 Agent 开会话
+*描述：Agent 管理接口：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 分组重命名 / 能力目录 / 从 Agent 开会话
 *
 *****************************************************************************/
 
@@ -162,6 +162,36 @@ public static class WebAgentManagementService
         return result is null
             ? WebApi.FailJson(404, "Agent 不存在或无权复制")
             : WebApi.OkJson(new { agent = result.Summary, warnings = result.Warnings });
+    });
+
+    /// <summary>重命名分组；<c>to</c> 为空串表示把成员移到未分组。</summary>
+    /// <param name="payload">包装后的 <see cref="AgentGroupRenameRequest"/> JSON。</param>
+    /// <returns><c>{ renamed }</c>：受影响的 Agent 数。</returns>
+    public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!WebApi.TryReadPayload<AgentGroupRenameRequest>(payload, out var input) || input is null
+            || string.IsNullOrWhiteSpace(input.From))
+        {
+            return WebApi.FailJson(400, "from 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var service = scope.GetRequiredService<IAgentManagementService>();
+        try
+        {
+            var renamed = await service
+                .RenameGroupAsync(WebApi.UserId, input.From.Trim(), input.To ?? string.Empty)
+                .ConfigureAwait(false);
+            return WebApi.OkJson(new { renamed });
+        }
+        catch (AgentNameConflictException ex)
+        {
+            return WebApi.FailJson(409, ex.Message);
+        }
+        catch (ArgumentException ex)
+        {
+            return WebApi.FailJson(400, ex.Message);
+        }
     });
 
     /// <summary>当前用户在某项目作用域下可关联的能力目录。</summary>

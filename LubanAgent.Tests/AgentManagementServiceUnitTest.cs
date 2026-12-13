@@ -262,6 +262,35 @@ public class AgentManagementServiceUnitTest
         Assert.AreEqual(0, copy.Warnings.Count);
     }
 
+    [TestMethod]
+    public async Task RenameGroup_正常_移动全部成员()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent { AgentId = "a1", UserId = "u1", Name = "甲", GroupName = "旧" });
+        repo.Rows.Add(new DbAgent { AgentId = "a2", UserId = "u1", Name = "乙", GroupName = "旧" });
+        repo.Rows.Add(new DbAgent { AgentId = "a3", UserId = "u1", Name = "丙", GroupName = "新" });
+
+        var count = await Create(repo).RenameGroupAsync("u1", "旧", "新");
+
+        Assert.AreEqual(2, count);
+        Assert.AreEqual(0, repo.Rows.Count(r => r.GroupName == "旧"), "原分组应清空");
+        Assert.AreEqual(3, repo.Rows.Count(r => r.GroupName == "新"), "目标组应包含原有成员与新成员");
+    }
+
+    [TestMethod]
+    public async Task RenameGroup_目标组同名_抛冲突且不改行()
+    {
+        var repo = new FakeRepo();
+        repo.Rows.Add(new DbAgent { AgentId = "a1", UserId = "u1", Name = "同名", GroupName = "旧" });
+        repo.Rows.Add(new DbAgent { AgentId = "a2", UserId = "u1", Name = "同名", GroupName = "新" });
+
+        await Assert.ThrowsExactlyAsync<AgentNameConflictException>(() =>
+            Create(repo).RenameGroupAsync("u1", "旧", "新"));
+
+        Assert.AreEqual("旧", repo.Rows.Single(r => r.AgentId == "a1").GroupName, "冲突时整批不生效");
+        Assert.AreEqual("新", repo.Rows.Single(r => r.AgentId == "a2").GroupName);
+    }
+
     private sealed class FakeRepo : IManagedAgentRepository
     {
         public List<DbAgent> Rows { get; } = [];
