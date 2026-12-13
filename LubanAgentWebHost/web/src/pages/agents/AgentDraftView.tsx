@@ -6,7 +6,7 @@ import { chatAgentDraft, finishAgentDraft, startAgentDraft } from '../../lib/age
 import type { AgentDraftData } from '../../lib/types';
 import { showToast } from '../../stores/app';
 import { t } from '../../i18n';
-import { AgentFields, emptyAgentFields, type AgentFieldValue } from './AgentFields';
+import { AgentFields, agentFieldsEqual, emptyAgentFields, type AgentFieldValue } from './AgentFields';
 
 interface DraftMessage {
   role: 'ai' | 'user';
@@ -43,22 +43,6 @@ function draftDataFromFields(value: AgentFieldValue): AgentDraftData {
     mcpKeys: value.mcpKeys,
     connectorKeys: value.connectorKeys,
   };
-}
-
-/** 卡片字段是否与最近一次服务端草稿一致；数组按元素顺序比较。 */
-function sameFields(left: AgentFieldValue, right: AgentFieldValue): boolean {
-  const sameKeys = (a: string[], b: string[]): boolean =>
-    a.length === b.length && a.every((key, index) => key === b[index]);
-  return left.name === right.name
-    && left.groupName === right.groupName
-    && left.description === right.description
-    && left.definition === right.definition
-    && left.provider === right.provider
-    && left.modelName === right.modelName
-    && left.defaultWorkspaceId === right.defaultWorkspaceId
-    && sameKeys(left.skillKeys, right.skillKeys)
-    && sameKeys(left.mcpKeys, right.mcpKeys)
-    && sameKeys(left.connectorKeys, right.connectorKeys);
 }
 
 /**
@@ -156,7 +140,7 @@ export function AgentDraftView(props: {
     const text = input().trim();
     if (!text || !draftId() || busy()) return;
     // 卡片上有本地修改时，下一轮回复会覆盖它们；先让用户确认，取消则保留输入
-    if (!sameFields(draft(), serverDraft())) {
+    if (!agentFieldsEqual(draft(), serverDraft())) {
       setPendingSend(text);
       return;
     }

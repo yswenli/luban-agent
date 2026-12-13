@@ -586,15 +586,21 @@ export interface AgentUsage {
 }
 
 /**
- * Agent 引用的一项能力。
+ * Agent 能力状态。
  *
- * `state`：`enabled` 可用、`disabled` 已停用、`missing` 作者环境缺失、
- * `author-only` 仅在作者环境可用。
+ * `enabled` 可用、`disabled` 已停用、`disconnected` 已启用但当前未连接（如未连接的 MCP）、
+ * `missing` 作者环境缺失、`author-only` 仅在作者环境可用。
  */
+export type AgentCapabilityState = 'enabled' | 'disabled' | 'disconnected' | 'missing' | 'author-only';
+
+/** Agent 可见性：`private` 仅作者可见，`shared` 全站可见（他人只读）。 */
+export type AgentVisibility = 'private' | 'shared';
+
+/** Agent 引用的一项能力。 */
 export interface AgentCapability {
   key: string;
   name: string;
-  state: string;
+  state: AgentCapabilityState;
 }
 
 /** Agent 列表行。 */
@@ -604,8 +610,8 @@ export interface AgentSummary {
   /** 分组名；空串表示未分组。 */
   groupName: string;
   description: string;
-  /** `private` 或 `shared`。 */
-  visibility: string;
+  /** `private` 或 `shared`（见 `AgentVisibility`）。 */
+  visibility: AgentVisibility;
   isOwner: boolean;
   /** 作者显示名；仅他人共享的 Agent 有值。 */
   ownerName?: string | null;

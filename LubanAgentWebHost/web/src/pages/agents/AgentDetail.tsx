@@ -1,4 +1,4 @@
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, onCleanup, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
 import { ApiError } from '../../lib/api';
@@ -11,6 +11,7 @@ import { bootstrap, showToast, workspaceName } from '../../stores/app';
 import { t } from '../../i18n';
 import {
   AgentFields,
+  agentFieldsEqual,
   capabilityStateLabel,
   fieldsFromDetail,
   saveBodyFromFields,
@@ -78,6 +79,8 @@ export function AgentDetail(props: {
   onCopy: (agent: AgentSummary) => void;
   onPublish: (agent: AgentSummary, shared: boolean) => void;
   onDelete: (agent: AgentSummary) => void;
+  /** 编辑态下表单是否与最近一次详情不同；页面壳据此拦截会丢改动的离开操作。 */
+  onDirtyChange?: (dirty: boolean) => void;
 }) {
   const [detail, setDetail] = createSignal<AgentDetailData | null>(null);
   const [loading, setLoading] = createSignal(true);
@@ -89,6 +92,8 @@ export function AgentDetail(props: {
   const [showErrors, setShowErrors] = createSignal(false);
   const [expandedDefinition, setExpandedDefinition] = createSignal(false);
   let request = 0;
+  /** 组件已卸载：keyed 切换 Agent 会重建实例，旧实例的异步回复一律丢弃。 */
+  let disposed = false;
 
   const load = async (agentId: string, resetForm = true) => {
     const seq = ++request;
@@ -96,20 +101,22 @@ export function AgentDetail(props: {
     if (resetForm) setLoading(true);
     setError(null);
     setNotFound(false);
+    // 请求期间可能已经切到别的 Agent：返回后一律按「当前 props 仍是本次请求的 Agent」复核，
+    // 否则慢请求会把上一个 Agent 的数据写进新详情。
     try {
       const data = await getAgent(agentId);
-      if (seq !== request) return;
+      if (seq !== request || disposed || agentId !== props.agentId) return;
       setDetail(data);
       // 只刷新数据（左栏改名 / 发布）时保留正在编辑的输入
       if (resetForm) setForm(fieldsFromDetail(data));
     } catch (cause) {
-      if (seq !== request) return;
+      if (seq !== request || disposed || agentId !== props.agentId) return;
       setDetail(null);
       setForm(null);
       setError((cause as Error).message);
       setNotFound(cause instanceof ApiError && cause.code === 404);
     } finally {
-      if (seq === request) setLoading(false);
+      if (seq === request && !disposed && agentId === props.agentId) setLoading(false);
     }
   };
 
@@ -129,6 +136,19 @@ export function AgentDetail(props: {
       setExpandedDefinition(false);
     }
     void load(agentId, switched);
+  });
+
+  // 编辑态且表单与最近一次详情不一致时，通知页面壳「离开会丢改动」
+  const dirty = (): boolean => {
+    const data = detail();
+    const value = form();
+    if (!editing() || !data || !value) return false;
+    return !agentFieldsEqual(value, fieldsFromDetail(data));
+  };
+  createEffect(() => props.onDirtyChange?.(dirty()));
+  onCleanup(() => {
+    disposed = true;
+    props.onDirtyChange?.(false);
   });
 
   const summary = () => detail()?.summary ?? null;
@@ -177,12 +197,14 @@ export function AgentDetail(props: {
       setShowErrors(true);
       return;
     }
+    const agentId = data.summary.agentId;
     setSaving(true);
     try {
-      const result = await saveAgent(saveBodyFromFields(value, data.summary.agentId));
+      const result = await saveAgent(saveBodyFromFields(value, agentId));
       setEditing(false);
       setShowErrors(false);
-      await load(data.summary.agentId);
+      // 保存期间可能已切到别的 Agent（keyed 会销毁本实例）：只有仍停在同一个 Agent 时才回填详情
+      if (!disposed && props.agentId === agentId) await load(agentId);
       props.onChanged();
       showToast(t('agents.saved'), 'success');
       if (result.warnings.length > 0) {
@@ -286,24 +308,41 @@ export function AgentDetail(props: {
                       {t('common.edit')}
                     </button>
                   </Show>
-                  <button class="btn ghost" onClick={() => props.onCopy(data().summary)}>
+                  <button
+                    class="btn ghost"
+                    disabled={editing()}
+                    title={editing() ? t('agents.saveFirst') : undefined}
+                    onClick={() => props.onCopy(data().summary)}
+                  >
                     <Icon name="copy" size={15} />
                     {t('common.copy')}
                   </button>
                   <Show when={canEdit()}>
                     <button
                       class="btn ghost"
+                      disabled={editing()}
+                      title={editing() ? t('agents.saveFirst') : undefined}
                       onClick={() =>
                         props.onPublish(data().summary, data().summary.visibility !== 'shared')
                       }
                     >
                       {data().summary.visibility === 'shared' ? t('agents.unpublish') : t('agents.publish')}
                     </button>
-                    <button class="btn danger" onClick={() => props.onDelete(data().summary)}>
+                    <button
+                      class="btn danger"
+                      disabled={editing()}
+                      title={editing() ? t('agents.saveFirst') : undefined}
+                      onClick={() => props.onDelete(data().summary)}
+                    >
                       {t('common.delete')}
                     </button>
                   </Show>
-                  <button class="btn primary" disabled={props.starting} onClick={startChat}>
+                  <button
+                    class="btn primary"
+                    disabled={props.starting || editing()}
+                    title={editing() ? t('agents.saveFirst') : undefined}
+                    onClick={startChat}
+                  >
                     <Icon name="message" size={15} />
                     {props.starting ? t('agents.starting') : t('agents.startChat')}
                   </button>
@@ -375,19 +414,29 @@ export function AgentDetail(props: {
                         <div class="agents-divider" />
                         <div class="agents-meta-row">
                           <span class="agents-cap-label">{t('agents.defaultProject')}</span>
-                          <span classList={{ 'agents-invalid-text': !!data().defaultWorkspaceId && !defaultProject() }}>
-                            {data().defaultWorkspaceId
-                              ? defaultProject() || t('agents.defaultProjectMissing')
-                              : t('agents.defaultProjectNone')}
-                          </span>
+                          <Show
+                            when={data().summary.isOwner}
+                            fallback={<span>{t('agents.defaultProjectAuthor')}</span>}
+                          >
+                            <span classList={{ 'agents-invalid-text': !!data().defaultWorkspaceId && !defaultProject() }}>
+                              {data().defaultWorkspaceId
+                                ? defaultProject() || t('agents.defaultProjectMissing')
+                                : t('agents.defaultProjectNone')}
+                            </span>
+                          </Show>
                         </div>
                         <div class="agents-meta-row">
                           <span class="agents-cap-label">{t('agents.defaultModel')}</span>
-                          <span>
-                            {data().provider && data().modelName
-                              ? `${providerLabel(data().provider)} / ${data().modelName}`
-                              : t('agents.defaultModelNone')}
-                          </span>
+                          <Show
+                            when={data().summary.isOwner}
+                            fallback={<span>{t('agents.defaultModelAuthor')}</span>}
+                          >
+                            <span>
+                              {data().provider && data().modelName
+                                ? `${providerLabel(data().provider)} / ${data().modelName}`
+                                : t('agents.defaultModelNone')}
+                            </span>
+                          </Show>
                         </div>
                       </div>
                     </div>

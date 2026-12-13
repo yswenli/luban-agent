@@ -2,7 +2,14 @@ import { createEffect, createSignal, For, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
 import { getAgentCatalog } from '../../lib/agents';
-import type { AgentCapability, AgentCatalog, AgentDetail, AgentSaveBody, Workspace } from '../../lib/types';
+import type {
+  AgentCapability,
+  AgentCapabilityState,
+  AgentCatalog,
+  AgentDetail,
+  AgentSaveBody,
+  Workspace,
+} from '../../lib/types';
 import { bootstrap, LLM_WIKI_TYPE } from '../../stores/app';
 import { t } from '../../i18n';
 
@@ -71,13 +78,30 @@ export function saveBodyFromFields(value: AgentFieldValue, agentId?: string): Ag
   };
 }
 
+/** 两份字段值是否完全一致；数组按元素顺序比较（chips 顺序即保存顺序）。 */
+export function agentFieldsEqual(left: AgentFieldValue, right: AgentFieldValue): boolean {
+  const sameKeys = (a: string[], b: string[]): boolean =>
+    a.length === b.length && a.every((key, index) => key === b[index]);
+  return left.name === right.name
+    && left.groupName === right.groupName
+    && left.description === right.description
+    && left.definition === right.definition
+    && left.provider === right.provider
+    && left.modelName === right.modelName
+    && left.defaultWorkspaceId === right.defaultWorkspaceId
+    && sameKeys(left.skillKeys, right.skillKeys)
+    && sameKeys(left.mcpKeys, right.mcpKeys)
+    && sameKeys(left.connectorKeys, right.connectorKeys);
+}
+
 /** datalist 的 id 必须全局唯一：详情编辑与草稿卡都可能各挂一份。 */
 let groupListSeed = 0;
 
 /** 能力状态文案；`enabled` 不额外标注，避免 chip 噪声。 */
-export function capabilityStateLabel(state: string): string {
+export function capabilityStateLabel(state: AgentCapabilityState): string {
   if (state === 'author-only') return t('agents.cap.authorOnly');
   if (state === 'disabled') return t('agents.cap.disabled');
+  if (state === 'disconnected') return t('agents.cap.disconnected');
   if (state === 'missing') return t('agents.cap.missing');
   return '';
 }
@@ -171,8 +195,10 @@ export function AgentFields(props: {
   const toggleCapability = (kind: CapabilityKind, entry: AgentCapability): void => {
     const keys = keysOf(kind);
     const selected = keys.includes(entry.key);
-    // 不可用能力只能在已选状态下移除，不能新加：加了保存也会被服务端丢弃
-    if (!selected && entry.state !== 'enabled') return;
+    // 不可用能力只能在已选状态下移除，不能新加：加了保存也会被服务端丢弃。
+    // `disconnected`（已启用但未连接）允许选中：连接状态会随环境恢复，不该阻止作者引用它。
+    const addable = entry.state === 'enabled' || entry.state === 'disconnected';
+    if (!selected && !addable) return;
     const next = selected ? keys.filter((key) => key !== entry.key) : [...keys, entry.key];
     props.onChange(patchKeys(kind, next));
   };
@@ -205,7 +231,10 @@ export function AgentFields(props: {
                   'state-missing': entry.state === 'missing',
                   'state-author-only': entry.state === 'author-only',
                 }}
-                disabled={props.disabled || (!selected() && entry.state !== 'enabled')}
+                disabled={
+                  props.disabled
+                  || (!selected() && entry.state !== 'enabled' && entry.state !== 'disconnected')
+                }
                 title={stateText() || entry.name}
                 onClick={() => toggleCapability(kind, entry)}
               >

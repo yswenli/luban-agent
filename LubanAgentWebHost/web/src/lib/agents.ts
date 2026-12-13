@@ -33,6 +33,20 @@ export function saveAgent(body: AgentSaveBody): Promise<AgentSaveResult> {
   return post<AgentSaveResult>('/agents/save', body);
 }
 
+/**
+ * 只更新名称与分组（重命名 / 移动），返回更新后的列表行。
+ *
+ * 服务端不重写定义与能力，避免用详情回填的旧快照覆盖别处的修改。
+ */
+export async function patchAgentMeta(
+  agentId: string,
+  name: string,
+  groupName: string,
+): Promise<AgentSummary> {
+  const data = await post<{ agent: AgentSummary }>('/agents/patchMeta', { agentId, name, groupName });
+  return data.agent;
+}
+
 export async function deleteAgent(agentId: string): Promise<boolean> {
   const data = await post<{ deleted: boolean }>('/agents/delete', { agentId });
   return data?.deleted === true;

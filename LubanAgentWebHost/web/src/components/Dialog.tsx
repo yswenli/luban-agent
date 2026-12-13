@@ -118,6 +118,8 @@ export function TextPromptDialog(props: {
         value={value()}
         onInput={(event) => setValue(event.currentTarget.value)}
         onKeyDown={(event) => {
+          // 中文输入法组词期间的回车只用于选词，不能当确认提交
+          if (event.isComposing || event.keyCode === 229) return;
           if (event.key === 'Enter') submit();
         }}
       />

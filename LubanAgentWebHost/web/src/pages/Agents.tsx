@@ -8,11 +8,10 @@ import { SideResizer } from '../components/SideResizer';
 import {
   copyAgent,
   deleteAgent,
-  getAgent,
   listAgents,
+  patchAgentMeta,
   publishAgent,
   renameGroup as renameGroupApi,
-  saveAgent,
   startAgentSession,
 } from '../lib/agents';
 import {
@@ -32,15 +31,10 @@ import {
   useRoute,
 } from '../lib/router';
 import { useNarrowViewport } from '../lib/sidebar';
-import type { AgentDetail as AgentDetailData, AgentSaveResult, AgentSummary } from '../lib/types';
+import type { AgentDetail as AgentDetailData, AgentSummary } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { bootstrap, LLM_WIKI_TYPE, refreshSessions, showToast } from '../stores/app';
 import { t } from '../i18n';
-import {
-  fieldsFromDetail,
-  saveBodyFromFields,
-  type AgentFieldValue,
-} from './agents/AgentFields';
 import { AgentDetail } from './agents/AgentDetail';
 import { AgentDraftView } from './agents/AgentDraftView';
 import { AgentProjectPicker } from './agents/AgentProjectPicker';
@@ -174,6 +168,10 @@ export function AgentsPage() {
   const [busy, setBusy] = createSignal(false);
   const [info, setInfo] = createSignal<'help' | 'about' | null>(null);
   const [detailVersion, setDetailVersion] = createSignal(0);
+  /** 详情处于编辑态且有未保存改动；离开前需确认。 */
+  const [detailDirty, setDetailDirty] = createSignal(false);
+  /** 待执行的离开动作：脏状态时先弹确认，确认后再跑。 */
+  const [pendingLeave, setPendingLeave] = createSignal<{ go: () => void } | null>(null);
   const [picker, setPicker] = createSignal<AgentDetailData | null>(null);
   const [starting, setStarting] = createSignal(false);
 
@@ -292,13 +290,24 @@ export function AgentsPage() {
     setGroupMenu({ group, ...position });
   };
 
-  /** 用详情回填保存：保存接口要求完整字段，列表行不够。 */
-  const saveDetailPatch = async (
-    detail: AgentDetailData,
-    patch: Partial<AgentFieldValue>,
-  ): Promise<AgentSaveResult> => {
-    const fields = { ...fieldsFromDetail(detail), ...patch };
-    return saveAgent(saveBodyFromFields(fields, detail.summary.agentId));
+  /**
+   * 有未保存改动时先确认再导航。
+   *
+   * 只拦页面内的跳转（换 Agent / 新建 / 返回列表）；地址栏 hash 变化不拦，
+   * 避免和浏览器前进后退打架。
+   */
+  const guardLeave = (action: () => void): void => {
+    if (!detailDirty()) {
+      action();
+      return;
+    }
+    setPendingLeave({ go: action });
+  };
+
+  /** 切到指定 Agent；点当前行不触发确认（同 id 不会重建详情）。 */
+  const openAgent = (agentId: string): void => {
+    if (agentId === selectedId()) return;
+    guardLeave(() => openAgents(agentId));
   };
 
   const applyWarnings = (warnings: string[]): void => {
@@ -309,12 +318,11 @@ export function AgentsPage() {
   const renameAgent = async (agent: AgentSummary, name: string): Promise<void> => {
     if (name === agent.name) return;
     try {
-      const detail = await getAgent(agent.agentId);
-      const result = await saveDetailPatch(detail, { name });
+      // 只改名称：不拿详情回填重存，避免把别处的改动（定义 / 能力）覆盖回旧值
+      await patchAgentMeta(agent.agentId, name, agent.groupName ?? '');
       await reload(true);
       setDetailVersion((value) => value + 1);
       showToast(t('agents.saved'), 'success');
-      applyWarnings(result.warnings);
     } catch (cause) {
       showToast((cause as Error).message, 'error');
     }
@@ -324,12 +332,10 @@ export function AgentsPage() {
     if ((agent.groupName ?? '').trim() === groupName) return;
     setBusy(true);
     try {
-      const detail = await getAgent(agent.agentId);
-      const result = await saveDetailPatch(detail, { groupName });
+      await patchAgentMeta(agent.agentId, agent.name, groupName);
       await reload(true);
       setDetailVersion((value) => value + 1);
       showToast(t('agents.moved', { group: groupName || t('agents.ungrouped') }), 'success');
-      applyWarnings(result.warnings);
     } catch (cause) {
       showToast((cause as Error).message, 'error');
     } finally {
@@ -444,12 +450,12 @@ export function AgentsPage() {
       role="button"
       tabIndex={0}
       title={[agent.name, agent.groupName, agent.description].filter(Boolean).join(' · ')}
-      onClick={() => openAgents(agent.agentId)}
+      onClick={() => openAgent(agent.agentId)}
       onKeyDown={(event) => {
         if (event.target !== event.currentTarget) return;
         if (event.key === 'Enter' || event.key === ' ') {
           event.preventDefault();
-          openAgents(agent.agentId);
+          openAgent(agent.agentId);
         }
       }}
     >
@@ -498,7 +504,7 @@ export function AgentsPage() {
             </Show>
             <Show when={collapsed()}>
               <div class="side-actions">
-                <button class="icon-btn" title={t('agents.new')} aria-label={t('agents.new')} onClick={() => openNewAgent()}>
+                <button class="icon-btn" title={t('agents.new')} aria-label={t('agents.new')} onClick={() => guardLeave(() => openNewAgent())}>
                   <Icon name="plus" size={17} />
                 </button>
               </div>
@@ -506,7 +512,7 @@ export function AgentsPage() {
           </div>
 
           <Show when={!collapsed()}>
-            <button class="btn primary agents-new" onClick={() => openNewAgent()}>
+            <button class="btn primary agents-new" onClick={() => guardLeave(() => openNewAgent())}>
               <Icon name="plus" size={16} />
               {t('agents.new')}
             </button>
@@ -541,7 +547,7 @@ export function AgentsPage() {
                     classList={{ selected: agent.agentId === selectedId() }}
                     title={agent.name}
                     aria-label={agent.name}
-                    onClick={() => openAgents(agent.agentId)}
+                    onClick={() => openAgent(agent.agentId)}
                   >
                     <span class="agents-avatar" style={{ background: workspaceColor(agent.agentId) }}>
                       {workspaceInitial(agent.name)}
@@ -618,7 +624,7 @@ export function AgentsPage() {
           </Show>
 
           <div class="side-links agents-side-links">
-            <button class="side-link current" title={t('agents.manage')} onClick={() => openAgents()}>
+            <button class="side-link current" title={t('agents.manage')} onClick={() => guardLeave(() => openAgents())}>
               <Icon name="agents" size={16} />
               <Show when={!collapsed()}>{t('agents.manage')}</Show>
             </button>
@@ -657,6 +663,7 @@ export function AgentsPage() {
             fallback={
               <Show
                 when={selectedId()}
+                keyed
                 fallback={
                   <Show
                     when={!loading() && !loadError()}
@@ -691,13 +698,14 @@ export function AgentsPage() {
               >
                 {(agentId) => (
                   <AgentDetail
-                    agentId={agentId()}
+                    agentId={agentId}
                     version={detailVersion()}
                     narrow={narrow()}
                     starting={starting()}
                     groups={groupNames()}
-                    onBack={() => openAgents()}
+                    onBack={() => guardLeave(() => openAgents())}
                     onChanged={() => void reload(true)}
+                    onDirtyChange={setDetailDirty}
                     onStartChat={startChat}
                     onCopy={(agent) => setDialog({ kind: 'copyAgent', agent })}
                     onPublish={(agent, shared) => setDialog({ kind: 'publishAgent', agent, shared })}
@@ -819,6 +827,22 @@ export function AgentsPage() {
               {t('agents.group.delete')}
             </button>
           </PopMenu>
+        )}
+      </Show>
+
+      <Show when={pendingLeave()}>
+        {(pending) => (
+          <ConfirmActionDialog
+            title={t('agents.unsavedTitle')}
+            message={t('agents.unsavedLeave')}
+            confirmText={t('common.confirm')}
+            onClose={() => setPendingLeave(null)}
+            onConfirm={() => {
+              const go = pending().go;
+              setPendingLeave(null);
+              go();
+            }}
+          />
         )}
       </Show>
 
