@@ -316,7 +316,7 @@ public sealed class AgentDraftService : IAgentDraftService
         if (string.IsNullOrWhiteSpace(data.Definition))
             throw new AgentDraftIncompleteException("还没有行为定义：先在对话里把 Agent 要做什么说清楚");
 
-        // 结束创建只新建，不更新已有 Agent；保存失败（如同名冲突）时草稿保留
+        // 结束创建只新建，不更新已有 Agent；保存失败（如同名冲突）时草稿保留。
         var result = await _management.SaveAsync(userId, new SaveAgentCommand(
             null,
             data.Name,
@@ -329,6 +329,10 @@ public sealed class AgentDraftService : IAgentDraftService
             data.SkillKeys,
             data.McpKeys,
             data.ConnectorKeys)).ConfigureAwait(false);
+
+        // 新建路径只会在写库失败时抛异常；返回 null 表示没有落库，此时不能删草稿
+        if (result is null)
+            throw new InvalidOperationException("保存 Agent 失败，草稿已保留，请重试");
 
         await _drafts.DeleteAsync(draftId, userId).ConfigureAwait(false);
         return result;

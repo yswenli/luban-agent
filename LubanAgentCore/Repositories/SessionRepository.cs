@@ -248,16 +248,21 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
-    /// 写入会话来源 Agent（限所属用户）；传 null 表示清除关联。
+    /// 写入会话来源 Agent（限所属用户）；null 写空串，表示不是从 Agent 打开的会话。
     /// </summary>
+    /// <remarks>
+    /// 不写 NULL：显式 SET NULL 依赖 ORM 对 null 列的处理，空串哨兵能保证「清除关联」真的落库；
+    /// 读取侧用 <c>IsNullOrEmpty</c> 判断。
+    /// </remarks>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="userId">归属用户。</param>
-    /// <param name="agentId">来源 Agent 标识；null 表示不是从 Agent 打开的会话。</param>
+    /// <param name="agentId">来源 Agent 标识；null 写空串。</param>
     /// <returns>是否命中并更新了该会话。</returns>
     public async Task<bool> SetAgentIdAsync(string sessionId, string userId, string? agentId)
     {
+        var value = agentId ?? string.Empty;
         return await UpdateAsync(
-            s => new DbSession { AgentId = agentId },
+            s => new DbSession { AgentId = value },
             s => s.SessionId == sessionId && s.UserId == userId && !s.IsDelete);
     }
 

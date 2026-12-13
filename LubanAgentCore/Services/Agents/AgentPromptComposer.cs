@@ -48,7 +48,8 @@ public static class AgentPromptComposer
 
         var parts = new List<string>(4);
 
-        // 需要追加时用 Normal 默认人设打底：这段兜底与 WebAgentService.ChatAsync 现有分支一致
+        // 需要追加时用 Normal 默认人设打底：null 表示「不覆盖 Profile 默认人设」，
+        // 有内容要追加时只能显式取默认人设再拼，否则框架会拿空串当人设。
         if (hasBase)
         {
             parts.Add(userSystem!);

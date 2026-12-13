@@ -33,6 +33,7 @@ public sealed class WebAgentWorkspaceLookup : IAgentWorkspaceLookup
     /// <inheritdoc />
     public async Task<AgentWorkspaceRef?> GetAsync(string userId, string workspaceId)
     {
+        EnsureCurrentUser(userId);
         if (string.IsNullOrWhiteSpace(workspaceId))
             return null;
 
@@ -43,10 +44,20 @@ public sealed class WebAgentWorkspaceLookup : IAgentWorkspaceLookup
     /// <inheritdoc />
     public async Task<IReadOnlyList<AgentWorkspaceRef>> ListAsync(string userId)
     {
+        EnsureCurrentUser(userId);
         var items = await _workspaces.ListAsync().ConfigureAwait(false);
         return items
             .Select(w => new AgentWorkspaceRef(w.WorkspaceId, w.Type, w.Name, w.RootPath))
             .ToList();
+    }
+
+    /// <summary>
+    /// 该实现只能查询当前请求用户的工作区；传入他人标识会让「解析作者默认项目」的误用静默成功。
+    /// </summary>
+    private static void EnsureCurrentUser(string userId)
+    {
+        if (!string.Equals(userId, WebApi.UserId, StringComparison.Ordinal))
+            throw new InvalidOperationException("Agent 工作区查询只能针对当前登录用户");
     }
 }
 

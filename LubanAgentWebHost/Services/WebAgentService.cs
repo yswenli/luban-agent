@@ -325,8 +325,8 @@ public static class WebAgentService
                 .ResolveAsync(resolution.SessionId)
                 .ConfigureAwait(false);
 
-            // 会话来源 Agent 在 probe scope 内读出：轮次起跑后请求上下文已释放，
-            // 且读取失败（Agent 已删）只按普通会话处理，不影响本轮对话。
+            // 会话来源 Agent 在 probe scope 内读出：轮次起跑后请求上下文已释放。
+            // Agent 已被软删时 GetAsync 返回 null，按普通会话处理；这里不吞读取异常。
             var session = await probe.GetRequiredService<SessionRepository>()
                 .GetBySessionIdAsync(resolution.SessionId, userId)
                 .ConfigureAwait(false);
