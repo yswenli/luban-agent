@@ -1,9 +1,963 @@
+import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js';
+
+import { ConfirmActionDialog, Modal, TextPromptDialog } from '../components/Dialog';
+import { Icon } from '../components/Icons';
+import { AboutDialog, HelpDialog } from '../components/InfoDialogs';
+import { PopMenu, menuAt } from '../components/PopMenu';
+import { SideResizer } from '../components/SideResizer';
+import {
+  copyAgent,
+  deleteAgent,
+  getAgent,
+  listAgents,
+  publishAgent,
+  saveAgent,
+  startAgentSession,
+} from '../lib/agents';
+import {
+  agentPanelCollapsed,
+  agentPanelTarget,
+  agentPanelWidth,
+  toggleAgentPanelCollapsed,
+} from '../lib/agentPanel';
+import { formatNumber } from '../lib/format';
+import {
+  openAgents,
+  openNewAgent,
+  openPlugins,
+  openSession,
+  openSettings,
+  openWiki,
+  useRoute,
+} from '../lib/router';
+import { useNarrowViewport } from '../lib/sidebar';
+import type { AgentDetail as AgentDetailData, AgentSaveResult, AgentSummary } from '../lib/types';
+import { workspaceColor, workspaceInitial } from '../lib/workspace';
+import { bootstrap, LLM_WIKI_TYPE, refreshSessions, showToast } from '../stores/app';
+import { t } from '../i18n';
+import {
+  fieldsFromDetail,
+  saveBodyFromFields,
+  type AgentFieldValue,
+} from './agents/AgentFields';
+import { AgentDetail } from './agents/AgentDetail';
+import { AgentDraftView } from './agents/AgentDraftView';
+import { AgentProjectPicker } from './agents/AgentProjectPicker';
+
+/** 左栏一行分组：`shared` 是他人共享的虚拟组，`raw` 为后端分组名（空串 = 未分组）。 */
+interface AgentGroup {
+  key: string;
+  name: string;
+  raw: string;
+  shared: boolean;
+  items: AgentSummary[];
+}
+
+type DialogState =
+  | { kind: 'renameAgent'; agent: AgentSummary }
+  | { kind: 'renameGroup'; group: AgentGroup }
+  | { kind: 'deleteGroup'; group: AgentGroup }
+  | { kind: 'deleteAgent'; agent: AgentSummary }
+  | { kind: 'copyAgent'; agent: AgentSummary }
+  | { kind: 'publishAgent'; agent: AgentSummary; shared: boolean }
+  | { kind: 'moveAgent'; agent: AgentSummary };
+
+/** 菜单项高度：仅用于把浮层夹在视口内，按行高 34px 估。 */
+const MENU_ITEM_HEIGHT = 34;
+
+/** 移动分组的 datalist id 每次挂载唯一。 */
+let moveListSeed = 0;
+
+/** 移动分组弹层：可直接输入新分组，也可点现有分组 chip。 */
+function MoveAgentDialog(props: {
+  agent: AgentSummary;
+  groups: string[];
+  busy: boolean;
+  onClose: () => void;
+  onConfirm: (groupName: string) => void;
+}) {
+  const listId = `agents-move-${++moveListSeed}`;
+  const [group, setGroup] = createSignal(props.agent.groupName ?? '');
+  const confirm = () => {
+    if (props.busy) return;
+    props.onConfirm(group().trim());
+  };
+  return (
+    <Modal
+      title={t('agents.move')}
+      subtitle={t('agents.moveHint')}
+      busy={props.busy}
+      onClose={props.onClose}
+      footer={
+        <>
+          <button class="btn ghost" disabled={props.busy} onClick={props.onClose}>
+            {t('common.cancel')}
+          </button>
+          <button class="btn primary" disabled={props.busy} onClick={confirm}>
+            {t('common.save')}
+          </button>
+        </>
+      }
+    >
+      <div class="form-stack">
+        <div class="field">
+          <label class="field-label" for={listId}>
+            {t('agents.field.group')}
+          </label>
+          <input
+            id={listId}
+            class="text-input"
+            list={listId}
+            value={group()}
+            disabled={props.busy}
+            placeholder={t('agents.moveNewPlaceholder')}
+            onInput={(event) => setGroup(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Enter') confirm();
+            }}
+          />
+          <datalist id={listId}>
+            <For each={props.groups}>{(name) => <option value={name} />}</For>
+          </datalist>
+        </div>
+        <div class="agents-chips">
+          <button
+            type="button"
+            class="agents-chip"
+            classList={{ selected: group().trim() === '' }}
+            disabled={props.busy}
+            onClick={() => setGroup('')}
+          >
+            {t('agents.ungrouped')}
+          </button>
+          <For each={props.groups}>
+            {(name) => (
+              <button
+                type="button"
+                class="agents-chip"
+                classList={{ selected: group().trim() === name }}
+                disabled={props.busy}
+                onClick={() => setGroup(name)}
+              >
+                {name}
+              </button>
+            )}
+          </For>
+        </div>
+      </div>
+    </Modal>
+  );
+}
+
 /**
- * Agent 管理页。
+ * Agent 管理页：左栏分组树、右栏详情 / 对话式新建。
  *
- * 当前只是路由接线的占位：页面壳（列表 / 详情 / 对话创建）在后续任务实现，
- * 先保留最小节点让构建与路由跳转可用。
+ * 列表独立取数（不进首页 store），左栏宽度与收起态走 `lib/agentPanel.ts`。
+ * 分组就是 `groupName` 字符串：重命名 / 删除分组 = 逐个改成员的 `groupName`。
  */
 export function AgentsPage() {
-  return <div class="agents-page" />;
+  const route = useRoute();
+  const narrow = useNarrowViewport();
+
+  const [items, setItems] = createSignal<AgentSummary[]>([]);
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
+  const [query, setQuery] = createSignal('');
+  const [collapsedGroups, setCollapsedGroups] = createSignal<string[]>([]);
+  const [agentMenu, setAgentMenu] = createSignal<{ agent: AgentSummary; x: number; y: number } | null>(null);
+  const [groupMenu, setGroupMenu] = createSignal<{ group: AgentGroup; x: number; y: number } | null>(null);
+  const [dialog, setDialog] = createSignal<DialogState | null>(null);
+  const [busy, setBusy] = createSignal(false);
+  const [info, setInfo] = createSignal<'help' | 'about' | null>(null);
+  const [detailVersion, setDetailVersion] = createSignal(0);
+  const [picker, setPicker] = createSignal<AgentDetailData | null>(null);
+  const [starting, setStarting] = createSignal(false);
+
+  const collapsed = () => agentPanelCollapsed() && !narrow();
+  const routeAgents = () => {
+    const current = route();
+    return current.name === 'agents' ? current : null;
+  };
+  const selectedId = () => routeAgents()?.agentId ?? null;
+  const creating = () => routeAgents()?.creating === true;
+  const hasPane = () => creating() || !!selectedId();
+
+  const reload = async (silent = false): Promise<void> => {
+    if (!silent) setLoading(true);
+    try {
+      setItems(await listAgents());
+      setLoadError(null);
+    } catch (cause) {
+      setLoadError((cause as Error).message);
+      if (silent) showToast((cause as Error).message, 'error');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  };
+
+  onMount(() => {
+    void reload();
+  });
+
+  const groups = createMemo<AgentGroup[]>(() => {
+    const own = items().filter((item) => item.isOwner);
+    const shared = items().filter((item) => !item.isOwner);
+    const named = new Map<string, AgentSummary[]>();
+    const ungrouped: AgentSummary[] = [];
+    for (const agent of own) {
+      const name = (agent.groupName ?? '').trim();
+      if (!name) {
+        ungrouped.push(agent);
+        continue;
+      }
+      const bucket = named.get(name) ?? [];
+      bucket.push(agent);
+      named.set(name, bucket);
+    }
+    const result: AgentGroup[] = [...named.keys()]
+      .sort((left, right) => left.localeCompare(right))
+      .map((name) => ({ key: `g:${name}`, name, raw: name, shared: false, items: named.get(name) ?? [] }));
+    if (ungrouped.length > 0) {
+      result.push({ key: 'g:', name: t('agents.ungrouped'), raw: '', shared: false, items: ungrouped });
+    }
+    if (shared.length > 0) {
+      result.push({ key: 'shared', name: t('agents.sharedGroup'), raw: '', shared: true, items: shared });
+    }
+    return result;
+  });
+
+  const matches = (agent: AgentSummary, keyword: string): boolean =>
+    [agent.name, agent.groupName, agent.description].some((text) =>
+      (text ?? '').toLowerCase().includes(keyword),
+    );
+
+  const filteredGroups = createMemo<AgentGroup[]>(() => {
+    const keyword = query().trim().toLowerCase();
+    if (!keyword) return groups();
+    return groups()
+      .map((group) => {
+        // 分组名命中时整组保留；否则按成员名称 / 分组 / 描述过滤
+        const groupHit = !group.shared && group.name.toLowerCase().includes(keyword);
+        const list = groupHit ? group.items : group.items.filter((agent) => matches(agent, keyword));
+        return { ...group, items: list };
+      })
+      .filter((group) => group.items.length > 0);
+  });
+
+  const flatAgents = createMemo<AgentSummary[]>(() => filteredGroups().flatMap((group) => group.items));
+
+  const groupNames = (): string[] =>
+    groups()
+      .filter((group) => !group.shared && group.raw)
+      .map((group) => group.name);
+
+  const expanded = (group: AgentGroup): boolean =>
+    query().trim().length > 0 || !collapsedGroups().includes(group.key);
+
+  const toggleGroup = (group: AgentGroup): void => {
+    setCollapsedGroups((current) =>
+      current.includes(group.key) ? current.filter((key) => key !== group.key) : [...current, group.key],
+    );
+  };
+
+  // 宽屏下 #/agents 默认落到第一个 Agent；窄屏保持列表，避免一进页面就跳详情
+  createEffect(() => {
+    const current = routeAgents();
+    if (!current || current.creating || current.agentId) return;
+    if (narrow() || loading() || loadError()) return;
+    const first = filteredGroups()[0]?.items[0];
+    if (first) openAgents(first.agentId);
+  });
+
+  const openAgentMenu = (event: MouseEvent, agent: AgentSummary) => {
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const rows = agent.isOwner ? 5 : 1;
+    const position = menuAt(rect, {
+      width: 196,
+      height: rows * MENU_ITEM_HEIGHT + 12,
+      align: 'end',
+    });
+    setAgentMenu({ agent, ...position });
+  };
+
+  const openGroupMenu = (event: MouseEvent, group: AgentGroup) => {
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const position = menuAt(rect, { width: 176, height: 2 * MENU_ITEM_HEIGHT + 12, align: 'end' });
+    setGroupMenu({ group, ...position });
+  };
+
+  /** 用详情回填保存：保存接口要求完整字段，列表行不够。 */
+  const saveDetailPatch = async (
+    detail: AgentDetailData,
+    patch: Partial<AgentFieldValue>,
+  ): Promise<AgentSaveResult> => {
+    const fields = { ...fieldsFromDetail(detail), ...patch };
+    return saveAgent(saveBodyFromFields(fields, detail.summary.agentId));
+  };
+
+  const applyWarnings = (warnings: string[]): void => {
+    if (warnings.length === 0) return;
+    showToast(warnings.slice(0, 2).join(t('common.listSeparator')), 'info');
+  };
+
+  const renameAgent = async (agent: AgentSummary, name: string): Promise<void> => {
+    if (name === agent.name) return;
+    try {
+      const detail = await getAgent(agent.agentId);
+      const result = await saveDetailPatch(detail, { name });
+      await reload(true);
+      setDetailVersion((value) => value + 1);
+      showToast(t('agents.saved'), 'success');
+      applyWarnings(result.warnings);
+    } catch (cause) {
+      showToast((cause as Error).message, 'error');
+    }
+  };
+
+  const moveAgent = async (agent: AgentSummary, groupName: string): Promise<void> => {
+    if ((agent.groupName ?? '').trim() === groupName) return;
+    setBusy(true);
+    try {
+      const detail = await getAgent(agent.agentId);
+      const result = await saveDetailPatch(detail, { groupName });
+      await reload(true);
+      setDetailVersion((value) => value + 1);
+      showToast(t('agents.moved', { group: groupName || t('agents.ungrouped') }), 'success');
+      applyWarnings(result.warnings);
+    } catch (cause) {
+      showToast((cause as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 重命名 / 删除分组：逐个成员改 `groupName`，失败计数后汇总提示。 */
+  const renameGroup = async (from: string, to: string): Promise<void> => {
+    const members = items().filter((item) => item.isOwner && (item.groupName ?? '').trim() === from);
+    if (members.length === 0 || from === to) return;
+    setBusy(true);
+    let failed = 0;
+    let firstError = '';
+    for (const agent of members) {
+      try {
+        const detail = await getAgent(agent.agentId);
+        await saveDetailPatch(detail, { groupName: to });
+      } catch (cause) {
+        failed += 1;
+        if (!firstError) firstError = (cause as Error).message;
+      }
+    }
+    setBusy(false);
+    await reload(true);
+    setDetailVersion((value) => value + 1);
+    if (failed > 0) {
+      showToast(t('agents.group.partial', { count: failed, message: firstError }), 'error');
+      return;
+    }
+    showToast(to ? t('agents.group.renamed') : t('agents.group.deleted'), 'success');
+  };
+
+  const copy = async (agent: AgentSummary): Promise<void> => {
+    setBusy(true);
+    try {
+      const result = await copyAgent(agent.agentId);
+      await reload(true);
+      showToast(t('agents.copied', { name: result.agent.name }), 'success');
+      applyWarnings(result.warnings);
+    } catch (cause) {
+      showToast((cause as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const publish = async (agent: AgentSummary, shared: boolean): Promise<void> => {
+    setBusy(true);
+    try {
+      await publishAgent(agent.agentId, shared);
+      await reload(true);
+      setDetailVersion((value) => value + 1);
+      showToast(shared ? t('agents.published') : t('agents.unpublished'), 'success');
+    } catch (cause) {
+      showToast((cause as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const remove = async (agent: AgentSummary): Promise<void> => {
+    setBusy(true);
+    try {
+      await deleteAgent(agent.agentId);
+      await reload(true);
+      if (selectedId() === agent.agentId) openAgents();
+      showToast(t('agents.deleted'), 'success');
+    } catch (cause) {
+      showToast((cause as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 作者默认项目可用就不弹选择；共享 Agent 与缺失默认项目一律现场选。 */
+  const usableWorkspace = (workspaceId: string | null | undefined): boolean => {
+    if (!workspaceId) return false;
+    const workspace = (bootstrap()?.workspaces ?? []).find((item) => item.workspaceId === workspaceId);
+    return !!workspace && workspace.type !== LLM_WIKI_TYPE;
+  };
+
+  const launch = async (agentId: string, workspaceId?: string): Promise<void> => {
+    setStarting(true);
+    try {
+      const result = await startAgentSession(agentId, workspaceId);
+      // 先刷新会话池：否则新会话不会出现在左栏与会话页
+      await refreshSessions();
+      openSession(result.sessionId);
+    } catch (cause) {
+      showToast((cause as Error).message, 'error');
+    } finally {
+      setStarting(false);
+    }
+  };
+
+  const startChat = (detail: AgentDetailData): void => {
+    if (starting()) return;
+    if (detail.summary.isOwner && usableWorkspace(detail.defaultWorkspaceId)) {
+      void launch(detail.summary.agentId);
+      return;
+    }
+    setPicker(detail);
+  };
+
+  const pickProject = async (workspaceId: string): Promise<void> => {
+    const target = picker();
+    if (!target || starting()) return;
+    await launch(target.summary.agentId, workspaceId);
+    setPicker(null);
+  };
+
+  const agentRow = (agent: AgentSummary) => (
+    <div
+      class="agents-row"
+      classList={{ selected: agent.agentId === selectedId() }}
+      role="button"
+      tabIndex={0}
+      title={[agent.name, agent.groupName, agent.description].filter(Boolean).join(' · ')}
+      onClick={() => openAgents(agent.agentId)}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          openAgents(agent.agentId);
+        }
+      }}
+    >
+      <span class="agents-avatar" style={{ background: workspaceColor(agent.agentId) }}>
+        {workspaceInitial(agent.name)}
+      </span>
+      <span class="agents-row-name">{agent.name}</span>
+      <span class="agents-row-count" title={t('agents.stat.turns')}>
+        {formatNumber(agent.usage.turns)}
+      </span>
+      <span class="session-actions">
+        <button
+          class="icon-btn"
+          title={t('common.more')}
+          aria-label={t('common.more')}
+          onClick={(event) => openAgentMenu(event, agent)}
+        >
+          <Icon name="more" size={15} />
+        </button>
+      </span>
+    </div>
+  );
+
+  return (
+    <div class="home-body agents-page">
+      <Show when={!narrow() || !hasPane()}>
+        <aside
+          class="home-side agents-side"
+          classList={{ collapsed: collapsed() }}
+          style={narrow() || collapsed() ? undefined : { 'flex-basis': `${agentPanelWidth()}px` }}
+        >
+          <div class="side-head">
+            <Show when={!narrow()}>
+              <button
+                class="icon-btn side-toggle"
+                title={collapsed() ? t('sidebar.expand') : t('sidebar.collapse')}
+                aria-label={collapsed() ? t('sidebar.expand') : t('sidebar.collapse')}
+                aria-expanded={!collapsed()}
+                onClick={() => toggleAgentPanelCollapsed()}
+              >
+                <Icon name="panel-left" size={17} />
+              </button>
+            </Show>
+            <Show when={!collapsed()}>
+              <span class="section-label">{t('agents.title')}</span>
+            </Show>
+            <Show when={collapsed()}>
+              <div class="side-actions">
+                <button class="icon-btn" title={t('agents.new')} aria-label={t('agents.new')} onClick={() => openNewAgent()}>
+                  <Icon name="plus" size={17} />
+                </button>
+              </div>
+            </Show>
+          </div>
+
+          <Show when={!collapsed()}>
+            <button class="btn primary agents-new" onClick={() => openNewAgent()}>
+              <Icon name="plus" size={16} />
+              {t('agents.new')}
+            </button>
+            <div class="side-search">
+              <input
+                type="search"
+                placeholder={t('agents.searchPlaceholder')}
+                aria-label={t('agents.searchPlaceholder')}
+                value={query()}
+                onInput={(event) => setQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    setQuery('');
+                    event.currentTarget.blur();
+                  }
+                }}
+              />
+              <Show when={query()}>
+                <button class="icon-btn" title={t('sidebar.clearSearch')} onClick={() => setQuery('')}>
+                  <Icon name="close" size={13} />
+                </button>
+              </Show>
+            </div>
+          </Show>
+
+          <Show when={collapsed()}>
+            <div class="agents-rail">
+              <For each={flatAgents()}>
+                {(agent) => (
+                  <button
+                    class="agents-rail-item"
+                    classList={{ selected: agent.agentId === selectedId() }}
+                    title={agent.name}
+                    aria-label={agent.name}
+                    onClick={() => openAgents(agent.agentId)}
+                  >
+                    <span class="agents-avatar" style={{ background: workspaceColor(agent.agentId) }}>
+                      {workspaceInitial(agent.name)}
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+          </Show>
+
+          <Show when={!collapsed()}>
+            <div class="agents-tree">
+              <Show when={!loading()} fallback={<span class="side-hint faint">{t('common.loading')}</span>}>
+                <Show when={!loadError()} fallback={<span class="side-hint faint">{loadError()}</span>}>
+                  <For each={filteredGroups()}>
+                    {(group) => (
+                      <div class="agents-group">
+                        <div
+                          class="agents-group-head"
+                          role="button"
+                          tabIndex={0}
+                          aria-expanded={expanded(group)}
+                          onClick={() => toggleGroup(group)}
+                          onKeyDown={(event) => {
+                            if (event.target !== event.currentTarget) return;
+                            if (event.key === 'Enter' || event.key === ' ') {
+                              event.preventDefault();
+                              toggleGroup(group);
+                            }
+                          }}
+                        >
+                          <button
+                            class="side-chevron"
+                            aria-expanded={expanded(group)}
+                            title={t('agents.title')}
+                            onClick={(event) => {
+                              event.stopPropagation();
+                              toggleGroup(group);
+                            }}
+                          >
+                            <Icon name={expanded(group) ? 'chevron-down' : 'chevron-right'} size={13} />
+                          </button>
+                          <span class="agents-group-name">{group.name}</span>
+                          <span class="side-count">{group.items.length}</span>
+                          <Show when={!group.shared && group.raw}>
+                            <span class="session-actions">
+                              <button
+                                class="icon-btn"
+                                title={t('agents.groupActions')}
+                                aria-label={t('agents.groupActions')}
+                                onClick={(event) => openGroupMenu(event, group)}
+                              >
+                                <Icon name="more" size={15} />
+                              </button>
+                            </span>
+                          </Show>
+                        </div>
+                        <Show when={expanded(group)}>
+                          <div class="agents-rows">
+                            <For each={group.items}>{(agent) => agentRow(agent)}</For>
+                          </div>
+                        </Show>
+                      </div>
+                    )}
+                  </For>
+                  <Show when={filteredGroups().length === 0}>
+                    <span class="side-hint faint">
+                      {query().trim() ? t('agents.noMatch') : t('agents.emptySide')}
+                    </span>
+                  </Show>
+                </Show>
+              </Show>
+            </div>
+          </Show>
+
+          <div class="side-links agents-side-links">
+            <button class="side-link current" title={t('agents.manage')} onClick={() => openAgents()}>
+              <Icon name="agents" size={16} />
+              <Show when={!collapsed()}>{t('agents.manage')}</Show>
+            </button>
+            <button class="side-link" title={t('sidebar.wiki')} onClick={() => openWiki()}>
+              <Icon name="file" size={16} />
+              <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>
+            </button>
+            <button class="side-link" title={t('sidebar.settings')} onClick={() => openSettings()}>
+              <Icon name="settings" size={16} />
+              <Show when={!collapsed()}>{t('sidebar.settings')}</Show>
+            </button>
+            <button class="side-link" title={t('app.help')} onClick={() => setInfo('help')}>
+              <Icon name="help" size={16} />
+              <Show when={!collapsed()}>{t('app.help')}</Show>
+            </button>
+            <button class="side-link" title={t('app.about')} onClick={() => setInfo('about')}>
+              <Icon name="info" size={16} />
+              <Show when={!collapsed()}>{t('app.about')}</Show>
+            </button>
+            <button class="side-link" title={t('sidebar.plugins')} onClick={() => openPlugins()}>
+              <Icon name="plug" size={16} />
+              <Show when={!collapsed()}>{t('sidebar.plugins')}</Show>
+            </button>
+          </div>
+        </aside>
+      </Show>
+
+      <Show when={!narrow() && !collapsed()}>
+        <SideResizer label={t('agents.resizeLabel')} target={agentPanelTarget} />
+      </Show>
+
+      <Show when={!narrow() || hasPane()}>
+        <div class="home-main agents-main">
+          <Show
+            when={creating()}
+            fallback={
+              <Show
+                when={selectedId()}
+                fallback={
+                  <Show
+                    when={!loading() && !loadError()}
+                    fallback={
+                      <div class="empty agents-empty">
+                        <Show when={loading()} fallback={<Icon name="alert" size={28} />}>
+                          <span class="agents-spinner lg" aria-hidden="true" />
+                        </Show>
+                        <h2>{loading() ? t('common.loading') : t('agents.loadFailed')}</h2>
+                        <Show when={loadError()}>
+                          <p>{loadError()}</p>
+                          <button class="btn" onClick={() => void reload()}>
+                            {t('common.retry')}
+                          </button>
+                        </Show>
+                      </div>
+                    }
+                  >
+                    <div class="empty agents-empty">
+                      <span class="agents-avatar xl">
+                        <Icon name="agents" size={28} />
+                      </span>
+                      <h2>{t('agents.emptyTitle')}</h2>
+                      <p>{t('agents.emptyHint')}</p>
+                      <button class="btn primary" onClick={() => openNewAgent()}>
+                        <Icon name="plus" size={16} />
+                        {t('agents.new')}
+                      </button>
+                    </div>
+                  </Show>
+                }
+              >
+                {(agentId) => (
+                  <AgentDetail
+                    agentId={agentId()}
+                    version={detailVersion()}
+                    narrow={narrow()}
+                    starting={starting()}
+                    groups={groupNames()}
+                    onBack={() => openAgents()}
+                    onChanged={() => void reload(true)}
+                    onStartChat={startChat}
+                    onCopy={(agent) => setDialog({ kind: 'copyAgent', agent })}
+                    onPublish={(agent, shared) => setDialog({ kind: 'publishAgent', agent, shared })}
+                    onDelete={(agent) => setDialog({ kind: 'deleteAgent', agent })}
+                  />
+                )}
+              </Show>
+            }
+          >
+            <AgentDraftView
+              narrow={narrow()}
+              groups={groupNames()}
+              onBack={() => openAgents()}
+              onSaved={(agentId) => {
+                void reload(true);
+                setDetailVersion((value) => value + 1);
+                openAgents(agentId);
+              }}
+            />
+          </Show>
+        </div>
+      </Show>
+
+      <Show when={agentMenu()}>
+        {(menu) => (
+          <PopMenu
+            style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '196px' }}
+            onClose={() => setAgentMenu(null)}
+          >
+            <Show when={menu().agent.isOwner}>
+              <button
+                class="menu-item"
+                onClick={() => {
+                  const agent = menu().agent;
+                  setAgentMenu(null);
+                  setDialog({ kind: 'renameAgent', agent });
+                }}
+              >
+                <Icon name="pencil" size={15} />
+                {t('common.rename')}
+              </button>
+              <button
+                class="menu-item"
+                onClick={() => {
+                  const agent = menu().agent;
+                  setAgentMenu(null);
+                  setDialog({ kind: 'moveAgent', agent });
+                }}
+              >
+                <Icon name="folder" size={15} />
+                {t('agents.move')}
+              </button>
+            </Show>
+            <button
+              class="menu-item"
+              onClick={() => {
+                const agent = menu().agent;
+                setAgentMenu(null);
+                setDialog({ kind: 'copyAgent', agent });
+              }}
+            >
+              <Icon name="copy" size={15} />
+              {t('common.copy')}
+            </button>
+            <Show when={menu().agent.isOwner}>
+              <button
+                class="menu-item"
+                onClick={() => {
+                  const agent = menu().agent;
+                  setAgentMenu(null);
+                  setDialog({ kind: 'publishAgent', agent, shared: agent.visibility !== 'shared' });
+                }}
+              >
+                <Icon name={menu().agent.visibility === 'shared' ? 'close' : 'globe'} size={15} />
+                {menu().agent.visibility === 'shared' ? t('agents.unpublish') : t('agents.publish')}
+              </button>
+              <button
+                class="menu-item"
+                onClick={() => {
+                  const agent = menu().agent;
+                  setAgentMenu(null);
+                  setDialog({ kind: 'deleteAgent', agent });
+                }}
+              >
+                <Icon name="trash" size={15} />
+                {t('common.delete')}
+              </button>
+            </Show>
+          </PopMenu>
+        )}
+      </Show>
+
+      <Show when={groupMenu()}>
+        {(menu) => (
+          <PopMenu
+            style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '176px' }}
+            onClose={() => setGroupMenu(null)}
+          >
+            <button
+              class="menu-item"
+              onClick={() => {
+                const group = menu().group;
+                setGroupMenu(null);
+                setDialog({ kind: 'renameGroup', group });
+              }}
+            >
+              <Icon name="pencil" size={15} />
+              {t('agents.group.rename')}
+            </button>
+            <button
+              class="menu-item"
+              onClick={() => {
+                const group = menu().group;
+                setGroupMenu(null);
+                setDialog({ kind: 'deleteGroup', group });
+              }}
+            >
+              <Icon name="trash" size={15} />
+              {t('agents.group.delete')}
+            </button>
+          </PopMenu>
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'renameAgent' ? (dialog() as Extract<DialogState, { kind: 'renameAgent' }>) : null}>
+        {(state) => (
+          <TextPromptDialog
+            title={t('common.rename')}
+            subtitle={t('agents.renameHint')}
+            label={t('common.name')}
+            initialValue={state().agent.name}
+            confirmText={t('common.save')}
+            onClose={() => setDialog(null)}
+            onConfirm={(value) => {
+              const agent = state().agent;
+              setDialog(null);
+              void renameAgent(agent, value);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'renameGroup' ? (dialog() as Extract<DialogState, { kind: 'renameGroup' }>) : null}>
+        {(state) => (
+          <TextPromptDialog
+            title={t('agents.group.rename')}
+            subtitle={t('agents.group.renameHint')}
+            label={t('agents.field.group')}
+            initialValue={state().group.raw}
+            confirmText={t('common.save')}
+            onClose={() => setDialog(null)}
+            onConfirm={(value) => {
+              const from = state().group.raw;
+              setDialog(null);
+              void renameGroup(from, value.trim());
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'deleteGroup' ? (dialog() as Extract<DialogState, { kind: 'deleteGroup' }>) : null}>
+        {(state) => (
+          <ConfirmActionDialog
+            title={t('agents.group.delete')}
+            message={t('agents.group.deleteMessage', { name: state().group.name, count: state().group.items.length })}
+            onClose={() => setDialog(null)}
+            onConfirm={() => {
+              const from = state().group.raw;
+              setDialog(null);
+              void renameGroup(from, '');
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'deleteAgent' ? (dialog() as Extract<DialogState, { kind: 'deleteAgent' }>) : null}>
+        {(state) => (
+          <ConfirmActionDialog
+            title={t('agents.deleteTitle')}
+            message={t('agents.deleteMessage', { name: state().agent.name })}
+            onClose={() => setDialog(null)}
+            onConfirm={() => {
+              const agent = state().agent;
+              setDialog(null);
+              void remove(agent);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'copyAgent' ? (dialog() as Extract<DialogState, { kind: 'copyAgent' }>) : null}>
+        {(state) => (
+          <ConfirmActionDialog
+            title={t('common.copy')}
+            message={t('agents.copyMessage', { name: state().agent.name })}
+            confirmText={t('common.copy')}
+            onClose={() => setDialog(null)}
+            onConfirm={() => {
+              const agent = state().agent;
+              setDialog(null);
+              void copy(agent);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'publishAgent' ? (dialog() as Extract<DialogState, { kind: 'publishAgent' }>) : null}>
+        {(state) => (
+          <ConfirmActionDialog
+            title={state().shared ? t('agents.publish') : t('agents.unpublish')}
+            message={
+              state().shared
+                ? t('agents.publishMessage', { name: state().agent.name })
+                : t('agents.unpublishMessage', { name: state().agent.name })
+            }
+            confirmText={state().shared ? t('agents.publish') : t('agents.unpublish')}
+            onClose={() => setDialog(null)}
+            onConfirm={() => {
+              const agent = state().agent;
+              const shared = state().shared;
+              setDialog(null);
+              void publish(agent, shared);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={dialog()?.kind === 'moveAgent' ? (dialog() as Extract<DialogState, { kind: 'moveAgent' }>) : null}>
+        {(state) => (
+          <MoveAgentDialog
+            agent={state().agent}
+            groups={groupNames()}
+            busy={busy()}
+            onClose={() => setDialog(null)}
+            onConfirm={(groupName) => {
+              const agent = state().agent;
+              setDialog(null);
+              void moveAgent(agent, groupName);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={picker()}>
+        <AgentProjectPicker
+          workspaces={bootstrap()?.workspaces ?? []}
+          busy={starting()}
+          onClose={() => setPicker(null)}
+          onPick={(workspaceId) => void pickProject(workspaceId)}
+        />
+      </Show>
+
+      <Show when={info() === 'help'}>
+        <HelpDialog onClose={() => setInfo(null)} />
+      </Show>
+
+      <Show when={info() === 'about'}>
+        <AboutDialog onClose={() => setInfo(null)} />
+      </Show>
+    </div>
+  );
 }
