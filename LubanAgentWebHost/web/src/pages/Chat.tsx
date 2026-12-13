@@ -1136,6 +1136,8 @@ export function ChatPage(props: { sessionId: string }) {
   let agentsFailed = false;
   /** 本次会话的加载错误只提示一次，避免当前绑定与列表同时失败时叠两条 toast。 */
   let agentErrorNotified = false;
+  /** 知识库会话里输入 `#` 只提示一次，避免每个字符都弹。 */
+  let agentUnsupportedNotified = false;
 
   /** 未归属会话与知识库会话不开放切换：后端同样拒绝，这里连菜单都不弹。 */
   function agentMenuAllowed(): boolean {
@@ -1276,6 +1278,11 @@ export function ChatPage(props: { sessionId: string }) {
     if (!agentMenuAllowed()) {
       closeAgentMenu();
       closeMention();
+      const workspaceId = session()?.workspaceId;
+      if (!agentUnsupportedNotified && workspaceId && wikiWorkspaceIds().has(workspaceId)) {
+        agentUnsupportedNotified = true;
+        showToast(t('chat.agentUnsupported'), 'info');
+      }
       return;
     }
     closeMention();
@@ -1295,6 +1302,7 @@ export function ChatPage(props: { sessionId: string }) {
       agentsLoaded = false;
       agentsFailed = false;
       agentErrorNotified = false;
+      agentUnsupportedNotified = false;
       setAgentOptions([]);
       setActiveAgent(null);
       setSwitching(false);
