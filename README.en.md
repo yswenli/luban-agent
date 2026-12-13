@@ -27,9 +27,9 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 | **[LubanAgentCore](LubanAgentCore/)** | Core Library | Agent runtime, tool system, skill system, session storage, LLM Wiki retrieval, workspace management, connectors (including Aliyun DevOps), plugin hosting, transport protocol (DTOs/routes/SSE frames), client SDK (HTTP implementations + child-process launcher) |
 | **[LubanAgentCli](LubanAgentCli/)** | Command-line TUI | Full-screen terminal UI based on Terminal.Gui v2 (Claude Code style), installable as a dotnet tool |
 | **[LubanAgentCodex](LubanAgentCodex/)** | Desktop Shell | Avalonia + WebView thin shell: shows the WebHost-served web workbench in a native window, so the UI exists once |
-| **[LubanAgentWebHost](LubanAgentWebHost/)** | Local Agent Service | Lightweight, high-performance HTTP/SSE host on SAEA.MVC: IOCP completion ports, self-hosted, no ASP.NET Core / Kestrel dependency; exposes chat, session, workspace, Git, knowledge-base, plugin and desk-pet capabilities as local endpoints and also serves the web workbench |
+| **[LubanAgentWebHost](LubanAgentWebHost/)** | Local Agent Service | Lightweight, high-performance HTTP/SSE host on SAEA.MVC: IOCP completion ports, self-hosted, no ASP.NET Core / Kestrel dependency; exposes chat, session, workspace, Git, knowledge-base, Agent management, plugin and desk-pet capabilities as local endpoints and also serves the web workbench |
 | **[LubanAgent.Plugin.YunXiao](LubanAgent.Plugin.YunXiao/)** | Web Plugin | Yunxiao DevOps workbench plugin: connection settings, project list, project bootstrap, PRD splitting, sprint board and task workspace; staged into the web plugin root at build time and appears in the left sidebar once enabled |
-| **[LubanAgent.Tests](LubanAgent.Tests/)** | Test Project | MSTest automated tests (connectors, Skill/Rule backends, transport protocol, Git management, token budget, session projection, desk pet and the Yunxiao plugin, desktop shell navigation checks, etc.) |
+| **[LubanAgent.Tests](LubanAgent.Tests/)** | Test Project | MSTest automated tests (connectors, Skill/Rule backends, transport protocol, Git management, token budget, session projection, Agent management, desk pet and the Yunxiao plugin, desktop shell navigation checks, etc.) |
 
 > 📖 For detailed usage of each project, see: [LubanAgentCli README](LubanAgentCli/README.en.md) | [LubanAgentCodex README](LubanAgentCodex/README.en.md)
 
@@ -50,7 +50,7 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 ![LuBan Agent web workspace overview: project-grouped working directories with expandable session sub-lists and feature entries on the left, and the selected project's session timeline on the right](lubanagent.png)
 
-*First thing you see: the left rail lists working directories by project — searchable, drag-sortable, expanding in place to recent sessions; below them are knowledge base, settings, help, about, plugins and any pages contributed by plugins. The right side is the selected project's session timeline, grouped into Today / Yesterday / Earlier with a count on each group header and "time · N msgs" on every row, plus refresh, project file manager and new session up top.*
+*First thing you see: the left rail lists working directories by project — searchable, drag-sortable, expanding in place to recent sessions; below them are Agent management, knowledge base, settings, help, about, plugins and any pages contributed by plugins. The right side is the selected project's session timeline, grouped into Today / Yesterday / Earlier with a count on each group header and "time · N msgs" on every row, plus refresh, project file manager and new session up top.*
 
 ### Chat: empty state
 
@@ -151,7 +151,18 @@ The chat page can sit beside the workspace: keep reading the Agent's replies, re
 
 *Git management: each repository in the workspace gets its own card with branch, ahead / behind and per-group counts; ticking files stages them for this commit, and the message can be typed or drafted by the model from the diff.*
 
-### ⑥ Knowledge base: let the Agent read your docs
+### ⑥ Agent management: turn recurring roles into assets
+
+The "Agents" entry in the left rail opens a two-pane page (the splitter can be dragged). The left pane groups your own Agents and Agents shared by others, with "New Agent" at the top; the right pane shows the Agent detail or the conversational creator.
+
+- **Create by chatting**: describe what the Agent is responsible for and how it should answer; the draft card fills in the name, group, definition and capability links as the conversation goes. You can also skip the chat and fill the card in directly. The Agent appears in the rail as soon as you save.
+- **Detail and usage**: definition, linked skills / MCP servers / connectors (marked as enabled, disconnected or author-environment), default project / model, plus turns, sessions, cumulative tokens and recent sessions.
+- **Start a chat**: creates a session under the default project and records the Agent as its source; every turn appends the definition to the system prompt without replacing the base persona. When the Agent is shared or the default project is unavailable, pick a project first.
+- **Groups and renaming**: groups can be renamed or deleted (members fall back to Ungrouped), and Agents can move between groups; rename/move only touches metadata and never rewrites the definition or capabilities.
+- **Sharing boundary**: the author can publish an Agent to everyone; others get read-only access and can copy it into their own Agents. A shared definition runs with the viewer's own tools and credentials, and starting a chat asks for confirmation. Unpublishing stops its definition from being injected into other users' existing sessions.
+- **v1 boundaries**: capability links are declarative and displayed, not enforced as a permission boundary; knowledge-base workspaces do not support Agent sessions; the CLI / desktop client do not inject Agent definitions.
+
+### ⑦ Knowledge base: let the Agent read your docs
 
 Feed your scattered documents into a library, and the Agent retrieves relevant passages before answering.
 
@@ -160,7 +171,7 @@ Feed your scattered documents into a library, and the Agent retrieves relevant p
 - **Index and maintenance**: optionally enter a file match pattern (e.g. `**/*.md`) and click "Index"; "Rebuild" re-ingests from the current state, "Lint" reports scanned pages and findings, and "Clear index" removes the file and chunk index (files on disk remain and can be re-indexed).
 - **Search and chat**: run a semantic search in the search box and see the hit count; once indexing is done the "Chat" button at the bottom right opens a session bound to this library (disabled before that) with retrieval augmentation applied automatically.
 
-### ⑦ Plugins: extend the workspace
+### ⑧ Plugins: extend the workspace
 
 The plugins page manages extensions under the web plugin root (separate from the desktop client's plugin directory) and is an overlay closed with `Esc` or the × in the corner.
 
@@ -173,7 +184,7 @@ The plugins page manages extensions under the web plugin root (separate from the
 - **Details**: the detail area shows the plugin's ID, version, author, status and last enable error, along with the skills, MCP services and page entries it provides; a plugin with a page entry appears at the bottom of the left rail once enabled (served in a same-origin iframe, only entries whose page is available are listed).
 - **Isolation**: skills contributed by a plugin are written into the current workspace (the desktop client sees them too when it opens the same workspace), MCP only lives in the current Web process, and plugin pages are same-origin with the host — install only trusted packages.
 
-### ⑧ Settings: fourteen tabs for global and workspace config
+### ⑨ Settings: fourteen tabs for global and workspace config
 
 Settings is an overlay above the current view; close it with ×, `Esc`, or a backdrop click to return to where you were. The left navigation has two groups, **Global** and **Mine**, with a "Search settings" box filtering tabs by name; tabs that need a scope show a selector in the header where you can switch between **★ Global** and each workspace, and non-administrators get a read-only view when the scope is Global.
 
@@ -198,7 +209,7 @@ Settings is an overlay above the current view; close it with ×, `Esc`, or a bac
 | **Desk pet** | Adoption and rename (globally unique), species and breed, size, sound and volume, power saving, autonomous behaviour and rotation rate, idle timeline, click / eye-tracking / petting / tail / drag / edge-snap switches, reaction strength, landing shadow and frame rate; the online pet list can send a "play together" invite |
 | **Data & usage** | Session count, message count, cumulative and daily-token stats, defaulting to today with a switch for today / last week / last month / all; clear session data for all workspaces or one workspace (knowledge base content is not deleted); a workspace cache cleaner reports temp files, unreferenced and referenced attachments per workspace by retention period (1 / 7 / 30 days or none), leaves referenced attachments untouched by default (explicitly ticking them is irreversible), and previews reclaimable space before cleaning |
 
-### ⑨ Help and About
+### ⑩ Help and About
 
 - **Help**: open "Help" in the side bar to render the repository README inside a dialog; commands, configuration and endpoints stay in sync with the host build.
 
@@ -294,6 +305,13 @@ Operate through natural language—zero learning curve:
 - Built-in filesystem MCP client
 - Hot-loading support for external MCP servers
 - Standard JSON-RPC protocol, seamlessly integrated with the ecosystem
+
+### 🎭 Reusable Agents
+- **Create by chatting**: describe the role and the draft card fills in name, group, definition and linked capabilities; every field stays editable before saving
+- **Groups and naming**: grouped in the left pane, with rename, move and batch group rename; name uniqueness is scoped to one user and one group
+- **Detail and usage**: definition, linked skills / MCP servers / connectors, default project and model, plus turns, sessions, cumulative tokens and recent sessions
+- **Sharing**: publish as read-only to everyone; others can copy it. A shared definition runs with the viewer's own tools and credentials, with an explicit warning before use
+- **Invocation**: starting a chat binds the session to the Agent and appends its definition to the system prompt every turn; knowledge-base workspaces are not supported
 
 ### 🧩 Multi-Agent Task Orchestration
 - **Composite Task Decomposition**: Main Agent automatically identifies complex tasks and decomposes them into DAG task graphs
@@ -635,8 +653,8 @@ luban-agent/
 │   └── Program.cs            # Entry point
 │
 ├── LubanAgentWebHost/        # Local Agent service (SAEA.MVC · net10.0) + browser site
-│   ├── Controllers/          # 24 endpoint controllers (one per route group, routing only)
-│   ├── Services/             # Endpoint business logic (sessions, chat, workspaces, Git, wiki, plugins, desk pet, settings…)
+│   ├── Controllers/          # Endpoint controllers (one per route group, routing only)
+│   ├── Services/             # Endpoint business logic (sessions, chat, workspaces, Git, wiki, Agent management, plugins, desk pet, settings…)
 │   ├── Models/               # Request / response models for the browser endpoints
 │   ├── Hosting/              # Process runtime, SSE writer, startup settings, shared guards
 │   ├── Docker/               # Container deployment (Dockerfile / compose / .env template / build script)
@@ -708,6 +726,8 @@ luban-agent/
 | `POST /agent/autoSessionName` | Summarise a conversation into a session title of at most 15 characters |
 | `GET` / `POST` `/agent/sessionSettings`, `/agent/saveSessionSettings` | Read / write the reasoning tier and context budget tier effective for a session (global defaults when no session is given) |
 | `POST /agent/reset` | Drop the server-cached Agent for a session |
+| `/agents/*` | Agent management: list / detail / save / delete / publish / copy / metadata-only rename and move / start a session from an Agent / capability catalog |
+| `/agentDraft/*` | Create an Agent by chatting: start a draft, one chat turn, finish with the card's final fields and persist |
 | `/session/*` | Session CRUD, messages, statistics, switching, todo truth |
 | `/workspace/*` | Workspace list/create/switch/delete/rename, authorization and config directory, cache scanning |
 | `GET /system/cache`, `POST /system/cacheClean` | Scan temp files and uploaded attachments per workspace, and clean them by retention period |
