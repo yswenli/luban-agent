@@ -78,6 +78,21 @@ export function getAgentCatalog(workspaceId?: string): Promise<AgentCatalog> {
   return get<AgentCatalog>('/agents/catalog', { workspaceId });
 }
 
+/** 会话当前绑定的 Agent；未绑定或已不可见时为 null。 */
+export async function getSessionAgent(sessionId: string): Promise<AgentSummary | null> {
+  const data = await get<{ agent: AgentSummary | null }>('/agents/sessionAgent', { sessionId });
+  return data?.agent ?? null;
+}
+
+/** 把已有会话切到某 Agent；`agentId` 为 null 表示清除绑定。 */
+export async function attachSessionAgent(
+  sessionId: string,
+  agentId: string | null,
+): Promise<AgentSummary | null> {
+  const data = await post<{ agent: AgentSummary | null }>('/agents/attachSession', { sessionId, agentId });
+  return data?.agent ?? null;
+}
+
 /** 开始草稿对话（固定开场白，不调用模型）。 */
 export function startAgentDraft(): Promise<AgentDraftStart> {
   return post<AgentDraftStart>('/agentDraft/start');

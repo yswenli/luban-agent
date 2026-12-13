@@ -3377,6 +3377,44 @@ button.attachment-chip:focus-visible {
   font-size: 12.5px;
 }
 
+/* 输入框上方的当前 Agent：只占一行小胶囊，不推挤输入框内部布局 */
+.composer-agent-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 6px;
+  padding: 3px 4px 3px 10px;
+  max-width: 100%;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 12px;
+}
+
+.composer-agent-chip-name {
+  max-width: 260px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.composer-agent-chip-clear {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  color: var(--text-dim);
+}
+
+.composer-agent-chip-clear:hover:not(:disabled) {
+  background: var(--surface);
+  color: var(--text);
+}
+
 .composer {
   position: relative;
   border: 1px solid var(--border-strong);
@@ -4194,6 +4232,13 @@ button.attachment-chip:focus-visible {
   white-space: nowrap;
   color: var(--text-dim);
   font-size: 11px;
+}
+
+/* `#` Agent 候选空态：与菜单行同缩进，不撑出输入区 */
+.agent-menu-empty {
+  padding: 8px 10px;
+  color: var(--text-dim);
+  font-size: 12.5px;
 }
 
 /* ── 弹窗 ─────────────────────────────────────────────────────────────── */

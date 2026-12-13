@@ -19,8 +19,8 @@ export interface ComposerSkill {
 }
 
 /**
- * 光标前的 `@token` 及其 DOM 定位。
- * 调用方把它当作不透明句柄：只用于回传给 `applyToken`，不要读 `node` 系列字段。
+ * 光标前的 `@token` / `#token` 及其 DOM 定位。
+ * 调用方把它当作不透明句柄：只用于回传给 `applyToken` / `removeToken`，不要读 `node` 系列字段。
  */
 export interface MentionToken {
   /** `@` 之后的输入片段（可能为空串，即刚敲下 `@`）。 */
@@ -39,6 +39,10 @@ export interface ComposerEditorHandle {
   focus(): void;
   /** 光标前的 `@token`；不满足条件返回 null。 */
   tokenAtCaret(): MentionToken | null;
+  /** 光标前的 `#token`（Agent 选择器）；不满足条件返回 null。 */
+  agentTokenAtCaret(): MentionToken | null;
+  /** 删除 token 覆盖的文本（`agentTokenAtCaret` 选完后抹掉 `#query`），光标留在删除点。 */
+  removeToken(token: MentionToken): void;
   /** 光标是否在首行（含空内容）；多行内容里 ↑ 属于光标移动，不做历史召回。 */
   caretAtFirstLine(): boolean;
   /** 把 token 原地替换成技能胶囊（token 必须是最近一次 `tokenAtCaret` 的返回值）。 */
@@ -73,6 +77,8 @@ const CHIP_ICON =
 
 /** 允许出现在 `@token` 里的字符：路径特征（`@D:\a.cs`、`@./src`）不算技能。 */
 const TOKEN_BEFORE = /(^|\s)@([^\s@\\/:~]*)$/;
+/** Agent 选择器的 `#token`：与 `@` 同形，但 `#` 本身不算 token 内容。 */
+const AGENT_TOKEN_BEFORE = /(^|\s)#([^\s#@\\/:~]*)$/;
 /** 行内扫描已键入的技能引用（粘贴 / 改写结果回填时用）。 */
 const TOKEN_INLINE = /(^|\s)@([^\s@\\/:~<>]+)/g;
 
@@ -232,6 +238,41 @@ export function ComposerEditor(props: ComposerEditorProps) {
       nodeStart: range.startOffset - query.length - 1,
       nodeEnd: range.startOffset,
     };
+  }
+
+  /** 光标前的 `#token`；正则与 `@` 同形，`nodeStart` 指向 `#`。 */
+  function agentTokenAtCaret(): MentionToken | null {
+    if (!editorEl) return null;
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    if (!range.collapsed) return null;
+    const node = range.startContainer;
+    if (node.nodeType !== Node.TEXT_NODE || !editorEl.contains(node)) return null;
+    const text = (node as Text).data;
+    const before = text.slice(0, range.startOffset);
+    const match = AGENT_TOKEN_BEFORE.exec(before);
+    if (!match) return null;
+    const query = match[2];
+    return {
+      query,
+      node: node as Text,
+      nodeStart: range.startOffset - query.length - 1,
+      nodeEnd: range.startOffset,
+    };
+  }
+
+  /** 抹掉 token 覆盖的文本（不插入胶囊），光标落到删除点。 */
+  function removeToken(token: MentionToken): void {
+    const { node } = token;
+    if (!node.isConnected || !editorEl.contains(node)) return;
+    const text = node.data;
+    const start = Math.max(0, Math.min(token.nodeStart, text.length));
+    const end = Math.max(start, Math.min(token.nodeEnd, text.length));
+    node.data = text.slice(0, start) + text.slice(end);
+    editorEl.focus();
+    collapseCaretTo(node, start);
+    emitInput();
   }
 
   /**
@@ -427,6 +468,8 @@ export function ComposerEditor(props: ComposerEditorProps) {
     clear,
     focus,
     tokenAtCaret,
+    agentTokenAtCaret,
+    removeToken,
     caretAtFirstLine,
     applyToken,
   };

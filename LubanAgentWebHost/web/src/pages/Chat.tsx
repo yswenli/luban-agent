@@ -11,6 +11,7 @@ import { ScreenshotOverlay } from '../components/screenshot/ScreenshotOverlay';
 import { isCaptureSupported } from '../components/screenshot/capture';
 import { WorkspacePanel } from '../components/WorkspacePanel';
 import { post } from '../lib/api';
+import { attachSessionAgent, getSessionAgent, listAgents } from '../lib/agents';
 import {
   applyChatSearchHighlight,
   CHAT_SEARCH_MATCH_LIMIT,
@@ -34,7 +35,7 @@ import { collapseFragmentedText } from '../lib/fragments';
 import { openSettings, openSessions, openWiki } from '../lib/router';
 import { settingsApi } from '../lib/settings';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
-import type { AvailableSkill, StoredAttachment, WebCommand } from '../lib/types';
+import type { AgentSummary, AvailableSkill, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import {
   WORKSPACE_MIN_WIDTH,
@@ -177,6 +178,11 @@ interface SubAgentRow {
   modelName: string;
 }
 
+/** `#` Agent 候选的一行：`agent` 为空表示「不使用 Agent」。 */
+interface AgentMenuRow {
+  agent: AgentSummary | null;
+}
+
 /** 解析工具参数 JSON；不是合法对象时返回空对象，界面按「无参数」降级展示。 */
 function parseToolArguments(text: string): Record<string, unknown> {
   if (!text) return {};
@@ -222,6 +228,19 @@ export function ChatPage(props: { sessionId: string }) {
   const [mentionIndex, setMentionIndex] = createSignal(0);
   /** `@` token 的 DOM 定位（不透明句柄），选中技能后据此原地替换成胶囊。 */
   const [mentionToken, setMentionToken] = createSignal<MentionToken | null>(null);
+  /** `#` Agent 候选：候选集（自己的 + 他人共享的）、展示状态、过滤词与高亮行。 */
+  const [agentOptions, setAgentOptions] = createSignal<AgentSummary[]>([]);
+  const [agentMenuOpen, setAgentMenuOpen] = createSignal(false);
+  const [agentQuery, setAgentQuery] = createSignal('');
+  const [agentIndex, setAgentIndex] = createSignal(0);
+  /** `#` token 的 DOM 定位，选中后据此抹掉 `#query`。 */
+  const [agentToken, setAgentToken] = createSignal<MentionToken | null>(null);
+  /** 当前会话绑定的 Agent；null 表示未绑定。 */
+  const [activeAgent, setActiveAgent] = createSignal<AgentSummary | null>(null);
+  /** 切换在途：期间重复选择直接忽略。 */
+  const [switching, setSwitching] = createSignal(false);
+  /** 待确认的他人共享 Agent；非空即弹确认框。 */
+  const [pendingSharedAgent, setPendingSharedAgent] = createSignal<AgentSummary | null>(null);
   const [helpOpen, setHelpOpen] = createSignal(false);
   const [dialog, setDialog] = createSignal<'rename' | 'delete' | null>(null);
   /** 等待二次确认的危险命令；非空即弹确认框，确认后才真正执行。 */
@@ -1108,6 +1127,193 @@ export function ChatPage(props: { sessionId: string }) {
     composerApi?.applyToken(token, { id: skill.id, label: skill.name || skill.id });
   }
 
+  /* ── `#` Agent 候选 ───────────────────────────────────────────────── */
+
+  /** Agent 列表与当前绑定共用的会话代次：切换会话时自增，丢弃上一个会话的迟到响应。 */
+  let agentEpoch = 0;
+  let agentsLoading = false;
+  let agentsLoaded = false;
+  let agentsFailed = false;
+  /** 本次会话的加载错误只提示一次，避免当前绑定与列表同时失败时叠两条 toast。 */
+  let agentErrorNotified = false;
+
+  /** 未归属会话与知识库会话不开放切换：后端同样拒绝，这里连菜单都不弹。 */
+  function agentMenuAllowed(): boolean {
+    if (unassigned()) return false;
+    const workspaceId = session()?.workspaceId;
+    return !workspaceId || !wikiWorkspaceIds().has(workspaceId);
+  }
+
+  /** 关闭 `#` 候选（不清空输入，也不影响 `@` 候选）。 */
+  function closeAgentMenu(): void {
+    setAgentMenuOpen(false);
+    setAgentQuery('');
+    setAgentToken(null);
+    setAgentIndex(0);
+  }
+
+  /** 拉取会话当前绑定的 Agent；失败只影响指示器，静默处理，不打断输入。 */
+  async function loadSessionAgent(): Promise<void> {
+    const epoch = agentEpoch;
+    try {
+      const agent = await getSessionAgent(props.sessionId);
+      if (epoch !== agentEpoch) return;
+      setActiveAgent(agent);
+    } catch {
+      if (epoch !== agentEpoch) return;
+      setActiveAgent(null);
+      // 首次加载且用户已打开候选时才提示；其余场景静默，避免切会话刷屏
+      if (agentMenuOpen() && !agentErrorNotified) {
+        agentErrorNotified = true;
+        showToast(t('chat.agentLoadFailed'), 'error');
+      }
+    }
+  }
+
+  /** 拉取 Agent 列表（每次会话切换后一次；失败只在用户正看着菜单时提示一次）。 */
+  async function ensureAgents(): Promise<void> {
+    if (agentsLoading || agentsLoaded || agentsFailed) return;
+    agentsLoading = true;
+    const epoch = agentEpoch;
+    try {
+      const items = await listAgents();
+      if (epoch !== agentEpoch) return;
+      setAgentOptions(items);
+      agentsLoaded = true;
+    } catch (error) {
+      if (epoch !== agentEpoch) return;
+      agentsFailed = true;
+      if (agentMenuOpen() && !agentErrorNotified) {
+        agentErrorNotified = true;
+        showToast(error instanceof Error ? error.message : t('chat.agentLoadFailed'), 'error');
+      }
+    } finally {
+      if (epoch === agentEpoch) agentsLoading = false;
+    }
+  }
+
+  /** 过滤 Agent：名称 / 分组 / 作者任一包含输入即命中，最多展示 12 条。 */
+  const matchedAgents = createMemo<AgentSummary[]>(() => {
+    if (!agentMenuOpen()) return [];
+    const query = agentQuery().trim().toLowerCase();
+    const items = agentOptions();
+    if (!query) return items.slice(0, 12);
+    return items
+      .filter((agent) => {
+        const name = agent.name.toLowerCase();
+        const group = (agent.groupName ?? '').toLowerCase();
+        const owner = (agent.ownerName ?? '').toLowerCase();
+        return name.includes(query) || group.includes(query) || owner.includes(query);
+      })
+      .slice(0, 12);
+  });
+
+  /** 菜单行：有绑定 Agent 时首行是「不使用 Agent」，便于一键清除。 */
+  const agentRows = createMemo<AgentMenuRow[]>(() => {
+    const rows: AgentMenuRow[] = [];
+    if (activeAgent()) rows.push({ agent: null });
+    for (const agent of matchedAgents()) rows.push({ agent });
+    return rows;
+  });
+
+  /**
+   * 选择 Agent / 清除绑定。
+   *
+   * 先抹掉 `#query`（不插入胶囊），再决定是否弹共享确认；共享 Agent 的定义会以
+   * 当前用户的工具与凭据运行，必须让用户明确点过确认。
+   */
+  function selectAgent(agent: AgentSummary | null): void {
+    if (!agentMenuAllowed()) {
+      closeAgentMenu();
+      return;
+    }
+    const token = agentToken();
+    closeAgentMenu();
+    if (token) composerApi?.removeToken(token);
+    if (agent && !agent.isOwner) {
+      setPendingSharedAgent(agent);
+      return;
+    }
+    void applyAgent(agent);
+  }
+
+  /** 落库切换；失败保留原绑定，只提示错误。 */
+  async function applyAgent(agent: AgentSummary | null): Promise<void> {
+    if (switching()) return;
+    const epoch = agentEpoch;
+    setSwitching(true);
+    try {
+      const confirmed = await attachSessionAgent(props.sessionId, agent?.agentId ?? null);
+      // 会话已切换：这次结果属于上一个会话，不能写进当前指示器
+      if (epoch !== agentEpoch) return;
+      setActiveAgent(confirmed);
+      if (confirmed) showToast(t('chat.agentSwitched', { name: confirmed.name }), 'success');
+      else showToast(t('chat.agentCleared'), 'info');
+    } catch (error) {
+      if (epoch !== agentEpoch) return;
+      showToast(
+        t('chat.agentSwitchFailed', {
+          message: error instanceof Error ? error.message : String(error),
+        }),
+        'error',
+      );
+    } finally {
+      if (epoch === agentEpoch) setSwitching(false);
+    }
+  }
+
+  /**
+   * 光标变化：`#token` 成立就只开 Agent 菜单，否则收起它再走 `@` 技能逻辑。
+   * 两组候选互斥，任一时刻最多只展示一组。
+   */
+  function onCaretChange(): void {
+    const token = composerApi?.agentTokenAtCaret() ?? null;
+    if (!token) {
+      closeAgentMenu();
+      updateMention();
+      return;
+    }
+    if (!agentMenuAllowed()) {
+      closeAgentMenu();
+      closeMention();
+      return;
+    }
+    closeMention();
+    setAgentToken(token);
+    setAgentQuery(token.query);
+    setAgentIndex(0);
+    setAgentMenuOpen(true);
+    void ensureAgents();
+  }
+
+  // 会话切换：清空上一个会话的 Agent 状态，再拉取新会话的绑定
+  createEffect(on(
+    () => props.sessionId,
+    () => {
+      agentEpoch++;
+      agentsLoading = false;
+      agentsLoaded = false;
+      agentsFailed = false;
+      agentErrorNotified = false;
+      setAgentOptions([]);
+      setActiveAgent(null);
+      setSwitching(false);
+      setPendingSharedAgent(null);
+      closeAgentMenu();
+      void loadSessionAgent();
+    },
+  ));
+
+  createEffect(() => {
+    const rows = agentRows();
+    if (agentIndex() >= rows.length) setAgentIndex(0);
+  });
+
+  // 会话详情晚于输入到达时才知道是未归属 / 知识库：把已经弹出的候选收起来
+  createEffect(() => {
+    if (!agentMenuAllowed()) closeAgentMenu();
+  });
+
   async function switchSessionModel(providerId: string, modelId: string): Promise<void> {
     const before = currentEffort();
     await selectSessionModel(props.sessionId, providerId, modelId);
@@ -1970,6 +2176,26 @@ export function ChatPage(props: { sessionId: string }) {
               </Show>
             </div>
           </Show>
+          <Show when={activeAgent()}>
+            {(agent) => (
+              <div class="composer-agent-chip">
+                <Icon name="spark" size={13} />
+                <span class="composer-agent-chip-name" title={t('chat.agentLabel')}>
+                  {switching() ? t('chat.agentSwitching') : agent().name}
+                </span>
+                <button
+                  type="button"
+                  class="composer-agent-chip-clear"
+                  title={t('chat.agentClear')}
+                  aria-label={t('chat.agentClear')}
+                  disabled={switching()}
+                  onClick={() => void applyAgent(null)}
+                >
+                  <Icon name="close" size={12} />
+                </button>
+              </div>
+            )}
+          </Show>
           <div
             class="composer"
             classList={{ focused: focused(), dragging: dragging() }}
@@ -2051,15 +2277,43 @@ export function ChatPage(props: { sessionId: string }) {
                 historyCursor = -1;
                 historyDraft = '';
               }}
-              onCaret={() => updateMention()}
+              onCaret={() => onCaretChange()}
               onFocus={() => setFocused(true)}
               onBlur={() => {
                 setFocused(false);
                 closeMention();
+                closeAgentMenu();
               }}
               onPaste={onPaste}
               onKeyDown={(event) => {
                 if (event.isComposing) return;
+
+                // `#` Agent 候选优先：它成立时 `@` 与命令菜单都已关闭，只处理这一组
+                if (agentMenuOpen() && agentMenuAllowed()) {
+                  const rows = agentRows();
+                  if (event.key === 'Escape') {
+                    event.preventDefault();
+                    closeAgentMenu();
+                    return;
+                  }
+                  if (rows.length > 0) {
+                    if (event.key === 'ArrowDown') {
+                      event.preventDefault();
+                      setAgentIndex((index) => (index + 1) % rows.length);
+                      return;
+                    }
+                    if (event.key === 'ArrowUp') {
+                      event.preventDefault();
+                      setAgentIndex((index) => (index - 1 + rows.length) % rows.length);
+                      return;
+                    }
+                    if (event.key === 'Enter' || event.key === 'Tab') {
+                      event.preventDefault();
+                      selectAgent(rows[agentIndex()]?.agent ?? rows[0].agent);
+                      return;
+                    }
+                  }
+                }
 
                 // `@` 技能候选优先于斜杠菜单：两者不会同时展示（`@` 不满足斜杠的整串前缀条件）
                 const skills = matchedSkills();
@@ -2240,6 +2494,47 @@ export function ChatPage(props: { sessionId: string }) {
                 <Icon name={chat.streaming() && !input().trim() ? 'stop' : 'arrow-up'} size={17} />
               </button>
             </div>
+
+            <Show when={agentMenuOpen() && agentMenuAllowed()}>
+              <div class="command-menu">
+                <Show
+                  when={agentRows().length > 0}
+                  fallback={<div class="agent-menu-empty">{t('chat.agentEmpty')}</div>}
+                >
+                  <For each={agentRows()}>
+                    {(row, index) => (
+                      <button
+                        class="command-row"
+                        classList={{ active: index() === agentIndex() }}
+                        onMouseDown={(event) => event.preventDefault()}
+                        onMouseEnter={() => setAgentIndex(index())}
+                        onClick={() => selectAgent(row.agent)}
+                      >
+                        <Show
+                          when={row.agent}
+                          fallback={<span class="command-name">{t('chat.agentNone')}</span>}
+                        >
+                          {(agent) => (
+                            <>
+                              <span class="command-name">{agent().name}</span>
+                              <span class="command-desc">
+                                {agent().groupName || t('agents.ungrouped')}
+                                <Show when={!agent().isOwner && agent().ownerName}>
+                                  <span> · {agent().ownerName}</span>
+                                </Show>
+                              </span>
+                              <span class="command-tag" title={t('agents.stat.turns')}>
+                                {formatNumber(agent().usage.turns)}
+                              </span>
+                            </>
+                          )}
+                        </Show>
+                      </button>
+                    )}
+                  </For>
+                </Show>
+              </div>
+            </Show>
 
             <Show when={mentionOpen() && matchedSkills().length > 0}>
               <div class="command-menu">
@@ -2640,6 +2935,25 @@ export function ChatPage(props: { sessionId: string }) {
               const target = command();
               setPendingCommand(null);
               executeCommand(target);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={pendingSharedAgent()}>
+        {(agent) => (
+          <ConfirmActionDialog
+            title={t('chat.agentSharedTitle')}
+            message={t('chat.agentSharedMessage', {
+              name: agent().name,
+              owner: agent().ownerName || '—',
+            })}
+            confirmText={t('common.confirm')}
+            onClose={() => setPendingSharedAgent(null)}
+            onConfirm={() => {
+              const target = agent();
+              setPendingSharedAgent(null);
+              void applyAgent(target);
             }}
           />
         )}
