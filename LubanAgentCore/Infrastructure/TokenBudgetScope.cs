@@ -5,8 +5,9 @@
 *文件名： TokenBudgetScope
 *版本号： V1.0.0.0
 *创建时间：2026/12/8
-*描述：以 AsyncLocal 传递当前回合的会话标识。审计、预算等装饰器在 ProviderRouter
-*      创建出的客户端上也能拿到会话，从而把 token 归因到具体会话。
+*描述：以 AsyncLocal 传递当前回合的会话标识、工具输出根目录与用途。审计、预算等装饰器
+*      在 ProviderRouter 创建出的客户端上也能拿到会话，从而把 token 归因到具体会话；
+*      工具结果装饰器据此把溢出的结果落到会话工作区。
 *
 *****************************************************************************/
 
@@ -27,28 +28,56 @@ namespace LubanAgentCore.Infrastructure;
 /// </remarks>
 public static class TokenBudgetScope
 {
-    private static readonly AsyncLocal<string?> Current = new();
+    private static readonly AsyncLocal<string?> CurrentSessionId = new();
+    private static readonly AsyncLocal<string?> CurrentToolOutputRoot = new();
+    private static readonly AsyncLocal<string?> CurrentPurpose = new();
 
     /// <summary>当前回合的会话标识；不在回合内时为 null。</summary>
-    public static string? SessionId => Current.Value;
+    public static string? SessionId => CurrentSessionId.Value;
+
+    /// <summary>
+    /// 当前回合的工具输出根目录；工具结果溢出时写到该目录下。不在回合内时为 null。
+    /// </summary>
+    public static string? ToolOutputRoot => CurrentToolOutputRoot.Value;
+
+    /// <summary>当前回合的用途（如 turn / compaction）；不在回合内时为 null。</summary>
+    public static string? Purpose => CurrentPurpose.Value;
 
     /// <summary>
     /// 进入一个会话作用域；释放时恢复上一层。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
+    /// <param name="toolOutputRoot">工具输出根目录；空白按 null 处理。</param>
+    /// <param name="purpose">用途；空白按 null 处理。</param>
     /// <returns>作用域；必须 <c>using</c>。</returns>
-    public static IDisposable Enter(string? sessionId) => new Scope(sessionId);
+    public static IDisposable Enter(string? sessionId, string? toolOutputRoot = null, string? purpose = null)
+        => new Scope(sessionId, toolOutputRoot, purpose);
 
     private sealed class Scope : IDisposable
     {
-        private readonly string? _previous;
+        private readonly string? _previousSessionId;
+        private readonly string? _previousToolOutputRoot;
+        private readonly string? _previousPurpose;
 
-        public Scope(string? sessionId)
+        public Scope(string? sessionId, string? toolOutputRoot, string? purpose)
         {
-            _previous = Current.Value;
-            Current.Value = string.IsNullOrWhiteSpace(sessionId) ? null : sessionId;
+            _previousSessionId = CurrentSessionId.Value;
+            _previousToolOutputRoot = CurrentToolOutputRoot.Value;
+            _previousPurpose = CurrentPurpose.Value;
+
+            CurrentSessionId.Value = Normalize(sessionId);
+            CurrentToolOutputRoot.Value = Normalize(toolOutputRoot);
+            CurrentPurpose.Value = Normalize(purpose);
         }
 
-        public void Dispose() => Current.Value = _previous;
+        public void Dispose()
+        {
+            CurrentSessionId.Value = _previousSessionId;
+            CurrentToolOutputRoot.Value = _previousToolOutputRoot;
+            CurrentPurpose.Value = _previousPurpose;
+        }
+
+        private static string? Normalize(string? value)
+            => string.IsNullOrWhiteSpace(value) ? null : value;
     }
 }

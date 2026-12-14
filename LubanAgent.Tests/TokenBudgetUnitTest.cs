@@ -460,6 +460,28 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public void 回合作用域_携带工作区与用途并逐层恢复()
+    {
+        using (TokenBudgetScope.Enter("outer", @"D:\ws", "turn"))
+        {
+            Assert.AreEqual("outer", TokenBudgetScope.SessionId);
+            Assert.AreEqual(@"D:\ws", TokenBudgetScope.ToolOutputRoot);
+            Assert.AreEqual("turn", TokenBudgetScope.Purpose);
+            using (TokenBudgetScope.Enter("inner", null, "compaction"))
+            {
+                Assert.AreEqual("inner", TokenBudgetScope.SessionId);
+                Assert.IsNull(TokenBudgetScope.ToolOutputRoot);
+                Assert.AreEqual("compaction", TokenBudgetScope.Purpose);
+            }
+            Assert.AreEqual("outer", TokenBudgetScope.SessionId);
+            Assert.AreEqual(@"D:\ws", TokenBudgetScope.ToolOutputRoot);
+            Assert.AreEqual("turn", TokenBudgetScope.Purpose);
+        }
+        Assert.IsNull(TokenBudgetScope.ToolOutputRoot);
+        Assert.IsNull(TokenBudgetScope.Purpose);
+    }
+
+    [TestMethod]
     public async Task 工具结果预算_失败结果超限也截断且保留头尾()
     {
         var options = new TokenBudgetOptions
