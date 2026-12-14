@@ -819,6 +819,44 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 工具结果预算_受保护短结果截断不越界()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        // 两条各 8,000 字符都在保护区间内，总长 16,000 超上限：受保护结果会走到头尾截断，
+        // 头尾长度（默认 12,000 / 2,000）超过正文长度，截断必须按正文夹取而不是抛异常。
+        var messages = new List<ChatMessage> { new(ChatRole.User, "读") };
+        for (var i = 0; i < 2; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 8_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var results = inner.LastMessages!.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.AreEqual(2, results.Count);
+        foreach (var text in results)
+        {
+            Assert.IsFalse(text.Contains("已省略", StringComparison.Ordinal), "受保护结果不能被整条省略");
+            Assert.IsTrue(text.Length >= 8_000, $"应保留可读头尾，实际 {text.Length}");
+            Assert.IsTrue(text.StartsWith(new string('x', 100), StringComparison.Ordinal), "头部证据应保留");
+            Assert.IsTrue(text.EndsWith(new string('x', 100), StringComparison.Ordinal), "尾部证据应保留");
+        }
+    }
+
+    [TestMethod]
     public async Task 工具结果预算_当前轮落盘结果压成短预览且保留路径()
     {
         using var ws = new TempWorkspace();

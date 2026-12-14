@@ -245,7 +245,8 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                 var protectedKeys = protectedResults.Select(r => r.Key).ToHashSet();
 
                 // 先成功候选、再失败候选（错误上下文尽量留到后面），最后才是受保护的最近结果；
-                // 受保护结果只截断、不换占位符。
+                // 受保护结果只截断、不换占位符；唯一例外是已落盘的结果——它在第一分支改写成
+                // 更短的预览 + 路径（路径可补读全文），同样保留证据。
                 var compressionOrder = new List<BudgetedToolResult>(turnResults.Count);
                 compressionOrder.AddRange(candidates.Where(r => !r.Failed));
                 compressionOrder.AddRange(candidates.Where(r => r.Failed));
@@ -369,6 +370,10 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     /// <param name="tailChars">保留的尾部字符数（调用方已按单条上限夹取）。</param>
     private static string BuildTruncatedReplacement(string text, int headChars, int tailChars)
     {
+        // 调用方传来的头尾长度按单条上限夹取，可能超过本条正文（受保护短结果走这里），
+        // 必须先按文本长度夹取，否则 AsSpan 越界直接抛异常、整次请求失败。
+        headChars = Math.Clamp(headChars, 0, text.Length);
+        tailChars = Math.Clamp(tailChars, 0, text.Length - headChars);
         var omitted = text.Length - headChars - tailChars;
         var builder = new StringBuilder(headChars + tailChars + 200);
         builder.Append(text.AsSpan(0, headChars));
