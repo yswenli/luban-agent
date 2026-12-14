@@ -350,6 +350,11 @@ public class WorkspaceManager : IWorkspaceManager
         // 归一化后再入库：去除末尾分隔符、解析符号链接、统一大小写，
         // 避免同一目录因写法差异（尾斜杠/大小写）被登记为多个工作区
         var fullPath = WorkspaceIdGenerator.Normalize(rootPath);
+        var normalizedGroup = (groupName ?? string.Empty).Trim();
+        if (normalizedGroup.Length > 64)
+        {
+            throw new ArgumentException("分组名不能超过 64 字", nameof(groupName));
+        }
 
         if (WorkspaceRootsStore.IsDeniedPath(fullPath, _userId))
         {
@@ -399,7 +404,7 @@ public class WorkspaceManager : IWorkspaceManager
                 var meta = new DbLlmWikiMeta
                 {
                     WorkspaceId = ws.WorkspaceId,
-                    GroupName = (groupName ?? string.Empty).Trim(),
+                    GroupName = normalizedGroup,
                     Visibility = isPublic ? WorkspaceVisibility.Public : WorkspaceVisibility.Private,
                     PublishedAt = isPublic ? DateTime.Now : null,
                     CreateTime = DateTime.Now
