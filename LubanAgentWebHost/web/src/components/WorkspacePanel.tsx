@@ -52,6 +52,7 @@ import {
   type WorkspaceEntry,
   type WorkspaceOperationResult,
 } from '../lib/workspaceFiles';
+import { writeWorkspaceDrag } from '../lib/workspaceDrag';
 import { showToast, workspaceName } from '../stores/app';
 import type { TodoEntry } from '../stores/chat';
 
@@ -1052,13 +1053,22 @@ export function WorkspacePanel(props: {
     }
   }
 
-  /** 拖拽开始：记下来源，同时写入 dataTransfer 让浏览器允许投放。 */
+  /** 拖拽开始：记下来源，同时写入 dataTransfer 让浏览器允许投放；同时写入自定义 MIME 以便外部投放。 */
   function beginDrag(event: DragEvent, entry: WorkspaceEntry): void {
     setDragSource({ path: entry.path, type: entry.type });
     setDropTarget(null);
     if (event.dataTransfer) {
-      event.dataTransfer.effectAllowed = 'move';
+      event.dataTransfer.effectAllowed = 'copyMove';
       event.dataTransfer.setData('text/plain', entry.path);
+      if (props.workspaceId) {
+        writeWorkspaceDrag(event.dataTransfer, {
+          workspaceId: props.workspaceId,
+          path: entry.path,
+          name: entry.name,
+          type: entry.type,
+          size: entry.size,
+        });
+      }
     }
   }
 

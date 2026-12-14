@@ -38,6 +38,7 @@ import { resetAgent, settingsApi } from '../lib/settings';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { AgentSummary, AvailableSkill, ModelProfile, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
+import { hasWorkspaceDrag, readWorkspaceDrag, type WorkspaceDropEntry } from '../lib/workspaceDrag';
 import {
   WORKSPACE_MIN_WIDTH,
   maxWorkspaceWidth,
@@ -1651,6 +1652,24 @@ export function ChatPage(props: { sessionId: string }) {
     await chat.addFiles(files);
   }
 
+  /** 当前会话的工作区：输入框要拿 rootPath 拼绝对路径，拿 workspaceId 做跨工作区校验。 */
+  function currentWorkspace(): { workspaceId: string; rootPath: string } | null {
+    const workspaceId = session()?.workspaceId;
+    if (!workspaceId) return null;
+    const workspace = (bootstrap()?.workspaces ?? []).find((item) => item.workspaceId === workspaceId);
+    return workspace ? { workspaceId, rootPath: workspace.rootPath } : null;
+  }
+
+  function attachWorkspaceEntries(entries: WorkspaceDropEntry[]): void {
+    const context = currentWorkspace();
+    if (!context) {
+      showToast(t('chat.unassignedReadonly'), 'info');
+      return;
+    }
+    chat.addWorkspaceEntries(entries, context);
+    composerApi?.focus();
+  }
+
   /** 展开模型下拉：缓存为空时按供应商补齐一次列表（有 API Key 才会真正请求远端）。 */
   function openModelMenu(event: MouseEvent) {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -1668,6 +1687,11 @@ export function ChatPage(props: { sessionId: string }) {
   function onDrop(event: DragEvent) {
     event.preventDefault();
     setDragging(false);
+    const entry = readWorkspaceDrag(event.dataTransfer);
+    if (entry) {
+      attachWorkspaceEntries([entry]);
+      return;
+    }
     const files = Array.from(event.dataTransfer?.files ?? []);
     void addFiles(files);
   }
@@ -2292,10 +2316,16 @@ export function ChatPage(props: { sessionId: string }) {
             class="composer"
             classList={{ focused: focused(), dragging: dragging() }}
             onDragOver={(event) => {
-              event.preventDefault();
-              setDragging(true);
+              if (event.dataTransfer && (hasWorkspaceDrag(event.dataTransfer) || Array.from(event.dataTransfer.types).includes('Files'))) {
+                event.preventDefault();
+                setDragging(true);
+                event.dataTransfer.dropEffect = 'copy';
+              }
             }}
-            onDragLeave={() => setDragging(false)}
+            onDragLeave={(event) => {
+              if (event.currentTarget.contains(event.relatedTarget as Node | null)) return;
+              setDragging(false);
+            }}
             onDrop={onDrop}
           >
             <button

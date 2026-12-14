@@ -15,6 +15,7 @@ import type {
   StoredSegment,
   StoredToolCall,
 } from '../lib/types';
+import { joinWorkspacePath, type WorkspaceDropEntry } from '../lib/workspaceDrag';
 
 import { bootstrap, refreshSessions, showToast } from './app';
 import { t } from '../i18n';
@@ -710,12 +711,59 @@ function fileToBase64(file: File): Promise<string> {
 
 /** 按扩展名判图片：MIME 可能缺失（部分系统对 .bmp/.tif 不给 type），服务端也是按扩展名判的。 */
 function isImageAttachment(policy: AttachmentPolicy | undefined, file: File): boolean {
-  const extension = extensionOf(file.name);
   const known = policy?.imageExtensions;
   if (known && known.length > 0) {
-    return known.some((item) => item.toLowerCase() === extension);
+    return isImageExtension(policy, file.name);
   }
   return file.type.startsWith('image/');
+}
+
+/** 按文件名中的扩展名判定是否属于图片；仅依赖 policy.imageExtensions，不读 MIME。 */
+function isImageExtension(policy: AttachmentPolicy | undefined, name: string): boolean {
+  const known = policy?.imageExtensions;
+  if (known && known.length > 0) {
+    const ext = extensionOf(name);
+    return known.some((item) => item.toLowerCase() === ext);
+  }
+  return false;
+}
+
+/** 按文件名给一个用于卡片图标与气泡 Kind 的媒体类型；真实类型由服务端按扩展名解析。 */
+function mediaTypeOf(name: string, policy: AttachmentPolicy | undefined): string {
+  if (isImageExtension(policy, name)) {
+    const ext = extensionOf(name);
+    switch (ext) {
+      case '.png': return 'image/png';
+      case '.jpg':
+      case '.jpeg': return 'image/jpeg';
+      case '.webp': return 'image/webp';
+      case '.gif': return 'image/gif';
+      case '.bmp': return 'image/bmp';
+      case '.tif':
+      case '.tiff': return 'image/tiff';
+      default: return 'image/png';
+    }
+  }
+  return 'text/plain';
+}
+
+/** 与上传同一套口径；返回可直接 toast 的拒绝原因，null 表示通过。 */
+function rejectAttachment(name: string, size: number, policy: AttachmentPolicy | undefined): string | null {
+  const extension = extensionOf(name);
+  if (!extension) return t('chat.unknownFileType', { name });
+  if (policy && !policy.extensions.some((item) => item.toLowerCase() === extension)) {
+    return t('chat.unsupportedAttachment', { ext: extension });
+  }
+  if (policy && policy.undecodableExtensions.some((item) => item.toLowerCase() === extension)) {
+    return t('chat.undecodable', { ext: extension });
+  }
+  if (policy && !isImageExtension(policy, name) && size > policy.maxTextBytes) {
+    return t('chat.textTooLarge', { size: formatBytes(policy.maxTextBytes) });
+  }
+  if (policy && isImageExtension(policy, name) && size > policy.maxImageUploadBytes) {
+    return t('chat.imageTooLarge', { size: formatBytes(policy.maxImageUploadBytes) });
+  }
+  return null;
 }
 
 /** 单次合帧允许累积的最大字符数：攒满即立刻冲刷，控制单次气泡更新的渲染体量。 */
@@ -2286,21 +2334,9 @@ export function createChat(sessionId: string) {
 
     const accepted: File[] = [];
     for (const file of files) {
-      const extension = extensionOf(file.name);
-      if (!extension) {
-        showToast(t('chat.unknownFileType', { name: file.name }), 'error');
-        continue;
-      }
-      if (policy && !policy.extensions.some((item) => item.toLowerCase() === extension)) {
-        showToast(t('chat.unsupportedAttachment', { ext: extension }), 'error');
-        continue;
-      }
-      if (policy && policy.undecodableExtensions.some((item) => item.toLowerCase() === extension)) {
-        showToast(t('chat.undecodable', { ext: extension }), 'error');
-        continue;
-      }
-      if (policy && !isImageAttachment(policy, file) && file.size > policy.maxTextBytes) {
-        showToast(t('chat.textTooLarge', { size: formatBytes(policy.maxTextBytes) }), 'error');
+      const reason = rejectAttachment(file.name, file.size, policy);
+      if (reason) {
+        showToast(reason, 'error');
         continue;
       }
       accepted.push(file);
@@ -2426,6 +2462,52 @@ export function createChat(sessionId: string) {
     }
   }
 
+  /** 把工作区文件条目直接加入附件队列（不经过 /file/upload，不上传任何字节）。 */
+  function addWorkspaceEntries(
+    entries: WorkspaceDropEntry[],
+    context: { workspaceId: string; rootPath: string },
+  ): void {
+    if (entries.length === 0) return;
+    const policy = bootstrap()?.attachments;
+    const current = pending();
+
+    if (policy) {
+      const remaining = policy.maxCount - current.length;
+      if (remaining <= 0) {
+        showToast(t('chat.maxAttachments', { count: policy.maxCount }), 'error');
+        return;
+      }
+      if (entries.length > remaining) {
+        showToast(t('chat.maxAttachmentsIgnored', { count: policy.maxCount }), 'error');
+        entries = entries.slice(0, remaining);
+      }
+    }
+
+    for (const entry of entries) {
+      // 同路径已在队列中：服务端会对相同路径 Distinct，卡片不能多于实际附件
+      if (current.some((item) => item.path === joinWorkspacePath(context.rootPath, entry.path))) continue;
+      // 目录条目本轮静默跳过（Task 3 再补提示）
+      if (entry.type === 'dir') continue;
+
+      const reason = rejectAttachment(entry.name, entry.size ?? 0, policy);
+      if (reason) {
+        showToast(reason, 'error');
+        continue;
+      }
+
+      const item: PendingAttachment = {
+        id: nextId(),
+        fileName: entry.name,
+        mediaType: mediaTypeOf(entry.name, policy),
+        size: entry.size ?? 0,
+        status: 'ready',
+        path: joinWorkspacePath(context.rootPath, entry.path),
+        webPath: entry.path,
+      };
+      setPending((list) => [...list, item]);
+    }
+  }
+
   function removePending(id: string): void {
     setPending((list) => {
       const target = list.find((item) => item.id === id);
@@ -2525,6 +2607,7 @@ export function createChat(sessionId: string) {
     cancelQuestion,
     questionTimeout,
     addFiles,
+    addWorkspaceEntries,
     removePending,
     removeQueued,
     retryQueued,
