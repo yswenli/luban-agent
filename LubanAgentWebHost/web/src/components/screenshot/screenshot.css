@@ -131,12 +131,12 @@
 }
 
 .vws-tb__btn.is-primary {
-  background: #1677ff;
-  color: #fff;
+  background: var(--green);
+  color: var(--green-on);
 }
 
 .vws-tb__btn.is-primary:hover {
-  background: #3b8cff;
+  background: var(--green-hover);
 }
 
 .vws-tb__btn:disabled {
@@ -187,7 +187,7 @@
 }
 
 .vws-tb__switch.is-on {
-  background: #1677ff;
+  background: var(--green);
 }
 
 .vws-tb__knob {
@@ -223,8 +223,8 @@
 
 .vws-tb__num:focus {
   outline: none;
-  border-color: #1677ff;
-  background: rgba(22, 119, 255, 0.18);
+  border-color: var(--green);
+  background: rgba(var(--green-rgb), 0.18);
 }
 
 .vws-tb__num::-webkit-outer-spin-button,
@@ -248,7 +248,7 @@
 
 .vws-tb__select:focus {
   outline: none;
-  border-color: #1677ff;
+  border-color: var(--green);
 }
 
 .vws-tb__select option {
@@ -276,7 +276,7 @@
 
 .vws-tb__pick:focus {
   outline: none;
-  border-color: #1677ff;
+  border-color: var(--green);
 }
 
 .vws-tb__pick::-webkit-color-swatch-wrapper {

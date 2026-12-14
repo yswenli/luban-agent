@@ -244,7 +244,7 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
   details p, details ul { color: #a8aec0; font-size: .92rem; }
   details ul { margin: .5rem 0 0; padding-left: 1.2rem; }
   details li { margin: .25rem 0; }
-  a { color: #9bb0ff; text-decoration: none; }
+  a { color: #9bffb0; text-decoration: none; }
   a:hover { text-decoration: underline; }
 </style>
 </head>

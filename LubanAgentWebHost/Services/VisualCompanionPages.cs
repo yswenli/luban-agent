@@ -123,14 +123,14 @@ internal static class VisualCompanionPages
          font-family: system-ui, -apple-system, "Segoe UI", sans-serif; }
   .waiting { text-align: center; }
   .waiting .ring { width: 34px; height: 34px; margin: 0 auto 1rem; border: 3px solid #d1d1d6;
-                   border-top-color: #0071e3; border-radius: 50%; animation: spin 1s linear infinite; }
+                   border-top-color: #067647; border-radius: 50%; animation: spin 1s linear infinite; }
   .waiting h1 { font-size: 1rem; font-weight: 500; color: #1d1d1f; margin: 0 0 .35rem; }
   .waiting p { font-size: .82rem; margin: 0; }
   @keyframes spin { to { transform: rotate(360deg); } }
   @media (prefers-color-scheme: dark) {
     body { background: #1d1d1f; color: #aeaeb2; }
     .waiting h1 { color: #f5f5f7; }
-    .waiting .ring { border-color: #424245; border-top-color: #0a84ff; }
+    .waiting .ring { border-color: #424245; border-top-color: #4ade80; }
   }
 </style>
 </head>
@@ -177,7 +177,7 @@ internal static class VisualCompanionPages
   #screen { flex: 1; width: 100%; border: 0; background: #fff; }
   footer { padding: .5rem 1rem; background: #fff; border-top: 1px solid #d1d1d6;
            font-size: .78rem; color: #86868b; text-align: center; }
-  footer .picked { color: #0071e3; font-weight: 600; }
+  footer .picked { color: #067647; font-weight: 600; }
   @media (prefers-color-scheme: dark) {
     body { background: #1d1d1f; color: #f5f5f7; }
     header, footer { background: #2d2d2f; border-color: #424245; }

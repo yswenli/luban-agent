@@ -13,9 +13,30 @@
   --text: #17191d;
   --text-dim: #5f6670;
   --text-faint: #9aa1ab;
-  --accent: #22512a;
-  --accent-hover: #1a3f21;
-  --accent-soft: #e9f2ea;
+  /* ── 主题绿：页面所有绿色 UI 的唯一来源 ─────────────────────────────
+     --green      亮绿：原生控件、焦点、高亮
+     --green-deep 深绿：链接、图标、文字；--green-fill 单独给填充按钮留白字余量
+     其余为 hover / 浅底 / 描边 / 亮绿底上的深色字；新增组件直接用这组令牌 */
+  --green: #00ff3e;
+  --green-hover: #52ff7a;
+  --green-on: #06240f;
+  --green-tint: #cfffe0;
+  --green-rgb: 0, 255, 62;
+  --green-deep: #22512a;
+  --green-deep-hover: #1a3f21;
+  --green-deep-rgb: 34, 81, 42;
+  /* 阴影固定用浅色深绿，深色主题不跟随提亮，保持原有暗底观感 */
+  --green-shadow-rgb: 34, 81, 42;
+  --green-soft: #e9f2ea;
+  /* 浅色下填充与深绿同值，深色主题再单独压暗以保住白字 */
+  --green-fill: var(--green-deep);
+  --green-fill-hover: var(--green-deep-hover);
+  --green-border: #b3cbb7;
+  /* 旧令牌保留为别名，业务样式继续用 --accent* 即可自动跟随主题绿 */
+  --accent: var(--green-deep);
+  --accent-hover: var(--green-deep-hover);
+  --accent-soft: var(--green-soft);
+  --control-accent: var(--green);
   --danger: #d92d20;
   --danger-soft: #fef3f2;
   --warn: #b54708;
@@ -25,8 +46,8 @@
   --radius-sm: 8px;
   --radius: 12px;
   --radius-lg: 18px;
-  /* 输入框内技能胶囊：淡填充 + 明确描边；深浅主题只换 --chip-rgb */
-  --chip-rgb: 34, 81, 42;
+  /* 输入框内技能胶囊：淡填充 + 明确描边；深浅主题只换 --green-deep-rgb */
+  --chip-rgb: var(--green-deep-rgb);
   --chip-radius: 10px;
   --chip-bg-a: 0.08;
   --chip-border-a: 0.3;
@@ -39,9 +60,9 @@
   --shadow-soft: 0 2px 10px rgba(16, 24, 40, 0.05);
   --shadow-dialog: 0 24px 64px rgba(16, 24, 40, 0.22);
   --surface-side: #fbfbfb;
-  --accent-fill: #22512a;
-  --accent-fill-hover: #1a3f21;
-  --accent-border: #b3cbb7;
+  --accent-fill: var(--green-fill);
+  --accent-fill-hover: var(--green-fill-hover);
+  --accent-border: var(--green-border);
   --on-accent: #ffffff;
   /* 会话用量圆环的五档色谱：绿→蓝→黄→橙→红，沿圆弧固定分布（0° 在正上方） */
   --ring-1: #16a34a;
@@ -78,7 +99,7 @@
 }
 
 /* 深色主题：只覆盖令牌，选择器结构共用浅色。
-   --accent 供文字/图标/边框；填充按钮走 --accent-fill（深色 #7fbf8f 上放白字只有约 2.8:1）。 */
+   --green-deep 供文字/图标/边框；填充按钮走 --green-fill（深色 #7fbf8f 上放白字只有约 2.8:1）。 */
 html[data-theme='dark'] {
   color-scheme: dark;
   --bg: #16181c;
@@ -90,14 +111,14 @@ html[data-theme='dark'] {
   --text: #e7e9ec;
   --text-dim: #a2a8b3;
   --text-faint: #727a86;
-  --accent: #7fbf8f;
-  --accent-hover: #93d3a3;
-  --accent-soft: #1e3325;
-  --accent-fill: #2f6b3c;
-  --accent-fill-hover: #367a45;
-  --accent-border: #3a5a41;
-  /* 深色主题下胶囊底色跟着强调色提亮（--accent #7fbf8f） */
-  --chip-rgb: 127, 191, 143;
+  /* 主题绿在深色底上整体提亮；--accent* / --chip-rgb 由别名自动跟随 */
+  --green-deep: #7fbf8f;
+  --green-deep-hover: #93d3a3;
+  --green-deep-rgb: 127, 191, 143;
+  --green-soft: #1e3325;
+  --green-fill: #2f6b3c;
+  --green-fill-hover: #367a45;
+  --green-border: #3a5a41;
   /* 深色底上提亮同一色谱，保持绿→红的可读性 */
   --ring-1: #4ade80;
   --ring-2: #60a5fa;
@@ -187,6 +208,12 @@ select {
   font-family: inherit;
   font-size: inherit;
   color: inherit;
+}
+
+/* 勾选框 / 单选框 / 滑杆默认吃系统蓝；统一走品牌绿。
+   用 :where() 保持零特异性，已单独设置 accent-color 的控件（登录记住我、Git 文件勾选等）不被覆盖 */
+:where(input[type='checkbox'], input[type='radio'], input[type='range'], progress) {
+  accent-color: var(--control-accent);
 }
 
 a {
@@ -9586,7 +9613,7 @@ a.nav-item {
 .wiki-page-card.clickable:hover {
   transform: translateY(-1px);
   border-color: var(--accent-border);
-  box-shadow: 0 6px 18px rgba(34, 81, 42, 0.1);
+  box-shadow: 0 6px 18px rgba(var(--green-shadow-rgb), 0.1);
 }
 .wiki-page-type {
   align-self: flex-start;

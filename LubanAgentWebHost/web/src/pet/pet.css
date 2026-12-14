@@ -263,15 +263,15 @@
   padding: 4px 10px;
   border: 0;
   border-radius: 6px;
-  background: rgba(120, 170, 255, 0.22);
-  color: #cfe0ff;
+  background: rgba(var(--green-rgb), 0.22);
+  color: var(--green-tint);
   font: inherit;
   font-size: 12px;
   cursor: pointer;
 }
 
 .desk-pet-social-invite:hover:not(:disabled) {
-  background: rgba(120, 170, 255, 0.34);
+  background: rgba(var(--green-rgb), 0.34);
 }
 
 .desk-pet-social-invite:disabled {
