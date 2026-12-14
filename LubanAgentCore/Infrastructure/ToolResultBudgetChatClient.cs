@@ -7,6 +7,7 @@
 *创建时间：2026/12/8
 *描述：请求侧工具结果预算。单条超长优先全文落盘、上下文只留头尾与路径，落盘不可用时按头尾截断；
 *      旧的大结果按阈值清理为占位符；保留最近结果、失败结果与小结果，保证模型仍能定位问题、必要时重新读取。
+*      本轮结果另有独立总量上限：超限时落盘项只留预览与路径、大结果换占位符、小结果换无路径占位符。
 *
 *****************************************************************************/
 
@@ -39,6 +40,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     {
         Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
     };
+
+    /// <summary>当前轮压总量时，已落盘结果保留的预览字符数。</summary>
+    private const int CurrentTurnSpillPreviewChars = 1_000;
 
     /// <summary>
     /// 文本结果的失败标记兜底匹配：容忍字段名大小写与冒号两侧空格。
@@ -128,6 +132,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         var replacements = new Dictionary<(int MessageIndex, int ContentIndex), string>();
         var touchedMessages = new HashSet<int>();
 
+        // 记录已成功落盘的结果：本轮回写时可直接改写成更短的「预览 + 路径」。
+        var spilledResults = new Dictionary<(int MessageIndex, int ContentIndex), ToolResultSpillResult>();
+
         // 1) 单条结果超限：优先落盘，只留头尾 + 路径；落盘不可用时退回头尾截断。
         //    失败结果同样处理——全文已落盘，头尾 + 路径足以保留错误上下文；此前失败结果永不截断，
         //    长任务反复失败会无限累积。
@@ -145,9 +152,11 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                 var spilled = spillStore.TrySpill(result.CallId, result.Text);
                 if (spilled is not null)
                 {
-                    var spilledText = BuildSpilledReplacement(result.RawText, spilled);
+                    var spilledText = BuildSpilledReplacement(
+                        result.RawText, spilled, _options.ToolResultSpillHeadChars, _options.ToolResultSpillTailChars);
                     total += spilledText.Length - result.Text.Length;
                     replacements[result.Key] = spilledText;
+                    spilledResults[result.Key] = spilled;
                     touchedMessages.Add(result.MessageIndex);
                     continue;
                 }
@@ -176,18 +185,19 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         var keepCurrentTurn = Math.Max(0, _options.ToolResultKeepCurrentTurn);
         var keepSmall = Math.Max(0, _options.ToolResultKeepSmallChars);
 
+        // 最后一条用户消息的位置：之后的结果都属于「本轮」，是模型当前的推理依据。
+        var lastUser = -1;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].Role == ChatRole.User)
+            {
+                lastUser = i;
+                break;
+            }
+        }
+
         if (total > trigger)
         {
-            var lastUser = -1;
-            for (var i = messages.Count - 1; i >= 0; i--)
-            {
-                if (messages[i].Role == ChatRole.User)
-                {
-                    lastUser = i;
-                    break;
-                }
-            }
-
             // 本轮（最后一条用户消息之后）的结果是模型当前的推理依据：
             // 同一轮并发读 5–8 个文件时，只保护「最近 3 条」会把本轮较早的结果清掉，
             // 模型不得不重读，比多留几条更贵。按 12 条上限保护，超出才开始清最早的。
@@ -219,6 +229,49 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                 freed += result.Text.Length;
                 replacements[result.Key] = placeholder;
                 touchedMessages.Add(result.MessageIndex);
+            }
+        }
+
+        // 3) 当前轮硬上限：独立于 ToolResultTriggerChars，阈值很高时也必须生效。
+        //    历史清理看的是总量阈值，单轮并发读几十个文件足以把上下文顶爆；
+        //    本轮结果又不能像旧结果那样一律清空，所以按「先改落盘预览、再换占位符、失败最后动」逐条压。
+        var currentTurnMax = _options.ToolResultCurrentTurnMaxChars;
+        if (currentTurnMax > 0)
+        {
+            var turnResults = lastUser >= 0
+                ? results.Where(r => r.MessageIndex > lastUser).ToList()
+                : results.ToList();
+            var turnTotal = turnResults.Sum(r => CurrentText(r, replacements).Length);
+
+            if (turnTotal > currentTurnMax)
+            {
+                // 最新的结果继续保留；但至少留 1 条候选，避免保护条数 ≥ 本轮条数时上限完全失效。
+                var protect = Math.Min(keepCurrentTurn, Math.Max(0, turnResults.Count - 1));
+                var candidates = turnResults.Take(turnResults.Count - protect).ToList();
+
+                // 从最早的本轮结果开始；失败结果放到第二轮，先清成功结果，错误上下文尽量留到最后。
+                for (var pass = 0; pass < 2 && turnTotal > currentTurnMax; pass++)
+                {
+                    var failedPass = pass == 1;
+                    foreach (var result in candidates)
+                    {
+                        if (turnTotal <= currentTurnMax) break;
+                        if (result.Failed != failedPass) continue;
+
+                        var current = CurrentText(result, replacements);
+                        var replacement = spilledResults.TryGetValue(result.Key, out var spill)
+                            ? BuildSpilledReplacement(result.RawText, spill, CurrentTurnSpillPreviewChars, 0)
+                            : BuildCurrentTurnPlaceholder(result, keepSmall);
+                        // 替换没有净收益（例如小结果本身就更短）时保持原样。
+                        if (replacement.Length >= current.Length) continue;
+
+                        var freedChars = current.Length - replacement.Length;
+                        turnTotal -= freedChars;
+                        total -= freedChars;
+                        replacements[result.Key] = replacement;
+                        touchedMessages.Add(result.MessageIndex);
+                    }
+                }
             }
         }
 
@@ -276,6 +329,28 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         public (int MessageIndex, int ContentIndex) Key => (MessageIndex, ContentIndex);
     }
 
+    /// <summary>取该结果当前实际写进上下文的文本（已被替换过的取替换值）。</summary>
+    private static string CurrentText(
+        BudgetedToolResult result,
+        Dictionary<(int MessageIndex, int ContentIndex), string> replacements)
+        => replacements.TryGetValue(result.Key, out var replacement) ? replacement : result.Text;
+
+    /// <summary>
+    /// 当前轮超限时的占位符：失败结果保留失败语义；小结果给无路径提示，重读成本低于占位提示。
+    /// </summary>
+    private static string BuildCurrentTurnPlaceholder(BudgetedToolResult result, int keepSmallChars)
+    {
+        var chars = result.Text.Length.ToString("N0");
+        if (result.Failed)
+        {
+            return $"[上下文预算：本轮失败的工具结果已省略，原始 {chars} 字符；如需错误详情，请重新调用该工具。]";
+        }
+
+        return result.Text.Length < keepSmallChars
+            ? $"[上下文预算：本轮工具结果内容较小、已省略（原始 {chars} 字符）。]"
+            : $"[上下文预算：本轮工具结果已省略，原始 {chars} 字符；如需内容，请重新调用该工具。]";
+    }
+
     /// <summary>从 assistant 的工具调用里收集 callId → 工具名。</summary>
     private static Dictionary<string, string> BuildCallNameMap(IReadOnlyList<ChatMessage> messages)
     {
@@ -322,10 +397,13 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     /// </summary>
     /// <param name="rawText">结果原始文本（用于识别 JSON 壳）。</param>
     /// <param name="spill">落盘结果。</param>
-    private string BuildSpilledReplacement(string rawText, ToolResultSpillResult spill)
+    /// <param name="headChars">保留的头部字符数。</param>
+    /// <param name="tailChars">保留的尾部字符数。</param>
+    private string BuildSpilledReplacement(
+        string rawText, ToolResultSpillResult spill, int headChars, int tailChars)
     {
         var shell = TryParseShell(rawText, out var payload, out var payloadName);
-        var inline = BuildSpilledInline(payload, spill);
+        var inline = BuildSpilledInline(payload, spill, headChars, tailChars);
         if (shell is null || payloadName is null) return inline;
 
         try
@@ -341,10 +419,11 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
     /// <summary>构造「头 + 落盘路径提示 + 尾」的内联文本。</summary>
     /// <remarks>落盘文件位于临时目录，随时可能被清理，提示里必须说明并给出重新调用工具的办法。</remarks>
-    private string BuildSpilledInline(string text, ToolResultSpillResult spill)
+    private static string BuildSpilledInline(
+        string text, ToolResultSpillResult spill, int headChars, int tailChars)
     {
-        var headChars = Math.Clamp(_options.ToolResultSpillHeadChars, 0, text.Length);
-        var tailChars = Math.Clamp(_options.ToolResultSpillTailChars, 0, text.Length - headChars);
+        headChars = Math.Clamp(headChars, 0, text.Length);
+        tailChars = Math.Clamp(tailChars, 0, text.Length - headChars);
         var builder = new StringBuilder(headChars + tailChars + 512);
         builder.Append(text.AsSpan(0, headChars));
         builder.Append("\n\n[... 全文已落盘：")
