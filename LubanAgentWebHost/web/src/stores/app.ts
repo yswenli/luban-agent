@@ -123,7 +123,7 @@ export async function loadBootstrap(): Promise<void> {
     const data = await get<Bootstrap>('/system/bootstrap');
     setBootstrap(data);
     setSelection(data.selection ?? null);
-    await refreshVisibleWikiBases();
+    void refreshVisibleWikiBases();
     selectValidProject();
     if (data.permissionModes.length > 0 && !data.permissionModes.some((mode) => mode.key === permissionModeKey())) {
       setPermissionModeKey(data.permissionModes[0].key);

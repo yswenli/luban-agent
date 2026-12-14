@@ -139,6 +139,8 @@ public class PublicRetrievalToolGroup
         if (string.IsNullOrWhiteSpace(_root)) return Path.GetFileName(path);
 
         var relative = Path.GetRelativePath(_root, path).Replace('\\', '/');
-        return relative.StartsWith("..", StringComparison.Ordinal) ? Path.GetFileName(path) : relative;
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+            ? Path.GetFileName(path)
+            : relative;
     }
 }

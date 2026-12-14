@@ -28,8 +28,8 @@ public sealed record LlmWikiCreateRequest
     /// <summary>分组名；空白表示未分组。</summary>
     public string? GroupName { get; init; }
 
-    /// <summary>是否设为公共；默认 false（私有）。</summary>
-    public bool IsPublic { get; init; }
+    /// <summary>是否设为公共；null 表示沿用当前值（新建默认私有）。</summary>
+    public bool? IsPublic { get; init; }
 }
 
 /// <summary>仅带工作区标识的请求。</summary>

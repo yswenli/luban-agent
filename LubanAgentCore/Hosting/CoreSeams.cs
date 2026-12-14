@@ -104,6 +104,9 @@ public sealed class PluginSessionExtension : IAgentSessionExtension
     /// <inheritdoc />
     public Task ApplyAsync(DiContainer sessionServices, WorkspaceDescriptor workspace, CancellationToken ct = default)
     {
+        // 他人公共知识库只读：不向作者目录回放插件贡献（会写 .luban-agent/skills）。
+        if (workspace.ReadOnly) return Task.CompletedTask;
+
         foreach (var contributor in sessionServices.GetServices<IPluginSessionContributor>())
         {
             try { contributor.Contribute(sessionServices); }
@@ -119,6 +122,9 @@ public sealed class ConnectorSessionExtension : IAgentSessionExtension
     /// <inheritdoc />
     public async Task ApplyAsync(DiContainer sessionServices, WorkspaceDescriptor workspace, CancellationToken ct = default)
     {
+        // 他人公共知识库只读：不加载作者连接器，避免触发作者凭据/外部进程。
+        if (workspace.ReadOnly) return;
+
         var connectors = sessionServices.GetService<ConnectorRegistry>();
         if (connectors is null) return;
 

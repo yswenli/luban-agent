@@ -628,9 +628,13 @@ git commit -m "feat: 知识库读操作按可见工作区放行"
 **Files:**
 - Create: `LubanAgentCore/Protocol/Dtos/LlmWikiCatalogDtos.cs`
 - Modify: `LubanAgentCore/Protocol/Dtos/LlmWikiDtos.cs`
+- Modify: `LubanAgentCore/Services/Management/ILlmWikiManagementService.cs`
+- Modify: `LubanAgentCore/Services/Management/LlmWikiManagementService.cs`
+- Modify: `LubanAgentCore/Client/HttpLlmWikiManagementService.cs`
 - Modify: `LubanAgentCore/Protocol/AgentApiRoutes.cs`
 - Modify: `LubanAgentWebHost/Controllers/LlmWikiController.cs`
 - Modify: `LubanAgentWebHost/Services/WebLlmWikiService.cs`
+- Modify: `LubanAgentWebHost/Services/WebWorkspaceService.cs`
 - Modify: `LubanAgentWebHost/Services/WebSessionService.cs`
 - Modify: `LubanAgentWebHost/Services/WebAgentService.cs`
 - Modify: `LubanAgentCore/Repositories/AgentUserRepository.cs`
@@ -700,7 +704,11 @@ internal static class WikiPathMapper
 }
 ```
 
-若 `WikiPathMapper` 在 WebHost 程序集内，测试工程需引用 WebHost；现有测试工程已引用 WebHost（按现有测试）。否则把纯函数放到 `LubanAgentCore` 的 `WikiPathMapper`。以实现时项目引用为准，测试只测纯函数。
+测试工程已 `InternalsVisibleTo` 引用 WebHost，可直接测 `internal` 类。
+
+- [ ] **Step 4b: 扩展知识库创建参数**
+
+`ILlmWikiManagementService.CreateAsync` 增加 `string? groupName = null, bool isPublic = false`（放在 `CancellationToken ct` 之前）；`LlmWikiManagementService` 透传给 `IWorkspaceManager.CreateWorkspaceAsync`；`HttpLlmWikiManagementService` 与 `LlmWikiCreateRequest` 同步字段。CLI 现有两参调用不变。
 
 - [ ] **Step 5: 实现 `WebLlmWikiService` 新端点**
 
@@ -712,8 +720,9 @@ internal static class WikiPathMapper
 - 读端点（`listFiles/search/status/lint`）用 `GetVisibleWorkspaceAsync`；写端点保持 `OwnsWorkspaceAsync`。
 - `ListFiles/Search` 用 `WikiPathMapper.Relative` 映射 DTO（字段与前端类型一致）。
 
-- [ ] **Step 6: 改 `WebSessionService` / `WebAgentService`**
+- [ ] **Step 6: 改 `WebSessionService` / `WebWorkspaceService` / `WebAgentService`**
 
+- `WebWorkspaceService.CreateAsync`：ensure 分支只在既有 `Type == Normal` 时复用；同路径已是知识库返回 409；创建调用透传 `GroupName/IsPublic`（Normal 忽略）。
 - `WebSessionService.CreateAsync`：`GetVisibleWorkspaceAsync`；`workspace.IsReadOnly` 时仅 `Type == LlmWiki` 放行。
 - `WebAgentService.ChatAsync`：`workspace.ReadOnly` 时在 `PrepareAttachments` 之前返回 400；`AgentPromptComposer.Compose` 的 `input.System` 传 null；桌宠/待办/Agent 注入按 `ReadOnly` 关闭（`Type == LlmWiki` 现有分支保留）。
 
@@ -731,7 +740,7 @@ Expected: 成功。
 - [ ] **Step 9: 提交**
 
 ```bash
-git add LubanAgentCore/Protocol/Dtos/LlmWikiCatalogDtos.cs LubanAgentCore/Protocol/Dtos/LlmWikiDtos.cs LubanAgentCore/Protocol/AgentApiRoutes.cs LubanAgentCore/Repositories/AgentUserRepository.cs LubanAgentWebHost/Controllers/LlmWikiController.cs LubanAgentWebHost/Services/WebLlmWikiService.cs LubanAgentWebHost/Services/WebSessionService.cs LubanAgentWebHost/Services/WebAgentService.cs LubanAgentWebHost/Services/WikiPathMapper.cs LubanAgent.Tests/LlmWikiPathMapperUnitTest.cs LubanAgent.Tests/AgentProtocolUnitTest.cs
+git add LubanAgentCore/Protocol/Dtos/LlmWikiCatalogDtos.cs LubanAgentCore/Protocol/Dtos/LlmWikiDtos.cs LubanAgentCore/Protocol/AgentApiRoutes.cs LubanAgentCore/Services/Management/ILlmWikiManagementService.cs LubanAgentCore/Services/Management/LlmWikiManagementService.cs LubanAgentCore/Client/HttpLlmWikiManagementService.cs LubanAgentCore/Repositories/AgentUserRepository.cs LubanAgentWebHost/Controllers/LlmWikiController.cs LubanAgentWebHost/Services/WebLlmWikiService.cs LubanAgentWebHost/Services/WebWorkspaceService.cs LubanAgentWebHost/Services/WebSessionService.cs LubanAgentWebHost/Services/WebAgentService.cs LubanAgentWebHost/Services/WikiPathMapper.cs LubanAgent.Tests/LlmWikiPathMapperUnitTest.cs LubanAgent.Tests/AgentProtocolUnitTest.cs
 git commit -m "feat: 知识库公共列表、发布、分组接口与只读会话边界"
 ```
 

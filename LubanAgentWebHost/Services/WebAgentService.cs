@@ -352,9 +352,17 @@ public static class WebAgentService
                 return WebApi.FailJson(409, SessionUnbound);
             }
 
-            workspace = await probe.GetRequiredService<IAgentWorkspaceResolver>()
-                .ResolveAsync(resolution.SessionId)
-                .ConfigureAwait(false);
+            try
+            {
+                workspace = await probe.GetRequiredService<IAgentWorkspaceResolver>()
+                    .ResolveAsync(resolution.SessionId)
+                    .ConfigureAwait(false);
+            }
+            catch (InvalidOperationException)
+            {
+                // 会话绑定的知识库已被取消公共或删除：按未绑定工作区处理。
+                return WebApi.FailJson(409, SessionUnbound);
+            }
 
             if (workspace.ReadOnly && input.Attachments is { Count: > 0 })
             {
@@ -370,6 +378,12 @@ public static class WebAgentService
             if (prepared.Error is { } attachmentError)
             {
                 return WebApi.FailJson(400, attachmentError);
+            }
+
+            // 正文里的 @ 引用也会被 PrepareAttachments 解析；公共只读会话不允许任何文件进入附件。
+            if (workspace.ReadOnly && prepared.Paths.Count > 0)
+            {
+                return WebApi.FailJson(400, "公共知识库对话不支持附件");
             }
 
             preparedPrompt = prepared.Prompt;

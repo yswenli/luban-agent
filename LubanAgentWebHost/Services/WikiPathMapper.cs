@@ -32,6 +32,9 @@ internal static class WikiPathMapper
         if (string.IsNullOrWhiteSpace(root)) return Path.GetFileName(path);
 
         var relative = Path.GetRelativePath(root, path).Replace('\\', '/');
-        return relative.StartsWith("..", StringComparison.Ordinal) ? Path.GetFileName(path) : relative;
+        // 跨盘符时 GetRelativePath 会原样返回绝对路径，也必须回落文件名。
+        return relative.StartsWith("..", StringComparison.Ordinal) || Path.IsPathRooted(relative)
+            ? Path.GetFileName(path)
+            : relative;
     }
 }

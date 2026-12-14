@@ -30,6 +30,10 @@ public class LlmWikiPathMapperUnitTest
         => Assert.AreEqual("secret.txt", WikiPathMapper.Relative(@"C:\kb", @"C:\other\secret.txt"));
 
     [TestMethod]
+    public void 跨盘符绝对路径_回落文件名()
+        => Assert.AreEqual("secret.txt", WikiPathMapper.Relative(@"C:\kb", @"D:\other\secret.txt"));
+
+    [TestMethod]
     public void 已是相对路径_原样保留()
         => Assert.AreEqual("wiki/index.md", WikiPathMapper.Relative(@"C:\kb", "wiki/index.md"));
 }

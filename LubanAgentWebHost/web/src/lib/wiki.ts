@@ -28,7 +28,7 @@ export const wikiApi = {
       rootPath,
       name: name?.trim() || null,
       groupName: groupName?.trim() || null,
-      isPublic: isPublic === true,
+      isPublic: isPublic === true ? true : null,
     }),
   publish: (workspaceId: string, isPublic: boolean): Promise<LlmWikiBase> =>
     post<LlmWikiBase>('/llmwiki/publish', { workspaceId, public: isPublic }),

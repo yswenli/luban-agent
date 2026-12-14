@@ -589,7 +589,7 @@ export function LlmWikiPage() {
                     <Show when={narrow()}>
                       <button class="btn ghost" onClick={() => setSelected(null)}>
                         <Icon name="arrow-left" size={15} />
-                        {t('wiki.privateSection')}
+                        {t('chat.backToList')}
                       </button>
                     </Show>
                     <div>

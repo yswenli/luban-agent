@@ -509,10 +509,10 @@ public static class WebWorkspaceService
         {
             if (!string.Equals(existing.Type, normalizedType, StringComparison.Ordinal))
             {
-                return WebApi.FailJson(
-                    409,
-                    "该地址已被知识库使用，请换一个目录",
-                    new { reason = "in-use" });
+                var message = string.Equals(existing.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal)
+                    ? "该地址已被知识库使用，请换一个目录"
+                    : "该地址已被项目使用，请换一个目录";
+                return WebApi.FailJson(409, message, new { reason = "in-use" });
             }
 
             return WebApi.OkJson(WithReusedFlag(existing, reused: true));

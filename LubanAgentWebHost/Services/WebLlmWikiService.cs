@@ -43,6 +43,11 @@ public static class WebLlmWikiService
             return WebApi.FailJson(400, "rootPath 必须是绝对路径");
         }
 
+        if (input.GroupName?.Trim().Length > 64)
+        {
+            return WebApi.FailJson(400, "分组名不能超过 64 字");
+        }
+
         // 未填名称时默认取目录名（与项目一致）；盘根等取不到目录名时交给核心层的知识库默认名
         var name = string.IsNullOrWhiteSpace(input.Name)
             ? Path.GetFileName(Path.TrimEndingDirectorySeparator(rootPath))
@@ -60,11 +65,15 @@ public static class WebLlmWikiService
                 return WebApi.FailJson(409, "该地址已被项目使用，请换一个目录", new { reason = "in-use" });
             }
 
-            if (!string.IsNullOrWhiteSpace(input.GroupName) || input.IsPublic)
+            if (!string.IsNullOrWhiteSpace(input.GroupName))
             {
-                await manager.UpdateLlmWikiGroupAsync(existing.WorkspaceId, input.GroupName?.Trim() ?? existing.GroupName)
+                await manager.UpdateLlmWikiGroupAsync(existing.WorkspaceId, input.GroupName.Trim())
                     .ConfigureAwait(false);
-                await manager.SetLlmWikiVisibilityAsync(existing.WorkspaceId, input.IsPublic, isAdmin: false)
+            }
+
+            if (input.IsPublic.HasValue)
+            {
+                await manager.SetLlmWikiVisibilityAsync(existing.WorkspaceId, input.IsPublic.Value, isAdmin: false)
                     .ConfigureAwait(false);
             }
 
@@ -87,7 +96,7 @@ public static class WebLlmWikiService
                 rootPath,
                 string.IsNullOrWhiteSpace(name) ? null : name,
                 input.GroupName?.Trim(),
-                input.IsPublic)
+                input.IsPublic == true)
             .ConfigureAwait(false);
         return WebApi.OkJson(WorkspaceMapping.ToDto(workspace));
     });
@@ -151,6 +160,11 @@ public static Task<ActionResult> PatchMetaAsync(string payload) => WebApi.RunGua
     }
 
     var workspaceId = input!.WorkspaceId.Trim();
+    if (input.GroupName?.Trim().Length > 64)
+    {
+        return WebApi.FailJson(400, "分组名不能超过 64 字");
+    }
+
     await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
     var manager = scope.GetRequiredService<IWorkspaceManager>();
     var current = await manager.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
