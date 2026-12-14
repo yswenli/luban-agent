@@ -56,6 +56,11 @@ public static class WebFileEditService
             return WebApi.FailJson(404, "文件不存在");
         }
 
+        if (WorkspaceRootsStore.IsDeniedPath(fullPath, WebApi.UserId))
+        {
+            return WebApi.FailJson(403, "该路径属于宿主私有数据");
+        }
+
         if (WebFileKinds.Classify(fullPath, out _) != WebFilePreviewKind.Text)
         {
             return WebApi.FailJson(415, "只有文本文件支持在线编辑");
@@ -133,6 +138,11 @@ public static class WebFileEditService
         if (!WebFilePath.TryResolve(workspace.RootPath, input.Path.Trim(), out var fullPath) || !File.Exists(fullPath))
         {
             return WebApi.FailJson(404, "文件不存在");
+        }
+
+        if (WorkspaceRootsStore.IsDeniedPath(fullPath, WebApi.UserId))
+        {
+            return WebApi.FailJson(403, "该路径属于宿主私有数据");
         }
 
         if (WebFileKinds.Classify(fullPath, out _) != WebFilePreviewKind.Text)

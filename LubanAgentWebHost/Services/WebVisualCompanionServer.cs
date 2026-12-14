@@ -65,7 +65,7 @@ public sealed class WebVisualCompanionServer : IVisualCompanionServer
     /// <inheritdoc />
     public Task<(VisualCompanionInfo Info, bool Reused)> StartAsync(
         string sessionKey, string assetDirectory, string brainstormDirectory,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? ownerUserId = null)
     {
         if (string.IsNullOrWhiteSpace(sessionKey)) sessionKey = "(default)";
         if (string.IsNullOrWhiteSpace(brainstormDirectory))
@@ -105,6 +105,8 @@ public sealed class WebVisualCompanionServer : IVisualCompanionServer
 
             var panel = new VisualCompanionPanel(token, rootDirectory, contentDirectory, stateDirectory, info)
             {
+                SessionKey = sessionKey,
+                OwnerUserId = ownerUserId,
                 LastScreenName = FindNewestScreenName(contentDirectory)
             };
 
@@ -350,6 +352,12 @@ internal sealed class VisualCompanionPanel
 
     /// <summary>内容与状态目录的父目录。</summary>
     public string RootDirectory { get; }
+
+    /// <summary>创建该面板的会话键（真实会话 ID 或回退键）。</summary>
+    public string SessionKey { get; set; } = "";
+
+    /// <summary>面板创建者用户；Web 端归属校验用，CLI/Codex 可为空。</summary>
+    public string? OwnerUserId { get; set; }
 
     /// <summary>屏幕 HTML 目录。</summary>
     public string ContentDirectory { get; }

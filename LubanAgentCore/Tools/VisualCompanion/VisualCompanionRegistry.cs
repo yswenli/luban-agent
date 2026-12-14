@@ -138,7 +138,7 @@ public sealed class VisualCompanionRegistry : IVisualCompanionServer, IDisposabl
     /// </remarks>
     public async Task<(VisualCompanionInfo Info, bool Reused)> StartAsync(
         string sessionKey, string assetDirectory, string brainstormDirectory,
-        CancellationToken cancellationToken = default)
+        CancellationToken cancellationToken = default, string? ownerUserId = null)
     {
         if (string.IsNullOrWhiteSpace(sessionKey)) sessionKey = "(default)";
         if (string.IsNullOrWhiteSpace(assetDirectory) || string.IsNullOrWhiteSpace(brainstormDirectory))

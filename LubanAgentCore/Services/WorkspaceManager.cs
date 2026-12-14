@@ -277,6 +277,18 @@ public class WorkspaceManager : IWorkspaceManager
         // 避免同一目录因写法差异（尾斜杠/大小写）被登记为多个工作区
         var fullPath = WorkspaceIdGenerator.Normalize(rootPath);
 
+        if (WorkspaceRootsStore.IsDeniedPath(fullPath, _userId))
+        {
+            throw new InvalidOperationException($"目录包含宿主私有数据，不能作为工作区：{rootPath}");
+        }
+
+        // 跨用户唯一：同一物理目录只允许一个用户登记；历史共享记录由 WorkspaceShareMigrator 收敛。
+        var usedByAnyUser = await _repo.GetByRootPathAnyUserAsync(fullPath);
+        if (usedByAnyUser is not null && !string.Equals(usedByAnyUser.UserId, _userId, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"工作区已被其他用户登记: {usedByAnyUser.Name} ({usedByAnyUser.RootPath})");
+        }
+
         // 内部唯一性校验（防止绕过 WorkCommand 的调用方造成重复）
         var existing = await _repo.GetByRootPathAsync(fullPath, _userId);
         if (existing != null)
@@ -315,6 +327,7 @@ public class WorkspaceManager : IWorkspaceManager
         // 加载工作区（工作区根由每会话的 ISessionContext 承载，不注入任何进程级状态）
         var ws = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId);
         if (ws == null) throw new InvalidOperationException($"工作区不存在: {workspaceId}");
+        if (!await IsAccessibleAsync(ws)) throw new InvalidOperationException($"工作区不可访问: {workspaceId}");
 
         var info = ToWorkspaceInfo(ws);
 
@@ -382,7 +395,16 @@ public class WorkspaceManager : IWorkspaceManager
     public async Task<IEnumerable<WorkspaceInfo>> GetUserWorkspacesAsync()
     {
         var list = await _repo.GetUserWorkspacesAsync(_userId);
-        return list.Select(ToWorkspaceInfo);
+        var accessible = new List<WorkspaceInfo>(list.Count);
+        foreach (var ws in list)
+        {
+            if (await IsAccessibleAsync(ws))
+            {
+                accessible.Add(ToWorkspaceInfo(ws));
+            }
+        }
+
+        return accessible;
     }
 
     /// <summary>
@@ -394,7 +416,8 @@ public class WorkspaceManager : IWorkspaceManager
     {
         if (string.IsNullOrWhiteSpace(workspaceId)) return null;
         var ws = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId);
-        return ws is null ? null : ToWorkspaceInfo(ws);
+        if (ws is null || !await IsAccessibleAsync(ws)) return null;
+        return ToWorkspaceInfo(ws);
     }
 
     /// <summary>
@@ -408,7 +431,8 @@ public class WorkspaceManager : IWorkspaceManager
 
         var fullPath = WorkspaceIdGenerator.Normalize(rootPath);
         var ws = await _repo.GetByRootPathAsync(fullPath, _userId);
-        return ws is null ? null : ToWorkspaceInfo(ws);
+        if (ws is null || !await IsAccessibleAsync(ws)) return null;
+        return ToWorkspaceInfo(ws);
     }
 
     /// <summary>
@@ -421,7 +445,16 @@ public class WorkspaceManager : IWorkspaceManager
         if (string.IsNullOrWhiteSpace(keyword)) return Array.Empty<WorkspaceInfo>();
 
         var list = await _repo.SearchByNameAsync(keyword.Trim(), _userId);
-        return list.Select(ToWorkspaceInfo).ToList();
+        var result = new List<WorkspaceInfo>(list.Count);
+        foreach (var ws in list)
+        {
+            if (await IsAccessibleAsync(ws))
+            {
+                result.Add(ToWorkspaceInfo(ws));
+            }
+        }
+
+        return result;
     }
 
     /// <summary>
@@ -452,6 +485,7 @@ public class WorkspaceManager : IWorkspaceManager
         if (string.IsNullOrWhiteSpace(workspaceId)) return false;
 
         var workspace = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId);
+        if (workspace is null || !await IsAccessibleAsync(workspace)) return false;
 
         // 会话级联清理（消息 → worktree 登记 → 会话行，含此前单独删过的会话）与清理会话数据共用同一实现
         await new SessionDataPurger().PurgeWorkspaceAsync(workspaceId, _userId);
@@ -463,8 +497,12 @@ public class WorkspaceManager : IWorkspaceManager
 
         await _repo.PurgeByWorkspaceAsync(workspaceId, _userId);
 
-        // 只删 Agent 配置目录，工作区/知识库根目录及用户文件原样保留
-        DeleteConfigDirectory(workspace?.RootPath);
+        // 只删 Agent 配置目录，工作区/知识库根目录及用户文件原样保留。
+        // 历史共享根即使已经迁移软删，也必须看到其他登记并保留配置目录。
+        if (!await _repo.HasOtherRegistrationsIncludingDeletedAsync(workspace.RootPath, _userId))
+        {
+            DeleteConfigDirectory(workspace?.RootPath);
+        }
 
         return true;
     }
@@ -513,6 +551,9 @@ public class WorkspaceManager : IWorkspaceManager
     {
         if (string.IsNullOrWhiteSpace(workspaceId)) return false;
         if (string.IsNullOrWhiteSpace(name)) return false;
+
+        var workspace = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId);
+        if (workspace is null || !await IsAccessibleAsync(workspace)) return false;
 
         await _repo.UpdateNameAsync(workspaceId, name.Trim(), _userId);
 
@@ -580,6 +621,23 @@ public class WorkspaceManager : IWorkspaceManager
                 File.WriteAllText(wikiConfigPath, defaultLlmWikiConfig);
             }
         }
+    }
+
+    /// <summary>
+    /// 记录是否对当前用户可见：不在宿主私有路径内，且是该 WorkspaceId 的最早登记者。
+    /// </summary>
+    /// <param name="ws">当前用户的记录。</param>
+    /// <returns>可见返回 true。</returns>
+    private async Task<bool> IsAccessibleAsync(DbWorkspace ws)
+    {
+        if (string.IsNullOrWhiteSpace(ws.RootPath) || WorkspaceRootsStore.IsDeniedPath(ws.RootPath, _userId))
+        {
+            return false;
+        }
+
+        var owner = await _repo.GetOwnerRecordAsync(ws.WorkspaceId);
+        return owner is null
+            || string.Equals(owner.UserId, _userId, StringComparison.Ordinal);
     }
 
     /// <summary>

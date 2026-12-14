@@ -73,4 +73,22 @@ public class WebAccessGateUnitTest
         Assert.AreEqual("/", WebAccessGate.NormalizePath("/?t=abc"));
         Assert.AreEqual("/session/list", WebAccessGate.NormalizePath("/session/list/?t=abc"));
     }
+
+    [TestMethod]
+    [DataRow("/assets/../workspace/list")]
+    [DataRow("/assets/%2e%2e/workspace/list")]
+    [DataRow("/assets/%252e%252e/workspace/list")]
+    [DataRow("/assets/x%3F/../../workspace/list")]
+    [DataRow("/assets/..%2fworkspace/list")]
+    [DataRow("/visualcompanion/panel")]
+    public void IsPublic_RejectsDotSegmentAndEncodedTraversal(string url)
+        => Assert.IsFalse(WebAccessGate.IsPublic(url, "GET"));
+
+    [TestMethod]
+    public void IsPublic_NormalPublicPrefixesStillWork()
+    {
+        Assert.IsTrue(WebAccessGate.IsPublic("/assets/app.js", "GET"));
+        Assert.IsTrue(WebAccessGate.IsPublic("/e/abc123", "GET"));
+        Assert.IsTrue(WebAccessGate.IsPublic("/", "GET"));
+    }
 }

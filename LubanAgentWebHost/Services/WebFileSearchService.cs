@@ -60,6 +60,11 @@ public static class WebFileSearchService
                 return WebApi.FailJson(404, "工作区根目录不存在");
             }
 
+            if (WorkspaceRootsStore.IsDeniedPath(root, WebApi.UserId))
+            {
+                return WebApi.FailJson(403, "工作区根目录属于宿主私有数据");
+            }
+
             var includeIgnored = string.Equals(showIgnored, "1", StringComparison.Ordinal)
                 || string.Equals(showIgnored, "true", StringComparison.OrdinalIgnoreCase);
 

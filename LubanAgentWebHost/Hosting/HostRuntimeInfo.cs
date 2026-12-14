@@ -40,12 +40,13 @@ internal static class HostRuntimeInfo
     /// 组装「关于」弹窗的运行信息；端口与协议取当前宿主设置。
     /// </summary>
     /// <param name="settings">宿主启动参数。</param>
+    /// <param name="includeDataDirectory">是否返回数据根路径（仅管理员）。</param>
     /// <returns>运行信息。</returns>
-    public static HostRuntimeDto ToDto(WebHostSettings settings) => new(
+    public static HostRuntimeDto ToDto(WebHostSettings settings, bool includeDataDirectory = true) => new(
         FrameworkVersion,
         DotnetVersion,
         OsDescription,
-        DataDirectory,
+        includeDataDirectory ? DataDirectory : string.Empty,
         settings.Port,
         settings.UseHttps);
 

@@ -35,6 +35,11 @@ public static class WebMcpService
             return error;
         }
 
+        if (root is null && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         var ids = requestScope.GetRequiredService<IMcpManagementService>().ListFileIds(root);
 
         // 工作区作用域：文件为真源，读取后顺带刷新设置表镜像
@@ -63,6 +68,11 @@ public static class WebMcpService
             return error;
         }
 
+        if (root is null && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         var config = requestScope.GetRequiredService<IMcpManagementService>().ReadFile(key.Trim(), root);
         return config is null ? WebApi.FailJson(404, "MCP 配置不存在") : WebApi.OkJson(ToDto(config));
     });
@@ -82,6 +92,11 @@ public static class WebMcpService
             return WebApi.FailJson(400, "服务名不能为空");
         }
 
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var (root, error) = await SettingsScope
             .ResolveAsync(requestScope.GetRequiredService<IWorkspaceManager>(), input.Scope)
@@ -89,11 +104,6 @@ public static class WebMcpService
         if (error is not null)
         {
             return error;
-        }
-
-        if (root is null && !await WebApi.RequireAdminAsync())
-        {
-            return WebApi.FailJson(403, "需要管理员权限");
         }
 
         var name = input.Name.Trim();
@@ -139,6 +149,11 @@ public static class WebMcpService
             return WebApi.FailJson(400, "key 不能为空");
         }
 
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var (root, error) = await SettingsScope
             .ResolveAsync(requestScope.GetRequiredService<IWorkspaceManager>(), input.Scope)
@@ -146,11 +161,6 @@ public static class WebMcpService
         if (error is not null)
         {
             return error;
-        }
-
-        if (root is null && !await WebApi.RequireAdminAsync())
-        {
-            return WebApi.FailJson(403, "需要管理员权限");
         }
 
         await requestScope.GetRequiredService<IMcpManagementService>()

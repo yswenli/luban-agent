@@ -78,7 +78,8 @@ public sealed class VisualCompanionToolGroup(
                     VisualCompanionSessionKey.Resolve(sessionContext),
                     assetDirectory,
                     brainstormDirectory,
-                    cancellationToken)
+                    cancellationToken,
+                    ownerUserId: sessionContext?.UserId)
                 .ConfigureAwait(false);
 
             var payload = new

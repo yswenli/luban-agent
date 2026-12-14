@@ -111,11 +111,11 @@ public static class WebWorkspaceCacheService
         }
 
         // 清理期间若有轮次在跑，它可能正在写本轮附件：整体拒绝，不做部分删除。
-        // 工作区可被多个用户共用登记，同一份 temp 由各用户的会话共享，故按工作区取全部会话（不按用户过滤）。
-        var sharedQuery = scope.GetRequiredService<IWorkspaceSharedSessionQuery>();
-        var activeSessionIds = await sharedQuery
-            .GetAllSessionIdsByWorkspacesAsync(targets.Select(target => target.WorkspaceId).ToList())
+        // 只按当前用户会话判断/计算引用；历史共享根由迁移收敛，不能再按 WorkspaceId 跨用户清理。
+        var sessions = await scope.GetRequiredService<ISessionManager>()
+            .GetUserSessionsAsync()
             .ConfigureAwait(false);
+        var activeSessionIds = sessions.Select(session => session.SessionId).ToList();
         if (WebApi.Runtime.Runs.IsAnyRunning(activeSessionIds))
         {
             return input.AllWorkspaces
@@ -123,9 +123,7 @@ public static class WebWorkspaceCacheService
                 : WebApi.FailJson(409, "该工作区下有正在进行中的会话，请先停止");
         }
 
-        var referenced = await GetReferencedPathsAsync(
-                scope,
-                targets.Select(target => target.WorkspaceId))
+        var referenced = await GetReferencedPathsAsync(scope, targets.Select(target => target.WorkspaceId))
             .ConfigureAwait(false);
 
         long freedBytes = 0;
@@ -216,16 +214,8 @@ public static class WebWorkspaceCacheService
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        if (workspaceIdList.Count > 0)
-        {
-            var sharedSessionIds = await scope.GetRequiredService<IWorkspaceSharedSessionQuery>()
-                .GetAllSessionIdsByWorkspacesAsync(workspaceIdList)
-                .ConfigureAwait(false);
-            foreach (var sessionId in sharedSessionIds)
-            {
-                sessionIds.Add(sessionId);
-            }
-        }
+        // 当前版本不支持共享工作区；只使用当前用户会话，避免清理到其他用户的附件。
+        _ = workspaceIdList;
 
         if (sessionIds.Count == 0) return Array.Empty<string>();
 
@@ -265,7 +255,8 @@ public static class WebWorkspaceCacheService
         if (string.IsNullOrWhiteSpace(workspace.RootPath)) return null;
 
         var configPath = string.IsNullOrWhiteSpace(workspace.ConfigPath) ? ".luban-agent" : workspace.ConfigPath!;
-        return Path.GetFullPath(Path.Combine(workspace.RootPath, configPath, "temp"));
+        var tempPath = Path.GetFullPath(Path.Combine(workspace.RootPath, configPath, "temp"));
+        return WorkspaceRootsStore.IsDeniedPath(tempPath, WebApi.UserId) ? null : tempPath;
     }
 
     /// <summary>规范化保留天数：只接受 0 / 1 / 7 / 30，其余回落到缺省 7 天。</summary>

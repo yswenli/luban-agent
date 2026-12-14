@@ -119,6 +119,7 @@ public static class WebHostDiscovery
         var temp = $"{path}.{Environment.ProcessId}.tmp";
         File.WriteAllText(temp, JsonSerializer.Serialize(descriptor, SerializerOptions), new UTF8Encoding(false));
         File.Move(temp, path, overwrite: true);
+        AgentHome.ApplyPrivatePermissions(path, directory: false);
     }
 
     /// <summary>

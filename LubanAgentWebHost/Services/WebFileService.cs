@@ -70,6 +70,11 @@ public static class WebFileService
                 $"工作区「{workspace.Name}」中找不到 {requestPath}；若该文件已被移动或删除，请在会话里重新确认路径。");
         }
 
+        if (WorkspaceRootsStore.IsDeniedPath(fullPath, WebApi.UserId))
+        {
+            return MessagePage(403, "无法访问", "该路径属于宿主私有数据。");
+        }
+
         var kind = WebFileKinds.Classify(fullPath, out var contentType);
         if (kind == WebFilePreviewKind.Unsupported)
         {
@@ -169,6 +174,11 @@ public static class WebFileService
                 $"工作区「{workspace.Name}」中找不到 {requestPath}；若该文件已被移动或删除，请重新确认路径。");
         }
 
+        if (WorkspaceRootsStore.IsDeniedPath(fullPath, WebApi.UserId))
+        {
+            return MessagePage(403, "无法访问", "该路径属于宿主私有数据。");
+        }
+
         try
         {
             // FileShare.ReadWrite：工作区里的文件常被编辑器或脚本同时占用，下载不应因此失败
@@ -210,6 +220,11 @@ public static class WebFileService
         if (!WebFilePath.TryResolveDirectory(workspace.RootPath, requested, out var directory))
         {
             return WebApi.FailJson(404, string.IsNullOrEmpty(requested) ? "工作区根目录不存在" : "目录不存在或不在工作区内");
+        }
+
+        if (WorkspaceRootsStore.IsDeniedPath(directory, WebApi.UserId))
+        {
+            return WebApi.FailJson(403, "该目录属于宿主私有数据");
         }
 
         try

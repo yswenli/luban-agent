@@ -33,6 +33,8 @@ public sealed class TaskSession
 {
     /// <summary>绑定 ID。</summary>
     public string LinkId { get; set; } = string.Empty;
+    /// <summary>归属用户；历史记录为空时按宿主默认用户。</summary>
+    public string UserId { get; set; } = string.Empty;
     /// <summary>云效工作项 ID。</summary>
     public string WorkItemId { get; set; } = string.Empty;
     /// <summary>宿主工作区 ID。</summary>
@@ -77,14 +79,17 @@ public sealed class TaskSessionStore
     public static string DefaultFilePath() => Path.Combine(AgentHome.WebHostDirectory, DefaultFileName);
 
     /// <summary>读取任务当前有效绑定。</summary>
-    public async Task<TaskSession?> GetAsync(string? workitemId)
+    public async Task<TaskSession?> GetAsync(string? workitemId, string? userId = null)
     {
         if (string.IsNullOrWhiteSpace(workitemId)) return null;
+        var effective = EffectiveUserId(userId);
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
             var sessions = await LoadCoreAsync().ConfigureAwait(false);
-            return sessions.FirstOrDefault(s => string.Equals(s.WorkItemId, workitemId.Trim(), StringComparison.Ordinal));
+            return sessions.FirstOrDefault(s =>
+                string.Equals(s.WorkItemId, workitemId.Trim(), StringComparison.Ordinal)
+                && string.Equals(EffectiveUserId(s.UserId), effective, StringComparison.Ordinal));
         }
         finally
         {
@@ -92,13 +97,21 @@ public sealed class TaskSessionStore
         }
     }
 
-    /// <summary>读取全部有效绑定，按最近活跃时间倒序。</summary>
-    public async Task<IReadOnlyList<TaskSession>> ListAsync()
+    /// <summary>读取全部有效绑定；userId 为空仅供内部/测试，Web 必须传当前用户。</summary>
+    public async Task<IReadOnlyList<TaskSession>> ListAsync(string? userId = null)
     {
         await _gate.WaitAsync().ConfigureAwait(false);
         try
         {
             var sessions = await LoadCoreAsync().ConfigureAwait(false);
+            if (!string.IsNullOrWhiteSpace(userId))
+            {
+                var effective = EffectiveUserId(userId);
+                sessions = sessions
+                    .Where(s => string.Equals(EffectiveUserId(s.UserId), effective, StringComparison.Ordinal))
+                    .ToList();
+            }
+
             return sessions.OrderByDescending(s => s.LastActiveAt ?? s.SeedAt).ToList();
         }
         finally
@@ -118,7 +131,11 @@ public sealed class TaskSessionStore
         try
         {
             var sessions = await LoadCoreAsync().ConfigureAwait(false);
-            var index = sessions.FindIndex(s => string.Equals(s.WorkItemId, session.WorkItemId.Trim(), StringComparison.Ordinal));
+            var effective = EffectiveUserId(session.UserId);
+            session.UserId = effective;
+            var index = sessions.FindIndex(s =>
+                string.Equals(s.WorkItemId, session.WorkItemId.Trim(), StringComparison.Ordinal)
+                && string.Equals(EffectiveUserId(s.UserId), effective, StringComparison.Ordinal));
             if (index < 0) sessions.Add(session);
             else sessions[index] = session;
             await SaveCoreAsync(sessions).ConfigureAwait(false);
@@ -135,6 +152,10 @@ public sealed class TaskSessionStore
         var json = await File.ReadAllTextAsync(_filePath).ConfigureAwait(false);
         return JsonSerializer.Deserialize<List<TaskSession>>(json, _json) ?? [];
     }
+
+    /// <summary>历史空 UserId 视为宿主默认用户。</summary>
+    private static string EffectiveUserId(string? userId)
+        => string.IsNullOrWhiteSpace(userId) ? LocalUserDefaults.DefaultUserId : userId.Trim();
 
     private async Task SaveCoreAsync(List<TaskSession> sessions)
     {

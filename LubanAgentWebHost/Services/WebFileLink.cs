@@ -75,6 +75,12 @@ public static class WebFileLink
             return false;
         }
 
+        if (WorkspaceRootsStore.IsDeniedPath(fullPath))
+        {
+            error = "该路径属于宿主私有数据，不能生成预览链接。";
+            return false;
+        }
+
         var relative = Path.GetRelativePath(root, fullPath).Replace('\\', '/');
         var query = new StringBuilder();
         if (!string.IsNullOrWhiteSpace(workspaceId))

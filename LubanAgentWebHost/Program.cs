@@ -130,6 +130,19 @@ public static class Program
                 Report(message);
             }
 
+            // 历史共享工作区收敛：同一物理根只保留最早登记者；共享 Wiki 索引归属无法区分，清空重建。
+            try
+            {
+                foreach (var message in await WorkspaceShareMigrator.NormalizeAsync().ConfigureAwait(false))
+                {
+                    Report(message);
+                }
+            }
+            catch (Exception ex)
+            {
+                Report($"历史共享工作区迁移失败（继续启动）：{ex.Message}");
+            }
+
             // 设置存储：全局/用户设置入库；工作区根目录以库为真源、文件为投影
             var settingStore = new SqliteSettingStore();
             WorkspaceRootsStore.Initialize(settingStore);
@@ -207,6 +220,12 @@ public static class Program
                 services.AddScoped<HostOrchestrationProgressSink>();
                 services.ReplaceScoped<IOrchestrationProgressSink>(
                     sp => sp.GetRequiredService<HostOrchestrationProgressSink>());
+
+                // 附件编排：Web 端在 Agent 解析工作区前先按会话工作区校验 @ 引用与附件路径，
+                // 这里覆盖默认实现，避免相对路径被按进程 cwd 解析或读到工作区外。
+                services.ReplaceScoped<IAgentAttachmentOrchestrator>(
+                    sp => sp.GetRequiredService<WebAttachmentOrchestrator>());
+                services.AddScoped<WebAttachmentOrchestrator>();
 
                 // Task 子代理活动出口：同上，按请求作用域隔离，转成 subagent.activity 帧
                 services.AddScoped<HostSubAgentActivitySink>();

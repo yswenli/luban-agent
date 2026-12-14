@@ -45,6 +45,11 @@ public static class WebAgentsMdService
 
         var initializer = scope.GetRequiredService<IAgentsMdInitializer>();
         var targetPath = initializer.GetTargetPath(workspace);
+        if (WorkspaceRootsStore.IsDeniedPath(targetPath, WebApi.UserId))
+        {
+            return WebApi.FailJson(403, "目标路径属于宿主私有数据");
+        }
+
         var existing = ReadExistingText(targetPath);
         return WebApi.OkJson(new AgentsMdInfoDto(
             workspace.WorkspaceId,
@@ -93,6 +98,11 @@ public static class WebAgentsMdService
 
         var initializer = scope.GetRequiredService<IAgentsMdInitializer>();
         var targetPath = initializer.GetTargetPath(workspace);
+        if (WorkspaceRootsStore.IsDeniedPath(targetPath, WebApi.UserId))
+        {
+            return WebApi.FailJson(403, "目标路径属于宿主私有数据");
+        }
+
         var existing = ReadExistingText(targetPath);
         if (existing is not null && !input.Overwrite)
         {
@@ -225,6 +235,11 @@ public static class WebAgentsMdService
 
         var initializer = scope.GetRequiredService<IAgentsMdInitializer>();
         var targetPath = initializer.GetTargetPath(workspace);
+        if (WorkspaceRootsStore.IsDeniedPath(targetPath, WebApi.UserId))
+        {
+            return WebApi.FailJson(403, "目标路径属于宿主私有数据");
+        }
+
         var existing = ReadExistingText(targetPath);
         if (existing is not null && !input.Overwrite)
         {

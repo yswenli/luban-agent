@@ -87,6 +87,8 @@ public sealed class JwtTokenService
             {
                 throw new InvalidOperationException($"JWT 密钥文件内容不合法（至少 32 字节）：{path}");
             }
+
+            AgentHome.ApplyPrivatePermissions(path, directory: false);
         }
         else
         {
@@ -98,6 +100,7 @@ public sealed class JwtTokenService
             }
 
             File.WriteAllText(path, Convert.ToBase64String(key), new UTF8Encoding(false));
+            AgentHome.ApplyPrivatePermissions(path, directory: false);
         }
 
         return new JwtTokenService(key, time);

@@ -264,7 +264,10 @@ public class ManagementServiceUnitTest
         var calls = new List<string>();
         var files = new FakeLlmWikiFileStore(calls);
         var chunks = new FakeLlmWikiChunkStore(calls);
-        var svc = new LlmWikiManagementService(new FakeWorkspaceManager(), files, chunks);
+        var svc = new LlmWikiManagementService(
+            new FakeWorkspaceManager { ById = { ["ws-1"] = new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = Path.GetTempPath() } } },
+            files,
+            chunks);
 
         await svc.ClearAsync("ws-1");
 
@@ -282,7 +285,10 @@ public class ManagementServiceUnitTest
             ChunkCount = 4,
             IndexedTime = new DateTime(2026, 10, 4),
         });
-        var svc = new LlmWikiManagementService(new FakeWorkspaceManager(), files, new FakeLlmWikiChunkStore(new List<string>()));
+        var svc = new LlmWikiManagementService(
+            new FakeWorkspaceManager { ById = { ["ws-1"] = new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = Path.GetTempPath() } } },
+            files,
+            new FakeLlmWikiChunkStore(new List<string>()));
 
         var list = await svc.ListFilesAsync("ws-1");
 

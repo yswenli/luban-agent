@@ -22,8 +22,7 @@ namespace LubanAgentWebHost.Hosting;
 /// 其余接口与插件页一律要求有效凭据。
 /// </para>
 /// <para>
-/// 例外是视觉伴侣面板：它的地址本身带随机 <c>token</c>，免登录即可查看与点选，
-/// 因此按前缀放行（含写回用的 POST）。
+/// 视觉伴侣面板已并入登录态鉴权；面板 token 只用于定位会话与归属校验。
 /// </para>
 /// </remarks>
 public static class WebAccessGate
@@ -59,16 +58,9 @@ public static class WebAccessGate
     ];
 
     /// <summary>
-    /// 任意方法的公开前缀：视觉伴侣面板。
+    /// 任意方法的公开前缀。当前为空：视觉伴侣已恢复登录态访问，不再作为公开路径。
     /// </summary>
-    /// <remarks>
-    /// 这里的 <c>token</c> 是面板令牌（地址即凭据），不承担登录鉴权；
-    /// 面板页要轮询版本并回写点选（POST），故不能按只读请求过滤。
-    /// </remarks>
-    private static readonly string[] AnyMethodPrefixes =
-    [
-        "/visualcompanion/"
-    ];
+    private static readonly string[] AnyMethodPrefixes = [];
 
     /// <summary>
     /// 本次请求是否无需登录即可访问。
@@ -79,7 +71,7 @@ public static class WebAccessGate
     public static bool IsPublic(string? url, string? method)
     {
         var path = NormalizePath(url);
-        if (path.Length == 0)
+        if (path.Length == 0 || IsUnsafeNormalized(path))
         {
             return false;
         }
@@ -205,17 +197,67 @@ public static class WebAccessGate
         }
 
         var path = url.Trim();
+
+        // 先按原始 ? 去查询串：%3F 是文件名内容，不在这里当分隔符。
         var query = path.IndexOf('?');
         if (query >= 0)
         {
             path = path[..query];
         }
 
-        if (path.Length > 1)
+        // 最多解码 3 次，覆盖 %252e 这类双重编码；失败保留当前串。
+        for (var i = 0; i < 3; i++)
         {
-            path = path.TrimEnd('/');
+            string decoded;
+            try
+            {
+                decoded = Uri.UnescapeDataString(path);
+            }
+            catch (UriFormatException)
+            {
+                break;
+            }
+
+            if (string.Equals(decoded, path, StringComparison.Ordinal))
+            {
+                break;
+            }
+
+            path = decoded;
         }
 
-        return path.Length == 0 ? "/" : path;
+        path = path.Replace('\\', '/');
+        var segments = new List<string>();
+        foreach (var segment in path.Split('/', StringSplitOptions.None))
+        {
+            if (segment.Length == 0 || segment == ".")
+            {
+                continue;
+            }
+
+            if (segment == "..")
+            {
+                if (segments.Count > 0)
+                {
+                    segments.RemoveAt(segments.Count - 1);
+                }
+
+                continue;
+            }
+
+            segments.Add(segment);
+        }
+
+        return segments.Count == 0 ? "/" : "/" + string.Join('/', segments);
     }
+
+    /// <summary>
+    /// 归一化后仍含编码残留、查询/锚点或控制字符时按非公开处理，作为双重编码兜底。
+    /// </summary>
+    private static bool IsUnsafeNormalized(string path)
+        => path.Contains("%2e", StringComparison.OrdinalIgnoreCase)
+           || path.Contains("%2f", StringComparison.OrdinalIgnoreCase)
+           || path.Contains("%5c", StringComparison.OrdinalIgnoreCase)
+           || path.IndexOfAny(['?', '#']) >= 0
+           || path.Any(char.IsControl);
 }

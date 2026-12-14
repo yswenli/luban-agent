@@ -41,11 +41,12 @@ public interface IVisualCompanionServer
     /// <param name="assetDirectory">实现方存放脚本等资产的目录（Web 宿主实现不使用）。</param>
     /// <param name="brainstormDirectory">内容与状态目录的父目录（<c>content/</c>、<c>state/</c> 在其下创建）。</param>
     /// <param name="cancellationToken">取消令牌；取消会终止本次启动。</param>
+    /// <param name="ownerUserId">面板创建者用户；Web 宿主用于归属校验，CLI/Codex 可忽略。</param>
     /// <returns>面板连接信息与是否为复用既有实例。</returns>
     /// <exception cref="InvalidOperationException">无法启动（宿主退出中、缺少依赖或地址不可用），消息可直接回传模型。</exception>
     Task<(VisualCompanionInfo Info, bool Reused)> StartAsync(
         string sessionKey, string assetDirectory, string brainstormDirectory,
-        CancellationToken cancellationToken = default);
+        CancellationToken cancellationToken = default, string? ownerUserId = null);
 
     /// <summary>
     /// 终止指定会话的面板服务。

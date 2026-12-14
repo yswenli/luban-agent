@@ -123,7 +123,35 @@ public static class AgentHome
     /// 确保根目录存在（SQLite 不会自动创建父目录）。
     /// </summary>
     public static void EnsureRoot()
-        => Directory.CreateDirectory(Root);
+    {
+        Directory.CreateDirectory(Root);
+        ApplyPrivatePermissions(Root, directory: true);
+    }
+
+    /// <summary>
+    /// 把数据根/密钥文件收敛到仅当前用户可读写（Unix）；Windows 依赖用户目录 ACL。
+    /// </summary>
+    /// <param name="path">目录或文件路径。</param>
+    /// <param name="directory">是否目录。</param>
+    internal static void ApplyPrivatePermissions(string path, bool directory)
+    {
+        if (OperatingSystem.IsWindows() || string.IsNullOrWhiteSpace(path))
+        {
+            return;
+        }
+
+        try
+        {
+            var mode = directory
+                ? UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute
+                : UnixFileMode.UserRead | UnixFileMode.UserWrite;
+            File.SetUnixFileMode(path, mode);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            Logger.Warn($"设置私有权限失败（不阻断启动）：{path}", ex);
+        }
+    }
 
     /// <summary>
     /// 把 SQLite 连接串中相对的 <c>Data Source</c> 改写到 <see cref="Root"/> 下，

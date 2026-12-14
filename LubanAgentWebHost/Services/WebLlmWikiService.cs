@@ -42,6 +42,26 @@ public static class WebLlmWikiService
             : input.Name.Trim();
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var manager = scope.GetRequiredService<IWorkspaceManager>();
+
+        // ensure 幂等：当前用户已有同一根 → 直接复用。
+        var existing = await manager.GetByRootPathAsync(rootPath).ConfigureAwait(false);
+        if (existing is not null)
+        {
+            return WebApi.OkJson(WorkspaceMapping.ToDto(existing));
+        }
+
+        WebWorkspacePathGuard.EnsureDefaultRoots(WebApi.UserId);
+        if (WebWorkspacePathGuard.RejectIfNotAllowed(rootPath, WebApi.UserId) is { } denied)
+        {
+            return denied;
+        }
+
+        if (await manager.IsRootPathUsedByAnyUserAsync(rootPath).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(409, "该工作区已被其他用户登记；当前版本不支持共享工作区");
+        }
+
         var workspace = await scope.GetRequiredService<ILlmWikiManagementService>()
             .CreateAsync(rootPath, string.IsNullOrWhiteSpace(name) ? null : name)
             .ConfigureAwait(false);
@@ -59,6 +79,14 @@ public static class WebLlmWikiService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+
+        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
+            .GetWorkspaceAsync(workspaceId)
+            .ConfigureAwait(false);
+        if (workspace is null)
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
 
         // 彼此独立的守卫先放行：级联删除会连同会话一起清掉，其中有正在跑的轮次时先拒绝
         var sessions = await scope.GetRequiredService<ISessionWorkspaceQuery>()
@@ -86,6 +114,11 @@ public static class WebLlmWikiService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, workspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var files = await scope.GetRequiredService<ILlmWikiManagementService>()
             .ListFilesAsync(workspaceId.Trim())
             .ConfigureAwait(false);
@@ -153,6 +186,11 @@ public static class WebLlmWikiService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, input.WorkspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var results = await scope.GetRequiredService<ILlmWikiManagementService>()
             .SearchAsync(input.WorkspaceId.Trim(), input.Query.Trim(), searchScope)
             .ConfigureAwait(false);
@@ -170,6 +208,11 @@ public static class WebLlmWikiService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, workspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var status = await scope.GetRequiredService<ILlmWikiManagementService>()
             .GetStatusAsync(workspaceId.Trim())
             .ConfigureAwait(false);
@@ -187,6 +230,11 @@ public static class WebLlmWikiService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, workspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var report = await scope.GetRequiredService<ILlmWikiManagementService>()
             .LintAsync(workspaceId)
             .ConfigureAwait(false);
@@ -204,6 +252,11 @@ public static class WebLlmWikiService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, workspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var report = await scope.GetRequiredService<ILlmWikiManagementService>()
             .RebuildAsync(workspaceId)
             .ConfigureAwait(false);
@@ -285,6 +338,11 @@ public static class WebLlmWikiService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, workspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         await scope.GetRequiredService<ILlmWikiManagementService>()
             .ClearAsync(workspaceId)
             .ConfigureAwait(false);
@@ -304,6 +362,12 @@ public static class WebLlmWikiService
         workspaceId = input!.WorkspaceId.Trim();
         return true;
     }
+
+    /// <summary>工作区必须属于当前用户（用户作用域查询已含 owner/私有路径过滤）。</summary>
+    private static async Task<bool> OwnsWorkspaceAsync(DiContainer scope, string workspaceId)
+        => await scope.GetRequiredService<IWorkspaceManager>()
+            .GetWorkspaceAsync(workspaceId.Trim())
+            .ConfigureAwait(false) is not null;
 
     private static string? NormalizeGlob(string? glob)
         => string.IsNullOrWhiteSpace(glob) ? null : glob.Trim();

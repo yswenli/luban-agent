@@ -45,6 +45,12 @@ public static class WebYunxiaoService
             return WebApi.FailJson(400, "请求体不是合法的 JSON");
         }
 
+        if (string.IsNullOrWhiteSpace(input.Pat)
+            && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(400, "非管理员测试连接必须填写 PAT");
+        }
+
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var service = scope.GetRequiredService<YunxiaoWorkbenchService>();
 
@@ -59,6 +65,11 @@ public static class WebYunxiaoService
     /// <returns><c>{ saved: true }</c>。</returns>
     public static Task<ActionResult> SaveSettingsAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         if (!WebApi.TryReadPayload<YunxiaoSaveSettingsRequest>(payload, out var input) || input is null)
         {
             return WebApi.FailJson(400, "请求体不是合法的 JSON");
@@ -437,7 +448,7 @@ public static class WebYunxiaoService
     {
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var service = scope.GetRequiredService<TaskSessionService>();
-        var result = await service.GetAsync(WebApi.Query("workitemId"), CancellationToken.None).ConfigureAwait(false);
+        var result = await service.GetAsync(WebApi.Query("workitemId"), WebApi.UserId, CancellationToken.None).ConfigureAwait(false);
         return ToResult(result);
     });
 
@@ -451,7 +462,7 @@ public static class WebYunxiaoService
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var service = scope.GetRequiredService<TaskSessionService>();
-        var result = await service.SaveAsync(input, CancellationToken.None).ConfigureAwait(false);
+        var result = await service.SaveAsync(input, WebApi.UserId, CancellationToken.None).ConfigureAwait(false);
         return ToResult(result);
     });
 

@@ -471,7 +471,8 @@ public static class WebFileManageService
 
     /// <summary>工作区根、配置目录与其下的 <c>.git</c> 不允许改名 / 移动 / 删除。</summary>
     private static bool IsProtected(WorkspacePaths ws, string fullPath)
-        => WebFilePath.IsProtectedEntry(ws.RealRoot, ws.Config, fullPath);
+        => WebFilePath.IsProtectedEntry(ws.RealRoot, ws.Config, fullPath)
+           || WorkspaceRootsStore.IsDeniedPath(fullPath, WebApi.UserId);
 
     /// <summary>两个绝对路径是否指向同一位置（Windows 不区分大小写）。</summary>
     private static bool IsSamePath(string left, string right)

@@ -197,19 +197,40 @@ public static class WebAgentService
             return WebApi.FailJson(resolution.Code, resolution.Error ?? "会话解析失败");
         }
 
-        if (await scope.GetRequiredService<ISessionWorkspaceQuery>()
+        var workspaceId = await scope.GetRequiredService<ISessionWorkspaceQuery>()
                 .GetSessionWorkspaceIdAsync(resolution.SessionId, WebApi.UserId)
-                .ConfigureAwait(false) is null)
+                .ConfigureAwait(false);
+        if (workspaceId is null)
         {
             return WebApi.FailJson(409, SessionUnbound);
         }
 
+        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
+            .GetWorkspaceAsync(workspaceId)
+            .ConfigureAwait(false);
+        if (workspace is null)
+        {
+            return WebApi.FailJson(409, SessionUnbound);
+        }
+
+        var prepared = PrepareAttachments(
+            scope.GetRequiredService<AttachmentService>(),
+            prompt,
+            input.Attachments,
+            workspace.RootPath,
+            WebApi.UserId);
+        if (prepared.Error is { } attachmentError)
+        {
+            return WebApi.FailJson(400, attachmentError);
+        }
+
         var request = new AgentRunRequest
         {
-            Input = prompt,
+            Input = prepared.Prompt,
             SessionId = resolution.SessionId,
             SystemPrompt = string.IsNullOrWhiteSpace(input.System) ? null : input.System,
-            Attachments = NormalizeAttachments(input.Attachments),
+            AttachmentPaths = prepared.Paths,
+            Attachments = [],
             EnableTools = false,
             ReasoningEffort = ParseEffort(input.ReasoningEffort) ?? ReasoningEffort.None,
             PermissionMode = ToolPermissionMode.Default
@@ -299,6 +320,9 @@ public static class WebAgentService
         SessionResolution resolution;
         WorkspaceDescriptor workspace;
         DbAgent? agent = null;
+        string preparedPrompt;
+        IReadOnlyList<string> preparedPaths;
+        ToolPermissionMode requestedMode;
         await using (var probe = WebApi.Runtime.CreateRequestScope(userId))
         {
             if (probe.GetService(typeof(IAgentHost)) is not IAgentHost)
@@ -324,6 +348,26 @@ public static class WebAgentService
             workspace = await probe.GetRequiredService<IAgentWorkspaceResolver>()
                 .ResolveAsync(resolution.SessionId)
                 .ConfigureAwait(false);
+
+            var prepared = PrepareAttachments(
+                probe.GetRequiredService<AttachmentService>(),
+                prompt,
+                input.Attachments,
+                workspace.RootPath,
+                userId);
+            if (prepared.Error is { } attachmentError)
+            {
+                return WebApi.FailJson(400, attachmentError);
+            }
+
+            preparedPrompt = prepared.Prompt;
+            preparedPaths = prepared.Paths;
+            requestedMode = ParsePermissionMode(input.PermissionMode);
+            if (requestedMode == ToolPermissionMode.BypassPermissions
+                && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+            {
+                return WebApi.FailJson(403, "bypass 模式仅管理员可用");
+            }
 
             // 会话来源 Agent 在 probe scope 内读出：轮次起跑后请求上下文已释放。
             // Agent 已被软删时 GetAsync 返回 null，按普通会话处理；这里不吞读取异常。
@@ -364,7 +408,7 @@ public static class WebAgentService
             {
                 // 用户原始输入：正常收尾由历史提供者写库，中断时由轮次收尾兜底补写，
                 // 否则刷新后用户消息会随未落库的助手气泡一起消失
-                handle.SetPendingUserInput(prompt);
+                handle.SetPendingUserInput(preparedPrompt);
 
                 using var linkScope = WebFileLinkScope.Begin(baseAddress);
                 var sideFrames = new ConcurrentQueue<AgentSseFrame>();
@@ -444,16 +488,17 @@ public static class WebAgentService
 
                 var request = new AgentRunRequest
                 {
-                    Input = prompt,
+                    Input = preparedPrompt,
                     SessionId = resolution.SessionId,
                     SystemPrompt = systemPrompt,
-                    Attachments = NormalizeAttachments(input.Attachments),
+                    AttachmentPaths = preparedPaths,
+                    Attachments = [],
                     EnableTools = input.EnableTools,
                     ReasoningEffort = ParseEffort(input.ReasoningEffort)
                         ?? ParseEffort(await handle.Host.Services.GetRequiredService<ISessionGenerationSettings>()
                             .ResolveReasoningEffortAsync(resolution.SessionId, ct)
                             .ConfigureAwait(false)),
-                    PermissionMode = ParsePermissionMode(input.PermissionMode),
+                    PermissionMode = requestedMode,
                     OnPlannedAction = (toolName, arguments) => sideFrames.Enqueue(
                         AgentSseFrame.Create(AgentSseEventNames.PlanItem, new { toolName = DisplayToolName(toolName), arguments })),
                     OnUserDenied = (toolName, arguments) => sideFrames.Enqueue(
@@ -1183,11 +1228,43 @@ public static class WebAgentService
             .ConfigureAwait(false);
     }
 
-    private static List<string> NormalizeAttachments(IReadOnlyList<string>? sources)
-        => (sources ?? [])
-            .Where(a => !string.IsNullOrWhiteSpace(a))
-            .Select(a => a.Trim())
-            .ToList();
+    private sealed record PreparedAttachments(string Prompt, List<string> Paths, string? Error);
+
+    /// <summary>
+    /// 在拿到工作区根后前置解析 UI 附件、正文 `@` 引用与裸图片路径。
+    /// </summary>
+    private static PreparedAttachments PrepareAttachments(
+        AttachmentService attachments,
+        string prompt,
+        IReadOnlyList<string>? sources,
+        string workspaceRoot,
+        string userId)
+    {
+        if (!WebAttachmentSourcePolicy.TryNormalize(
+                sources, workspaceRoot, userId, out var paths, out var error))
+        {
+            return new PreparedAttachments(prompt, [], error);
+        }
+
+        bool Allowed(string path) => WebAttachmentSourcePolicy.IsAllowedAbsolute(path, workspaceRoot, userId);
+
+        var referenced = attachments.ParseFileReferences(prompt, out var stripped, workspaceRoot, Allowed);
+        var mentions = attachments.FindBareImageMentions(stripped, workspaceRoot, Allowed);
+        if (mentions.Count > 0)
+        {
+            stripped = AttachmentService.StripBareImageMentions(stripped, mentions);
+        }
+
+        foreach (var path in referenced.Concat(mentions.Select(m => m.Path)))
+        {
+            if (!paths.Contains(path, StringComparer.OrdinalIgnoreCase))
+            {
+                paths.Add(path);
+            }
+        }
+
+        return new PreparedAttachments(stripped, paths, null);
+    }
 
     /// <summary>
     /// 把框架的子代理活动条目转成传输载荷。

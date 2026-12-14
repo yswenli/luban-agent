@@ -91,7 +91,7 @@ public sealed class AttachmentService
     /// <param name="input">原始输入。</param>
     /// <param name="remainingText">去除有效引用后的正文。</param>
     /// <param name="workspaceRoot">相对路径解析用的工作区根；为空时读当前会话 scope 的根。</param>
-    public IReadOnlyList<string> ParseFileReferences(string input, out string remainingText, string? workspaceRoot = null)
+    public IReadOnlyList<string> ParseFileReferences(string input, out string remainingText, string? workspaceRoot = null, Func<string, bool>? isAllowed = null)
     {
         var paths = new List<string>();
         var removals = new List<(int Index, int Length)>();
@@ -102,7 +102,8 @@ public sealed class AttachmentService
             var resolved = ResolvePath(raw, workspaceRoot);
 
             // 无效引用：保留原文，交由 UI 提交时校验提示
-            if (resolved == null || !File.Exists(resolved) || !_processor.IsSupported(resolved))
+            if (resolved == null || (isAllowed is not null && !isAllowed(resolved))
+                || !File.Exists(resolved) || !_processor.IsSupported(resolved))
                 continue;
 
             if (!paths.Contains(resolved, StringComparer.OrdinalIgnoreCase))
@@ -181,7 +182,7 @@ public sealed class AttachmentService
     /// </summary>
     /// <param name="input">原始输入文本。</param>
     /// <param name="workspaceRoot">相对路径解析用的工作区根；为空时读当前会话 scope 的根。</param>
-    public IReadOnlyList<BareImageMention> FindBareImageMentions(string input, string? workspaceRoot = null)
+    public IReadOnlyList<BareImageMention> FindBareImageMentions(string input, string? workspaceRoot = null, Func<string, bool>? isAllowed = null)
     {
         if (string.IsNullOrEmpty(input))
             return Array.Empty<BareImageMention>();
@@ -197,7 +198,8 @@ public sealed class AttachmentService
 
             var raw = NormalizeToken(m.Groups["quoted"].Success ? m.Groups["quoted"].Value : m.Groups["bare"].Value);
             var resolved = ResolvePath(raw, workspaceRoot);
-            if (resolved == null || !File.Exists(resolved)) continue;
+            if (resolved == null || (isAllowed is not null && !isAllowed(resolved))) continue;
+            if (!File.Exists(resolved)) continue;
             if (!MediaTypeUtil.IsImage(resolved) || !_processor.IsSupported(resolved)) continue;
             if (result.Any(r => string.Equals(r.Path, resolved, StringComparison.OrdinalIgnoreCase))) continue;
             result.Add(new BareImageMention(resolved, raw, m.Index, m.Length));

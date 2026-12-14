@@ -82,6 +82,37 @@ public class AgentHomeUnitTest
     }
 
     [TestMethod]
+    public void ApplyPrivatePermissions_OnUnix_SetsOwnerOnly()
+    {
+        if (OperatingSystem.IsWindows())
+        {
+            Assert.Inconclusive("Windows 使用用户目录 ACL，不测试 Unix 模式");
+        }
+
+        var root = Path.Combine(Path.GetTempPath(), "luban-perm-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        var file = Path.Combine(root, "secret.txt");
+        File.WriteAllText(file, "x");
+        try
+        {
+            AgentHome.ApplyPrivatePermissions(root, directory: true);
+            AgentHome.ApplyPrivatePermissions(file, directory: false);
+
+            Assert.AreEqual(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute,
+                File.GetUnixFileMode(root));
+            Assert.AreEqual(
+                UnixFileMode.UserRead | UnixFileMode.UserWrite,
+                File.GetUnixFileMode(file));
+        }
+        finally
+        {
+            File.SetUnixFileMode(root, UnixFileMode.UserRead | UnixFileMode.UserWrite | UnixFileMode.UserExecute);
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void TryResolveSqliteDataSource_RewritesRelativePath()
     {
         var rewritten = AgentHome.TryResolveSqliteDataSource(

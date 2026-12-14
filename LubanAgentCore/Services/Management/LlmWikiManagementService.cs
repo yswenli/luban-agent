@@ -80,7 +80,8 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     /// <inheritdoc />
     public async Task<IReadOnlyList<WikiFileInfo>> ListFilesAsync(string workspaceId, CancellationToken ct = default)
     {
-        var files = await _files.GetByWorkspaceAsync(workspaceId);
+        var workspace = await RequireWorkspaceAsync(workspaceId);
+        var files = await _files.GetByWorkspaceAsync(workspace.WorkspaceId);
         return files
             .Select(f => new WikiFileInfo(f.FilePath, f.Language, f.ChunkCount, f.IndexedTime))
             .ToList();
@@ -107,14 +108,17 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     public async Task<IReadOnlyList<RetrievalResult>> SearchAsync(
         string workspaceId, string query, WikiSearchScope scope, CancellationToken ct = default)
     {
+        var workspace = await RequireWorkspaceAsync(workspaceId);
+        var id = workspace.WorkspaceId;
+
         if (scope == WikiSearchScope.RawOnly)
         {
             return await RequireRetrieval().SearchAsync(
-                query, topK: 5, pathPrefix: null, language: null, cancellationToken: ct, workspaceId: workspaceId);
+                query, topK: 5, pathPrefix: null, language: null, cancellationToken: ct, workspaceId: id);
         }
 
         return await RequireWiki().SearchAsync(
-            query, topK: null, includeRaw: scope != WikiSearchScope.WikiOnly, cancellationToken: ct, workspaceId: workspaceId);
+            query, topK: null, includeRaw: scope != WikiSearchScope.WikiOnly, cancellationToken: ct, workspaceId: id);
     }
 
     /// <inheritdoc />
@@ -123,20 +127,27 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
         if (string.IsNullOrEmpty(workspaceId))
             throw new InvalidOperationException("必须指定工作区");
 
-        var stats = await RequireWiki().GetStatsAsync(ct, workspaceId);
-        var files = await _files.GetByWorkspaceAsync(workspaceId);
-        var chunks = await _chunks.CountByWorkspaceAsync(workspaceId);
+        var workspace = await RequireWorkspaceAsync(workspaceId);
+        var stats = await RequireWiki().GetStatsAsync(ct, workspace.WorkspaceId);
+        var files = await _files.GetByWorkspaceAsync(workspace.WorkspaceId);
+        var chunks = await _chunks.CountByWorkspaceAsync(workspace.WorkspaceId);
 
         return new WikiStatus(stats.PageCount, stats.LastRebuildSummary, files.Count, chunks);
     }
 
     /// <inheritdoc />
-    public Task<WikiLintReport> LintAsync(string workspaceId, CancellationToken ct = default)
-        => RequireWiki().LintAsync(ct, workspaceId);
+    public async Task<WikiLintReport> LintAsync(string workspaceId, CancellationToken ct = default)
+    {
+        var workspace = await RequireWorkspaceAsync(workspaceId);
+        return await RequireWiki().LintAsync(ct, workspace.WorkspaceId);
+    }
 
     /// <inheritdoc />
-    public Task<IndexReport> RebuildAsync(string workspaceId, CancellationToken ct = default)
-        => RequireWiki().RebuildIndexAsync(ct, workspaceId);
+    public async Task<IndexReport> RebuildAsync(string workspaceId, CancellationToken ct = default)
+    {
+        var workspace = await RequireWorkspaceAsync(workspaceId);
+        return await RequireWiki().RebuildIndexAsync(ct, workspace.WorkspaceId);
+    }
 
     /// <inheritdoc />
     public async Task<KnowledgeTaskInfo?> StartRebuildAsync(string workspaceId, CancellationToken ct = default)
@@ -226,8 +237,9 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     /// <inheritdoc />
     public async Task ClearAsync(string workspaceId, CancellationToken ct = default)
     {
-        await _files.DeleteByWorkspaceAsync(workspaceId);
-        await _chunks.DeleteByWorkspaceAsync(workspaceId);
+        var workspace = await RequireWorkspaceAsync(workspaceId);
+        await _files.DeleteByWorkspaceAsync(workspace.WorkspaceId);
+        await _chunks.DeleteByWorkspaceAsync(workspace.WorkspaceId);
     }
 
     private async Task<WorkspaceInfo> RequireWorkspaceAsync(string workspaceId)

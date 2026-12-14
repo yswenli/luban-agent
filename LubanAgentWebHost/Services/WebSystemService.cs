@@ -39,6 +39,7 @@ public static class WebSystemService
     /// <returns>引导数据。</returns>
     public static Task<ActionResult> BootstrapAsync() => WebApi.RunGuardedAsync(async () =>
     {
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
 
         var workspaceManager = scope.GetRequiredService<IWorkspaceManager>();
@@ -68,11 +69,7 @@ public static class WebSystemService
             workspaces.Select(WorkspaceMapping.ToDto).ToList(),
             providers,
             providerId is null && modelId is null ? null : new ModelSelectionDto(providerId, modelId),
-            Enum.GetValues<ToolPermissionMode>()
-                .Select(mode => new PermissionModeDto(
-                    PermissionModeRules.ToKey(mode),
-                    PermissionModeRules.ToDisplayName(mode)))
-                .ToList(),
+            FilterPermissionModes(isAdmin),
             BuildReasoningEfforts(profile?.Reasoning),
             ContextTiers.FromWindow(profile?.ContextWindow),
             profile?.ContextWindow,
@@ -94,8 +91,21 @@ public static class WebSystemService
             providerId is null || modelId is null
                 ? null
                 : scope.GetModelCapabilityService().TryGetVision($"{providerId}:{modelId}"),
-            HostRuntimeInfo.ToDto(WebApi.Runtime.Settings)));
+            HostRuntimeInfo.ToDto(WebApi.Runtime.Settings, includeDataDirectory: isAdmin)));
     });
+
+    /// <summary>
+    /// 过滤权限模式：非管理员不下发 bypass。
+    /// </summary>
+    /// <param name="isAdmin">是否管理员。</param>
+    /// <returns>可选模式。</returns>
+    internal static IReadOnlyList<PermissionModeDto> FilterPermissionModes(bool isAdmin)
+        => Enum.GetValues<ToolPermissionMode>()
+            .Where(mode => isAdmin || mode != ToolPermissionMode.BypassPermissions)
+            .Select(mode => new PermissionModeDto(
+                PermissionModeRules.ToKey(mode),
+                PermissionModeRules.ToDisplayName(mode)))
+            .ToList();
 
     /// <summary>
     /// 浏览器端可选思考档位：未知只给「跟随模型」，明确不支持给空集合（不出控件），

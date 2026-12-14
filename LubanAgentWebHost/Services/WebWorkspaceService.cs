@@ -211,9 +211,20 @@ public static class WebWorkspaceService
             return WebApi.OkJson(new { used = false });
         }
 
+        var path = rootPath.Trim();
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+        if (!isAdmin)
+        {
+            var roots = WorkspaceRootsStore.Load(WebApi.UserId);
+            if (!WorkspaceRootsStore.IsAllowed(path, roots, WebApi.UserId))
+            {
+                return WebApi.OkJson(new { used = false });
+            }
+        }
+
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var used = await scope.GetRequiredService<IWorkspaceManager>()
-            .IsRootPathUsedByAnyUserAsync(rootPath.Trim())
+            .IsRootPathUsedByAnyUserAsync(path)
             .ConfigureAwait(false);
         return WebApi.OkJson(new { used });
     });
@@ -258,10 +269,13 @@ public static class WebWorkspaceService
         return WebApi.OkJson(new { touched = true });
     });
 
-    /// <summary>允许的工作区根目录（机器级；登录用户可读，用于新建时的提示）。</summary>
+    /// <summary>允许的工作区根目录（按用户隔离的机器级白名单；登录用户可读，用于新建时的提示）。</summary>
     /// <returns><c>{roots:[...]}</c>。</returns>
     public static Task<ActionResult> ListRootsAsync() => WebApi.RunGuardedAsync(() =>
-        Task.FromResult(WebApi.OkJson(new { roots = WorkspaceRootsStore.Load() })));
+    {
+        WebWorkspacePathGuard.EnsureDefaultRoots(WebApi.UserId);
+        return Task.FromResult(WebApi.OkJson(new { roots = WorkspaceRootsStore.Load(WebApi.UserId) }));
+    });
 
     /// <summary>保存工作区根目录（机器级，仅管理员）。</summary>
     /// <param name="payload">包装后的 <see cref="WorkspaceRootsRequest"/> JSON。</param>
@@ -346,6 +360,12 @@ public static class WebWorkspaceService
                 return WebApi.FailJson(400, "gitUrl 只支持 http(s) / ssh / git / file 协议或 scp 形式的地址");
             }
 
+            if (gitUrl.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
+                && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+            {
+                return WebApi.FailJson(403, "file:// 本地仓库地址仅管理员可用");
+            }
+
             gitInfo = parsed;
 
             var folder = ToFolderName(name) is { Length: > 0 } explicitName
@@ -358,8 +378,10 @@ public static class WebWorkspaceService
 
             if (string.IsNullOrWhiteSpace(input.RootPath))
             {
-                // 旧客户端：未给根目录时保持原行为，克隆到 ~/.luban-agent/repositories/{名称}
-                rootPath = Path.GetFullPath(Path.Combine(AgentHome.RepositoriesDirectory, folder));
+                // 旧客户端：未给根目录时克隆到当前用户第一个允许根（默认是按用户隔离的仓库根）
+                var repositoryRoot = WorkspaceRootsStore.Load(WebApi.UserId).FirstOrDefault()
+                    ?? WorkspaceRootsStore.DefaultRoots(WebApi.UserId)[0];
+                rootPath = Path.GetFullPath(Path.Combine(repositoryRoot, folder));
                 name ??= folder;
             }
             else
@@ -455,12 +477,9 @@ public static class WebWorkspaceService
             return WebApi.FailJson(400, "type 必须是 Normal 或 LlmWiki");
         }
 
-        // 工作区只能建在机器级白名单根目录下（默认 ~/.luban-agent，含 git 克隆目录）。
-        // 只拦新建：放行列表变化后，既有工作区仍可切换与使用。
-        if (RejectIfOutsideRoots(rootPath) is { } denied)
-        {
-            return denied;
-        }
+        // 工作区只能建在机器级白名单根目录下（按用户隔离的默认根）。
+        // 只拦新建：先复用当前用户既有工作区，再拦新增。
+        // 复用分支在下方 scope 内完成。
 
         // 只要请求带了完整的手填凭据就记住，不等创建成功：
         // 目标目录冲突、克隆失败（如目录无写权限）会让创建流程中途退出，凭据仍应进入「Git 凭据」。
@@ -484,15 +503,17 @@ public static class WebWorkspaceService
             return WebApi.OkJson(WithReusedFlag(existing, reused: true));
         }
 
-        // 目录已被其他用户登记：目录本身不分用户，但登记记录按用户各持一行。
-        // 未确认共用时先回 409，避免两人在同目录并发写文件却互不知情。
-        if (!input.ShareExisting
-            && await manager.IsRootPathUsedByAnyUserAsync(rootPath).ConfigureAwait(false))
+        if (RejectIfOutsideRoots(rootPath) is { } denied)
+        {
+            return denied;
+        }
+
+        // 目录已被其他用户登记：当前版本不支持共享，直接拒绝。
+        if (await manager.IsRootPathUsedByAnyUserAsync(rootPath).ConfigureAwait(false))
         {
             return WebApi.FailJson(
                 409,
-                "此工作区已被使用，是否共用？共用后两人在同一目录读写文件，"
-                + "会话与配置各自独立，但文件改动会互相可见。",
+                "该工作区已被其他用户登记；当前版本不支持共享工作区",
                 new { reason = "in-use" });
         }
 
@@ -782,7 +803,7 @@ public static class WebWorkspaceService
     }
 
     /// <summary>
-    /// 新建工作区（含 git 克隆目标）必须落在机器级白名单根目录内。
+    /// 新建工作区（含 git 克隆目标）必须落在当前用户的白名单根目录内，且不能包含宿主私有数据。
     /// </summary>
     /// <remarks>
     /// 只拦新建：根目录列表变化后，已登记的工作区仍可切换与使用。
@@ -790,22 +811,7 @@ public static class WebWorkspaceService
     /// <param name="path">待校验的绝对路径。</param>
     /// <returns>越界时返回 403 响应；放行返回 null。</returns>
     private static ActionResult? RejectIfOutsideRoots(string path)
-    {
-        var roots = WorkspaceRootsStore.Load();
-
-        // 同时校验物理路径：中间段的符号链接 / junction 可能把不存在的尾段带到白名单之外
-        var physical = WorkspaceSubPath.ResolvePhysicalPath(path);
-        if (WorkspaceRootsStore.IsAllowed(path, roots)
-            && WorkspaceRootsStore.IsAllowed(physical, roots))
-        {
-            return null;
-        }
-
-        return WebApi.FailJson(
-            403,
-            $"目录不在允许的工作区根目录内：{path}。"
-            + $"允许的根目录：{string.Join("、", roots)}（需管理员在设置页调整）");
-    }
+        => WebWorkspacePathGuard.RejectIfNotAllowed(path, WebApi.UserId);
 
     /// <summary>工作区出参平铺 <c>reused</c> 标记（ensure 语义；多余字段对旧消费方透明）。</summary>
     /// <param name="workspace">工作区实体。</param>
@@ -998,21 +1004,39 @@ public static class WebWorkspaceService
     /// </remarks>
     /// <param name="path">目录路径（绝对）；空/缺省列盘符（<c>DriveInfo.GetDrives()</c>，取 Name/根路径）。</param>
     /// <returns><c>{dirs:[{name,path}]}</c>。</returns>
-    public static Task<ActionResult> ListDirsAsync(string? path) => WebApi.RunGuardedAsync(() =>
+    public static Task<ActionResult> ListDirsAsync(string? path) => WebApi.RunGuardedAsync(async () =>
     {
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+
         if (string.IsNullOrWhiteSpace(path))
         {
-            // 缺省层：盘符根（Windows 盘符；非 Windows 平台返回根挂载点）
-            var drives = DriveInfo.GetDrives()
-                .Select(d => new { name = d.Name, path = d.RootDirectory.FullName })
+            if (isAdmin)
+            {
+                // 管理员缺省层：盘符根（Windows 盘符；非 Windows 平台返回根挂载点）
+                var drives = DriveInfo.GetDrives()
+                    .Select(d => new { name = d.Name, path = d.RootDirectory.FullName })
+                    .ToList<object>();
+                return WebApi.OkJson(new { dirs = drives });
+            }
+
+            WebWorkspacePathGuard.EnsureDefaultRoots(WebApi.UserId);
+            var roots = WorkspaceRootsStore.Load(WebApi.UserId)
+                .Where(Directory.Exists)
+                .Select(root => new
+                {
+                    name = Path.GetFileName(root.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar)) is { Length: > 0 } name
+                        ? name
+                        : root,
+                    path = root,
+                })
                 .ToList<object>();
-            return Task.FromResult(WebApi.OkJson(new { dirs = drives }));
+            return WebApi.OkJson(new { dirs = roots });
         }
 
         var trimmed = path!.Trim();
         if (!Path.IsPathFullyQualified(trimmed))
         {
-            return Task.FromResult(WebApi.FailJson(400, "path 必须是绝对路径"));
+            return WebApi.FailJson(400, "path 必须是绝对路径");
         }
 
         string full;
@@ -1022,12 +1046,21 @@ public static class WebWorkspaceService
         }
         catch (Exception ex) when (ex is ArgumentException or NotSupportedException or PathTooLongException)
         {
-            return Task.FromResult(WebApi.FailJson(400, "路径不合法"));
+            return WebApi.FailJson(400, "路径不合法");
+        }
+
+        if (!isAdmin)
+        {
+            var roots = WorkspaceRootsStore.Load(WebApi.UserId);
+            if (!WorkspaceRootsStore.IsAllowed(full, roots, WebApi.UserId))
+            {
+                return WebApi.FailJson(403, "只能浏览管理员配置的工作区根目录");
+            }
         }
 
         if (!Directory.Exists(full))
         {
-            return Task.FromResult(WebApi.FailJson(404, "目录不存在"));
+            return WebApi.FailJson(404, "目录不存在");
         }
 
         try
@@ -1036,19 +1069,19 @@ public static class WebWorkspaceService
             var dirs = Directory.GetDirectories(full)
                 .Select(p => new { name = Path.GetFileName(p) ?? p, path = p })
                 .ToList<object>();
-            return Task.FromResult(WebApi.OkJson(new { dirs }));
+            return WebApi.OkJson(new { dirs });
         }
         catch (UnauthorizedAccessException)
         {
-            return Task.FromResult(WebApi.FailJson(400, "无权访问该目录"));
+            return WebApi.FailJson(400, "无权访问该目录");
         }
         catch (DirectoryNotFoundException)
         {
-            return Task.FromResult(WebApi.FailJson(404, "目录不存在"));
+            return WebApi.FailJson(404, "目录不存在");
         }
         catch (IOException)
         {
-            return Task.FromResult(WebApi.FailJson(400, "读取目录失败"));
+            return WebApi.FailJson(400, "读取目录失败");
         }
     });
 
@@ -1076,7 +1109,13 @@ public static class WebWorkspaceService
             return Task.FromResult(WebApi.FailJson(400, "root 必须是绝对路径"));
         }
 
-        if (!WorkspaceRootsStore.IsAllowed(rootText, WorkspaceRootsStore.Load()))
+        WebWorkspacePathGuard.EnsureDefaultRoots(WebApi.UserId);
+        var roots = WorkspaceRootsStore.Load(WebApi.UserId);
+        var physicalRoot = WorkspaceSubPath.ResolvePhysicalPath(rootText);
+        if (!WorkspaceRootsStore.IsAllowed(rootText, roots, WebApi.UserId)
+            || !WorkspaceRootsStore.IsAllowed(physicalRoot, roots, WebApi.UserId)
+            || WorkspaceRootsStore.IsDeniedPath(rootText, WebApi.UserId)
+            || WorkspaceRootsStore.IsDeniedPath(physicalRoot, WebApi.UserId))
         {
             return Task.FromResult(WebApi.FailJson(403, "只能浏览管理员配置的工作区根目录"));
         }
@@ -1175,6 +1214,12 @@ public static class WebWorkspaceService
         if (!IsSafeGitUrl(text) || !GitUrl.TryParse(text, out var info))
         {
             return WebApi.FailJson(400, "gitUrl 只支持 http(s) / ssh / git / file 协议或 scp 形式的地址");
+        }
+
+        if (text.StartsWith("file://", StringComparison.OrdinalIgnoreCase)
+            && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "file:// 本地仓库地址仅管理员可用");
         }
 
         if (info.Kind == GitUrlKind.Ssh)

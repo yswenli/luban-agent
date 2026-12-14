@@ -55,12 +55,13 @@ public static class WebPluginService
     /// <returns>插件根与插件项。</returns>
     public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
     {
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var loader = scope.GetRequiredService<PluginLoader>();
         var manager = scope.GetRequiredService<PluginManager>();
         var root = WebRoot();
 
-        return WebApi.OkJson(new PluginListDto(root, BuildItems(loader, manager, root)));
+        return WebApi.OkJson(new PluginListDto(isAdmin ? root : string.Empty, BuildItems(loader, manager, root)));
     });
 
     /// <summary>安装插件（成功后自动启用）。</summary>
@@ -68,6 +69,11 @@ public static class WebPluginService
     /// <returns>插件标识、状态、警告与最新插件项。</returns>
     public static Task<ActionResult> InstallAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         if (!WebApi.TryReadPayload<PluginInstallRequest>(payload, out var input) || input is null)
         {
             return WebApi.FailJson(400, "请求体不是合法的 JSON");
@@ -185,6 +191,11 @@ public static class WebPluginService
     /// <returns>插件标识、状态、警告与最新插件项。</returns>
     public static Task<ActionResult> UpgradeAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         if (!WebApi.TryReadPayload<PluginUpgradeRequest>(payload, out var input) || input is null)
         {
             return WebApi.FailJson(400, "请求体不是合法的 JSON");
@@ -286,6 +297,11 @@ public static class WebPluginService
     public static Task<ActionResult> SetEnabledAsync(string payload, bool enabled)
         => WebApi.RunGuardedAsync(async () =>
         {
+            if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+            {
+                return WebApi.FailJson(403, "需要管理员权限");
+            }
+
             if (!WebApi.TryReadPayload<PluginIdRequest>(payload, out var input) || input is null)
             {
                 return WebApi.FailJson(400, "请求体不是合法的 JSON");
@@ -330,6 +346,11 @@ public static class WebPluginService
     /// <returns>卸载结果（不含插件项）。</returns>
     public static Task<ActionResult> UninstallAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "需要管理员权限");
+        }
+
         if (!WebApi.TryReadPayload<PluginIdRequest>(payload, out var input) || input is null)
         {
             return WebApi.FailJson(400, "请求体不是合法的 JSON");

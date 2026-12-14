@@ -62,6 +62,50 @@ public class WorkspaceRepository : AgentRepository<DbWorkspace>
     }
 
     /// <summary>
+    /// 按工作区ID取最早登记者（历史共享根归属）；同秒创建时按主键稳定排序。
+    /// </summary>
+    /// <param name="workspaceId">工作区ID。</param>
+    /// <returns>最早的非删除记录；不存在时 null。</returns>
+    public async Task<DbWorkspace?> GetOwnerRecordAsync(string workspaceId)
+    {
+        var records = await AsQueryable()
+            .Where(w => w.WorkspaceId == workspaceId && !w.IsDelete)
+            .ToListAsync();
+        return records
+            .OrderBy(w => w.CreateTime)
+            .ThenBy(w => w.Id)
+            .FirstOrDefault();
+    }
+
+    /// <summary>
+    /// 统计同一 RootPath 下除指定用户外的登记（**包含软删记录**）。
+    /// </summary>
+    /// <remarks>
+    /// 共享历史迁移会把后来者软删；删除配置目录时仍必须看到这些记录，避免删掉他人的技能/规则。
+    /// </remarks>
+    public async Task<bool> HasOtherRegistrationsIncludingDeletedAsync(string rootPath, string userId)
+    {
+        var normalized = WorkspaceIdGenerator.Normalize(rootPath);
+        var db = Context.CopyNew();
+        db.QueryFilter.Clear<IDeletedFilter>();
+        return await db.Queryable<DbWorkspace>()
+            .Where(w => w.RootPath == normalized && w.UserId != userId)
+            .AnyAsync();
+    }
+
+    /// <summary>取全部工作区记录（含软删），供共享根迁移使用。</summary>
+    public async Task<List<DbWorkspace>> GetAllIncludingDeletedAsync()
+    {
+        var db = Context.CopyNew();
+        db.QueryFilter.Clear<IDeletedFilter>();
+        return await db.Queryable<DbWorkspace>().ToListAsync();
+    }
+
+    /// <summary>软删除单条记录（迁移重复共享根）。</summary>
+    public Task<bool> SoftDeleteByIdAsync(long id)
+        => UpdateAsync(w => new DbWorkspace { IsDelete = true, UpdateTime = DateTime.Now }, w => w.Id == id);
+
+    /// <summary>
     /// 在当前用户工作区内按名称模糊查找
     /// </summary>
     public async Task<List<DbWorkspace>> SearchByNameAsync(string name, string userId)

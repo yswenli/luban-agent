@@ -191,6 +191,15 @@ public static class WebSessionService
             return WebApi.FailJson(400, "workspaceId 不能为空");
         }
 
+        // 工作区必须属于当前用户（用户作用域查询已含 owner/私有路径过滤）。
+        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
+            .GetWorkspaceAsync(workspaceId)
+            .ConfigureAwait(false);
+        if (workspace is null)
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var session = await scope.GetRequiredService<ISessionManager>()
             .CreateSessionAsync(string.IsNullOrWhiteSpace(input?.Title) ? null : input!.Title!.Trim(), workspaceId)
             .ConfigureAwait(false);

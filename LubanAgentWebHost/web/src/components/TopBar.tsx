@@ -11,6 +11,7 @@ import { dropChat } from '../stores/chats';
 import { closeSessions, moveSession, openSessionIds } from '../stores/tabs';
 
 import { Icon } from './Icons';
+import { AboutDialog, HelpDialog } from './InfoDialogs';
 import { LocaleMenu } from './LocaleMenu';
 import { menuAt, PopMenu } from './PopMenu';
 import { SessionTab } from './SessionTab';
@@ -33,6 +34,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
   const [themeMenu, setThemeMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [userMenu, setUserMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = createSignal<{ x: number; y: number; sessionId: string } | null>(null);
+  const [info, setInfo] = createSignal<'help' | 'about' | null>(null);
   const [draggingTab, setDraggingTab] = createSignal<string | null>(null);
   const [dropSlot, setDropSlot] = createSignal<number | null>(null);
   // 窗口尺寸变化后广播给各标签重测标题溢出（测量逻辑在 SessionTab 内）
@@ -344,6 +346,32 @@ export function TopBar(props: { activeSessionId: string | null }) {
             </For>
           </PopMenu>
         )}
+      </Show>
+
+      <button
+        class="icon-btn"
+        title={t('app.help')}
+        aria-label={t('app.help')}
+        onClick={() => setInfo('help')}
+      >
+        <Icon name="help" size={17} />
+      </button>
+
+      <button
+        class="icon-btn"
+        title={t('app.about')}
+        aria-label={t('app.about')}
+        onClick={() => setInfo('about')}
+      >
+        <Icon name="info" size={17} />
+      </button>
+
+      <Show when={info() === 'help'}>
+        <HelpDialog onClose={() => setInfo(null)} />
+      </Show>
+
+      <Show when={info() === 'about'}>
+        <AboutDialog onClose={() => setInfo(null)} />
       </Show>
     </div>
   );

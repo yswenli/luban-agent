@@ -9,6 +9,8 @@
 
 namespace LubanAgentWebHost.Services.Git;
 
+using LubanAgentCore.Services;
+
 /// <summary>
 /// Git 路径解析的防逃逸校验（纯函数，仅做字符串与目录元数据判定）。
 /// </summary>
@@ -75,12 +77,16 @@ public static class GitPathGuard
         {
             var rootFull = Path.TrimEndingDirectorySeparator(Path.GetFullPath(root));
             var resolved = Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.Combine(root, normalized)));
-            var rootPrefix = Path.EndsInDirectorySeparator(rootFull)
-                ? rootFull
-                : rootFull + Path.DirectorySeparatorChar;
 
-            if (!string.Equals(resolved, rootFull, StringComparison.Ordinal)
-                && !resolved.StartsWith(rootPrefix, StringComparison.Ordinal))
+            // 中间段 junction/symlink 可能把逻辑路径带到根外；边界判断用物理路径，返回值保留逻辑路径。
+            var physicalRoot = Path.TrimEndingDirectorySeparator(WorkspaceSubPath.ResolvePhysicalPath(rootFull));
+            var physicalResolved = Path.TrimEndingDirectorySeparator(WorkspaceSubPath.ResolvePhysicalPath(resolved));
+            var rootPrefix = Path.EndsInDirectorySeparator(physicalRoot)
+                ? physicalRoot
+                : physicalRoot + Path.DirectorySeparatorChar;
+
+            if (!string.Equals(physicalResolved, physicalRoot, StringComparison.Ordinal)
+                && !physicalResolved.StartsWith(rootPrefix, StringComparison.Ordinal))
             {
                 return false;
             }

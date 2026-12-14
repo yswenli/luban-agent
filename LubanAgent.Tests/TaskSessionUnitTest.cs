@@ -93,6 +93,56 @@ public class TaskSessionUnitTest
     }
 
     [TestMethod]
+    public async Task Store_同一任务不同用户互不覆盖()
+    {
+        var root = TempRoot();
+        try
+        {
+            var store = new TaskSessionStore(Path.Combine(root, "sessions.json"));
+            var a = Binding("a-link", "task-1", "session-a");
+            a.UserId = "user-a";
+            var b = Binding("b-link", "task-1", "session-b");
+            b.UserId = "user-b";
+
+            await store.UpsertAsync(a);
+            await store.UpsertAsync(b);
+
+            Assert.AreEqual("session-a", (await store.GetAsync("task-1", "user-a"))?.SessionId);
+            Assert.AreEqual("session-b", (await store.GetAsync("task-1", "user-b"))?.SessionId);
+            Assert.IsNull(await store.GetAsync("task-1", "user-c"));
+            Assert.AreEqual(2, (await store.ListAsync()).Count);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [TestMethod]
+    public async Task Service_强制使用当前用户不信任Payload()
+    {
+        var root = TempRoot();
+        try
+        {
+            var service = new TaskSessionService(new TaskSessionStore(Path.Combine(root, "sessions.json")));
+            var input = Binding("", "task-1", "session-1");
+            input.UserId = "forged";
+
+            var saved = await service.SaveAsync(input, "real-user");
+            Assert.IsTrue(saved.Ok, saved.Message);
+            Assert.AreEqual("real-user", saved.Data!.UserId);
+            var forged = await service.GetAsync("task-1", "forged");
+            Assert.IsTrue(forged.Ok);
+            Assert.IsNull(forged.Data);
+            Assert.IsNotNull((await service.GetAsync("task-1", "real-user")).Data);
+        }
+        finally
+        {
+            DeleteRoot(root);
+        }
+    }
+
+    [TestMethod]
     public async Task Service_新绑定补齐标识与首轮时间()
     {
         var root = TempRoot();

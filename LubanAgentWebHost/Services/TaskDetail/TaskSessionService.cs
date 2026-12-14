@@ -22,16 +22,26 @@ public sealed class TaskSessionService
     /// <summary>读取任务当前有效绑定。</summary>
     public async Task<YunxiaoWorkbenchResult<TaskSession?>> GetAsync(
         string? workitemId, CancellationToken cancellationToken = default)
+        => await GetAsync(workitemId, LocalUserDefaults.DefaultUserId, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>读取任务当前有效绑定（按用户隔离）。</summary>
+    public async Task<YunxiaoWorkbenchResult<TaskSession?>> GetAsync(
+        string? workitemId, string userId, CancellationToken cancellationToken = default)
     {
         if (string.IsNullOrWhiteSpace(workitemId))
             return YunxiaoWorkbenchResult<TaskSession?>.Failure(400, "工作项 ID 不能为空");
-        var session = await _store.GetAsync(workitemId.Trim()).ConfigureAwait(false);
+        var session = await _store.GetAsync(workitemId.Trim(), userId).ConfigureAwait(false);
         return YunxiaoWorkbenchResult<TaskSession?>.Success(session);
     }
 
-    /// <summary>保存任务当前有效绑定。</summary>
+    /// <summary>保存任务当前有效绑定（兼容旧调用：宿主默认用户）。</summary>
     public async Task<YunxiaoWorkbenchResult<TaskSession>> SaveAsync(
         TaskSession? session, CancellationToken cancellationToken = default)
+        => await SaveAsync(session, LocalUserDefaults.DefaultUserId, cancellationToken).ConfigureAwait(false);
+
+    /// <summary>保存任务当前有效绑定；服务端强制写入当前用户，不信任 payload 的 UserId。</summary>
+    public async Task<YunxiaoWorkbenchResult<TaskSession>> SaveAsync(
+        TaskSession? session, string userId, CancellationToken cancellationToken = default)
     {
         if (session is null
             || string.IsNullOrWhiteSpace(session.WorkItemId)
@@ -42,6 +52,7 @@ public sealed class TaskSessionService
             return YunxiaoWorkbenchResult<TaskSession>.Failure(400, "工作项、工作区、会话与首轮摘要不能为空");
         }
 
+        session.UserId = userId;
         session.WorkItemId = session.WorkItemId.Trim();
         session.WorkspaceId = session.WorkspaceId.Trim();
         session.SessionId = session.SessionId.Trim();

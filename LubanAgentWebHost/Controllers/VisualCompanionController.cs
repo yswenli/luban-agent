@@ -38,13 +38,13 @@ public sealed class VisualCompanionController : Controller
     /// <param name="token">面板令牌（<c>StartVisualCompanion</c> 返回的 url 里带）。</param>
     /// <returns>HTML 页面；令牌无效时 404。</returns>
     [HttpGet]
-    public Task<ActionResult> Panel(string? token) => WebApi.RunGuardedAsync(() =>
+    public Task<ActionResult> Panel(string? token) => WebApi.RunGuardedAsync(async () =>
     {
-        var panel = Server.FindPanel(token);
-        return Task.FromResult(panel is null
+        var panel = await FindOwnedPanelAsync(token).ConfigureAwait(false);
+        return panel is null
             ? Missing()
-            : Html(VisualCompanionPages.BuildPanelPage(panel.Token)));
-    }, requireToken: false, ensureUser: false);
+            : Html(VisualCompanionPages.BuildPanelPage(panel.Token));
+    }, ensureUser: false);
 
     /// <summary>
     /// 屏幕页：最新 HTML 文件（片段套外壳模板）并注入点击助手。
@@ -52,13 +52,13 @@ public sealed class VisualCompanionController : Controller
     /// <param name="token">面板令牌。</param>
     /// <returns>HTML 页面；还没有屏幕时返回等待页。</returns>
     [HttpGet]
-    public Task<ActionResult> Screen(string? token) => WebApi.RunGuardedAsync(() =>
+    public Task<ActionResult> Screen(string? token) => WebApi.RunGuardedAsync(async () =>
     {
-        var panel = Server.FindPanel(token);
-        if (panel is null) return Task.FromResult(Missing());
+        var panel = await FindOwnedPanelAsync(token).ConfigureAwait(false);
+        if (panel is null) return Missing();
 
         var path = Server.NewestScreen(panel);
-        if (path is null) return Task.FromResult(Html(VisualCompanionPages.BuildWaitingPage()));
+        if (path is null) return Html(VisualCompanionPages.BuildWaitingPage());
 
         string raw;
         try
@@ -67,19 +67,19 @@ public sealed class VisualCompanionController : Controller
         }
         catch (IOException)
         {
-            return Task.FromResult(Html(VisualCompanionPages.BuildWaitingPage()));
+            return Html(VisualCompanionPages.BuildWaitingPage());
         }
         catch (UnauthorizedAccessException)
         {
-            return Task.FromResult(Html(VisualCompanionPages.BuildWaitingPage()));
+            return Html(VisualCompanionPages.BuildWaitingPage());
         }
 
         var html = VisualCompanionPages.BuildScreen(
             raw,
             VisualCompanionAssets.ReadText("frame-template.html"),
             VisualCompanionAssets.ReadText("helper.js"));
-        return Task.FromResult(Html(html));
-    }, requireToken: false, ensureUser: false);
+        return Html(html);
+    }, ensureUser: false);
 
     /// <summary>
     /// 版本轮询：返回最新屏幕的版本串，前端据此决定是否刷新 iframe。
@@ -87,19 +87,19 @@ public sealed class VisualCompanionController : Controller
     /// <param name="token">面板令牌。</param>
     /// <returns>版本串、文件名与字节数；服务已停止时 404。</returns>
     [HttpGet]
-    public Task<ActionResult> Version(string? token) => WebApi.RunGuardedAsync(() =>
+    public Task<ActionResult> Version(string? token) => WebApi.RunGuardedAsync(async () =>
     {
-        var panel = Server.FindPanel(token);
-        if (panel is null) return Task.FromResult<ActionResult>(WebApi.FailJson(404, "视觉伴侣未运行"));
+        var panel = await FindOwnedPanelAsync(token).ConfigureAwait(false);
+        if (panel is null) return WebApi.FailJson(404, "视觉伴侣未运行");
 
         var snapshot = Server.Snapshot(panel);
-        return Task.FromResult<ActionResult>(WebApi.OkJson(new
+        return WebApi.OkJson(new
         {
             version = snapshot.Version,
             file = snapshot.FileName,
             bytes = snapshot.Bytes
-        }));
-    }, requireToken: false, ensureUser: false);
+        });
+    }, ensureUser: false);
 
     /// <summary>
     /// 屏幕引用的本地资源（图片、字体、样式等）。
@@ -112,33 +112,34 @@ public sealed class VisualCompanionController : Controller
     /// 与 <see cref="Controller.File(string, string)"/> 同名但签名不同，故显式 <c>new</c>。
     /// </remarks>
     [HttpGet]
-    public new Task<ActionResult> File(string? token, string? name) => WebApi.RunGuardedAsync(() =>
+    public new Task<ActionResult> File(string? token, string? name) => WebApi.RunGuardedAsync(async () =>
     {
-        var panel = Server.FindPanel(token);
-        if (panel is null) return Task.FromResult(Missing());
+        var panel = await FindOwnedPanelAsync(token).ConfigureAwait(false);
+        if (panel is null) return Missing();
 
         var path = ResolveContentFile(panel.ContentDirectory, name);
-        if (path is null) return Task.FromResult(Missing());
+        if (path is null) return Missing();
 
         try
         {
             var file = new FileInfo(path);
-            if (!file.Exists || file.Length > MaxAssetBytes) return Task.FromResult(Missing());
+            if (!file.Exists || file.Length > MaxAssetBytes) return Missing();
 
-            return Task.FromResult<ActionResult>(new FileResult(
+            WebApi.Response.Headers["Referrer-Policy"] = "no-referrer";
+            return new FileResult(
                 new MemoryStream(System.IO.File.ReadAllBytes(path)),
                 VisualCompanionPages.ContentTypeFor(path),
-                HttpStatusCode.OK));
+                HttpStatusCode.OK);
         }
         catch (IOException)
         {
-            return Task.FromResult(Missing());
+            return Missing();
         }
         catch (UnauthorizedAccessException)
         {
-            return Task.FromResult(Missing());
+            return Missing();
         }
-    }, requireToken: false, ensureUser: false);
+    }, ensureUser: false);
 
     /// <summary>
     /// 点击回写：把用户在画面上点选的选项追加到会话状态目录的 <c>events</c>。
@@ -146,15 +147,15 @@ public sealed class VisualCompanionController : Controller
     /// <param name="payload">包装后的 <see cref="VisualCompanionChoiceRequest"/> JSON。</param>
     /// <returns>是否已记录；令牌无效或服务已停止时 404。</returns>
     [HttpPost]
-    public Task<ActionResult> Choice(string payload) => WebApi.RunGuardedAsync(() =>
+    public Task<ActionResult> Choice(string payload) => WebApi.RunGuardedAsync(async () =>
     {
         if (!WebApi.TryReadPayload<VisualCompanionChoiceRequest>(payload, out var request) || request is null)
         {
-            return Task.FromResult<ActionResult>(WebApi.FailJson(400, "选择内容格式不正确"));
+            return WebApi.FailJson(400, "选择内容格式不正确");
         }
 
-        var panel = Server.FindPanel(request.Token);
-        if (panel is null) return Task.FromResult<ActionResult>(WebApi.FailJson(404, "视觉伴侣未运行"));
+        var panel = await FindOwnedPanelAsync(request.Token).ConfigureAwait(false);
+        if (panel is null) return WebApi.FailJson(404, "视觉伴侣未运行");
 
         var line = AgentApiJson.Serialize(new
         {
@@ -171,18 +172,45 @@ public sealed class VisualCompanionController : Controller
         }
         catch (IOException)
         {
-            return Task.FromResult<ActionResult>(WebApi.FailJson(500, "无法写入选择记录"));
+            return WebApi.FailJson(500, "无法写入选择记录");
         }
         catch (UnauthorizedAccessException)
         {
-            return Task.FromResult<ActionResult>(WebApi.FailJson(500, "无法写入选择记录"));
+            return WebApi.FailJson(500, "无法写入选择记录");
         }
 
-        return Task.FromResult<ActionResult>(WebApi.OkJson(new { recorded = true }));
-    }, requireToken: false, ensureUser: false);
+        return WebApi.OkJson(new { recorded = true });
+    }, ensureUser: false);
 
     /// <summary>当前进程的视觉伴侣实现（根容器单例，不建用户作用域）。</summary>
     private static WebVisualCompanionServer Server => WebApi.Runtime.GetRequiredSingleton<WebVisualCompanionServer>();
+
+    /// <summary>按 token 查找面板并校验归属；不允许统一 404。</summary>
+    private static async Task<VisualCompanionPanel?> FindOwnedPanelAsync(string? token)
+    {
+        var panel = Server.FindPanel(token);
+        if (panel is null) return null;
+
+        return CanAccessPanel(panel.OwnerUserId, WebApi.UserId, WebApi.IsBearerRequest)
+            ? panel
+            : null;
+    }
+
+    /// <summary>面板归属判定：宿主令牌/管理员放行；其余必须与创建者一致。</summary>
+    /// <param name="ownerUserId">面板创建者。</param>
+    /// <param name="viewerUserId">当前请求用户。</param>
+    /// <param name="isBearer">是否宿主固定令牌。</param>
+    /// <returns>允许访问返回 true。</returns>
+    internal static bool CanAccessPanel(string? ownerUserId, string viewerUserId, bool isBearer)
+    {
+        if (isBearer)
+        {
+            return true;
+        }
+
+        return !string.IsNullOrWhiteSpace(ownerUserId)
+            && string.Equals(ownerUserId, viewerUserId, StringComparison.Ordinal);
+    }
 
     /// <summary>
     /// 把资源名解析为内容目录内的绝对路径。
@@ -211,7 +239,10 @@ public sealed class VisualCompanionController : Controller
     }
 
     private static ActionResult Html(string html)
-        => new ContentResult(html, Encoding.UTF8, HtmlContentType) { Status = HttpStatusCode.OK };
+    {
+        WebApi.Response.Headers["Referrer-Policy"] = "no-referrer";
+        return new ContentResult(html, Encoding.UTF8, HtmlContentType) { Status = HttpStatusCode.OK };
+    }
 
     private static ActionResult Missing()
         => new ContentResult("not found", Encoding.UTF8, WebFileKinds.TextContentType) { Status = HttpStatusCode.NotFound };

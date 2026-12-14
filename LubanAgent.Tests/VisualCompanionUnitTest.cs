@@ -268,7 +268,7 @@ public class VisualCompanionUnitTest
 
         public Task<(VisualCompanionInfo Info, bool Reused)> StartAsync(
             string sessionKey, string assetDirectory, string brainstormDirectory,
-            CancellationToken cancellationToken = default)
+            CancellationToken cancellationToken = default, string? ownerUserId = null)
         {
             BrainstormDirectories.Add(brainstormDirectory);
             var info = new VisualCompanionInfo(

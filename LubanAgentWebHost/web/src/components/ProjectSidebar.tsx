@@ -2,7 +2,6 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, 
 
 import { ConfirmActionDialog, TextPromptDialog } from './Dialog';
 import { Icon } from './Icons';
-import { AboutDialog, HelpDialog } from './InfoDialogs';
 import { NewProjectWizard } from './NewProjectWizard';
 import { PopMenu, menuAt } from './PopMenu';
 import { createSessionActions } from './SessionActions';
@@ -69,7 +68,6 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
   const [projectMenu, setProjectMenu] = createSignal<{ x: number; y: number; workspaceId: string } | null>(null);
   const [projectDialog, setProjectDialog] = createSignal<ProjectAction | null>(null);
   const [newProject, setNewProject] = createSignal(false);
-  const [info, setInfo] = createSignal<'help' | 'about' | null>(null);
   const [draggingProject, setDraggingProject] = createSignal<string | null>(null);
   const [dropSlot, setDropSlot] = createSignal<number | null>(null);
   const sessionActions = createSessionActions();
@@ -552,14 +550,6 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
             <Icon name="settings" size={16} />
             <Show when={!collapsed()}>{t('sidebar.settings')}</Show>
           </button>
-          <button class="side-link" title={t('app.help')} onClick={() => setInfo('help')}>
-            <Icon name="help" size={16} />
-            <Show when={!collapsed()}>{t('app.help')}</Show>
-          </button>
-          <button class="side-link" title={t('app.about')} onClick={() => setInfo('about')}>
-            <Icon name="info" size={16} />
-            <Show when={!collapsed()}>{t('app.about')}</Show>
-          </button>
           <button class="side-link" title={t('sidebar.plugins')} onClick={() => openPlugins()}>
             <Icon name="plug" size={16} />
             <Show when={!collapsed()}>{t('sidebar.plugins')}</Show>
@@ -685,14 +675,6 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
 
       <Show when={newProject()}>
         <NewProjectWizard onClose={() => setNewProject(false)} onCreate={(input) => createWorkspace(input)} />
-      </Show>
-
-      <Show when={info() === 'help'}>
-        <HelpDialog onClose={() => setInfo(null)} />
-      </Show>
-
-      <Show when={info() === 'about'}>
-        <AboutDialog onClose={() => setInfo(null)} />
       </Show>
 
       {sessionActions.render()}
