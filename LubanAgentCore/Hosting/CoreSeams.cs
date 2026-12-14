@@ -38,7 +38,7 @@ public sealed class CoreWorkspaceResolver(
 
         if (!string.IsNullOrWhiteSpace(workspaceId))
         {
-            var ws = await workspaceManager.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
+            var ws = await workspaceManager.GetVisibleWorkspaceAsync(workspaceId).ConfigureAwait(false);
             if (ws is not null) return ToDescriptor(ws);
         }
 
@@ -49,7 +49,7 @@ public sealed class CoreWorkspaceResolver(
 
     /// <summary>产品工作区 → 框架描述。</summary>
     public static WorkspaceDescriptor ToDescriptor(WorkspaceInfo ws)
-        => new(ws.WorkspaceId, ws.Name, ws.RootPath, ws.Type);
+        => new(ws.WorkspaceId, ws.Name, ws.RootPath, ws.Type) { ReadOnly = ws.IsReadOnly };
 }
 
 /// <summary>按工作区类型选 Profile。</summary>
@@ -60,7 +60,9 @@ public sealed class CoreAgentProfileResolver(DiContainer services) : IAgentProfi
     {
         if (workspace.Type == WorkspaceTypes.LlmWiki)
         {
-            return ActivatorUtilities.CreateInstance<LlmWikiAgentProfile>(services, workspace);
+            return workspace.ReadOnly
+                ? ActivatorUtilities.CreateInstance<PublicLlmWikiAgentProfile>(services, workspace)
+                : ActivatorUtilities.CreateInstance<LlmWikiAgentProfile>(services, workspace);
         }
 
         var profile = ActivatorUtilities.CreateInstance<NormalAgentProfile>(services);

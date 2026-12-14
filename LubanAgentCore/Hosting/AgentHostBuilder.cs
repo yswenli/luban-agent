@@ -126,6 +126,7 @@ public static class AgentHostBuilder
         services.AddSingleton<VisualCompanionRegistry>();
         services.AddSingleton<IVisualCompanionServer>(sp => sp.GetRequiredService<VisualCompanionRegistry>());
         services.AddScoped<ILuBanToolPlugin, VisualCompanionToolPlugin>();
+        services.AddScoped<ILuBanToolPlugin, PublicRetrievalToolPlugin>();
         // 会话删除/空闲卸载时终止该会话的 node 服务，避免进程与端口长期占用
         services.AddScoped<ISessionResourceCleanup, VisualCompanionSessionCleanup>();
 

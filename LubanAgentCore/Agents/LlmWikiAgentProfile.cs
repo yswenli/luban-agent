@@ -56,17 +56,30 @@ public class LlmWikiAgentProfile : AgentProfileBase
     /// </summary>
     /// <param name="workspace">工作区描述</param>
     public LlmWikiAgentProfile(WorkspaceDescriptor workspace)
+        : this(workspace, loadWorkspaceConfig: true)
+    {
+    }
+
+    /// <summary>
+    /// 创建 Profile；<paramref name="loadWorkspaceConfig"/> 为 false 时跳过作者的
+    /// <c>llmwiki-config.json</c> 与 schema 读取，供他人公共知识库的只读会话使用。
+    /// </summary>
+    /// <param name="workspace">工作区描述。</param>
+    /// <param name="loadWorkspaceConfig">是否加载作者工作区配置。</param>
+    protected LlmWikiAgentProfile(WorkspaceDescriptor workspace, bool loadWorkspaceConfig)
     {
         _workspace = workspace;
         _systemPrompt = "你是一个 LLM Wiki 知识库问答专家，维护并基于 wiki 知识库回答问题。优先使用 wiki 工具检索与沉淀知识；wiki 无相关内容时再回落原始资料。";
         // webfile：Web 宿主注册的「取文件链接」工具；其它宿主未注册该组，列出来也无副作用
         _toolGroups = new[] { "wiki", "retrieval", "filesystem", "context", "log", "skill", "skillmanage", "mcpmanage", "webfile" };
+        if (!loadWorkspaceConfig) return;
+
         LoadLlmWikiConfig();
         _systemPrompt = $"{_systemPrompt}\n\n{WikiDefaults.Schema}";
         if (_wiki.SchemaPath != null)
         {
             var schemaFile = Path.Combine(_workspace.RootPath, _wiki.SchemaPath);
-            if (File.Exists(schemaFile))
+            if (WorkspaceManager.IsWithin(schemaFile, _workspace.RootPath) && File.Exists(schemaFile))
                 _systemPrompt = $"{_systemPrompt}\n\n{File.ReadAllText(schemaFile)}";
         }
         _systemPrompt = $"{_systemPrompt}\n\n{RetrievalHardRules}";
