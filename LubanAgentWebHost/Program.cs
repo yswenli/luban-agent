@@ -8,8 +8,7 @@
 *****************************************************************************/
 namespace LubanAgentWebHost;
 
-using LubanAgentCore.Infrastructure.Settings;
-using LubanAgentCore.Services.Agents;
+
 
 /// <summary>
 /// 程序入口。

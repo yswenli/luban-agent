@@ -112,6 +112,10 @@ export async function loadBootstrap(): Promise<void> {
     if (data.permissionModes.length > 0 && !data.permissionModes.some((mode) => mode.key === permissionModeKey())) {
       setPermissionModeKey(data.permissionModes[0].key);
     }
+    // 会话列表是左栏项目菜单与会话页的共同数据源：登录后统一预取一次。
+    // 只有首页 / 会话页会在挂载时补拉，整页刷新落在智能体等其它页面时左栏会一直是 0 条。
+    // 必须放在 bootstrap 就位之后：refreshSessions 内的 selectValidProject 依赖知识库工作区清单。
+    await refreshSessions();
   } catch (error) {
     setBootError((error as Error).message);
   } finally {
