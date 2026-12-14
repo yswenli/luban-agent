@@ -486,6 +486,21 @@ export interface WikiFileInfo {
   indexedTime: string;
 }
 
+/** 知识库列表行（本人 + 他人公共）。 */
+export interface LlmWikiBase {
+  workspaceId: string;
+  name: string;
+  groupName: string;
+  visibility: 'private' | 'public' | string;
+  isOwner: boolean;
+  ownerName?: string | null;
+  /** 非作者为 null，不暴露宿主目录。 */
+  rootPath?: string | null;
+  isAuthorized: boolean;
+  publishedAt?: string | null;
+  lastActiveAt?: string | null;
+}
+
 export interface RetrievalHit {
   chunkId: number;
   filePath: string;

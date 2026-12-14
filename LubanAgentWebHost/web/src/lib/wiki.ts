@@ -1,6 +1,7 @@
 import { get, post } from './api';
 import type {
   IndexReport,
+  LlmWikiBase,
   RetrievalHit,
   WikiFileInfo,
   WikiLintReport,
@@ -16,8 +17,30 @@ import { t } from '../i18n';
  * 索引与重建属长耗时同步调用，受宿主 `LubanAgentWeb:TimeoutSeconds` 约束。
  */
 export const wikiApi = {
-  create: (rootPath: string, name?: string): Promise<Workspace> =>
-    post<Workspace>('/llmwiki/create', { rootPath, name: name?.trim() || null }),
+  list: async (): Promise<LlmWikiBase[]> => (await get<LlmWikiBase[]>('/llmwiki/list')) ?? [],
+  create: (
+    rootPath: string,
+    name?: string,
+    groupName?: string,
+    isPublic?: boolean,
+  ): Promise<Workspace> =>
+    post<Workspace>('/llmwiki/create', {
+      rootPath,
+      name: name?.trim() || null,
+      groupName: groupName?.trim() || null,
+      isPublic: isPublic === true,
+    }),
+  publish: (workspaceId: string, isPublic: boolean): Promise<LlmWikiBase> =>
+    post<LlmWikiBase>('/llmwiki/publish', { workspaceId, public: isPublic }),
+  patchMeta: (
+    workspaceId: string,
+    name: string | null,
+    groupName: string | null,
+  ): Promise<LlmWikiBase> => post<LlmWikiBase>('/llmwiki/patchMeta', { workspaceId, name, groupName }),
+  renameGroup: async (from: string, to: string): Promise<number> => {
+    const data = await post<{ renamed: number }>('/llmwiki/renameGroup', { from, to });
+    return data?.renamed ?? 0;
+  },
   remove: (workspaceId: string): Promise<void> => post<void>('/llmwiki/delete', { workspaceId }),
   listFiles: async (workspaceId: string): Promise<WikiFileInfo[]> =>
     (await get<WikiFileInfo[]>('/llmwiki/listFiles', { workspaceId })) ?? [],
