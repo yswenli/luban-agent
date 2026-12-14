@@ -83,6 +83,21 @@ public sealed record LlmWikiGroupRenamedDto(int Renamed);
 /// <param name="IndexedTime">索引时间。</param>
 public sealed record WikiFileDto(string FilePath, string? Language, int ChunkCount, DateTime IndexedTime);
 
+/// <summary>wiki 页面展示行。</summary>
+/// <param name="RelativePath">相对 wiki 根的文件路径。</param>
+/// <param name="Title">标题。</param>
+/// <param name="Type">页面类型：overview|index|entity|concept|query|source。</param>
+/// <param name="Summary">摘要；空串表示没有可展示的摘要。</param>
+/// <param name="Updated">更新时间。</param>
+/// <param name="ChunkCount">索引切块数；0 表示未索引。</param>
+public sealed record WikiPageDto(
+    string RelativePath,
+    string Title,
+    string Type,
+    string Summary,
+    DateTime Updated,
+    int ChunkCount);
+
 /// <summary>检索命中展示行（公共读者使用相对路径）。</summary>
 /// <param name="ChunkId">切块标识。</param>
 /// <param name="FilePath">文件路径。</param>

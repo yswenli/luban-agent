@@ -72,9 +72,9 @@ This repository is the complete LuBan Agent solution, containing a shared core l
 
 ### Knowledge base
 
-![Knowledge base page: three stat cards for pages, files and chunks, indexing and search entries, indexed file list, and a "Chat" button at the bottom right](lubanagent-llmwiki.png)
+![Knowledge base page: three columns, with the current library's pages, files and maintenance entries on the right](lubanagent-llmwiki.png)
 
-*Knowledge base page in three columns: project tree on the left, knowledge-base menu (Mine / Public plus groups) in the middle, details on the right; wiki pages, indexed files and indexed chunks at a glance. Owners can index, rebuild, lint, clear and search, and the "Chat" button opens the session bound to this library. Public libraries are read-only, searchable and chat-enabled for other users.*
+*Knowledge base page in three columns: project tree on the left, knowledge-base menu (Mine / Public plus groups) in the middle, pages, files and maintenance entries on the right. Owners can index, rebuild, lint and clear, and open the session bound to this library from a page card or "Chat". Public libraries are read-only and chat-enabled for other users.*
 
 ---
 
@@ -168,10 +168,11 @@ The "Agents" entry in the left rail opens a two-pane page (the splitter can be d
 Feed your scattered documents into a library, and the Agent retrieves relevant passages before answering.
 
 - **Manage libraries**: create, rename (display name only), move between groups or delete libraries in the middle column; deleting also clears that library's sessions, index and `.luban-agent` config, while the files on disk are untouched.
-- **Public and grouped**: libraries are private by default; the owner can make their own library public, and an administrator can unpublish someone else's public library. The middle column splits into **Mine** (all your libraries, with a Public tag where applicable) and **Public** (libraries shared by other users), each grouped and collapsible. Another user's public library is read-only: you can view stats/files, search and open a read-only chat, but cannot index, rebuild, clear, rename or browse the owner's directory.
-- **Stats and authorization**: the top shows wiki pages, indexed files and indexed chunks; if the directory is not authorized yet, click "Authorize directory access" first, otherwise the Agent cannot read or write it.
-- **Index and maintenance**: optionally enter a file match pattern (e.g. `**/*.md`) and click "Index"; "Rebuild" re-ingests from the current state, "Lint" reports scanned pages and findings, and "Clear index" removes the file and chunk index (files on disk remain and can be re-indexed).
-- **Search and chat**: run a semantic search in the search box and see the hit count; once indexing is done the "Chat" button at the bottom right opens a session bound to this library (disabled before that) with retrieval augmentation applied automatically.
+- **Public and grouped**: libraries are private by default; the owner can make their own library public, and an administrator can unpublish someone else's public library. The middle column splits into **Mine** (all your libraries, with a Public tag where applicable) and **Public** (libraries shared by other users), each grouped and collapsible. Another user's public library is read-only: you can view stats/files and open a read-only chat, but cannot index, rebuild, clear, rename or browse the owner's directory.
+- **Pages and stats**: a single metric bar shows wiki pages, indexed files, indexed chunks and the "All indexed" state; authorize the directory first if the owner has not done so, otherwise the Agent cannot read or write it.
+- **Browsing pages**: wiki page cards (type, summary, chunk count and updated time) fill the main column; click a card to read the page. Owners can also open indexed files directly.
+- **Index and maintenance**: the "Index maintenance" panel on the right holds the file match pattern (e.g. `**/*.md`), "Index", "Rebuild", "Lint" and "Clear index" (files on disk remain and can be re-indexed).
+- **Chat**: "Ask this knowledge base" on the right opens a session bound to this library (disabled before indexing completes) with retrieval augmentation applied automatically.
 
 ### ⑧ Plugins: extend the workspace
 
@@ -735,7 +736,7 @@ luban-agent/
 | `/workspace/*` | Workspace list/create/switch/delete/rename, authorization and config directory, cache scanning |
 | `GET /system/cache`, `POST /system/cacheClean` | Scan temp files and uploaded attachments per workspace, and clean them by retention period |
 | `/git/*` | Workspace repository management: repository discovery, status, diff, branches, commit, push, pull, checkout, conflict read/resolve, commit message generated from the diff |
-| `/llmwiki/*` | Knowledge base list/create/publish/group, delete, list files, index, search, stats, lint, rebuild, ingest, clear |
+| `/llmwiki/*` | Knowledge base list/create/publish/group, delete, list files/pages, index, search, stats, lint, rebuild, ingest, clear |
 | `GET /e/{code}` | Entry short link (no login required; the code itself is the credential): 302 to `/?t=<login token>`, after which the gate exchanges it for a cookie and lands on the login page; an unknown or expired code returns a 410 notice page |
 | `/auth/*` | Public login-page endpoints: `status` / `login` / `register` / `logout`; once signed in: `me` / `changePassword` / `updateProfile` / `shareInvite` (any role), plus `users` / `resetPassword` / `invites` / `createInvite` / `revokeInvite` for administrators |
 | `GET /system/health` | Health check (token-free, used by the launcher) |

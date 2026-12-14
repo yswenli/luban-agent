@@ -5,6 +5,7 @@ import { Icon } from '../components/Icons';
 import { PopMenu, menuAt } from '../components/PopMenu';
 import { ProjectSidebar } from '../components/ProjectSidebar';
 import { SideResizer } from '../components/SideResizer';
+import { formatRelative } from '../lib/format';
 import { openSession } from '../lib/router';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import { settingsApi } from '../lib/settings';
@@ -12,13 +13,14 @@ import type {
   IndexReport,
   LintFinding,
   LlmWikiBase,
-  RetrievalHit,
   WikiFileInfo,
   WikiLintReport,
+  WikiPageInfo,
   WikiStatus,
 } from '../lib/types';
 import { indexSummary, wikiApi } from '../lib/wiki';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
+import { openFilePreview } from '../stores/filePreview';
 import {
   createSessionInWorkspace,
   refreshSessions,
@@ -35,16 +37,6 @@ import {
   wikiPanelWidth,
 } from '../lib/wikiPanel';
 import { t, type MessageKey } from '../i18n';
-
-/** 一张统计卡。 */
-function Stat(props: { label: string; value: string }) {
-  return (
-    <div class="stat-card">
-      <span class="stat-value">{props.value}</span>
-      <span class="stat-label">{props.label}</span>
-    </div>
-  );
-}
 
 interface WikiGroup {
   key: string;
@@ -69,8 +61,8 @@ export function LlmWikiPage() {
   const [selected, setSelected] = createSignal<string | null>(null);
   const [status, setStatus] = createSignal<WikiStatus | null>(null);
   const [files, setFiles] = createSignal<WikiFileInfo[]>([]);
-  const [query, setQuery] = createSignal('');
-  const [hits, setHits] = createSignal<RetrievalHit[]>([]);
+  const [pages, setPages] = createSignal<WikiPageInfo[]>([]);
+  const [fileFilter, setFileFilter] = createSignal('');
   const [lint, setLint] = createSignal<WikiLintReport | null>(null);
   const [report, setReport] = createSignal('');
   const [busy, setBusy] = createSignal<string | null>(null);
@@ -120,7 +112,7 @@ export function LlmWikiPage() {
         setSelected(null);
         setStatus(null);
         setFiles([]);
-        setHits([]);
+        setPages([]);
         setLint(null);
         setReport('');
       }
@@ -131,11 +123,12 @@ export function LlmWikiPage() {
 
   const select = async (workspaceId: string) => {
     setSelected(workspaceId);
-    setHits([]);
     setLint(null);
     setReport('');
+    setFileFilter('');
     await loadStatus(workspaceId);
     await loadFiles(workspaceId);
+    await loadPages(workspaceId);
   };
 
   const loadStatus = async (workspaceId: string) => {
@@ -149,6 +142,14 @@ export function LlmWikiPage() {
   const loadFiles = async (workspaceId: string) => {
     try {
       setFiles(await wikiApi.listFiles(workspaceId));
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
+  };
+
+  const loadPages = async (workspaceId: string) => {
+    try {
+      setPages(await wikiApi.listPages(workspaceId));
     } catch (error) {
       showToast((error as Error).message, 'error');
     }
@@ -186,6 +187,7 @@ export function LlmWikiPage() {
       summarize(await wikiApi.index(id, glob()), 'wiki.op.index');
       await loadStatus(id);
       await loadFiles(id);
+      await loadPages(id);
     });
 
   const doRebuild = () =>
@@ -194,6 +196,7 @@ export function LlmWikiPage() {
       if (!id) return;
       summarize(await wikiApi.rebuild(id), 'wiki.op.rebuild');
       await loadStatus(id);
+      await loadPages(id);
     });
 
   const doLint = () =>
@@ -207,14 +210,6 @@ export function LlmWikiPage() {
         result.findings.length > 0 ? 'error' : 'success',
       );
       await loadStatus(id);
-    });
-
-  const doSearch = () =>
-    run('search', async () => {
-      const id = selected();
-      const keyword = query().trim();
-      if (!id || !keyword) return;
-      setHits(await wikiApi.search(id, keyword));
     });
 
   const create = async () => {
@@ -299,6 +294,7 @@ export function LlmWikiPage() {
       await wikiApi.clear(id);
       await loadStatus(id);
       await loadFiles(id);
+      await loadPages(id);
       showToast(t('wiki.cleared'), 'success');
     });
 
@@ -502,6 +498,45 @@ export function LlmWikiPage() {
     </Show>
   );
 
+  /** 页面卡片类型徽标。 */
+  const pageTypeKey = (type: string): MessageKey => {
+    switch (type) {
+      case 'overview': return 'wiki.pageType.overview';
+      case 'index': return 'wiki.pageType.index';
+      case 'entity': return 'wiki.pageType.entity';
+      case 'concept': return 'wiki.pageType.concept';
+      case 'query': return 'wiki.pageType.query';
+      default: return 'wiki.pageType.source';
+    }
+  };
+
+  const filteredFiles = createMemo(() => {
+    const keyword = fileFilter().trim().toLowerCase();
+    if (!keyword) return files();
+    return files().filter((file) => file.filePath.toLowerCase().includes(keyword));
+  });
+
+  /** 作者可点开页面与已索引文件；公共读者没有该工作区的文件读权限。 */
+  const openPage = (page: WikiPageInfo) => {
+    const workspace = current();
+    if (!workspace?.isOwner) return;
+    openFilePreview(`wiki/${page.relativePath}`, workspace.workspaceId);
+  };
+
+  /** 已索引文件展示路径：作者拿到的绝对路径压成知识库相对路径。 */
+  const fileDisplayPath = (file: WikiFileInfo): string => {
+    const root = current()?.rootPath ?? '';
+    return root && file.filePath.startsWith(root)
+      ? file.filePath.slice(root.length).replace(/^[\\/]+/, '')
+      : file.filePath;
+  };
+
+  const openIndexedFile = (file: WikiFileInfo) => {
+    const workspace = current();
+    if (!workspace?.isOwner) return;
+    openFilePreview(fileDisplayPath(file), workspace.workspaceId);
+  };
+
   const showList = () => !narrow() || !selected();
   const showDetail = () => !narrow() || !!selected();
 
@@ -620,6 +655,7 @@ export function LlmWikiPage() {
                         disabled={!!busy()}
                         onClick={() => void publish(workspace(), workspace().visibility !== 'public')}
                       >
+                        <Icon name={workspace().visibility === 'public' ? 'unshare' : 'share'} size={15} />
                         {workspace().visibility === 'public' ? t('wiki.unpublish') : t('wiki.publish')}
                       </button>
                     </Show>
@@ -636,150 +672,203 @@ export function LlmWikiPage() {
                     </div>
                   </Show>
 
-                  <div class="stat-grid">
-                    <Stat label={t('wiki.pageCount')} value={String(status()?.pageCount ?? 0)} />
-                    <Stat label={t('wiki.indexedFiles')} value={String(status()?.indexedFiles ?? 0)} />
-                    <Stat label={t('wiki.indexedChunks')} value={String(status()?.indexedChunks ?? 0)} />
-                  </div>
-                  <Show when={status()?.lastRebuildSummary}>
-                    <div class="notice ok" style={{ 'margin-bottom': '12px' }}>
-                      <Icon name="check" size={16} />
-                      <span>{t('wiki.lastRebuild', { summary: status()!.lastRebuildSummary ?? '' })}</span>
-                    </div>
-                  </Show>
-
-                  <Show when={workspace().isOwner}>
-                    <div class="wiki-actions">
-                      <input
-                        class="text-input mono"
-                        placeholder={t('wiki.globPlaceholder')}
-                        value={glob()}
-                        onInput={(event) => setGlob(event.currentTarget.value)}
-                      />
-                      <button class="btn" disabled={!!busy()} onClick={() => void doIndex()}>
-                        {busy() === 'index' ? t('wiki.indexing') : t('wiki.index')}
-                      </button>
-                      <button class="btn" disabled={!!busy()} onClick={() => void doRebuild()}>
-                        {busy() === 'rebuild' ? t('wiki.rebuilding') : t('wiki.rebuild')}
-                      </button>
-                      <button class="btn ghost" disabled={!!busy()} onClick={() => void doLint()}>
-                        {busy() === 'lint' ? t('wiki.linting') : 'Lint'}
-                      </button>
-                      <button class="btn danger" disabled={!!busy()} onClick={() => setPendingClear(true)}>
-                        {t('wiki.clearIndex')}
-                      </button>
-                    </div>
-                  </Show>
-
-                  <Show when={report()}>
-                    <div class="notice" style={{ 'margin-bottom': '12px' }}>
-                      <Icon name="info" size={16} />
-                      <span>{report()}</span>
-                    </div>
-                  </Show>
-
-                  <div class="searchrow" style={{ 'margin-bottom': '12px' }}>
-                    <Icon name="search" size={16} />
-                    <input
-                      type="search"
-                      placeholder={t('wiki.searchPlaceholder')}
-                      value={query()}
-                      onInput={(event) => setQuery(event.currentTarget.value)}
-                      onKeyDown={(event) => {
-                        if (event.key === 'Enter') void doSearch();
-                      }}
-                    />
-                    <button
-                      class="icon-btn search-action"
-                      title={t('wiki.search')}
-                      disabled={!!busy() || !query().trim()}
-                      onClick={() => void doSearch()}
+                  <div class="wiki-meta-line">
+                    <span><b>{status()?.pageCount ?? 0}</b> {t('wiki.pageCount')}</span>
+                    <span class="wiki-meta-sep" />
+                    <span><b>{status()?.indexedFiles ?? 0}</b> {t('wiki.indexedFiles')}</span>
+                    <span class="wiki-meta-sep" />
+                    <span><b>{status()?.indexedChunks ?? 0}</b> {t('wiki.indexedChunks')}</span>
+                    <span class="wiki-meta-sep" />
+                    <Show
+                      when={indexReady()}
+                      fallback={<span class="stat-hint">{t('wiki.noIndex')}</span>}
                     >
-                      <Icon name="search" size={16} />
-                    </button>
+                      <span class="wiki-meta-ok">
+                        <Icon name="check" size={13} />
+                        {t('wiki.allIndexed')}
+                      </span>
+                    </Show>
+                    <div class="spacer" />
                   </div>
 
-                  <Show when={hits().length > 0}>
-                    <div class="wiki-section">
-                      <div class="section-label">{t('wiki.hits', { count: hits().length })}</div>
-                      <For each={hits()}>
-                        {(hit) => (
-                          <div class="wiki-row">
-                            <div class="wiki-row-head">
-                              <span class="mono wiki-path">
-                                {hit.filePath}:{hit.startLine}-{hit.endLine}
-                              </span>
-                              <span class="tag">score {hit.score.toFixed(3)}</span>
-                            </div>
-                            <div class="wiki-row-body mono">{hit.content}</div>
-                          </div>
-                        )}
-                      </For>
-                    </div>
-                  </Show>
-
-                  <Show when={lint()}>
-                    {(result) => (
-                      <div class="wiki-section">
-                        <div class="section-label">
-                          {t('wiki.lintReport', {
-                            pages: result().pageCount,
-                            findings: result().findings.length,
-                          })}
-                        </div>
-                        <Show
-                          when={result().findings.length > 0}
-                          fallback={
-                            <div class="notice ok">
-                              <Icon name="check" size={16} />
-                              <span>{t('wiki.lintClean')}</span>
-                            </div>
-                          }
-                        >
-                          <For each={result().findings}>
-                            {(finding) => (
-                              <div class="wiki-row">
-                                <span class="tag">{finding.kind}</span>
-                                <span class="mono">{findingText(finding)}</span>
-                              </div>
-                            )}
-                          </For>
+                  <div class="wiki-browse">
+                    <section class="wiki-browse-main">
+                      <div class="wiki-sec-head">
+                        <span class="section-label">{t('wiki.pagesHeading')}</span>
+                        <span class="side-count">{pages().length}</span>
+                        <div class="spacer" />
+                        <Show when={isOwner() && pages().length > 0}>
+                          <span class="stat-hint">{t('wiki.pagesHint')}</span>
                         </Show>
                       </div>
-                    )}
-                  </Show>
 
-                  <div class="wiki-section">
-                    <div class="section-label">{t('wiki.indexedFilesHeading', { count: files().length })}</div>
-                    <Show
-                      when={files().length > 0}
-                      fallback={<span class="side-hint faint">{t('wiki.noIndex')}</span>}
-                    >
-                      <For each={files()}>
-                        {(file) => (
-                          <div class="wiki-row">
-                            <span class="mono wiki-path">{file.filePath}</span>
-                            <span class="tag">{file.language ?? t('wiki.unknownLanguage')}</span>
-                            <span class="faint">{t('wiki.chunks', { count: file.chunkCount })}</span>
+                      <Show
+                        when={pages().length > 0}
+                        fallback={<div class="wiki-pages-empty">{t('wiki.pagesEmpty')}</div>}
+                      >
+                        <div class="wiki-page-grid">
+                          <For each={pages()}>
+                            {(page) => (
+                              <article
+                                class="wiki-page-card"
+                                classList={{ clickable: isOwner() }}
+                                title={page.relativePath}
+                                onClick={() => openPage(page)}
+                              >
+                                <span class="wiki-page-type" data-type={page.type}>
+                                  {t(pageTypeKey(page.type))}
+                                </span>
+                                <h3>{page.title}</h3>
+                                <p>{page.summary || page.relativePath}</p>
+                                <div class="wiki-page-foot">
+                                  <Show when={page.chunkCount > 0}>
+                                    <span>{t('wiki.chunks', { count: page.chunkCount })}</span>
+                                  </Show>
+                                  <Show when={page.updated}>
+                                    <span>{formatRelative(page.updated)}</span>
+                                  </Show>
+                                </div>
+                              </article>
+                            )}
+                          </For>
+                        </div>
+                      </Show>
+
+                      <Show when={lint()}>
+                        {(result) => (
+                          <div class="wiki-section">
+                            <div class="section-label">
+                              {t('wiki.lintReport', {
+                                pages: result().pageCount,
+                                findings: result().findings.length,
+                              })}
+                            </div>
+                            <Show
+                              when={result().findings.length > 0}
+                              fallback={
+                                <div class="notice ok">
+                                  <Icon name="check" size={16} />
+                                  <span>{t('wiki.lintClean')}</span>
+                                </div>
+                              }
+                            >
+                              <For each={result().findings}>
+                                {(finding) => (
+                                  <div class="wiki-row">
+                                    <span class="tag">{finding.kind}</span>
+                                    <span class="mono">{findingText(finding)}</span>
+                                  </div>
+                                )}
+                              </For>
+                            </Show>
                           </div>
                         )}
-                      </For>
-                    </Show>
+                      </Show>
+                    </section>
+
+                    <aside class="wiki-browse-side">
+                      <div class="wiki-panel wiki-ask">
+                        <span class="section-label">{t('wiki.askTitle')}</span>
+                        <p>{t('wiki.askHint', { count: status()?.indexedChunks ?? 0 })}</p>
+                        <button
+                          class="btn primary block"
+                          disabled={!indexReady() || !!busy() || chatBusy()}
+                          title={indexReady() ? t('wiki.chatTitleReady') : t('wiki.chatTitleNotReady')}
+                          onClick={() => void startChat()}
+                        >
+                          <Icon name="message" size={16} />
+                          {chatBusy() ? t('wiki.opening') : t('wiki.chat')}
+                        </button>
+                        <span class="stat-hint">
+                          {indexReady() ? t('wiki.chatTitleReady') : t('wiki.needIndex')}
+                        </span>
+                      </div>
+
+                      <div class="wiki-panel">
+                        <div class="wiki-panel-head">
+                          <span class="section-label">{t('wiki.indexedFilesHeading', { count: files().length })}</span>
+                        </div>
+                        <div class="wiki-filter">
+                          <Icon name="search" size={14} />
+                          <input
+                            type="search"
+                            placeholder={t('wiki.filterFiles')}
+                            value={fileFilter()}
+                            onInput={(event) => setFileFilter(event.currentTarget.value)}
+                          />
+                        </div>
+                        <Show
+                          when={filteredFiles().length > 0}
+                          fallback={
+                            <span class="side-hint faint">
+                              {files().length > 0 ? t('agents.noMatch') : t('wiki.noIndex')}
+                            </span>
+                          }
+                        >
+                          <div class="wiki-file-list">
+                            <For each={filteredFiles()}>
+                              {(file) => (
+                                <button
+                                  class="wiki-file-row"
+                                  disabled={!isOwner()}
+                                  title={file.filePath}
+                                  onClick={() => openIndexedFile(file)}
+                                >
+                                  <span class="mono wiki-file-path">{fileDisplayPath(file)}</span>
+                                  <span class="tag">{t('wiki.chunks', { count: file.chunkCount })}</span>
+                                </button>
+                              )}
+                            </For>
+                          </div>
+                        </Show>
+                      </div>
+
+                      <Show when={isOwner()}>
+                        <div class="wiki-panel wiki-maint">
+                          <div class="wiki-panel-head">
+                            <span class="section-label">{t('wiki.maintenance')}</span>
+                            <div class="spacer" />
+                            <Show when={indexReady()}>
+                              <span class="tag wiki-tag-ok">{t('wiki.healthy')}</span>
+                            </Show>
+                          </div>
+                          <input
+                            class="text-input mono"
+                            placeholder={t('wiki.globPlaceholder')}
+                            value={glob()}
+                            onInput={(event) => setGlob(event.currentTarget.value)}
+                          />
+                          <div class="wiki-maint-actions">
+                            <button class="btn sm" disabled={!!busy()} onClick={() => void doIndex()}>
+                              {busy() === 'index' ? t('wiki.indexing') : t('wiki.index')}
+                            </button>
+                            <button class="btn sm ghost" disabled={!!busy()} onClick={() => void doRebuild()}>
+                              {busy() === 'rebuild' ? t('wiki.rebuilding') : t('wiki.rebuild')}
+                            </button>
+                            <button class="btn sm ghost" disabled={!!busy()} onClick={() => void doLint()}>
+                              {busy() === 'lint' ? t('wiki.linting') : 'Lint'}
+                            </button>
+                            <div class="spacer" />
+                            <button
+                              class="btn sm danger ghost"
+                              disabled={!!busy()}
+                              onClick={() => setPendingClear(true)}
+                            >
+                              {t('wiki.clearIndex')}
+                            </button>
+                          </div>
+                          <Show when={report()}>
+                            <span class="stat-hint">{report()}</span>
+                          </Show>
+                          <Show when={status()?.lastRebuildSummary}>
+                            <span class="stat-hint">
+                              {t('wiki.lastRebuild', { summary: status()!.lastRebuildSummary ?? '' })}
+                            </span>
+                          </Show>
+                        </div>
+                      </Show>
+                    </aside>
                   </div>
-                </div>
-                <div class="wiki-footer">
-                  <Show when={!indexReady()}>
-                    <span class="stat-hint">{t('wiki.needIndex')}</span>
-                  </Show>
-                  <button
-                    class="btn primary"
-                    disabled={!indexReady() || !!busy() || chatBusy()}
-                    title={indexReady() ? t('wiki.chatTitleReady') : t('wiki.chatTitleNotReady')}
-                    onClick={() => void startChat()}
-                  >
-                    <Icon name="message" size={16} />
-                    {chatBusy() ? t('wiki.opening') : t('wiki.chat')}
-                  </button>
                 </div>
               </>
             )}

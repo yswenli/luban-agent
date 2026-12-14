@@ -349,6 +349,68 @@ public class ManagementServiceUnitTest
     }
 
     [TestMethod]
+    public async Task LlmWiki_ListPagesAsync_ParsesFrontmatterTitleTypeSummaryAndChunks()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "luban-wiki-pages-" + Guid.NewGuid().ToString("N"));
+        var wiki = Path.Combine(root, "wiki");
+        Directory.CreateDirectory(Path.Combine(wiki, "entities"));
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(wiki, "overview.md"),
+                "---\ntitle: 总览\ntype: overview\nupdated: 2026-12-01\n---\n\n项目全景与模块边界。\n");
+            var entityPath = Path.Combine(wiki, "entities", "LubanAgentCore.md");
+            await File.WriteAllTextAsync(entityPath,
+                "---\ntitle: LubanAgentCore\ntype: entity\n---\n\n# 核心库\n\n负责协议、连接器与 A2A 协作的**核心**实现。\n");
+            await File.WriteAllTextAsync(Path.Combine(wiki, "index.md"), "# Wiki Index\n\n- [总览](overview.md)\n");
+            await File.WriteAllTextAsync(Path.Combine(wiki, "log.md"), "## [2026-12-14] save | 日志\n");
+
+            var files = new FakeLlmWikiFileStore(new List<string>());
+            files.Files.Add(new DbLlmWikiFile
+            {
+                FilePath = entityPath,
+                ChunkCount = 5,
+                IndexedTime = new DateTime(2026, 12, 14),
+            });
+            var workspaces = new FakeWorkspaceManager();
+            workspaces.ById["ws-1"] = new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = root };
+            var svc = new LlmWikiManagementService(workspaces, files, new FakeLlmWikiChunkStore(new List<string>()));
+
+            var pages = await svc.ListPagesAsync("ws-1");
+
+            Assert.AreEqual(3, pages.Count, "log.md 不应出现在页面列表");
+            Assert.AreEqual("overview.md", pages[0].RelativePath, "根目录页面应排在目录页之前");
+            Assert.AreEqual("总览", pages[0].Title);
+            Assert.AreEqual("overview", pages[0].Type);
+            Assert.AreEqual(new DateTime(2026, 12, 1), pages[0].Updated);
+            Assert.AreEqual("项目全景与模块边界。", pages[0].Summary);
+            Assert.AreEqual(0, pages[0].ChunkCount);
+
+            var entity = pages.Single(page => page.RelativePath == "entities/LubanAgentCore.md");
+            Assert.AreEqual("entity", entity.Type);
+            Assert.AreEqual(5, entity.ChunkCount, "切块数应按文件路径关联索引仓储");
+            Assert.AreEqual("负责协议、连接器与 A2A 协作的核心实现。", entity.Summary, "摘要应去掉 Markdown 标记且跳过标题行");
+
+            var index = pages.Single(page => page.RelativePath == "index.md");
+            Assert.AreEqual("index", index.Type, "index.md 固定按目录页展示");
+            Assert.AreEqual("总览", index.Summary);
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [TestMethod]
+    public async Task LlmWiki_ListPagesAsync_MissingWorkspace_Throws()
+    {
+        var svc = NewWikiService();
+
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => svc.ListPagesAsync("nope"));
+
+        Assert.IsTrue(ex.Message.Contains("找不到工作区"), ex.Message);
+    }
+
+    [TestMethod]
     public async Task LlmWiki_GetStatusAsync_UsesExplicitWorkspaceAndCountsIndexRows()
     {
         var workspaces = new FakeWorkspaceManager

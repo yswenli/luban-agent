@@ -486,6 +486,19 @@ export interface WikiFileInfo {
   indexedTime: string;
 }
 
+/** wiki 页面卡片：来自 wiki 目录与页面 frontmatter。 */
+export interface WikiPageInfo {
+  /** 相对 wiki 根，`/` 分隔。 */
+  relativePath: string;
+  title: string;
+  /** overview | index | entity | concept | query | source */
+  type: string;
+  summary: string;
+  updated: string;
+  /** 该页面的索引切块数；0 表示未索引。 */
+  chunkCount: number;
+}
+
 /** 知识库列表行（本人 + 他人公共）。 */
 export interface LlmWikiBase {
   workspaceId: string;

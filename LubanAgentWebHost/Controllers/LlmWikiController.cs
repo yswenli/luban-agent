@@ -65,6 +65,12 @@ public sealed class LlmWikiController : Controller
     [HttpGet]
     public Task<ActionResult> ListFiles(string? workspaceId) => WebLlmWikiService.ListFilesAsync(workspaceId);
 
+    /// <summary>列出 wiki 页面。</summary>
+    /// <param name="workspaceId">知识库工作区标识。</param>
+    /// <returns>页面列表（含类型、摘要与更新时间）。</returns>
+    [HttpGet]
+    public Task<ActionResult> ListPages(string? workspaceId) => WebLlmWikiService.ListPagesAsync(workspaceId);
+
     /// <summary>同步索引原始资料。</summary>
     /// <param name="payload">包装后的 <see cref="LlmWikiIndexRequest"/> JSON。</param>
     /// <returns>索引报告。</returns>

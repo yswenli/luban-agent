@@ -73,6 +73,17 @@ public sealed class HttpLlmWikiManagementService(AgentServerClient client) : ILl
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<WikiPageInfo>> ListPagesAsync(string workspaceId, CancellationToken ct = default)
+    {
+        var pages = await client.GetAsync<List<WikiPageInfo>>(
+            AgentApiRoutes.LlmWiki.ListPages,
+            new Dictionary<string, string?> { ["workspaceId"] = workspaceId },
+            ct).ConfigureAwait(false);
+
+        return pages;
+    }
+
+    /// <inheritdoc />
     public Task<IndexReport> IndexFilesAsync(string workspaceId, string? glob = null, CancellationToken ct = default)
         => client.PostAsync<IndexReport>(
             AgentApiRoutes.LlmWiki.Index,

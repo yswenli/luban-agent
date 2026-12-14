@@ -303,6 +303,9 @@ public static class AgentApiRoutes
         /// <summary>列出已索引文件。</summary>
         public const string ListFiles = "/llmwiki/listFiles";
 
+        /// <summary>列出 wiki 页面。</summary>
+        public const string ListPages = "/llmwiki/listPages";
+
         /// <summary>同步索引原始资料。</summary>
         public const string Index = "/llmwiki/index";
 

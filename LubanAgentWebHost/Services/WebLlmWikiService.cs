@@ -274,6 +274,36 @@ public static class WebLlmWikiService
             file.IndexedTime)).ToList());
     });
 
+    /// <summary>列出 wiki 页面。</summary>
+    /// <param name="workspaceId">知识库工作区标识。</param>
+    /// <returns>页面列表（含类型、摘要与更新时间）。</returns>
+    public static Task<ActionResult> ListPagesAsync(string? workspaceId) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId))
+        {
+            return WebApi.FailJson(400, "workspaceId 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (await scope.GetRequiredService<IWorkspaceManager>()
+                .GetVisibleWorkspaceAsync(workspaceId.Trim())
+                .ConfigureAwait(false) is null)
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
+        var pages = await scope.GetRequiredService<ILlmWikiManagementService>()
+            .ListPagesAsync(workspaceId.Trim())
+            .ConfigureAwait(false);
+        return WebApi.OkJson(pages.Select(page => new WikiPageDto(
+            page.RelativePath,
+            page.Title,
+            page.Type,
+            page.Summary,
+            page.Updated,
+            page.ChunkCount)).ToList());
+    });
+
     /// <summary>同步索引原始资料。</summary>
     /// <param name="payload">包装后的 <see cref="LlmWikiIndexRequest"/> JSON。</param>
     /// <returns>索引报告。</returns>

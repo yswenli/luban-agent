@@ -93,6 +93,96 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<WikiPageInfo>> ListPagesAsync(string workspaceId, CancellationToken ct = default)
+    {
+        var workspace = await RequireReadableWorkspaceAsync(workspaceId);
+        var wikiRoot = Path.Combine(workspace.RootPath, "wiki");
+        if (!Directory.Exists(wikiRoot)) return Array.Empty<WikiPageInfo>();
+
+        // 切块数按文件路径关联索引仓储；未索引的页面保留 0，界面据此隐藏块数
+        var chunksByPath = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        foreach (var file in await _files.GetByWorkspaceAsync(workspace.WorkspaceId))
+        {
+            if (string.IsNullOrWhiteSpace(file.FilePath)) continue;
+            var full = Path.IsPathFullyQualified(file.FilePath)
+                ? Path.GetFullPath(file.FilePath)
+                : Path.GetFullPath(Path.Combine(workspace.RootPath, file.FilePath));
+            chunksByPath[full] = file.ChunkCount;
+        }
+
+        var pages = new List<WikiPageInfo>();
+        foreach (var path in ChunkerFactory.EnumerateFiles(wikiRoot, "*.md"))
+        {
+            ct.ThrowIfCancellationRequested();
+            if (string.Equals(Path.GetFileName(path), "log.md", StringComparison.OrdinalIgnoreCase)) continue;
+
+            var relative = Path.GetRelativePath(wikiRoot, path).Replace('\\', '/');
+            try
+            {
+                var page = WikiPageSerializer.Parse(relative, await File.ReadAllTextAsync(path, ct));
+                chunksByPath.TryGetValue(Path.GetFullPath(path), out var chunkCount);
+                pages.Add(new WikiPageInfo(
+                    relative,
+                    string.IsNullOrWhiteSpace(page.Title) ? Path.GetFileNameWithoutExtension(relative) : page.Title.Trim(),
+                    NormalizePageType(relative, page.Type),
+                    string.IsNullOrWhiteSpace(page.IndexSummary) ? ExtractPageSummary(page.Body) : page.IndexSummary.Trim(),
+                    page.Updated ?? File.GetLastWriteTime(path),
+                    chunkCount));
+            }
+            catch (Exception ex)
+            {
+                // 单页损坏（frontmatter 解析失败、被占用）不应让整页列表失败
+                Logger.Warn($"读取 wiki 页面失败: {relative} - {ex.Message}", ex);
+            }
+        }
+
+        return pages
+            .OrderBy(page => page.RelativePath.Contains('/') ? 1 : 0)
+            .ThenBy(page => page.RelativePath.Equals("overview.md", StringComparison.OrdinalIgnoreCase) ? 0
+                : page.RelativePath.Equals("index.md", StringComparison.OrdinalIgnoreCase) ? 1 : 2)
+            .ThenBy(page => page.RelativePath, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>页面类型归一：保留 schema 内的类型，index/overview 按路径判定，其余按一级目录推断。</summary>
+    private static string NormalizePageType(string relativePath, string? type)
+    {
+        if (relativePath.Equals("index.md", StringComparison.OrdinalIgnoreCase)) return "index";
+        if (relativePath.Equals("overview.md", StringComparison.OrdinalIgnoreCase)) return "overview";
+
+        var value = (type ?? "").Trim().ToLowerInvariant();
+        if (value is "overview" or "entity" or "concept" or "query" or "source") return value;
+
+        var folder = relativePath.Contains('/') ? relativePath[..relativePath.IndexOf('/')] : "";
+        return folder switch
+        {
+            "entities" => "entity",
+            "concepts" => "concept",
+            "queries" => "query",
+            "sources" => "source",
+            _ => "source"
+        };
+    }
+
+    /// <summary>正文摘要：取第一条非标题、非代码、非表格的正文行，去掉 Markdown 标记后截断。</summary>
+    private static string ExtractPageSummary(string body)
+    {
+        foreach (var raw in body.Replace("\r\n", "\n").Split('\n'))
+        {
+            var line = raw.Trim();
+            if (line.Length == 0 || line.StartsWith('#') || line.StartsWith("```") || line.StartsWith('|')) continue;
+
+            line = Regex.Replace(line, @"!?\[([^\]]*)\]\([^)]*\)", "$1");
+            line = line.TrimStart('-', '*', '+', '>', ' ').Replace("**", "").Replace("__", "").Replace("`", "").Trim();
+            if (line.Length == 0) continue;
+
+            return line.Length <= 160 ? line : line[..160] + "…";
+        }
+
+        return "";
+    }
+
+    /// <inheritdoc />
     public async Task<IndexReport> IndexFilesAsync(string workspaceId, string? glob = null, CancellationToken ct = default)
     {
         var workspace = await RequireWorkspaceAsync(workspaceId);

@@ -48,6 +48,9 @@ public interface ILlmWikiManagementService
     /// <summary>列出已索引文件（<c>-list</c>）。</summary>
     Task<IReadOnlyList<WikiFileInfo>> ListFilesAsync(string workspaceId, CancellationToken ct = default);
 
+    /// <summary>列出 wiki 页面（页面卡片）：枚举 wiki 目录并解析 frontmatter。</summary>
+    Task<IReadOnlyList<WikiPageInfo>> ListPagesAsync(string workspaceId, CancellationToken ct = default);
+
     /// <summary>同步索引原始资料（<c>-index --wait</c>）。</summary>
     Task<IndexReport> IndexFilesAsync(string workspaceId, string? glob = null, CancellationToken ct = default);
 

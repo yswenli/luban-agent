@@ -11,7 +11,7 @@ import { t } from './i18n';
 import { get } from './lib/api';
 import { useDocumentTitle } from './lib/documentTitle';
 import { hydrateNotifyFromServer } from './lib/notify';
-import { closePlugins, closeSettings, lastView, useRoute } from './lib/router';
+import { closePlugins, closeSettings, lastView, openSettings, useRoute } from './lib/router';
 import { PetMount } from './pet/PetMount';
 import { AgentsPage } from './pages/Agents';
 import { ChatPage } from './pages/Chat';
@@ -20,7 +20,7 @@ import { PluginPage } from './pages/plugins/PluginPage';
 import { PluginsOverlay } from './pages/plugins/PluginsOverlay';
 import { SessionListPage } from './pages/SessionList';
 import { SettingsOverlay } from './pages/Settings';
-import { bootError, booting, loadBootstrap, markBootSkipped } from './stores/app';
+import { bootstrap, bootError, booting, loadBootstrap, markBootSkipped } from './stores/app';
 import { authError, authStatus, currentUser, loadAuthStatus } from './stores/auth';
 import { authBlocked } from './stores/session';
 import { rememberSession } from './stores/tabs';
@@ -50,6 +50,17 @@ export function App() {
       void loadBootstrap();
     } else markBootSkipped();
   }
+
+  /** 本次页面是否已做过「无供应商」检查：关闭设置后不再反复弹出。 */
+  let providerCheckDone = false;
+
+  // 登录进入主界面后，当前用户一个供应商都没配时直接打开设置「供应商」页
+  createEffect(() => {
+    if (!currentUser() || !bootstrap() || booting() || bootError() || authBlocked()) return;
+    if (providerCheckDone) return;
+    providerCheckDone = true;
+    if (bootstrap()!.providers.length === 0 && route().name !== 'settings') openSettings('provider');
+  });
 
   onMount(() => {
     void start();

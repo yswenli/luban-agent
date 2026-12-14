@@ -5,6 +5,7 @@ import type {
   RetrievalHit,
   WikiFileInfo,
   WikiLintReport,
+  WikiPageInfo,
   WikiStatus,
   Workspace,
 } from './types';
@@ -44,6 +45,8 @@ export const wikiApi = {
   remove: (workspaceId: string): Promise<void> => post<void>('/llmwiki/delete', { workspaceId }),
   listFiles: async (workspaceId: string): Promise<WikiFileInfo[]> =>
     (await get<WikiFileInfo[]>('/llmwiki/listFiles', { workspaceId })) ?? [],
+  listPages: async (workspaceId: string): Promise<WikiPageInfo[]> =>
+    (await get<WikiPageInfo[]>('/llmwiki/listPages', { workspaceId })) ?? [],
   index: (workspaceId: string, glob?: string): Promise<IndexReport> =>
     post<IndexReport>('/llmwiki/index', { workspaceId, glob: glob?.trim() || null }),
   search: (workspaceId: string, query: string, scope?: string): Promise<RetrievalHit[]> =>
