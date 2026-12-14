@@ -63,6 +63,26 @@ public class WorkspaceInfo
     /// 是否已授权访问根目录
     /// </summary>
     public bool IsAuthorized { get; set; }
+
+    /// <summary>
+    /// 知识库分组名；空串表示未分组。非知识库忽略此字段。
+    /// </summary>
+    public string GroupName { get; set; } = "";
+
+    /// <summary>
+    /// 知识库可见性：private / public。非知识库恒为 private。
+    /// </summary>
+    public string Visibility { get; set; } = WorkspaceVisibility.Private;
+
+    /// <summary>
+    /// 首次/最近设为公共的时间；私有或非知识库为 null。
+    /// </summary>
+    public DateTime? PublishedAt { get; set; }
+
+    /// <summary>
+    /// 本次读取是否为他人公共知识库（运行期只读标记，不持久化）。
+    /// </summary>
+    public bool IsReadOnly { get; set; }
 }
 
 /// <summary>
@@ -175,6 +195,7 @@ public class WorkspaceManager : IWorkspaceManager
     public const string DefaultLlmWikiName = "llmwiki";
 
     private readonly WorkspaceRepository _repo;
+    private readonly LlmWikiMetaRepository _meta = new();
     private readonly BuiltinSkillCatalog _builtinSkills;
     private readonly BuiltinRuleCatalog _builtinRules;
     private readonly string _userId;
@@ -638,6 +659,20 @@ public class WorkspaceManager : IWorkspaceManager
         var owner = await _repo.GetOwnerRecordAsync(ws.WorkspaceId);
         return owner is null
             || string.Equals(owner.UserId, _userId, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 把知识库元数据映射到工作区信息；无元数据时保持默认私有、未分组。
+    /// </summary>
+    /// <param name="info">工作区信息。</param>
+    /// <param name="meta">知识库元数据；可为 null。</param>
+    internal static void ApplyMeta(WorkspaceInfo info, DbLlmWikiMeta? meta)
+    {
+        if (meta is null) return;
+
+        info.GroupName = meta.GroupName;
+        info.Visibility = meta.Visibility;
+        info.PublishedAt = meta.PublishedAt;
     }
 
     /// <summary>
