@@ -1082,6 +1082,8 @@ const zhTW = {
   'chat.next': '下一題',
   'chat.helpTitle': '瀏覽器端可用指令',
   'chat.gotIt': '知道了',
+  'chat.folderNotAttachable': '資料夾無法直接附加，請拖入其中的檔案',
+  'chat.workspaceDropMismatch': '此檔案不屬於目前會話的工作區，無法附加',
 
   // ── 時間與數字格式化（lib/format.ts） ───────────────────────────────────
   'format.yesterdayAt': '昨天 {time}',

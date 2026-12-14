@@ -1158,6 +1158,8 @@ const es = {
   'chat.next': 'Siguiente',
   'chat.helpTitle': 'Comandos disponibles en el navegador',
   'chat.gotIt': 'Entendido',
+  'chat.folderNotAttachable': 'No se pueden adjuntar carpetas directamente; arrastre los archivos que contiene',
+  'chat.workspaceDropMismatch': 'Este archivo no pertenece al espacio de trabajo de la conversación actual y no se puede adjuntar',
 
   // ── Formato de fecha y números (lib/format.ts) ──────────────────────────
   'format.yesterdayAt': 'Ayer a las {time}',

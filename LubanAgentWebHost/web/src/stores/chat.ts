@@ -2489,8 +2489,16 @@ export function createChat(sessionId: string) {
 
     const processedPaths = new Set<string>();
     for (const entry of entries) {
-      // 目录条目本轮静默跳过（Task 3 再补提示）
-      if (entry.type === 'dir') continue;
+      // 目录不能作为附件：提示后跳过该条，同批其余文件继续处理
+      if (entry.type === 'dir') {
+        showToast(t('chat.folderNotAttachable'), 'error');
+        continue;
+      }
+      // 条目来自其他工作区：拼出的绝对路径不属于本会话的工作区，提示后同样跳过
+      if (entry.workspaceId !== context.workspaceId) {
+        showToast(t('chat.workspaceDropMismatch'), 'error');
+        continue;
+      }
 
       const absPath = joinWorkspacePath(context.rootPath, entry.path);
       // 大小写不敏感的路径去重：批内 + 队列（每轮重新读 pending，捕获上游并发写入）

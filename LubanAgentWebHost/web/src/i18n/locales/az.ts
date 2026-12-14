@@ -1138,6 +1138,8 @@ const az = {
   'chat.next': 'Növbəti sual',
   'chat.helpTitle': 'Brauzerdə mövcud əmrlər',
   'chat.gotIt': 'Anladım',
+  'chat.folderNotAttachable': 'Qovluqları birbaşa əlavə etmək olmaz; içindəki faylları sürükləyin',
+  'chat.workspaceDropMismatch': 'Bu fayl cari sessiyanın iş sahəsinə aid olmadığı üçün əlavə edilə bilməz',
 
   // ── Vaxt və rəqəm formatı (lib/format.ts) ───────────────────────────────
   'format.yesterdayAt': 'Dünən {time}',

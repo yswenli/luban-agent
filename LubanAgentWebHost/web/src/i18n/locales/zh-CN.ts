@@ -1089,6 +1089,8 @@ const zhCN = {
   'chat.next': '下一题',
   'chat.helpTitle': '浏览器端可用命令',
   'chat.gotIt': '知道了',
+  'chat.folderNotAttachable': '文件夹不能直接附加，请拖入其中的文件',
+  'chat.workspaceDropMismatch': '该文件不属于当前会话的工作区，无法附加',
 
   // ── 时间与数字格式化（lib/format.ts） ───────────────────────────────────
   'format.yesterdayAt': '昨天 {time}',

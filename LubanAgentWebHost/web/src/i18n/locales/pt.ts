@@ -1084,6 +1084,8 @@ const pt = {
   'chat.next': 'Pergunta seguinte',
   'chat.helpTitle': 'Comandos disponíveis no navegador',
   'chat.gotIt': 'Entendido',
+  'chat.folderNotAttachable': 'Não é possível anexar pastas diretamente; arraste os ficheiros que ela contém',
+  'chat.workspaceDropMismatch': 'Este ficheiro não pertence à área de trabalho da sessão atual e não pode ser anexado',
 
   // ── Formatação de datas e números（lib/format.ts） ─────────────────────
   'format.yesterdayAt': 'Ontem, {time}',

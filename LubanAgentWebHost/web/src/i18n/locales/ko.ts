@@ -1076,6 +1076,8 @@ const ko = {
   'chat.next': '다음 문제',
   'chat.helpTitle': '브라우저에서 사용 가능한 명령',
   'chat.gotIt': '확인',
+  'chat.folderNotAttachable': '폴더는 직접 첨부할 수 없습니다. 폴더 안의 파일을 드래그하세요',
+  'chat.workspaceDropMismatch': '이 파일은 현재 세션의 워크스페이스에 속하지 않아 첨부할 수 없습니다',
   // ── 시간과 숫자 서식(lib/format.ts) ─────────────────────────────────────
   'format.yesterdayAt': '어제 {time}',
   'format.dayBeforeYesterdayAt': '그저께 {time}',

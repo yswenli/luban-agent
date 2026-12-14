@@ -1142,6 +1142,8 @@ const ru = {
   'chat.next': 'Далее',
   'chat.helpTitle': 'Доступные команды браузера',
   'chat.gotIt': 'Понятно',
+  'chat.folderNotAttachable': 'Папку нельзя прикрепить напрямую — перетащите файлы из неё',
+  'chat.workspaceDropMismatch': 'Этот файл не относится к рабочей области текущего сеанса и не может быть прикреплён',
 // ── Форматирование времени и чисел (lib/format.ts) ──────────────────────
   'format.yesterdayAt': 'Вчера в {time}',
   'format.dayBeforeYesterdayAt': 'Позавчера в {time}',

@@ -1136,6 +1136,8 @@ const en = {
   'chat.next': 'Next question',
   'chat.helpTitle': 'Commands available in the browser',
   'chat.gotIt': 'Got it',
+  'chat.folderNotAttachable': 'Folders can’t be attached directly — drag the files inside instead',
+  'chat.workspaceDropMismatch': 'This file isn’t part of the current session’s workspace, so it can’t be attached',
 
   // ── Time and number formatting (lib/format.ts) ──────────────────────────
   'format.yesterdayAt': 'Yesterday {time}',

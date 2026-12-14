@@ -1084,6 +1084,8 @@ const id = {
   'chat.next': 'Berikutnya',
   'chat.helpTitle': 'Perintah yang tersedia di browser',
   'chat.gotIt': 'Mengerti',
+  'chat.folderNotAttachable': 'Folder tidak bisa dilampirkan langsung; seret file di dalamnya',
+  'chat.workspaceDropMismatch': 'File ini tidak termasuk dalam ruang kerja sesi saat ini sehingga tidak bisa dilampirkan',
 
   // ── Format waktu dan angka (lib/format.ts) ─────────────────────────────
   'format.yesterdayAt': 'Kemarin {time}',

@@ -1084,6 +1084,8 @@ const pl = {
   'chat.next': 'Następne',
   'chat.helpTitle': 'Polecenia dostępne w przeglądarce',
   'chat.gotIt': 'Rozumiem',
+  'chat.folderNotAttachable': 'Nie można bezpośrednio załączyć folderu; przeciągnij znajdujące się w nim pliki',
+  'chat.workspaceDropMismatch': 'Ten plik nie należy do obszaru roboczego bieżącej sesji i nie może zostać załączony',
 
   // ── Formatowanie czasu i liczb (lib/format.ts) ──────────────────────────
   'format.yesterdayAt': 'Wczoraj {time}',

@@ -1084,6 +1084,8 @@ const it = {
   'chat.next': 'Avanti',
   'chat.helpTitle': 'Comandi disponibili nel browser',
   'chat.gotIt': 'Ho capito',
+  'chat.folderNotAttachable': 'Le cartelle non possono essere allegate direttamente; trascina i file al loro interno',
+  'chat.workspaceDropMismatch': 'Questo file non appartiene all\'area di lavoro della conversazione corrente e non può essere allegato',
 
   // ── Formattazione date e numeri (lib/format.ts) ─────────────────────────
   'format.yesterdayAt': 'Ieri alle {time}',

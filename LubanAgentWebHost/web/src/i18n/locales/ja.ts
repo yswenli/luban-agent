@@ -1084,6 +1084,8 @@ const ja = {
   'chat.next': '次の問題',
   'chat.helpTitle': 'ブラウザ側で使用できるコマンド',
   'chat.gotIt': '了解',
+  'chat.folderNotAttachable': 'フォルダーは直接添付できません。中のファイルをドラッグしてください',
+  'chat.workspaceDropMismatch': 'このファイルは現在のセッションのワークスペースに属していないため添付できません',
 
   // ── 日時と数値の書式（lib/format.ts） ───────────────────────────────────
   'format.yesterdayAt': '昨日 {time}',

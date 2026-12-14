@@ -1084,6 +1084,8 @@ const tr = {
   'chat.next': 'Sonraki soru',
   'chat.helpTitle': 'Tarayıcıda kullanılabilir komutlar',
   'chat.gotIt': 'Anladım',
+  'chat.folderNotAttachable': 'Klasörler doğrudan eklenemez; içindeki dosyaları sürükleyin',
+  'chat.workspaceDropMismatch': 'Bu dosya geçerli oturumun çalışma alanına ait olmadığından eklenemez',
 
   // ── Zaman ve sayı biçimlendirme (lib/format.ts) ─────────────────────────
   'format.yesterdayAt': 'Dün {time}',
