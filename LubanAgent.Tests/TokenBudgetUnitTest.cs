@@ -445,6 +445,70 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 审计_记录用途固定前缀与工具名()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-audit-purpose-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+            var client = new LlmCallAuditChatClient(new CapturingChatClient(), options, () => "s");
+            var tool = AIFunctionFactory.Create((string path) => "ok", "Read", "读取文件");
+
+            using (TokenBudgetScope.Enter("s", null, "compaction"))
+            {
+                await client.GetResponseAsync(
+                    [new ChatMessage(ChatRole.User, "hi")],
+                    new ChatOptions { Instructions = "系统提示", Tools = [tool] });
+            }
+
+            var line = File.ReadAllText(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            StringAssert.Contains(line, "\"purpose\":\"compaction\"");
+            StringAssert.Contains(line, "\"instructionsChars\":4");
+            StringAssert.Contains(line, "\"toolNames\":[\"Read\"]");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task 审计_无usage时标记估算输入()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-audit-estimate-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+
+            // 无 UsageContent：input 按「汉字 1 字 1 token、其余 4 字符 1 token」估算，output 记 null
+            var noUsage = new LlmCallAuditChatClient(new CapturingChatClient(), options, () => "s");
+            await noUsage.GetResponseAsync(
+                [new ChatMessage(ChatRole.System, "系统提示"), new ChatMessage(ChatRole.User, "你好")]);
+
+            var withUsage = new LlmCallAuditChatClient(
+                new CapturingChatClient
+                {
+                    Usage = new UsageDetails { InputTokenCount = 50, OutputTokenCount = 5 }
+                },
+                options,
+                () => "s");
+            await withUsage.GetResponseAsync([new ChatMessage(ChatRole.User, "你好")]);
+
+            var lines = File.ReadAllLines(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            Assert.AreEqual(2, lines.Length);
+            StringAssert.Contains(lines[0], "\"usageEstimated\":true");
+            StringAssert.Contains(lines[0], "\"input\":6");
+            StringAssert.Contains(lines[0], "\"output\":null");
+            StringAssert.Contains(lines[1], "\"usageEstimated\":false");
+            StringAssert.Contains(lines[1], "\"input\":50");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void 回合作用域_释放后恢复上一层()
     {
         using (TokenBudgetScope.Enter("outer"))

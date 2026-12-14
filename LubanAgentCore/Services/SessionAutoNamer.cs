@@ -143,15 +143,20 @@ public sealed class SessionAutoNamer(
 
         try
         {
-            var response = await client
-                .GetResponseAsync(
-                    [
-                        new ChatMessage(ChatRole.System, Instruction),
-                        new ChatMessage(ChatRole.User, prompt),
-                    ],
-                    new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } },
-                    timeout.Token)
-                .ConfigureAwait(false);
+            // 命名是辅助调用：显式标注用途，避免被审计算进本轮回合的 token
+            ChatResponse? response;
+            using (TokenBudgetScope.Enter(sessionId, null, "title"))
+            {
+                response = await client
+                    .GetResponseAsync(
+                        [
+                            new ChatMessage(ChatRole.System, Instruction),
+                            new ChatMessage(ChatRole.User, prompt),
+                        ],
+                        new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } },
+                        timeout.Token)
+                    .ConfigureAwait(false);
+            }
 
             var title = Sanitize(response?.Text);
             if (string.IsNullOrWhiteSpace(title)) return null;

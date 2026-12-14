@@ -121,19 +121,33 @@ public sealed class LlmCallAuditChatClient : IChatClient
         var systemChars = 0;
         var historyChars = 0;
         var toolChars = 0;
+        // 供应商不返回 usage 时用同一文本估算兜底：与上下文压缩的估算口径一致
+        var estimatedTokens = 0;
 
         foreach (var message in messages)
         {
-            if (message.Role == ChatRole.System) systemChars += message.Text?.Length ?? 0;
+            if (message.Role == ChatRole.System)
+            {
+                var text = message.Text ?? string.Empty;
+                systemChars += text.Length;
+                estimatedTokens += ContextCompactor.EstimateTokens(text);
+            }
             else if (message.Role == ChatRole.Tool)
             {
                 foreach (var result in message.Contents.OfType<FunctionResultContent>())
                 {
                     // 与工具结果预算同一口径取正文：JSON 壳的转义不应计入 token 画像
-                    toolChars += ToolResultBudgetChatClient.GetDisplayText(result.Result).Length;
+                    var text = ToolResultBudgetChatClient.GetDisplayText(result.Result);
+                    toolChars += text.Length;
+                    estimatedTokens += ContextCompactor.EstimateTokens(text);
                 }
             }
-            else historyChars += message.Text?.Length ?? 0;
+            else
+            {
+                var text = message.Text ?? string.Empty;
+                historyChars += text.Length;
+                estimatedTokens += ContextCompactor.EstimateTokens(text);
+            }
         }
 
         var toolNames = options?.Tools?.Select(t => t.Name).Where(n => !string.IsNullOrEmpty(n)).ToList()
@@ -177,6 +191,9 @@ public sealed class LlmCallAuditChatClient : IChatClient
             toolChars,
             toolNames.Count,
             toolsChars,
+            estimatedTokens,
+            options?.Instructions?.Length ?? 0,
+            toolNames,
             PrefixHash(messages),
             Hash(string.Join("|", toolNames)));
     }
@@ -237,16 +254,22 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 ts = DateTimeOffset.Now,
                 // 优先用构造时注入的会话提供器；ProviderRouter 等长生命周期链路回退到回合作用域
                 session = _sessionId?.Invoke() ?? TokenBudgetScope.SessionId,
+                // 调用用途：回合内默认 turn，摘要/命名等辅助调用各自标注
+                purpose = TokenBudgetScope.Purpose ?? "turn",
                 seq = snapshot.Sequence,
                 model = snapshot.Model,
                 stream,
-                input = usage?.InputTokenCount,
+                // 无 usage 时 input 为文本估算值，output 留空，避免把估算当成供应商真实计量
+                input = usage is null ? snapshot.EstimatedInputTokens : usage.InputTokenCount,
                 output = usage?.OutputTokenCount,
                 cached = usage?.CachedInputTokenCount,
                 reasoning = usage?.ReasoningTokenCount,
                 total = usage?.TotalTokenCount,
+                usageEstimated = usage is null,
                 tools = snapshot.ToolsCount,
+                toolNames = snapshot.ToolNames,
                 toolsChars = snapshot.ToolsChars,
+                instructionsChars = snapshot.InstructionsChars,
                 systemChars = snapshot.SystemChars,
                 historyChars = snapshot.HistoryChars,
                 toolResultChars = snapshot.ToolResultChars,
@@ -300,6 +323,9 @@ public sealed class LlmCallAuditChatClient : IChatClient
         int ToolResultChars,
         int ToolsCount,
         int ToolsChars,
+        int EstimatedInputTokens,
+        int InstructionsChars,
+        IReadOnlyList<string> ToolNames,
         string PrefixHash,
         string ToolsHash);
 }

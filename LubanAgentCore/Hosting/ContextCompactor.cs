@@ -250,7 +250,12 @@ public sealed class ContextCompactor
 
 #pragma warning disable MEAI001 // SummarizingChatReducer 属实验性 API，框架自动压缩同样使用
         var reducer = new SummarizingChatReducer(summarizer.Client, 1, 0);
-        var reduced = (await reducer.ReduceAsync(history, ct).ConfigureAwait(false)).ToList();
+        List<ChatMessage> reduced;
+        // 摘要调用是辅助调用：显式标注用途，避免被审计算进本轮回合的 token
+        using (TokenBudgetScope.Enter(sessionId, null, "compaction"))
+        {
+            reduced = (await reducer.ReduceAsync(history, ct).ConfigureAwait(false)).ToList();
+        }
 #pragma warning restore MEAI001
 
         // 约定：targetCount=1 时输出恰为「摘要 + 末尾哨兵」两条，且摘要固定为 assistant 角色。
