@@ -500,6 +500,14 @@ public static class WebWorkspaceService
             .FirstOrDefault(w => WorkspaceIdGenerator.IsSameRoot(w.RootPath, rootPath));
         if (existing is not null)
         {
+            if (!string.Equals(existing.Type, normalizedType, StringComparison.Ordinal))
+            {
+                return WebApi.FailJson(
+                    409,
+                    "该地址已被知识库使用，请换一个目录",
+                    new { reason = "in-use" });
+            }
+
             return WebApi.OkJson(WithReusedFlag(existing, reused: true));
         }
 
@@ -605,7 +613,7 @@ public static class WebWorkspaceService
         try
         {
             var created = await manager
-                .CreateWorkspaceAsync(rootPath, name, normalizedType)
+                .CreateWorkspaceAsync(rootPath, name, normalizedType, input.GroupName, input.IsPublic)
                 .ConfigureAwait(false);
 
             return WebApi.OkJson(WithReusedFlag(created, reused: false));

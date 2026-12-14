@@ -23,6 +23,29 @@ public sealed class LlmWikiController : Controller
     [HttpPost]
     public Task<ActionResult> Create(string payload) => WebLlmWikiService.CreateAsync(payload);
 
+    /// <summary>知识库列表（本人 + 他人公共）。</summary>
+    /// <returns>知识库列表。</returns>
+    [HttpGet]
+    public Task<ActionResult> List() => WebLlmWikiService.ListAsync();
+
+    /// <summary>设置知识库可见性。</summary>
+    /// <param name="payload">包装后的 <see cref="LlmWikiPublishRequest"/> JSON。</param>
+    /// <returns>更新后的知识库。</returns>
+    [HttpPost]
+    public Task<ActionResult> Publish(string payload) => WebLlmWikiService.PublishAsync(payload);
+
+    /// <summary>修改知识库显示名/分组。</summary>
+    /// <param name="payload">包装后的 <see cref="LlmWikiPatchMetaRequest"/> JSON。</param>
+    /// <returns>更新后的知识库。</returns>
+    [HttpPost]
+    public Task<ActionResult> PatchMeta(string payload) => WebLlmWikiService.PatchMetaAsync(payload);
+
+    /// <summary>重命名知识库分组。</summary>
+    /// <param name="payload">包装后的 <see cref="LlmWikiRenameGroupRequest"/> JSON。</param>
+    /// <returns>受影响行数。</returns>
+    [HttpPost]
+    public Task<ActionResult> RenameGroup(string payload) => WebLlmWikiService.RenameGroupAsync(payload);
+
     /// <summary>删除知识库工作区并级联清理会话与索引。</summary>
     /// <param name="payload">包装后的 <see cref="LlmWikiWorkspaceRequest"/> JSON。</param>
     /// <returns>删除结果。</returns>

@@ -278,6 +278,18 @@ public static class AgentApiRoutes
         /// <summary>创建知识库工作区。</summary>
         public const string Create = "/llmwiki/create";
 
+        /// <summary>知识库列表（本人 + 他人公共）。</summary>
+        public const string List = "/llmwiki/list";
+
+        /// <summary>设置知识库可见性。</summary>
+        public const string Publish = "/llmwiki/publish";
+
+        /// <summary>修改知识库显示名/分组。</summary>
+        public const string PatchMeta = "/llmwiki/patchMeta";
+
+        /// <summary>重命名知识库分组。</summary>
+        public const string RenameGroup = "/llmwiki/renameGroup";
+
         /// <summary>删除知识库工作区并级联清理。</summary>
         public const string Delete = "/llmwiki/delete";
 

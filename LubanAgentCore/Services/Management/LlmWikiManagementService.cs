@@ -68,8 +68,13 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     }
 
     /// <inheritdoc />
-    public Task<WorkspaceInfo> CreateAsync(string rootPath, string? name, CancellationToken ct = default)
-        => _workspaces.CreateWorkspaceAsync(rootPath, name, WorkspaceTypes.LlmWiki);
+    public Task<WorkspaceInfo> CreateAsync(
+        string rootPath,
+        string? name,
+        string? groupName = null,
+        bool isPublic = false,
+        CancellationToken ct = default)
+        => _workspaces.CreateWorkspaceAsync(rootPath, name, WorkspaceTypes.LlmWiki, groupName, isPublic);
 
     /// <inheritdoc />
     public async Task DeleteAsync(string workspaceId, CancellationToken ct = default)
