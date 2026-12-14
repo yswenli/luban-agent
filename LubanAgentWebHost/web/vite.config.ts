@@ -29,6 +29,7 @@ const apiPrefixes = [
   '/mcp',
   '/model',
   '/llmwiki',
+  '/log',
   '/plugin',
   '/plugin-web',
   '/file',

@@ -626,19 +626,6 @@ public static class WebAuthService
 
     /// <summary>分配角色仅内置管理员可用；宿主固定令牌视为运维放行。</summary>
     /// <returns>拒绝响应；有权限返回 null。</returns>
-    private static async Task<ActionResult?> EnsureBuiltInAdminAsync()
-    {
-        if (WebApi.IsBearerRequest)
-        {
-            return null;
-        }
-
-        if (WebApi.CurrentClaims is not { } claims
-            || await WebApi.Runtime.Auth.ValidateAsync(claims).ConfigureAwait(false) is not { IsAdmin: true, IsBuiltIn: true })
-        {
-            return WebApi.FailJson(403, "只有内置管理员可以分配角色");
-        }
-
-        return null;
-    }
+    private static Task<ActionResult?> EnsureBuiltInAdminAsync()
+        => WebApi.RequireBuiltInAdminAsync("只有内置管理员可以分配角色");
 }

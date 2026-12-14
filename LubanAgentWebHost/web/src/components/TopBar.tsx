@@ -2,7 +2,7 @@ import { createEffect, createSignal, For, onCleanup, onMount, Show } from 'solid
 
 import { copyText } from '../lib/copyText';
 import { beginDragSort } from '../lib/dragSort';
-import { openSession, openSessions, openSettings } from '../lib/router';
+import { openSession, openSessions, openSettings, openLogs } from '../lib/router';
 import { setThemePreference, themePreference, type ThemePreference } from '../lib/theme';
 import { t, type MessageKey } from '../i18n';
 import { activeProjectId, createSession, selectProject, showToast, workspaceName } from '../stores/app';
@@ -292,6 +292,18 @@ export function TopBar(props: { activeSessionId: string | null }) {
                     <Icon name="key" size={15} />
                     {t('topbar.changePassword')}
                   </button>
+                  <Show when={user().isBuiltIn}>
+                    <button
+                      class="menu-item"
+                      onClick={() => {
+                        setUserMenu(null);
+                        openLogs();
+                      }}
+                    >
+                      <Icon name="terminal" size={15} />
+                      {t('logs.menu')}
+                    </button>
+                  </Show>
                   <button class="menu-item" onClick={() => void logout()}>
                     <Icon name="arrow-left" size={15} />
                     {t('topbar.logout')}

@@ -1,0 +1,616 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>日志管理 · 方案 A · 双栏工作台</title>
+<style>
+  :root {
+    --bg: #f3f4f6; --surface: #fff; --surface-2: #f7f8fa; --surface-3: #eef0f4;
+    --border: #e5e7eb; --border-strong: #d5d9e0; --text: #17191d; --text-dim: #5f6670;
+    --text-faint: #9aa1ab; --accent: #22512a; --accent-hover: #1a3f21; --accent-soft: #e9f2ea;
+    --danger: #d92d20; --danger-soft: #fef3f2; --warn: #b54708; --warn-soft: #fffaeb;
+    --ok: #067647; --ok-soft: #ecfdf3; --radius-sm: 8px; --radius: 12px; --radius-lg: 18px;
+    --shadow-sm: 0 1px 2px rgba(16,24,40,.05);
+    --shadow: 0 1px 3px rgba(16,24,40,.06), 0 10px 30px rgba(16,24,40,.07);
+    --shadow-dialog: 0 24px 64px rgba(16,24,40,.22);
+    --overlay: rgba(16,20,28,.42); --scrollbar-thumb: #d7dae0; --code-bg: #1c1f26;
+    --font: 'Microsoft YaHei','NSimSun','新宋体',sans-serif;
+    --mono: ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Cascadia Code',monospace;
+  }
+  html[data-theme='dark'] {
+    color-scheme: dark;
+    --bg: #16181c; --surface: #1c1f24; --surface-2: #21252b; --surface-3: #272c33;
+    --border: #31363f; --border-strong: #3f4652; --text: #e7e9ec; --text-dim: #a2a8b3;
+    --text-faint: #727a86; --accent: #7fbf8f; --accent-hover: #93d3a3; --accent-soft: #1e3325;
+    --danger: #ff7b72; --danger-soft: #2d1a1a; --warn: #f0b429; --warn-soft: #2a2113;
+    --ok: #56d364; --ok-soft: #14251a; --shadow-sm: 0 1px 2px rgba(0,0,0,.5);
+    --shadow: 0 1px 3px rgba(0,0,0,.5), 0 10px 30px rgba(0,0,0,.45);
+    --shadow-dialog: 0 24px 64px rgba(0,0,0,.6); --overlay: rgba(0,0,0,.62);
+    --scrollbar-thumb: #3a3f48; --code-bg: #14171b;
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; }
+  body {
+    margin: 0; background: var(--bg); color: var(--text); font: 14px/1.5 var(--font);
+    -webkit-font-smoothing: antialiased; overflow: hidden;
+  }
+  button, input, select { font: inherit; color: inherit; }
+  button { cursor: pointer; border: 0; background: none; }
+  .icon { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; flex: 0 0 auto; }
+
+  /* ── 顶栏（还原宿主外观） ── */
+  .app-topbar {
+    height: 52px; display: flex; align-items: center; gap: 6px; padding: 0 12px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .icon-btn {
+    width: 34px; height: 34px; display: inline-flex; align-items: center; justify-content: center;
+    border-radius: var(--radius-sm); color: var(--text-dim);
+  }
+  .icon-btn:hover { background: var(--surface-3); color: var(--text); }
+  .tab-pill {
+    display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px;
+    border-radius: 8px; background: var(--accent-soft); color: var(--accent); font-weight: 600; font-size: 13px;
+  }
+  .spacer { flex: 1; }
+  .user-chip {
+    width: 30px; height: 30px; border-radius: 50%; background: var(--accent-soft); color: var(--accent);
+    display: inline-flex; align-items: center; justify-content: center; font-weight: 700; font-size: 13px;
+  }
+
+  /* ── 页面容器 ── */
+  .page { height: calc(100vh - 52px); padding: 18px 22px 22px; }
+  .panel {
+    height: 100%; max-width: 1280px; margin: 0 auto; display: flex; flex-direction: column;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-soft, var(--shadow)); overflow: hidden;
+  }
+  .panel-head { flex: 0 0 auto; padding: 16px 20px 12px; border-bottom: 1px solid var(--border); }
+  .title-row { display: flex; align-items: center; gap: 10px; }
+  .title-row h1 { margin: 0; font-size: 17px; font-weight: 700; letter-spacing: .2px; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 4px; height: 20px; padding: 0 7px; border-radius: 999px;
+    background: var(--accent-soft); color: var(--accent); font-size: 11px; font-weight: 600;
+  }
+  .badge.gray { background: var(--surface-3); color: var(--text-dim); }
+  .badge.warn { background: var(--warn-soft); color: var(--warn); }
+  .head-sub { margin-top: 5px; color: var(--text-dim); font-size: 12.5px; }
+  .path-row { margin-top: 12px; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .path-chip {
+    position: relative; display: inline-flex; align-items: center; gap: 7px; max-width: 100%;
+    height: 30px; padding: 0 10px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface-2); font: 12px var(--mono); color: var(--text-dim);
+  }
+  .path-chip b { color: var(--text); font-weight: 600; }
+  .path-chip .server { color: var(--text-faint); font-family: var(--font); font-size: 11px; }
+  .link-btn { color: var(--accent); font-size: 12.5px; font-weight: 600; display: inline-flex; align-items: center; gap: 4px; }
+  .link-btn:hover { color: var(--accent-hover); }
+  .btn {
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px;
+    border-radius: var(--radius-sm); border: 1px solid var(--border-strong); background: var(--surface); font-weight: 500; font-size: 13px;
+  }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: var(--accent-hover); }
+  .btn.ghost { border-color: transparent; background: transparent; color: var(--text-dim); }
+  .btn.ghost:hover { background: var(--surface-3); color: var(--text); }
+  .btn.danger { color: var(--danger); border-color: color-mix(in srgb, var(--danger) 35%, transparent); }
+  .btn.danger:hover { background: var(--danger-soft); }
+  .btn.sm { height: 28px; padding: 0 9px; font-size: 12px; }
+  .btn:disabled { opacity: .45; cursor: not-allowed; }
+
+  .env-panel {
+    position: absolute; z-index: 30; top: 36px; left: 0; width: 430px; padding: 14px 16px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    box-shadow: var(--shadow-dialog); font-family: var(--font); cursor: default;
+  }
+  .env-panel h4 { margin: 0 0 8px; font-size: 13px; }
+  .env-panel dl { margin: 0; display: grid; grid-template-columns: 92px 1fr; gap: 6px 10px; font-size: 12px; }
+  .env-panel dt { color: var(--text-faint); }
+  .env-panel dd { margin: 0; color: var(--text-dim); font-family: var(--mono); font-size: 11.5px; word-break: break-all; }
+  .env-panel p { margin: 10px 0 0; color: var(--text-faint); font-size: 11.5px; line-height: 1.55; }
+  .hidden { display: none !important; }
+
+  /* ── 双栏 ── */
+  .workbench { flex: 1; min-height: 0; display: grid; grid-template-columns: 316px 1fr; }
+  .file-col { border-right: 1px solid var(--border); display: flex; flex-direction: column; min-height: 0; background: var(--surface); }
+  .file-toolbar { padding: 10px 12px; display: flex; align-items: center; gap: 8px; border-bottom: 1px solid var(--border); }
+  .searchbox {
+    flex: 1; display: flex; align-items: center; gap: 7px; height: 30px; padding: 0 9px;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--surface-2); color: var(--text-faint);
+  }
+  .searchbox input { flex: 1; min-width: 0; border: 0; background: none; outline: none; font-size: 12.5px; color: var(--text); }
+  .file-list { flex: 1; overflow-y: auto; padding: 6px 8px 12px; }
+  .group-label {
+    padding: 12px 8px 6px; font-size: 11px; font-weight: 700; letter-spacing: .6px; color: var(--text-faint);
+    display: flex; align-items: center; gap: 6px;
+  }
+  .group-label .count { margin-left: auto; font-weight: 500; letter-spacing: 0; }
+  .file-item {
+    width: 100%; text-align: left; display: grid; grid-template-columns: 26px 1fr auto; gap: 8px; align-items: center;
+    padding: 8px 8px; border-radius: var(--radius-sm); color: var(--text-dim); position: relative;
+  }
+  .file-item:hover { background: var(--surface-2); }
+  .file-item.active { background: var(--accent-soft); color: var(--accent); }
+  .file-item.active .file-name { color: var(--accent); }
+  .file-glyph {
+    width: 26px; height: 26px; border-radius: 7px; background: var(--surface-3); color: var(--text-dim);
+    display: flex; align-items: center; justify-content: center;
+  }
+  .file-item.active .file-glyph { background: color-mix(in srgb, var(--accent) 16%, transparent); color: var(--accent); }
+  .file-name { font-size: 12.5px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .file-meta { margin-top: 2px; font-size: 11px; color: var(--text-faint); display: flex; gap: 7px; }
+  .file-right { display: flex; flex-direction: column; align-items: flex-end; gap: 3px; }
+  .size { font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .live-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); box-shadow: 0 0 0 3px color-mix(in srgb, var(--ok) 18%, transparent); }
+  .row-actions { display: none; gap: 2px; }
+  .file-item:hover .row-actions { display: flex; }
+  .mini-act { width: 24px; height: 24px; border-radius: 6px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-faint); }
+  .mini-act:hover { background: var(--surface-3); color: var(--text); }
+  .mini-act.danger:hover { background: var(--danger-soft); color: var(--danger); }
+  .list-foot { padding: 8px 12px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 11.5px; display: flex; justify-content: space-between; }
+
+  /* ── 阅读器 ── */
+  .viewer { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
+  .viewer-head { padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .viewer-title { display: flex; align-items: center; gap: 8px; min-width: 0; }
+  .viewer-title h2 { margin: 0; font: 600 13.5px var(--mono); color: var(--text); }
+  .viewer-title .meta { color: var(--text-faint); font-size: 11.5px; white-space: nowrap; }
+  .viewer-actions { margin-left: auto; display: flex; align-items: center; gap: 6px; }
+  .viewer-tools { margin-top: 9px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .chip-row { display: flex; gap: 4px; align-items: center; }
+  .chip {
+    height: 25px; padding: 0 9px; border-radius: 999px; border: 1px solid var(--border);
+    color: var(--text-dim); font-size: 11.5px; display: inline-flex; align-items: center; gap: 5px; background: var(--surface);
+  }
+  .chip:hover { background: var(--surface-2); }
+  .chip.on { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); font-weight: 600; }
+  .chip .dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+  .chip[data-level="error"] { color: var(--danger); }
+  .chip[data-level="warn"] { color: var(--warn); }
+  .chip[data-level="info"] { color: var(--text-dim); }
+  .chip[data-level="debug"] { color: var(--text-faint); }
+  .chip.on[data-level="error"] { background: var(--danger-soft); border-color: color-mix(in srgb, var(--danger) 45%, transparent); color: var(--danger); }
+  .chip.on[data-level="warn"] { background: var(--warn-soft); border-color: color-mix(in srgb, var(--warn) 45%, transparent); color: var(--warn); }
+  .chip.on[data-level="info"], .chip.on[data-level="debug"] { border-color: var(--accent); color: var(--accent); background: var(--accent-soft); }
+  .tool-input {
+    height: 28px; min-width: 0; padding: 0 9px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: var(--surface-2); font-size: 12px; outline: none;
+  }
+  .tool-input:focus { border-color: var(--accent); }
+  .search-inline { position: relative; display: flex; align-items: center; margin-left: auto; }
+  .search-inline .icon { position: absolute; left: 8px; color: var(--text-faint); }
+  .search-inline input { padding-left: 28px; width: 190px; }
+  .toggle { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--text-dim); }
+  .switch { width: 30px; height: 17px; border-radius: 999px; background: var(--surface-3); position: relative; transition: background .15s; }
+  .switch::after { content: ''; position: absolute; top: 2px; left: 2px; width: 13px; height: 13px; border-radius: 50%; background: var(--surface); box-shadow: var(--shadow-sm); transition: transform .15s; }
+  .switch.on { background: var(--accent); }
+  .switch.on::after { transform: translateX(13px); }
+
+  .log-scroll { flex: 1; min-height: 0; overflow: auto; background: var(--surface); font: 12px/1.65 var(--mono); }
+  .log-row { display: grid; grid-template-columns: 64px 54px 1fr; gap: 0; padding: 1px 0; border-left: 3px solid transparent; }
+  .log-row:hover { background: var(--surface-2); }
+  .log-row.lv-warn { border-left-color: var(--warn); background: color-mix(in srgb, var(--warn) 5%, transparent); }
+  .log-row.lv-error { border-left-color: var(--danger); background: color-mix(in srgb, var(--danger) 7%, transparent); }
+  .ln { text-align: right; padding-right: 12px; color: var(--text-faint); user-select: none; font-size: 11px; }
+  .lv { text-align: center; font-weight: 700; font-size: 10.5px; letter-spacing: .4px; }
+  .lv-info { color: var(--text-dim); } .lv-warn { color: var(--warn); } .lv-error { color: var(--danger); } .lv-debug { color: var(--text-faint); }
+  .msg { padding-right: 14px; color: var(--text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .log-scroll.wrap .msg { white-space: pre-wrap; word-break: break-all; overflow: visible; }
+  .msg .time { color: var(--text-faint); }
+  .msg .logger { color: var(--text-faint); }
+  .msg mark { background: color-mix(in srgb, var(--warn) 45%, transparent); color: inherit; padding: 0 1px; border-radius: 2px; }
+  .empty-hint { padding: 40px; text-align: center; color: var(--text-faint); }
+
+  .loadbar { flex: 0 0 auto; border-top: 1px solid var(--border); padding: 8px 14px; display: flex; align-items: center; gap: 12px; background: var(--surface-2); }
+  .progress { flex: 1; min-width: 120px; height: 5px; border-radius: 999px; background: var(--surface-3); overflow: hidden; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); border-radius: inherit; transition: width .25s; }
+  .load-info { font-size: 11.5px; color: var(--text-dim); white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .load-info b { color: var(--text); font-weight: 600; }
+  .jump { display: flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--text-faint); }
+  .jump input { width: 74px; height: 26px; }
+
+  .toast {
+    position: fixed; left: 50%; bottom: 26px; transform: translateX(-50%) translateY(12px);
+    background: var(--text); color: var(--surface); padding: 9px 16px; border-radius: 999px; font-size: 12.5px;
+    opacity: 0; pointer-events: none; transition: all .2s; z-index: 60; box-shadow: var(--shadow-dialog);
+  }
+  .toast.show { opacity: 1; transform: translateX(-50%) translateY(0); }
+
+  .modal-mask {
+    position: fixed; inset: 0; background: var(--overlay); display: flex; align-items: center; justify-content: center;
+    z-index: 50; animation: fade .14s ease;
+  }
+  .modal {
+    width: 420px; max-width: calc(100vw - 40px); background: var(--surface); border-radius: var(--radius-lg);
+    box-shadow: var(--shadow-dialog); padding: 20px 22px 18px;
+  }
+  .modal h3 { margin: 0 0 8px; font-size: 15px; }
+  .modal p { margin: 0 0 6px; color: var(--text-dim); font-size: 13px; line-height: 1.6; }
+  .modal .file-ref { font: 12px var(--mono); color: var(--text); background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 2px 6px; }
+  .modal .hint { color: var(--text-faint); font-size: 12px; }
+  .modal-foot { margin-top: 16px; display: flex; justify-content: flex-end; gap: 8px; }
+  @keyframes fade { from { opacity: 0 } to { opacity: 1 } }
+
+  .proto-banner {
+    position: fixed; right: 14px; bottom: 14px; z-index: 40; display: flex; align-items: center; gap: 8px;
+    padding: 7px 12px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border);
+    box-shadow: var(--shadow); color: var(--text-dim); font-size: 11.5px;
+  }
+  .proto-banner b { color: var(--accent); }
+</style>
+</head>
+<body>
+
+<svg width="0" height="0" style="position:absolute" aria-hidden="true">
+  <symbol id="i-home" viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5.5 9.5V21h13V9.5"/></symbol>
+  <symbol id="i-file" viewBox="0 0 24 24"><path d="M14 3H6.5A1.5 1.5 0 0 0 5 4.5v15A1.5 1.5 0 0 0 6.5 21h11a1.5 1.5 0 0 0 1.5-1.5V8z"/><path d="M14 3v5h5"/></symbol>
+  <symbol id="i-download" viewBox="0 0 24 24"><path d="M12 3v12"/><path d="m7 11 5 5 5-5"/><path d="M5 21h14"/></symbol>
+  <symbol id="i-trash" viewBox="0 0 24 24"><path d="M4 7h16"/><path d="M9 7V4.5h6V7"/><path d="M6.5 7 7 20h10l.5-13"/></symbol>
+  <symbol id="i-search" viewBox="0 0 24 24"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></symbol>
+  <symbol id="i-refresh" viewBox="0 0 24 24"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></symbol>
+  <symbol id="i-close" viewBox="0 0 24 24"><path d="m6 6 12 12M18 6 6 18"/></symbol>
+  <symbol id="i-folder" viewBox="0 0 24 24"><path d="M3 7.5A1.5 1.5 0 0 1 4.5 6h5l2 2h8A1.5 1.5 0 0 1 21 9.5v9A1.5 1.5 0 0 1 19.5 20h-15A1.5 1.5 0 0 1 3 18.5z"/></symbol>
+  <symbol id="i-shield" viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="m9 12 2 2 4-4"/></symbol>
+  <symbol id="i-copy" viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></symbol>
+  <symbol id="i-chevron" viewBox="0 0 24 24"><path d="m6 9 6 6 6-6"/></symbol>
+  <symbol id="i-sun" viewBox="0 0 24 24"><circle cx="12" cy="12" r="4"/><path d="M12 2v2M12 20v2M2 12h2M20 12h2M4.9 4.9l1.4 1.4M17.7 17.7l1.4 1.4M19.1 4.9l-1.4 1.4M6.3 17.7l-1.4 1.4"/></symbol>
+  <symbol id="i-moon" viewBox="0 0 24 24"><path d="M20 14.5A8 8 0 0 1 9.5 4 8 8 0 1 0 20 14.5z"/></symbol>
+  <symbol id="i-wrap" viewBox="0 0 24 24"><path d="M4 6h16M4 12h12a3 3 0 1 1 0 6h-3"/><path d="m15 16-2 2 2 2"/><path d="M4 18h4"/></symbol>
+  <symbol id="i-tail" viewBox="0 0 24 24"><path d="M5 4v14"/><path d="M5 18h14"/><path d="M9 14h10"/><path d="M13 10h6"/><path d="M17 6h2"/></symbol>
+  <symbol id="i-alert" viewBox="0 0 24 24"><path d="M12 3 2.8 20h18.4z"/><path d="M12 9v5"/><path d="M12 17.2v.1"/></symbol>
+  <symbol id="i-check" viewBox="0 0 24 24"><path d="m5 12.5 5 5 9-10"/></symbol>
+</svg>
+
+<div class="app-topbar">
+  <button class="icon-btn" title="首页"><svg class="icon"><use href="#i-home"/></svg></button>
+  <span class="tab-pill"><svg class="icon" style="width:14px;height:14px"><use href="#i-file"/></svg>日志管理</span>
+  <div class="spacer"></div>
+  <button class="icon-btn" id="themeBtn" title="切换深浅主题"><svg class="icon"><use href="#i-moon" id="themeIcon"/></svg></button>
+  <span class="user-chip" title="yswenli · 管理员">Y</span>
+</div>
+
+<div class="page">
+  <section class="panel">
+    <header class="panel-head">
+      <div class="title-row">
+        <h1>日志管理</h1>
+        <span class="badge"><svg class="icon" style="width:12px;height:12px"><use href="#i-shield"/></svg>仅内置管理员</span>
+        <span class="badge gray" id="totalBadge">共 9 个文件 · 248.6 MB</span>
+        <span class="badge gray">方案 A · 原型</span>
+        <div class="spacer"></div>
+        <button class="btn sm ghost" id="refreshBtn"><svg class="icon" style="width:14px;height:14px"><use href="#i-refresh"/></svg>刷新</button>
+        <button class="btn sm ghost" id="cleanupBtn"><svg class="icon" style="width:14px;height:14px"><use href="#i-trash"/></svg>清理旧日志</button>
+      </div>
+      <div class="head-sub">查看、下载与清理 WebHost 写入的日志文件；文件较大时按分段读取，不会一次加载整个文件。</div>
+      <div class="path-row">
+        <div class="path-chip" id="pathChip" title="点击查看各环境的目录位置">
+          <svg class="icon" style="width:14px;height:14px"><use href="#i-folder"/></svg>
+          <span class="server">服务端目录</span>
+          <b>C:\Users\yswenli\.luban-agent\logs</b>
+          <svg class="icon" style="width:13px;height:13px;color:var(--text-faint)"><use href="#i-chevron"/></svg>
+        </div>
+        <button class="link-btn" id="copyPath"><svg class="icon" style="width:13px;height:13px"><use href="#i-copy"/></svg>复制路径</button>
+        <span style="color:var(--text-faint);font-size:11.5px">日志可能包含模型请求与本机路径，仅管理员可见</span>
+      </div>
+      <div class="env-panel hidden" id="envPanel">
+        <h4>日志目录按运行环境解析</h4>
+        <dl>
+          <dt>Windows</dt><dd>%USERPROFILE%\.luban-agent\logs</dd>
+          <dt>macOS / Linux</dt><dd>~/.luban-agent/logs</dd>
+          <dt>Docker</dt><dd>/data/logs（LUBAN_AGENT_HOME=/data）</dd>
+          <dt>自定义</dt><dd>LuBanLoggingOptions:Directory（绝对路径原样使用）</dd>
+          <dt>当前实例</dt><dd>C:\Users\yswenli\.luban-agent\logs</dd>
+        </dl>
+        <p>页面显示的是服务端实际生效的绝对路径，由启动时的配置覆盖解析而来；容器或远程部署时该路径只存在于服务端，下载才是通用的取回方式。</p>
+      </div>
+    </header>
+
+    <div class="workbench">
+      <aside class="file-col">
+        <div class="file-toolbar">
+          <label class="searchbox">
+            <svg class="icon" style="width:14px;height:14px"><use href="#i-search"/></svg>
+            <input id="fileFilter" placeholder="筛选文件名" />
+          </label>
+          <button class="icon-btn" title="刷新文件列表" id="refreshFiles"><svg class="icon" style="width:15px;height:15px"><use href="#i-refresh"/></svg></button>
+        </div>
+        <div class="file-list" id="fileList"></div>
+        <div class="list-foot"><span>自动刷新 <b style="color:var(--ok)">开</b></span><span id="diskUsage">磁盘剩余 41.2 GB</span></div>
+      </aside>
+
+      <section class="viewer">
+        <div class="viewer-head">
+          <div class="viewer-title">
+            <svg class="icon" style="color:var(--text-faint)"><use href="#i-file"/></svg>
+            <h2 id="vName">info_20261213.txt</h2>
+            <span class="meta" id="vMeta">97.6 MB · 1,204,338 行 · 2026-12-14 00:00:01</span>
+            <div class="viewer-actions">
+              <button class="btn sm ghost" id="vDownload"><svg class="icon" style="width:14px;height:14px"><use href="#i-download"/></svg>下载</button>
+              <button class="btn sm ghost" id="vDelete" style="color:var(--danger)"><svg class="icon" style="width:14px;height:14px"><use href="#i-trash"/></svg>删除</button>
+            </div>
+          </div>
+          <div class="viewer-tools">
+            <div class="chip-row" id="levelChips">
+              <button class="chip on" data-level="all">全部</button>
+              <button class="chip" data-level="info"><i class="dot"></i>INFO</button>
+              <button class="chip" data-level="warn"><i class="dot"></i>WARN</button>
+              <button class="chip" data-level="error"><i class="dot"></i>ERROR</button>
+              <button class="chip" data-level="debug"><i class="dot"></i>DEBUG</button>
+            </div>
+            <div class="search-inline">
+              <svg class="icon" style="width:14px;height:14px"><use href="#i-search"/></svg>
+              <input class="tool-input" id="logSearch" placeholder="在本段内搜索（Ctrl+F）" />
+            </div>
+            <button class="chip on" id="tailBtn" title="持续加载并定位到文件末尾"><svg class="icon" style="width:13px;height:13px"><use href="#i-tail"/></svg>跟随末尾</button>
+            <button class="chip" id="wrapBtn" title="自动换行"><svg class="icon" style="width:13px;height:13px"><use href="#i-wrap"/></svg>换行</button>
+          </div>
+        </div>
+
+        <div class="log-scroll" id="logScroll">
+          <div id="logBody"></div>
+        </div>
+
+        <div class="loadbar">
+          <span class="load-info">已加载 <b id="rangeText">1–2,000</b> 行 · <b id="bytesText">172 KB</b> / 97.6 MB（<b id="pctText">0.2%</b>）</span>
+          <div class="progress"><i id="progressBar" style="width:.2%"></i></div>
+          <div class="jump">
+            <span>跳到行</span>
+            <input class="tool-input" id="jumpInput" inputmode="numeric" placeholder="行号" />
+            <button class="btn sm" id="jumpBtn">定位</button>
+          </div>
+          <button class="btn sm" id="nextChunk"><svg class="icon" style="width:14px;height:14px"><use href="#i-chevron"/></svg>加载下一段</button>
+          <button class="btn sm" id="tailJump">跳到末尾</button>
+        </div>
+      </section>
+    </div>
+  </section>
+</div>
+
+<div class="proto-banner hidden"><b>方案 A</b></div>
+<div class="toast" id="toast"></div>
+
+<div class="modal-mask hidden" id="deleteModal">
+  <div class="modal">
+    <h3>删除日志文件</h3>
+    <p>将永久删除 <span class="file-ref" id="delName">info_20261213.txt</span>，此操作不可撤销。</p>
+    <p class="hint">正在写入的活动文件（info.txt / warn.txt 等）不会被删除，请到对应历史归档里选择。</p>
+    <div class="modal-foot">
+      <button class="btn" id="delCancel">取消</button>
+      <button class="btn danger" id="delConfirm">删除</button>
+    </div>
+  </div>
+</div>
+
+<script>
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => n.toLocaleString('en-US');
+
+  const FILES = [
+    { group: '正在写入', name: 'info.txt', size: '18.4 MB', sizeBytes: 19293798, mtime: '今天 14:07', levels: { info: 96, warn: 3, error: 1 }, live: true, lines: 312040 },
+    { group: '正在写入', name: 'warn.txt', size: '3.1 MB', sizeBytes: 3250586, mtime: '今天 14:07', levels: { info: 2, warn: 92, error: 6 }, live: true, lines: 20614 },
+    { group: '正在写入', name: 'debug.txt', size: '64.9 MB', sizeBytes: 68052582, mtime: '今天 14:07', levels: { info: 20, warn: 1, error: 0, debug: 79 }, live: true, lines: 882913 },
+    { group: '正在写入', name: 'calllog.txt', size: '1.2 MB', sizeBytes: 1258291, mtime: '今天 14:02', levels: { info: 90, warn: 8, error: 2 }, live: true, lines: 9842 },
+    { group: '历史归档', name: 'info_20261213.txt', size: '97.6 MB', sizeBytes: 102340608, mtime: '12-14 00:00', levels: { info: 88, warn: 9, error: 3 }, lines: 1204338 },
+    { group: '历史归档', name: 'info_20261213_1.txt', size: '41.2 MB', sizeBytes: 43201331, mtime: '12-13 16:20', levels: { info: 90, warn: 8, error: 2 }, lines: 512880 },
+    { group: '历史归档', name: 'warn_20261213.txt', size: '2.4 MB', sizeBytes: 2516582, mtime: '12-14 00:00', levels: { warn: 94, error: 6 }, lines: 17203 },
+    { group: '历史归档', name: 'error_20261212.txt', size: '8.7 MB', sizeBytes: 9122601, mtime: '12-13 00:00', levels: { error: 100 }, lines: 62884 },
+    { group: '审计', name: 'llm-audit-20261214.jsonl', size: '12.8 MB', sizeBytes: 13421773, mtime: '今天 13:58', levels: { info: 99, warn: 1, error: 0 }, lines: 14322 },
+  ];
+
+  const TEMPLATES = [
+    ['info', 'Hosting.SsePump', 'SSE 已写出事件 session.state，id={id}，耗时 {ms}ms'],
+    ['info', 'Services.WebSessionService', '会话 {sid} 载入 {n} 条历史消息'],
+    ['debug', 'Hosting.AgentWebRuntime', '请求作用域已释放，用户 {uid}，活动句柄 0'],
+    ['info', 'Services.WebFileService', '读取工作区文件 src/components/TopBar.tsx，大小 {n} KB'],
+    ['warn', 'Services.WebYunxiaoService', '云效接口返回 429，已退避 {ms}ms 后重试（第 2 次）'],
+    ['info', 'Connectors.AliyunDevOps.YunxiaoClient', '工作项列表拉取完成，共 {n} 条，分页 3/3'],
+    ['info', 'LubanAgentCore.Client.AgentHttpClient', '模型请求完成 model=deepseek-v4 prompt={n} tokens'],
+    ['warn', 'Services.WebSkillService', '技能目录下存在大小写重名文件：{name}，已按字典序取第一个'],
+    ['error', 'Services.WebAuthService', '刷新令牌失败：用户 {uid} 的会话已过期，已清理 Cookie'],
+    ['info', 'Hosting.EntryLinkService', '入口链接已续期，下次到期 {t}'],
+    ['debug', 'LuBan.Logging.FileLogger', '文件日志滚动检查：当前 97.4 MB / 上限 100 MB'],
+    ['info', 'Services.PetPresenceService', '桌宠在线状态广播，好友数 {n}'],
+  ];
+
+  let state = {
+    file: FILES[4],
+    loadedLines: 2000,
+    loadedBytes: 172000,
+    level: 'all',
+    query: '',
+    wrap: false,
+    tail: true,
+  };
+
+  const totalBytes = () => state.file.sizeBytes;
+  const totalLines = () => state.file.lines;
+
+  function makeLine(index) {
+    const [lv, logger, tpl] = TEMPLATES[(index * 7) % TEMPLATES.length];
+    const sec = index % 86400;
+    const t = `09:${String(Math.floor(sec / 60) % 60).padStart(2, '0')}:${String(sec % 60).padStart(2, '0')}.${String((index * 37) % 1000).padStart(3, '0').slice(0, 3)}`;
+    const text = tpl
+      .replace('{id}', 'evt_' + (100000 + index).toString(36))
+      .replace('{ms}', String(5 + (index % 90)))
+      .replace('{sid}', 'ses_' + (index % 977).toString(36).padStart(4, '0'))
+      .replace('{n}', String(12 + (index % 140)))
+      .replace('{uid}', 'yswenli')
+      .replace('{name}', 'SKILL.md')
+      .replace('{t}', '14:22:00');
+    return { index: index + 1, time: t, lv, logger, text };
+  }
+
+  function renderFiles() {
+    const keyword = $('fileFilter').value.trim().toLowerCase();
+    const groups = ['正在写入', '历史归档', '审计'];
+    let html = '';
+    for (const g of groups) {
+      const items = FILES.filter((f) => f.group === g && (!keyword || f.name.toLowerCase().includes(keyword)));
+      if (!items.length) continue;
+      html += `<div class="group-label">${g}<span class="count">${items.length}</span></div>`;
+      for (const f of items) {
+        const active = f.name === state.file.name;
+        const dots = Object.entries(f.levels).map(([lv, pct]) => `<span title="${lv} ${pct}%" style="width:${Math.max(pct / 100 * 26, 2)}px;height:3px;border-radius:2px;background:${lv === 'error' ? 'var(--danger)' : lv === 'warn' ? 'var(--warn)' : lv === 'debug' ? 'var(--text-faint)' : 'var(--accent)'};opacity:.85"></span>`).join('');
+        html += `
+          <button class="file-item ${active ? 'active' : ''}" data-name="${f.name}">
+            <span class="file-glyph"><svg class="icon" style="width:14px;height:14px"><use href="#i-file"/></svg></span>
+            <span style="min-width:0">
+              <span class="file-name">${f.name}</span>
+              <span class="file-meta"><span>${f.mtime}</span><span style="display:inline-flex;gap:2px;align-items:center">${dots}</span></span>
+            </span>
+            <span class="file-right">
+              <span class="size">${f.size}</span>
+              ${f.live ? '<span class="live-dot" title="正在写入"></span>' : `<span class="row-actions">
+                <span class="mini-act" data-act="download" title="下载"><svg class="icon" style="width:13px;height:13px"><use href="#i-download"/></svg></span>
+                <span class="mini-act danger" data-act="delete" title="删除"><svg class="icon" style="width:13px;height:13px"><use href="#i-trash"/></svg></span>
+              </span>`}
+            </span>
+          </button>`;
+      }
+    }
+    $('fileList').innerHTML = html;
+    document.querySelectorAll('.file-item').forEach((el) => {
+      el.onclick = (ev) => {
+        const act = ev.target.closest('[data-act]')?.dataset.act;
+        if (act) { ev.stopPropagation(); return handleFileAction(act, el.dataset.name); }
+        selectFile(el.dataset.name);
+      };
+    });
+  }
+
+  function handleFileAction(act, name) {
+    const file = FILES.find((f) => f.name === name);
+    if (act === 'download') return toast(`开始下载 ${name}（流式传输，不经过页面内存）`);
+    if (act === 'delete') {
+      $('delName').textContent = name;
+      $('delModal').classList.remove('hidden');
+      $('delModal').dataset.name = name;
+    }
+  }
+
+  function selectFile(name) {
+    const file = FILES.find((f) => f.name === name);
+    if (!file) return;
+    state.file = file;
+    state.loadedLines = 2000;
+    state.loadedBytes = Math.min(totalBytes(), 172000);
+    $('vName').textContent = file.name;
+    $('vMeta').textContent = `${file.size} · ${fmt(file.lines)} 行 · ${file.mtime === '今天 14:07' ? '正在写入' : file.mtime}`;
+    renderFiles();
+    renderLogs();
+    updateLoadbar();
+  }
+
+  function highlight(text, query) {
+    if (!query) return text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const safe = text.replace(/&/g, '&amp;').replace(/</g, '&lt;');
+    const q = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    return safe.replace(new RegExp(q, 'gi'), (m) => `<mark>${m}</mark>`);
+  }
+
+  function renderLogs() {
+    const from = 1;
+    const to = Math.min(state.loadedLines, totalLines());
+    const logs = [];
+    for (let i = from - 1; i < to; i++) {
+      const line = makeLine(i);
+      if (state.level !== 'all' && line.lv !== state.level) continue;
+      if (state.query && !(line.text + ' ' + line.logger).toLowerCase().includes(state.query.toLowerCase())) continue;
+      logs.push(line);
+    }
+    $('logBody').innerHTML = logs.length
+      ? logs.map((l) => `<div class="log-row lv-${l.lv}"><span class="ln">${l.index}</span><span class="lv lv-${l.lv}">${l.lv.toUpperCase()}</span><span class="msg"><span class="time">${l.time}</span> <span class="logger">[${l.logger}]</span> ${highlight(l.text, state.query)}</span></div>`).join('')
+      : `<div class="empty-hint">本段没有匹配行。可切换级别、清空搜索，或继续加载下一段。</div>`;
+    if (state.tail) $('logScroll').scrollTop = $('logScroll').scrollHeight;
+  }
+
+  function updateLoadbar() {
+    const to = Math.min(state.loadedLines, totalLines());
+    $('rangeText').textContent = `1–${fmt(to)}`;
+    $('bytesText').textContent = state.loadedBytes < 1048576 ? `${Math.round(state.loadedBytes / 1024)} KB` : `${(state.loadedBytes / 1048576).toFixed(1)} MB`;
+    const pct = Math.min(state.loadedBytes / totalBytes() * 100, 100);
+    $('pctText').textContent = pct < 0.1 ? '0.1%' : pct.toFixed(1) + '%';
+    $('progressBar').style.width = pct + '%';
+  }
+
+  function toast(message) {
+    const el = $('toast');
+    el.textContent = message;
+    el.classList.add('show');
+    clearTimeout(window.__toastTimer);
+    window.__toastTimer = setTimeout(() => el.classList.remove('show'), 2200);
+  }
+
+  $('fileFilter').oninput = renderFiles;
+  $('levelChips').onclick = (ev) => {
+    const btn = ev.target.closest('[data-level]');
+    if (!btn) return;
+    state.level = btn.dataset.level;
+    document.querySelectorAll('#levelChips .chip').forEach((c) => c.classList.toggle('on', c === btn));
+    renderLogs();
+  };
+  $('logSearch').oninput = (ev) => { state.query = ev.target.value.trim(); renderLogs(); };
+  $('wrapBtn').onclick = () => {
+    state.wrap = !state.wrap;
+    $('wrapBtn').classList.toggle('on', state.wrap);
+    $('logScroll').classList.toggle('wrap', state.wrap);
+  };
+  $('tailBtn').onclick = () => {
+    state.tail = !state.tail;
+    $('tailBtn').classList.toggle('on', state.tail);
+    if (state.tail) $('logScroll').scrollTop = $('logScroll').scrollHeight;
+    toast(state.tail ? '已开启跟随末尾（新写入会追加）' : '已暂停跟随');
+  };
+  $('nextChunk').onclick = () => {
+    if (state.loadedLines >= totalLines()) return toast('已经是文件末尾');
+    state.loadedLines = Math.min(state.loadedLines + 2000, totalLines());
+    state.loadedBytes = Math.min(totalBytes(), Math.round(state.loadedBytes * (state.loadedLines / (state.loadedLines - 2000) || 1)));
+    state.loadedBytes = Math.min(totalBytes(), Math.round(totalBytes() * state.loadedLines / totalLines()));
+    renderLogs();
+    updateLoadbar();
+    toast('已按偏移继续读取下一段（256 KB）');
+  };
+  $('tailJump').onclick = () => {
+    state.loadedLines = totalLines();
+    state.loadedBytes = totalBytes();
+    renderLogs();
+    updateLoadbar();
+    toast('已跳到文件末尾，仅加载最后一段（tail=128 KB）');
+  };
+  $('jumpBtn').onclick = () => {
+    const n = parseInt($('jumpInput').value, 10);
+    if (!n || n < 1 || n > totalLines()) return toast('请输入有效行号');
+    state.loadedLines = Math.min(totalLines(), Math.ceil(n / 1000) * 1000);
+    state.loadedBytes = Math.round(totalBytes() * state.loadedLines / totalLines());
+    renderLogs();
+    updateLoadbar();
+    toast(`已定位到第 ${fmt(n)} 行（按 1,000 行对齐加载）`);
+  };
+  $('vDownload').onclick = () => toast(`开始下载 ${state.file.name}（服务端流式传输）`);
+  $('vDelete').onclick = () => {
+    if (state.file.live) return toast('活动文件正在写入，不能在页面里删除');
+    handleFileAction('delete', state.file.name);
+  };
+  $('delCancel').onclick = () => $('delModal').classList.add('hidden');
+  $('delConfirm').onclick = () => {
+    $('delModal').classList.add('hidden');
+    toast('原型演示：已删除 ' + $('delModal').dataset.name);
+  };
+  $('refreshBtn').onclick = () => toast('文件列表已刷新');
+  $('refreshFiles').onclick = () => toast('文件列表已刷新');
+  $('cleanupBtn').onclick = () => toast('将清理 30 天前的历史归档（原型演示）');
+  $('copyPath').onclick = () => toast('路径已复制到剪贴板');
+  $('pathChip').onclick = (ev) => { ev.stopPropagation(); $('envPanel').classList.toggle('hidden'); };
+  document.addEventListener('click', (ev) => { if (!$('envPanel').contains(ev.target) && ev.target !== $('pathChip')) $('envPanel').classList.add('hidden'); });
+  $('themeBtn').onclick = () => {
+    const dark = document.documentElement.dataset.theme === 'dark';
+    document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+    $('themeIcon').setAttribute('href', dark ? '#i-moon' : '#i-sun');
+  };
+
+  selectFile('info_20261213.txt');
+</script>
+</body>
+</html>

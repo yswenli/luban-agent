@@ -1,0 +1,336 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>日志管理 · 界面方案</title>
+<style>
+  :root {
+    --bg: #f3f4f6; --surface: #fff; --surface-2: #f7f8fa; --surface-3: #eef0f4;
+    --border: #e5e7eb; --border-strong: #d5d9e0; --text: #17191d; --text-dim: #5f6670;
+    --text-faint: #9aa1ab; --accent: #22512a; --accent-soft: #e9f2ea;
+    --danger: #d92d20; --warn: #b54708; --ok: #067647;
+    --radius: 12px; --radius-lg: 18px; --shadow: 0 1px 3px rgba(16,24,40,.06), 0 10px 30px rgba(16,24,40,.07);
+    --font: 'Microsoft YaHei','NSimSun','新宋体',sans-serif;
+    --mono: ui-monospace,SFMono-Regular,'SF Mono',Menlo,Consolas,'Cascadia Code',monospace;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; background: var(--bg); color: var(--text); font: 14px/1.6 var(--font); }
+  a { color: var(--accent); }
+  .wrap { max-width: 1180px; margin: 0 auto; padding: 34px 24px 60px; }
+  h1 { margin: 0; font-size: 24px; letter-spacing: .2px; }
+  .sub { margin-top: 8px; color: var(--text-dim); font-size: 13.5px; max-width: 760px; }
+  .meta { margin-top: 10px; font-size: 12px; color: var(--text-faint); }
+  .section-title { margin: 34px 0 12px; font-size: 15px; font-weight: 700; display: flex; align-items: center; gap: 8px; }
+  .section-title span { font-size: 11.5px; font-weight: 400; color: var(--text-faint); }
+
+  .split { display: grid; grid-template-columns: 400px 1fr; gap: 22px; align-items: start; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius-lg); box-shadow: var(--shadow); }
+  .card-pad { padding: 18px 20px; }
+  .card h3 { margin: 0 0 6px; font-size: 14px; }
+  .muted { color: var(--text-dim); font-size: 12.5px; }
+
+  /* 用户菜单入口示意 */
+  .menu-stage { padding: 22px; background: var(--surface-2); border-radius: var(--radius-lg); display: flex; justify-content: center; }
+  .topbar-mini { display: flex; align-items: center; gap: 8px; }
+  .chip-btn { width: 32px; height: 32px; border-radius: 7px; display: inline-flex; align-items: center; justify-content: center; color: var(--text-faint); }
+  .avatar { width: 30px; height: 30px; border-radius: 50%; background: #e3efe5; color: #22512a; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; font-size: 13px; }
+  .menu {
+    width: 232px; margin-top: 10px; background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    box-shadow: var(--shadow); padding: 8px; font-size: 13px;
+  }
+  .menu-note { padding: 8px 10px 10px; border-bottom: 1px solid var(--border); margin-bottom: 6px; }
+  .menu-note b { display: block; font-size: 13.5px; }
+  .menu-note small { color: var(--text-faint); font-size: 11.5px; }
+  .menu-item { display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 10px; border-radius: 7px; color: var(--text); }
+  .menu-item:hover { background: var(--surface-2); }
+  .menu-item svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; color: var(--text-dim); }
+  .menu-item .tag { margin-left: auto; font-size: 10px; color: #22512a; background: #e9f2ea; border-radius: 999px; padding: 0 6px; height: 17px; display: inline-flex; align-items: center; font-weight: 600; }
+  .menu-item.new { background: #eef5ef; }
+  .menu-item.danger { color: #b42318; }
+  .menu-item.danger svg { color: currentColor; }
+
+  /* 方案卡片 */
+  .schemes { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .chosen {
+    display: grid; grid-template-columns: 390px 1fr; overflow: hidden; margin-bottom: 16px;
+    border: 1px solid #b9d4bf; box-shadow: 0 1px 3px rgba(16,24,40,.06), 0 12px 34px rgba(34,81,42,.10);
+  }
+  .chosen .visual { position: relative; min-height: 196px; background: var(--surface-2); border-right: 1px solid var(--border); }
+  .wireD { position: absolute; inset: 14px; display: flex; flex-direction: column; gap: 6px; }
+  .wireD .row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .wireD .row i { height: 24px; background: #e8ebef; border: 1px solid #dfe3e8; border-radius: 5px; }
+  .wireD .row i.err { background: #f6d7d4; border-color: #ecc7c3; }
+  .wireD .cols { flex: 1; display: grid; grid-template-columns: 74px 1fr; gap: 5px; }
+  .wireD .list { background: #eef1f4; border-radius: 5px; display: flex; flex-direction: column; gap: 4px; padding: 5px; }
+  .wireD .list i { height: 7px; background: #d7dce2; border-radius: 2px; }
+  .wireD .list i.on { background: #b9d4bf; }
+  .wireD .log { background: #fff; border: 1px solid #dfe3e8; border-radius: 5px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .wireD .log i { height: 5px; background: #e5e9ee; border-radius: 2px; }
+  .wireD .log i.warn { background: #f0dfbc; }
+  .wireD .log i.err { background: #f3c9c5; }
+  .chosen .card-pad { padding: 18px 22px; }
+  .chosen h3 { margin: 0 0 4px; font-size: 17px; }
+  .chosen .why { margin: 10px 0 14px; color: var(--text-dim); font-size: 12.5px; }
+  .chosen ul { margin: 8px 0 14px; padding-left: 18px; color: var(--text-dim); font-size: 12.5px; }
+  .chosen li { margin: 3px 0; }
+  .scheme { display: flex; flex-direction: column; overflow: hidden; }
+  .scheme .banner { height: 130px; border-bottom: 1px solid var(--border); position: relative; overflow: hidden; background: var(--surface-2); }
+  .scheme .banner .label { position: absolute; left: 10px; top: 10px; font-size: 10.5px; font-weight: 700; color: var(--accent); background: var(--surface); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; z-index: 2; }
+  .scheme .body { padding: 15px 16px 16px; display: flex; flex-direction: column; flex: 1; }
+  .scheme h3 { margin: 0 0 4px; font-size: 14.5px; }
+  .scheme .for { color: var(--text-faint); font-size: 11.5px; }
+  .scheme ul { margin: 10px 0 12px; padding-left: 17px; color: var(--text-dim); font-size: 12.5px; }
+  .scheme li { margin: 3px 0; }
+  .scheme .foot { margin-top: auto; display: flex; align-items: center; gap: 8px; }
+  .btn { display: inline-flex; align-items: center; justify-content: center; gap: 6px; height: 32px; padding: 0 12px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--surface); font-size: 12.5px; font-weight: 500; text-decoration: none; color: var(--text); }
+  .btn:hover { background: var(--surface-2); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .btn.primary:hover { background: #1a3f21; }
+  .badge { font-size: 10.5px; border-radius: 999px; padding: 2px 8px; background: var(--accent-soft); color: var(--accent); font-weight: 700; }
+  .badge.gray { background: var(--surface-3); color: var(--text-dim); font-weight: 500; }
+
+  /* 缩略线框 */
+  .wire { position: absolute; inset: 16px 14px 14px; display: grid; gap: 5px; }
+  .wire .bar { background: #dfe3e8; border-radius: 4px; height: 9px; }
+  .wire .bar.w60 { width: 60%; } .wire .bar.w40 { width: 40%; } .wire .bar.w80 { width: 80%; }
+  .wire .block { background: #e8ebef; border-radius: 6px; }
+  .wireA { grid-template-columns: 76px 1fr; grid-template-rows: 16px 1fr; }
+  .wireA .h { grid-column: 1 / -1; }
+  .wireA .side { display: flex; flex-direction: column; gap: 5px; padding: 4px; background: #eef1f4; border-radius: 6px; }
+  .wireA .side i { background: #d9dee4; height: 10px; border-radius: 3px; }
+  .wireA .side i.on { background: #b9d4bf; }
+  .wireA .main { display: flex; flex-direction: column; gap: 5px; padding: 6px; background: #fff; border: 1px solid #dfe3e8; border-radius: 6px; }
+  .wireA .line { height: 6px; background: #e5e9ee; border-radius: 2px; }
+  .wireA .line.err { background: #f3c9c5; }
+  .wireA .line.warn { background: #f0dfbc; }
+  .wireB { grid-template-columns: 62px 1fr; grid-template-rows: 14px 1fr 12px; }
+  .wireB .rail { grid-row: 2; background: #eef1f4; border-radius: 5px; display: flex; flex-direction: column; gap: 4px; padding: 4px; }
+  .wireB .rail i { height: 8px; background: #d7dce2; border-radius: 2px; }
+  .wireB .term { grid-row: 2; background: #22262d; border-radius: 5px; padding: 6px; display: flex; flex-direction: column; gap: 4px; }
+  .wireB .term i { height: 5px; border-radius: 2px; background: #3b424c; }
+  .wireB .term i.c1 { background: #4b6a86; } .wireB .term i.c2 { background: #8a6a32; } .wireB .term i.c3 { background: #7e3b39; }
+  .wireB .status { grid-column: 2; background: #e8ebef; border-radius: 4px; }
+  .wireC { grid-template-rows: 22px 1fr; }
+  .wireC .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 5px; }
+  .wireC .stats i { background: #e8ebef; border-radius: 5px; height: 26px; }
+  .wireC .cols { display: grid; grid-template-columns: 1fr 74px; gap: 6px; }
+  .wireC .grid2 { display: grid; grid-template-columns: 1fr 1fr; gap: 5px; }
+  .wireC .grid2 i { background: #eef1f4; border: 1px solid #dfe3e8; border-radius: 5px; height: 28px; }
+  .wireC .sd { background: #eef1f4; border-radius: 5px; }
+
+  table { width: 100%; border-collapse: collapse; background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; box-shadow: var(--shadow); font-size: 12.5px; }
+  th, td { padding: 10px 12px; text-align: left; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: var(--surface-2); font-size: 11.5px; color: var(--text-faint); font-weight: 700; letter-spacing: .3px; }
+  tr:last-child td { border-bottom: 0; }
+  td b { font-weight: 600; }
+  .rec { outline: 2px solid #b9d4bf; outline-offset: -2px; }
+
+  .notes { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; margin-top: 14px; }
+  .notes .card-pad h3 { margin-bottom: 8px; }
+  .notes ul { margin: 0; padding-left: 18px; color: var(--text-dim); font-size: 12.5px; }
+  .notes li { margin: 5px 0; }
+  code { font: 11.5px var(--mono); background: var(--surface-2); border: 1px solid var(--border); border-radius: 5px; padding: 1px 5px; }
+  .env { display: grid; grid-template-columns: 110px 1fr; gap: 6px 10px; font-size: 12px; color: var(--text-dim); }
+  .env dt { color: var(--text-faint); }
+  .env dd { margin: 0; font-family: var(--mono); font-size: 11.5px; overflow-wrap: anywhere; }
+  .flow { margin-top: 8px; display: flex; flex-wrap: wrap; gap: 6px; align-items: center; font-size: 11.5px; color: var(--text-dim); }
+  .flow span { background: var(--surface-2); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; }
+  .flow em { color: var(--text-faint); font-style: normal; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>日志管理 · 界面方案</h1>
+  <div class="sub">
+    入口统一放在右上角用户菜单、内置管理员可见，位于「修改密码」与「退出登录」之间。本次组合稿 D 取 C 的顶部统计 + A 的双栏阅读；
+    原始三套方案保留作对比。它们读取同一份服务端日志目录，差异只在信息组织与操作路径，文件较大时都按字节窗口分段读取。
+  </div>
+  <div class="meta">原型为静态演示，数据是虚构示例；深浅主题可在各原型右上角切换。</div>
+
+  <div class="section-title">入口位置 <span>用户菜单（仅内置管理员多出这一项）</span></div>
+  <div class="split">
+    <div class="menu-stage">
+      <div>
+        <div class="topbar-mini">
+          <span class="chip-btn">?</span><span class="chip-btn">◐</span><span class="chip-btn">☺</span>
+          <span class="avatar">管</span>
+        </div>
+        <div class="menu">
+          <div class="menu-note"><b>管理员</b><small>yswenli · 管理员</small></div>
+          <div class="menu-item"><svg viewBox="0 0 24 24"><rect x="9" y="9" width="11" height="11" rx="2"/><path d="M5 15V5a2 2 0 0 1 2-2h8"/></svg>复制邀请链接</div>
+          <div class="menu-item"><svg viewBox="0 0 24 24"><circle cx="8" cy="15" r="3.5"/><path d="m11 12 9-9M17 6l2 2M14 9l2 2"/></svg>修改密码</div>
+          <div class="menu-item new"><svg viewBox="0 0 24 24"><path d="M12 3 5 6v6c0 4.5 3 7.5 7 9 4-1.5 7-4.5 7-9V6z"/><path d="M9 12h6M12 9v6"/></svg>日志管理<span class="tag">管理员</span></div>
+          <div class="menu-item danger"><svg viewBox="0 0 24 24"><path d="M19 12H5"/><path d="m11 6-6 6 6 6"/></svg>退出登录</div>
+        </div>
+      </div>
+    </div>
+    <div class="card card-pad">
+      <h3>为什么放在这里</h3>
+      <p class="muted" style="margin:4px 0 10px">日志是排障入口，属于「看服务端状态」而不是「改个人设置」，所以从用户菜单直接进入独立页面，不塞进设置浮层；同时保持管理员边界，普通用户看不到菜单项，接口也按管理员校验。</p>
+      <div class="env" style="font-family:var(--font)">
+        <dt style="font-family:var(--font)">Windows</dt><dd>%USERPROFILE%\.luban-agent\logs</dd>
+        <dt style="font-family:var(--font)">macOS / Linux</dt><dd>~/.luban-agent/logs</dd>
+        <dt style="font-family:var(--font)">Docker</dt><dd>/data/logs（LUBAN_AGENT_HOME=/data）</dd>
+        <dt style="font-family:var(--font)">自定义</dt><dd>LuBanLoggingOptions:Directory（绝对路径原样）</dd>
+      </div>
+      <p class="muted" style="margin:12px 0 0">页面展示服务端解析后的绝对路径；容器/远程部署时该路径不在浏览器所在机器上，因此「下载」是通用取回方式，复制路径只作定位线索。</p>
+    </div>
+  </div>
+
+  <div class="section-title">组合稿 <span>本次新增：C 的统计 + A 的详细</span></div>
+  <div class="card chosen">
+    <div class="visual">
+      <div class="wireD">
+        <div class="row"><i></i><i></i><i class="err"></i><i></i></div>
+        <div class="cols">
+          <div class="list"><i class="on"></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="log"><i></i><i class="warn"></i><i></i><i class="err"></i><i></i><i></i><i class="warn"></i><i></i><i></i><i class="err"></i><i></i><i></i></div>
+        </div>
+      </div>
+    </div>
+    <div class="card-pad">
+      <span class="badge">本次组合稿 · 推荐落地</span>
+      <h3>方案 D · 统计 + 双栏</h3>
+      <p class="why">把 C 的四张统计卡压成页头一行，下面保留 A 的「左文件、右内容」工作台。打开就能判断当前是否异常，又不牺牲选文件与读日志的效率。</p>
+      <ul>
+        <li>ERROR 统计卡可点：直接切到 ERROR 级别并打开最近的错误归档</li>
+        <li>其余统计卡保持只读，点击给出解释，不做隐式跳转</li>
+        <li>路径、清理、下载、分段进度等行为与方案 A 完全一致</li>
+      </ul>
+      <div class="foot" style="display:flex;gap:8px">
+        <a class="btn primary" href="方案D-统计双栏.html">打开原型 D</a>
+        <span class="badge gray">深浅主题可切换</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">三套原始方案 <span>点击打开完整原型</span></div>
+  <div class="schemes">
+    <div class="card scheme">
+      <div class="banner">
+        <span class="label">方案 A</span>
+        <div class="wire wireA">
+          <div class="block h"></div>
+          <div class="side"><i class="on"></i><i></i><i></i><i></i><i></i></div>
+          <div class="main"><div class="bar w60"></div><div class="line"></div><div class="line warn"></div><div class="line"></div><div class="line err"></div><div class="line"></div><div class="line"></div><div class="line warn"></div><div class="line"></div></div>
+        </div>
+      </div>
+      <div class="body">
+        <h3>双栏工作台 <span class="badge gray">已被 D 吸收</span></h3>
+        <div class="for">日常查看与定向排障</div>
+        <ul>
+          <li>左选文件、右看内容，路径固定不动</li>
+          <li>级别筛选、段内搜索、跟随末尾齐备</li>
+          <li>底部明确显示「已加载 / 总大小 / 进度」</li>
+        </ul>
+        <div class="foot">
+          <a class="btn primary" href="方案A-双栏工作台.html">打开原型 A</a>
+          <span class="badge gray">信息密度均衡</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card scheme">
+      <div class="banner">
+        <span class="label">方案 B</span>
+        <div class="wire wireB">
+          <div class="bar w80"></div>
+          <div class="rail"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+          <div class="term"><i class="c1"></i><i></i><i class="c2"></i><i></i><i class="c3"></i><i></i><i></i><i class="c1"></i><i></i></div>
+          <div class="status"></div>
+        </div>
+      </div>
+      <div class="body">
+        <h3>终端控制台</h3>
+        <div class="for">盯实时问题、看长日志流</div>
+        <ul>
+          <li>日志区常驻深色，像终端一样扫读</li>
+          <li>级别、时间、关键字集中在一条工具栏</li>
+          <li>键盘优先：<code>/</code> 搜索、<code>G</code> 末尾</li>
+        </ul>
+        <div class="foot">
+          <a class="btn" href="方案B-终端控制台.html">打开原型 B</a>
+          <span class="badge gray">偏开发者</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="card scheme">
+      <div class="banner">
+        <span class="label">方案 C</span>
+        <div class="wire wireC">
+          <div class="stats"><i></i><i></i><i></i><i></i></div>
+          <div class="cols">
+            <div class="grid2"><i></i><i></i><i></i><i></i><i></i><i></i></div>
+            <div class="sd"></div>
+          </div>
+        </div>
+      </div>
+      <div class="body">
+        <h3>仪表盘 + 抽屉</h3>
+        <div class="for">巡检占用、清理与保留策略</div>
+        <ul>
+          <li>先看总量、今日新增、错误数、最早日志</li>
+          <li>文件卡片承载下载/删除，阅读器从右侧滑出</li>
+          <li>占用与保留规则集中展示，适合运维视角</li>
+        </ul>
+        <div class="foot">
+          <a class="btn" href="方案C-仪表盘抽屉.html">打开原型 C</a>
+          <span class="badge gray">偏运维</span>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div class="section-title">对比 <span>选择时可只看这一张表</span></div>
+  <table>
+    <thead><tr><th style="width:110px">维度</th><th>方案 A · 双栏工作台</th><th>方案 B · 终端控制台</th><th>方案 C · 仪表盘抽屉</th></tr></thead>
+    <tbody>
+      <tr><td><b>第一眼</b></td><td>有哪些文件、当前看的是哪个</td><td>最新日志流与异常级别</td><td>占用、错误趋势与保留状态</td></tr>
+      <tr><td><b>常用操作</b></td><td>选文件 → 筛级别 → 搜索</td><td>跟随 / 暂停 → 关键字过滤</td><td>巡检 → 点卡片 → 抽屉细看</td></tr>
+      <tr><td><b>大文件体验</b></td><td>底部进度最直观，加载/末尾两个动作清楚</td><td>状态栏显示 offset，最贴近流式读取</td><td>入口轻，抽屉内同样分段加载</td></tr>
+      <tr><td><b>与现有界面一致性</b></td><td><b>最高</b>（沿用设置浮层的双栏语言）</td><td>中（终端视觉与产品其余页面差异大）</td><td>中高（卡片风格，信息层级更多）</td></tr>
+      <tr><td><b>实现成本</b></td><td>低</td><td>中低（主要是样式与键盘交互）</td><td>中高（统计聚合 + 卡片 + 抽屉）</td></tr>
+      <tr><td><b>适合</b></td><td>绝大多数管理员</td><td>长期盯服务端的人</td><td>文件多、需要定期清理的部署</td></tr>
+      <tr class="rec"><td><b>建议</b></td><td>作为 D 的主体，保留双栏与阅读器行为</td><td>可作为 D 的「专注模式」后续迭代</td><td>统计卡并入 D 的页头，其余暂不做</td></tr>
+    </tbody>
+  </table>
+
+  <div class="section-title">三套共用的实现约束 <span>与界面选择无关，先对齐</span></div>
+  <div class="notes">
+    <div class="card card-pad">
+      <h3>大文件分段读取</h3>
+      <ul>
+        <li>服务端按 <code>offset + limit</code> 读取字节窗口（建议上限 256–512 KB），用 <code>FileShare.ReadWrite</code> 读正在写入的活动文件。</li>
+        <li>窗口边界会切断 UTF-8 字符或整行：保留不完整尾部，下一段拼接；返回 <code>nextOffset</code>、<code>eof</code>、<code>totalBytes</code>。</li>
+        <li>「跳到末尾」用 <code>tail=1</code> 取最后 128 KB 并对齐到行首，不回扫全文件。</li>
+        <li>真实行数需要全文件扫描，首版不承诺「总行数」；进度按字节显示，行号只标已加载窗口。</li>
+        <li>下载与预览分离：整文件下载走流式响应（<code>BigDataResult</code>），不进页面内存。</li>
+      </ul>
+    </div>
+    <div class="card card-pad">
+      <h3>安全与边界</h3>
+      <ul>
+        <li>仅内置管理员：菜单项按 <code>isAdmin</code> 显示，接口再用 <code>RequireAdminAsync</code> 校验，不能只靠前端。</li>
+        <li>文件名不接受任意路径：只允许列表接口返回过的目录内文件名，拒绝 <code>..</code>、分隔符与符号链接。</li>
+        <li>活动文件（info.txt / warn.txt / debug.txt / calllog.txt）正在写入，页面不提供删除；只允许删除历史归档。</li>
+        <li>目录取运行时生效的 <code>LuBanLoggingOptions:Directory</code>（启动时已解析为数据根下绝对路径，Docker 或自定义绝对路径原样保留），不在代码里写死 <code>logs</code>。</li>
+        <li>日志可能含本机路径与模型请求摘要，页面标注管理员可见，不做公开分享链接。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="section-title">接口草案 <span>三选一确定后才落代码</span></div>
+  <div class="card card-pad">
+    <div class="flow">
+      <span>GET /Log/List</span><em>→</em><span>文件清单（名称、大小、修改时间、是否活动）</span>
+      <em>→</em><span>GET /Log/Chunk?name=&amp;offset=&amp;limit=</span><em>→</em><span>行数组 + nextOffset + eof</span>
+      <em>→</em><span>GET /Log/Download?name=</span><em>→</em><span>流式整文件</span>
+      <em>→</em><span>POST /Log/Delete</span><em>→</em><span>仅归档文件</span>
+    </div>
+    <p class="muted" style="margin:12px 0 0">界面文案会进 14 个语言包；日志正文按 UTF-8 原样显示，不做翻译。</p>
+  </div>
+</div>
+</body>
+</html>

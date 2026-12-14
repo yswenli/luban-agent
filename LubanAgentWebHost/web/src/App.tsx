@@ -16,6 +16,7 @@ import { PetMount } from './pet/PetMount';
 import { AgentsPage } from './pages/Agents';
 import { ChatPage } from './pages/Chat';
 import { LlmWikiPage } from './pages/LlmWiki';
+import { LogsPage } from './pages/Logs';
 import { PluginPage } from './pages/plugins/PluginPage';
 import { PluginsOverlay } from './pages/plugins/PluginsOverlay';
 import { SessionListPage } from './pages/SessionList';
@@ -121,6 +122,9 @@ export function App() {
                         <Switch fallback={<SessionListPage />}>
                           <Match when={showWiki()}>
                             <LlmWikiPage />
+                          </Match>
+                          <Match when={view().name === 'logs'}>
+                            <LogsPage />
                           </Match>
                           <Match when={view().name === 'agents'}>
                             <AgentsPage />

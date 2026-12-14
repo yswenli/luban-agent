@@ -4,6 +4,7 @@ export type Route =
   | { name: 'sessions' }
   | { name: 'chat'; sessionId: string }
   | { name: 'settings'; tab: string }
+  | { name: 'logs' }
   | { name: 'wiki' }
   | { name: 'plugins' }
   | { name: 'plugin'; pluginId: string; entryId: string }
@@ -34,6 +35,8 @@ export function parseHash(hash: string): Route {
   if (settings) return { name: 'settings', tab: settings[1] ?? 'account' };
 
   if (/^\/wiki(?:[/?#]|$)/.test(value)) return { name: 'wiki' };
+
+  if (/^\/logs(?:[/?#]|$)/.test(value)) return { name: 'logs' };
 
   if (/^\/plugins(?:[/?#]|$)/.test(value)) return { name: 'plugins' };
 
@@ -85,6 +88,11 @@ export function openWiki(): void {
 
 export function openPlugins(): void {
   navigate('#/plugins');
+}
+
+/** 打开日志管理页（仅内置管理员可见入口）。 */
+export function openLogs(): void {
+  navigate('#/logs');
 }
 
 export function openPlugin(pluginId: string, entryId: string): void {
@@ -147,6 +155,7 @@ function closeOverlay(): void {
   if (view.name === 'chat') navigate(`#/s/${encodeURIComponent(view.sessionId)}`);
   else if (view.name === 'wiki') navigate('#/wiki');
   else if (view.name === 'agents') navigate(agentHash(view));
+  else if (view.name === 'logs') navigate('#/logs');
   else if (view.name === 'plugin') navigate(`#/plugin/${encodeURIComponent(view.pluginId)}/${encodeURIComponent(view.entryId)}`);
   else navigate('#/');
 }

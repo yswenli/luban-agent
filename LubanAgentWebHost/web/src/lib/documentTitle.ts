@@ -27,6 +27,7 @@ export function useDocumentTitle(view: () => Route): void {
     const current = view();
     if (current.name === 'chat') document.title = sessionTitleOf(current.sessionId);
     else if (current.name === 'agents') document.title = t('agents.manage');
+    else if (current.name === 'logs') document.title = t('logs.title');
     else document.title = APP_TITLE;
   });
 }

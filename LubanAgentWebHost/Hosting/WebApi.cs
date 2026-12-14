@@ -245,6 +245,27 @@ public static class WebApi
     }
 
     /// <summary>
+    /// 当前请求是否具有内置管理员权限：宿主固定令牌直接放行，浏览器登录令牌查库确认。
+    /// </summary>
+    /// <param name="message">无权限时回传的文案。</param>
+    /// <returns>有权限返回 null；否则返回 403 响应壳。</returns>
+    public static async Task<ActionResult?> RequireBuiltInAdminAsync(string message)
+    {
+        if (IsBearerRequest)
+        {
+            return null;
+        }
+
+        if (CurrentClaims is not { } claims
+            || await Runtime.Auth.ValidateAsync(claims).ConfigureAwait(false) is not { IsAdmin: true, IsBuiltIn: true })
+        {
+            return FailJson(403, message);
+        }
+
+        return null;
+    }
+
+    /// <summary>
     /// 读入参包装里的 <c>payload</c> 并反序列化。
     /// </summary>
     /// <typeparam name="T">入参类型。</typeparam>

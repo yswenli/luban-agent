@@ -161,6 +161,20 @@ const paths: Record<string, () => JSX.Element> = {
     </>
   ),
   play: () => <path d="M8 5.5v13l10.5-6.5Z" />,
+  pause: () => (
+    <>
+      <path d="M9 5v14" />
+      <path d="M15 5v14" />
+    </>
+  ),
+  wrap: () => (
+    <>
+      <path d="M4 6h16" />
+      <path d="M4 12h12a3 3 0 1 1 0 6h-3" />
+      <path d="m15 16-2 2 2 2" />
+      <path d="M4 18h4" />
+    </>
+  ),
   bell: () => (
     <>
       <path d="M6 16.5V11a6 6 0 0 1 12 0v5.5l1.5 2H4.5Z" />
