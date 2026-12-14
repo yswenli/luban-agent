@@ -332,3 +332,34 @@
 - 工具结果落盘后，`Read` 的默认 `limit` 是否足以让模型一次补读到关键段？是否需要给路径加“建议 offset/limit”提示？
 - 当前轮 32k 硬上限对“同时读 8 个大文件”的任务是否过紧？是否需要按任务类型动态调？
 - 关闭并发后，`Task` 子代理工具是否仍然并行？需要确认 M.E.AI 的 `AllowConcurrentInvocation` 是否同时影响子代理内部调用（仅在复现后关闭并发时才需要回答）。
+
+---
+
+## 实现验证（2026-12-14）
+
+自动化验证（在 `token-bill-opt` worktree 执行）：
+
+| 项 | 命令 | 结果 |
+|---|---|---|
+| 构建 | `dotnet build LubanAgent.slnx` | 通过，0 错误、7 个既有测试告警 |
+| 测试 | `dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj` | 通过：1463 个，失败 0，跳过 0 |
+| 前端类型 | （`LubanAgentWebHost/web`）`npx tsc --noEmit` | 通过，exit 0 |
+| 前端构建 | （`LubanAgentWebHost/web`）`npm run build` | 通过，exit 0（仅有既有的 chunk >500 kB 提示） |
+
+基线复算（`pwsh scripts/token-bill-audit.ps1 -Path <2026-12-10 审计文件>`，556 条记录）：
+
+| 指标 | 数值 |
+|---|---:|
+| 请求数 | 556 |
+| 输入累计 | 17,777,943 |
+| 缓存命中 | 15,398,784 |
+| 输出 | 369,008 |
+| 思考 | 214,943 |
+| `usageEstimated` 请求数 | 0 |
+| 折算成本（0.1x cache / 4x output） | 5,395,069.4 |
+
+与 §1.1/§6 的基线一致：折算成本约 5.4M，脚本口径与 `tokenCost.ts` 相同。该日志来自改造前，无 `purpose` 字段，因此全部归入 `turn`。
+
+**账单对比状态：未执行。** 真实 WebHost/模型账单对比未执行（无隔离凭据，避免消耗用户 token）；需由用户在目标环境跑同量级任务后用 scripts/token-bill-audit.ps1 对比；本实现不宣称已测得 −15%~−25% 的账单下降。
+
+用户复测步骤：在目标环境用同一工作区跑一条含 5–8 个并发读取、2–3 轮修改的长工具链（不强制触发压缩），对新的 `llm-audit-*.jsonl` 跑同一脚本，按 §6 的 max input、>50k 请求占比、请求数 p90、未缓存 input、输出、折算成本、补读次数逐项对比；未达标项按 §5.4 调整 `ToolResultSpillHeadChars` / `ToolResultCurrentTurnMaxChars`，不改设计目标冒充通过。
