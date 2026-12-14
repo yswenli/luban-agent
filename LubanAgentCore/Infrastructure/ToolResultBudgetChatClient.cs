@@ -164,18 +164,10 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
             if (result.Text.Length <= maxChars) continue;
 
-            var omitted = result.Text.Length - headChars - tailChars;
-            var builder = new System.Text.StringBuilder(maxChars + 200);
-            builder.Append(result.Text.AsSpan(0, headChars));
-            builder.Append("\n\n[... 已截断 ")
-                .Append(omitted.ToString("N0"))
-                .Append(" 字符，原始 ")
-                .Append(result.Text.Length.ToString("N0"))
-                .Append(" 字符；如需后续内容，请用 offset/limit 分页读取或重新调用该工具 ...]\n\n");
-            if (tailChars > 0) builder.Append(result.Text.AsSpan(result.Text.Length - tailChars));
-            replacements[result.Key] = builder.ToString();
+            var truncated = BuildTruncatedReplacement(result.Text, headChars, tailChars);
+            replacements[result.Key] = truncated;
             touchedMessages.Add(result.MessageIndex);
-            total -= omitted;
+            total -= result.Text.Length - headChars - tailChars;
         }
 
         // 2) 总量超阈值：从最旧的大结果开始清理，保留本轮结果、最近 N 条、失败与小结果。
@@ -234,7 +226,7 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
         // 3) 当前轮硬上限：独立于 ToolResultTriggerChars，阈值很高时也必须生效。
         //    历史清理看的是总量阈值，单轮并发读几十个文件足以把上下文顶爆；
-        //    本轮结果又不能像旧结果那样一律清空，所以按「先改落盘预览、再换占位符、失败最后动」逐条压。
+        //    本轮结果也不能像旧结果那样一律清空：先换占位符/短预览，最后才把受保护的最近结果降级为头尾截断。
         var currentTurnMax = _options.ToolResultCurrentTurnMaxChars;
         if (currentTurnMax > 0)
         {
@@ -245,32 +237,50 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
             if (turnTotal > currentTurnMax)
             {
-                // 最新的结果继续保留；但至少留 1 条候选，避免保护条数 ≥ 本轮条数时上限完全失效。
-                var protect = Math.Min(keepCurrentTurn, Math.Max(0, turnResults.Count - 1));
+                // 最近 KeepCurrentTurn 条仍受保护；但硬上限优先，保护条数 ≥ 本轮条数时也不整条丢弃，
+                // 而是在压完其他结果后降级为头尾截断，模型至少还能看到本轮证据。
+                var protect = Math.Min(keepCurrentTurn, turnResults.Count);
                 var candidates = turnResults.Take(turnResults.Count - protect).ToList();
+                var protectedResults = turnResults.Skip(turnResults.Count - protect).ToList();
+                var protectedKeys = protectedResults.Select(r => r.Key).ToHashSet();
 
-                // 从最早的本轮结果开始；失败结果放到第二轮，先清成功结果，错误上下文尽量留到最后。
-                for (var pass = 0; pass < 2 && turnTotal > currentTurnMax; pass++)
+                // 先成功候选、再失败候选（错误上下文尽量留到后面），最后才是受保护的最近结果；
+                // 受保护结果只截断、不换占位符。
+                var compressionOrder = new List<BudgetedToolResult>(turnResults.Count);
+                compressionOrder.AddRange(candidates.Where(r => !r.Failed));
+                compressionOrder.AddRange(candidates.Where(r => r.Failed));
+                compressionOrder.AddRange(protectedResults.Where(r => !r.Failed));
+                compressionOrder.AddRange(protectedResults.Where(r => r.Failed));
+
+                foreach (var result in compressionOrder)
                 {
-                    var failedPass = pass == 1;
-                    foreach (var result in candidates)
+                    if (turnTotal <= currentTurnMax) break;
+
+                    var current = CurrentText(result, replacements);
+                    string replacement;
+                    if (spilledResults.TryGetValue(result.Key, out var spill))
                     {
-                        if (turnTotal <= currentTurnMax) break;
-                        if (result.Failed != failedPass) continue;
-
-                        var current = CurrentText(result, replacements);
-                        var replacement = spilledResults.TryGetValue(result.Key, out var spill)
-                            ? BuildSpilledReplacement(result.RawText, spill, CurrentTurnSpillPreviewChars, 0)
-                            : BuildCurrentTurnPlaceholder(result, keepSmall);
-                        // 替换没有净收益（例如小结果本身就更短）时保持原样。
-                        if (replacement.Length >= current.Length) continue;
-
-                        var freedChars = current.Length - replacement.Length;
-                        turnTotal -= freedChars;
-                        total -= freedChars;
-                        replacements[result.Key] = replacement;
-                        touchedMessages.Add(result.MessageIndex);
+                        // 已落盘：改写为更短的预览 + 路径，证据仍可按路径补读。
+                        replacement = BuildSpilledReplacement(result.RawText, spill, CurrentTurnSpillPreviewChars, 0);
                     }
+                    else if (protectedKeys.Contains(result.Key))
+                    {
+                        // 受保护的最近结果：只压成头尾截断，不整条省略。
+                        replacement = BuildTruncatedReplacement(result.Text, headChars, tailChars);
+                    }
+                    else
+                    {
+                        replacement = BuildCurrentTurnPlaceholder(result, keepSmall);
+                    }
+
+                    // 替换没有净收益（例如小结果本身就更短、已被截断过）时保持原样。
+                    if (replacement.Length >= current.Length) continue;
+
+                    var freedChars = current.Length - replacement.Length;
+                    turnTotal -= freedChars;
+                    total -= freedChars;
+                    replacements[result.Key] = replacement;
+                    touchedMessages.Add(result.MessageIndex);
                 }
             }
         }
@@ -349,6 +359,26 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         return result.Text.Length < keepSmallChars
             ? $"[上下文预算：本轮工具结果内容较小、已省略（原始 {chars} 字符）。]"
             : $"[上下文预算：本轮工具结果已省略，原始 {chars} 字符；如需内容，请重新调用该工具。]";
+    }
+
+    /// <summary>
+    /// 生成「头 + 截断提示 + 尾」的内联替换文本。
+    /// </summary>
+    /// <param name="text">结果正文。</param>
+    /// <param name="headChars">保留的头部字符数（调用方已按单条上限夹取）。</param>
+    /// <param name="tailChars">保留的尾部字符数（调用方已按单条上限夹取）。</param>
+    private static string BuildTruncatedReplacement(string text, int headChars, int tailChars)
+    {
+        var omitted = text.Length - headChars - tailChars;
+        var builder = new StringBuilder(headChars + tailChars + 200);
+        builder.Append(text.AsSpan(0, headChars));
+        builder.Append("\n\n[... 已截断 ")
+            .Append(omitted.ToString("N0"))
+            .Append(" 字符，原始 ")
+            .Append(text.Length.ToString("N0"))
+            .Append(" 字符；如需后续内容，请用 offset/limit 分页读取或重新调用该工具 ...]\n\n");
+        if (tailChars > 0) builder.Append(text.AsSpan(text.Length - tailChars));
+        return builder.ToString();
     }
 
     /// <summary>从 assistant 的工具调用里收集 callId → 工具名。</summary>
