@@ -304,6 +304,8 @@ const zhTW = {
   'usage.lastInput': '最近輸入 {tokens}',
   'usage.contextNow': '最近輸入 {tokens}',
   'usage.inputHint': '輸入為同一輪多次 LLM 請求的累計；最近輸入為最後一次請求的 input。',
+  'usage.effectiveCost': '折算成本',
+  'usage.effectiveCostHint': '按快取讀取 0.1x、輸出 4x 估算，僅供參考',
   // ── Git 管理（WorkspaceGitPanel）─────────────────────────────────────────
   'workspaceGit.tab': 'Git 管理',
   'workspaceGit.tabHint': 'Git 管理：提交、推送、拉取與分支切換',

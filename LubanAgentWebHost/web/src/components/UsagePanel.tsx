@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js'
 
 import { t } from '../i18n';
 import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
+import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
 import type { SessionTurnUsage, SessionUsage, SessionUsageOverview } from '../lib/types';
 import { loadSessionUsage, loadUsageOverview } from '../lib/usage';
 import { workspaceName } from '../stores/app';
@@ -70,6 +71,7 @@ export function UsagePanel(props: {
         cached: data?.cachedInputTokens ?? 0,
         reasoning: data?.reasoningTokens ?? 0,
         output: data?.outputTokens ?? 0,
+        cost: effectiveCost(data?.inputTokens, data?.cachedInputTokens, data?.outputTokens),
         turns: data?.totalTurns ?? 0,
         sessions: data?.totalSessions ?? 0,
       };
@@ -77,12 +79,16 @@ export function UsagePanel(props: {
 
     const data = single();
     const turns = data?.turns ?? [];
+    const input = turns.reduce((sum, item) => sum + (item.inputTokens ?? 0), 0);
+    const cached = turns.reduce((sum, item) => sum + (item.cachedInputTokens ?? 0), 0);
+    const output = turns.reduce((sum, item) => sum + (item.outputTokens ?? 0), 0);
     return {
       total: data?.totalTokens ?? 0,
-      input: turns.reduce((sum, item) => sum + (item.inputTokens ?? 0), 0),
-      cached: turns.reduce((sum, item) => sum + (item.cachedInputTokens ?? 0), 0),
+      input,
+      cached,
       reasoning: turns.reduce((sum, item) => sum + (item.reasoningTokens ?? 0), 0),
-      output: turns.reduce((sum, item) => sum + (item.outputTokens ?? 0), 0),
+      output,
+      cost: effectiveCost(input, cached, output),
       turns: turns.length,
       sessions: 1,
     };
@@ -158,6 +164,11 @@ export function UsagePanel(props: {
     return hasBreakdown() ? formatTokenCompact(value) : '—';
   }
 
+  /** 折算成本：与明细列一样，没采集到明细时显示「—」而不是 0。 */
+  function costValue(value: number | null): string {
+    return hasBreakdown() ? formatEffectiveCost(value) : '—';
+  }
+
   function cachePercent(): string {
     return hasBreakdown() && summary().input > 0 ? `${cacheRate().toFixed(0)}%` : '';
   }
@@ -200,6 +211,12 @@ export function UsagePanel(props: {
           <div class="ws-usage-cell">
             <span class="k">{t('usage.cachedOutput')}</span>
             <span class="v muted">{metric(turn().cachedOutputTokens)}</span>
+          </div>
+          <div class="ws-usage-cell" title={t('usage.effectiveCostHint')}>
+            <span class="k">{t('usage.effectiveCost')}</span>
+            <span class="v">
+              {formatEffectiveCost(effectiveCost(turn().inputTokens, turn().cachedInputTokens, turn().outputTokens))}
+            </span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.total')}</span>
@@ -254,8 +271,13 @@ export function UsagePanel(props: {
             <span class="k">{t('usage.output')}</span>
             <span class="v">{summaryValue(summary().output)}</span>
           </div>
+          <div class="box" title={t('usage.effectiveCostHint')}>
+            <span class="k">{t('usage.effectiveCost')}</span>
+            <span class="v">{costValue(summary().cost)}</span>
+          </div>
         </div>
         <div class="ws-usage-hint">{t('usage.inputHint')}</div>
+        <div class="ws-usage-hint">{t('usage.effectiveCostHint')}</div>
         <div class="ws-usage-search">
           <input
             value={keyword()}
@@ -323,8 +345,13 @@ export function UsagePanel(props: {
             <span class="k">{t('usage.output')}</span>
             <span class="v">{summaryValue(summary().output)}</span>
           </div>
+          <div class="box" title={t('usage.effectiveCostHint')}>
+            <span class="k">{t('usage.effectiveCost')}</span>
+            <span class="v">{costValue(summary().cost)}</span>
+          </div>
         </div>
         <div class="ws-usage-hint">{t('usage.inputHint')}</div>
+        <div class="ws-usage-hint">{t('usage.effectiveCostHint')}</div>
       </Show>
 
       {errorBox()}

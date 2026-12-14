@@ -309,6 +309,8 @@ const zhCN = {
   'usage.lastInput': '最近输入 {tokens}',
   'usage.contextNow': '最近输入 {tokens}',
   'usage.inputHint': '输入为同一轮多次 LLM 请求的累计；最近输入为最后一次请求的 input。',
+  'usage.effectiveCost': '折算成本',
+  'usage.effectiveCostHint': '按缓存读 0.1x、输出 4x 估算，仅供参考',
 
   // ── git 管理（WorkspaceGitPanel）─────────────────────────────────────────
   'workspaceGit.tab': 'git 管理',
