@@ -501,7 +501,8 @@ public class WorkspaceManager : IWorkspaceManager
         var metas = wikiIds.Count == 0
             ? new Dictionary<string, DbLlmWikiMeta>(StringComparer.Ordinal)
             : (await _meta.GetByWorkspaceIdsAsync(wikiIds).ConfigureAwait(false))
-                .ToDictionary(m => m.WorkspaceId, StringComparer.Ordinal);
+                .GroupBy(m => m.WorkspaceId, StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         foreach (var ws in list)
         {
@@ -816,7 +817,9 @@ public class WorkspaceManager : IWorkspaceManager
                 g => g.Key,
                 g => g.OrderBy(ws => ws.CreateTime).ThenBy(ws => ws.Id).First(),
                 StringComparer.Ordinal);
-        var metaById = candidates.ToDictionary(m => m.WorkspaceId, StringComparer.Ordinal);
+        var metaById = candidates
+            .GroupBy(m => m.WorkspaceId, StringComparer.Ordinal)
+            .ToDictionary(g => g.Key, g => g.First(), StringComparer.Ordinal);
 
         foreach (var (id, meta) in metaById)
         {
