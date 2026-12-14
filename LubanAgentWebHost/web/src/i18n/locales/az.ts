@@ -1034,6 +1034,9 @@ const az = {
   'chat.imagesAndFiles': 'Şəkillər və fayllar',
   'chat.commands': 'Əmrlər',
   'chat.ctxMenuTitle': 'Kontekst büdcəsi',
+  'chat.ctxWindowTitle': 'Kontekst pəncərəsi',
+  'chat.ctxWindowNote': 'Bu model qabiliyyətini bütün sessiyalar üçün dəyişir; növbəti turdan qüvvəyə minir',
+  'chat.ctxWindowEdit': 'Kontekst pəncərəsini tənzimlə',
   'chat.windowLabel': 'Pəncərə',
   'chat.ctxNote': 'Aşıldıqda avtomatik sıxılır · səviyyə kiçildikcə daha tez sıxılır',
   'chat.ctxTierTitle':
@@ -1068,6 +1071,8 @@ const az = {
   'chat.searchRoleNotice': 'Bildiriş',
   'chat.interrupted': 'Kəsildi',
   'chat.replyDuration': 'Bu cavabın müddəti',
+  'chat.messageDuration': 'Müddət {duration}',
+  'chat.messageTokens': '{tokens} token',
   'chat.tokenUsage': 'Bu turun token istifadəsi',
   'chat.attachment': 'Əlavə',
   'chat.viewAttachment': '{name} faylına bax',
@@ -1283,7 +1288,7 @@ const az = {
   'info.readmeLoading': 'README oxunur…',
   'info.qrTitle': 'Bu interfeysi telefonla skan edərək açın',
   'info.qrHint':
-    'Telefon və kompüter eyni lokal şəbəkədədirsə, skan edərək bu interfeysi telefonda aça bilərsiniz',
+    'Skan edərək bu interfeysi telefonda aça bilərsiniz',
   'info.description':
     'Microsoft Agent Framework əsaslı AI Agent həlli: bir nüvə işləmə mühiti, komanda sətri TUI, çoxplatformalı masaüstü müştəri və lokal Agent xidməti — üçü vahid şəkildə.',
   'info.version': 'Versiya',

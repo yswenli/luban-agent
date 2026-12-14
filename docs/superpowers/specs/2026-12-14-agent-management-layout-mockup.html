@@ -1,0 +1,968 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Agent 管理页 · 左栏保持，列表移到右侧</title>
+<style>
+  :root {
+    --bg: #f3f4f6;
+    --surface: #ffffff;
+    --surface-side: #fbfbfb;
+    --surface-2: #f5f6f8;
+    --surface-3: #eceef2;
+    --border: #e5e7eb;
+    --border-strong: #d5d9e0;
+    --text: #17191d;
+    --text-dim: #5f6670;
+    --text-faint: #9aa1ab;
+    --accent: #3d5afe;
+    --accent-soft: #eef1ff;
+    --ok: #067647;
+    --ok-soft: #ecfdf3;
+    --warn: #b54708;
+    --warn-soft: #fffaeb;
+    --danger: #d92d20;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Cascadia Code", monospace;
+    --font: "Microsoft YaHei", "PingFang SC", "Segoe UI", sans-serif;
+    --shadow: 0 1px 3px rgba(16,24,40,.06), 0 10px 30px rgba(16,24,40,.07);
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; padding: 30px 26px 70px;
+    background: var(--bg); color: var(--text);
+    font-family: var(--font); font-size: 14px; line-height: 1.65;
+  }
+  h1 { font-size: 22px; margin: 0 0 6px; }
+  h2 { font-size: 14px; margin: 0 0 8px; }
+  p { margin: 0 0 8px; }
+  ul, ol { margin: 0; }
+  .wrap { max-width: 1240px; margin: 0 auto; }
+  .subtitle { color: var(--text-dim); max-width: 1000px; }
+
+  .ref {
+    font-family: var(--mono); font-size: 11px; color: #3a4250;
+    background: #f4f5f7; border: 1px solid var(--border); border-radius: 4px; padding: 0 4px;
+  }
+  .cite { color: var(--text-faint); font-size: 11.5px; }
+
+  /* ── 说明块 ── */
+  .panel {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 15px 18px; margin: 16px 0;
+  }
+  .panel h2 { display: flex; align-items: center; gap: 8px; }
+  .panel h2 .dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent); }
+  .panel ul, .panel ol { padding-left: 20px; color: var(--text-dim); font-size: 13px; }
+  .panel li { margin-bottom: 6px; }
+  .panel li:last-child { margin-bottom: 0; }
+  .panel.qa { border-left: 3px solid var(--warn); }
+  .panel.qa h2 .dot { background: var(--warn); }
+  .default {
+    display: inline-block; margin-left: 4px; padding: 0 7px; border-radius: 999px;
+    background: var(--ok-soft); color: var(--ok); border: 1px solid #cfeadd;
+    font-size: 10.5px; font-weight: 600; vertical-align: 1px; white-space: nowrap;
+  }
+
+  /* ── 页签 ── */
+  .tabs { display: flex; gap: 8px; flex-wrap: wrap; margin: 20px 0 16px; }
+  .tabs button {
+    border: 1px solid var(--border); background: var(--surface); color: var(--text-dim);
+    border-radius: 999px; padding: 8px 16px; font-size: 13px; cursor: pointer; font-family: var(--font);
+  }
+  .tabs button:hover:not(.on) { border-color: var(--border-strong); color: var(--text); }
+  .tabs button.on { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .view { display: none; }
+  .view.on { display: block; }
+  .view > .note {
+    display: flex; gap: 10px; align-items: flex-start; background: #fff;
+    border: 1px solid var(--border); border-left: 3px solid var(--accent);
+    border-radius: var(--radius-sm); padding: 10px 14px; margin-bottom: 12px;
+    color: var(--text-dim); font-size: 13px;
+  }
+  .view > .note b { color: var(--text); }
+  .view > .note.warn { border-left-color: var(--warn); }
+  .view > .note.ok { border-left-color: var(--ok); }
+
+  /* ── 应用窗体 ── */
+  .win {
+    background: var(--surface); border: 1px solid var(--border-strong);
+    border-radius: 14px; overflow: hidden; box-shadow: var(--shadow);
+  }
+  .win-bar {
+    display: flex; align-items: center; gap: 10px;
+    padding: 8px 14px; background: #f8f9fb; border-bottom: 1px solid var(--border);
+    font-size: 12px; color: var(--text-faint);
+  }
+  .dot3 { width: 9px; height: 9px; border-radius: 50%; background: #d7dae0; }
+  .win-url { flex: 1; background: #fff; border: 1px solid var(--border); border-radius: 999px; padding: 3px 12px; color: var(--text-dim); font-size: 12px; }
+  .app-chrome {
+    display: flex; align-items: center; gap: 8px; padding: 8px 12px;
+    border-bottom: 1px solid var(--border); background: #fff; font-size: 12px; color: var(--text-dim);
+  }
+  .app-tab { display: inline-flex; align-items: center; gap: 6px; padding: 4px 10px; border-radius: 999px; background: #f2f3f5; font-size: 12px; white-space: nowrap; }
+  .app-tab.on { background: var(--accent-soft); color: var(--accent); }
+  .app-tab .g { width: 14px; height: 14px; border-radius: 4px; background: #0f9d76; display: inline-block; }
+  .app-tab .g.blue { background: #3d5afe; }
+
+  .app-body {
+    display: flex; height: 700px; min-height: 0;
+    position: relative; overflow: hidden; background: var(--surface);
+    border-top: 1px solid var(--border);
+  }
+
+  /* ── 左栏：项目树（保持原样） ── */
+  .leftbar {
+    width: 278px; flex: 0 0 278px; min-height: 0;
+    background: var(--surface-side); border-right: 1px solid var(--border);
+    padding: 14px 10px 12px 16px; display: flex; flex-direction: column;
+  }
+  .lhead { display: flex; align-items: center; gap: 8px; padding: 0 2px 10px; }
+  .lhead .label { flex: 1; font-size: 11.5px; font-weight: 700; letter-spacing: .05em; color: var(--text-faint); }
+  .lhead .ico, .lhead .add { color: var(--text-dim); font-size: 12px; }
+  .side-search {
+    margin: 0 2px 8px; padding: 6px 9px; border: 1px solid var(--border); border-radius: 8px;
+    background: #fff; color: var(--text-faint); font-size: 11.5px;
+  }
+  .proj-list { flex: 1 1 auto; min-height: 0; overflow: hidden; display: flex; flex-direction: column; gap: 1px; }
+  .proj { display: flex; align-items: center; gap: 6px; height: 28px; padding: 0 4px; border-radius: 6px; font-size: 12px; color: var(--text-dim); }
+  .proj.hot { background: var(--surface-3); color: var(--text); }
+  .proj .chev { width: 10px; font-size: 9px; color: var(--text-faint); flex: 0 0 10px; }
+  .badge {
+    width: 18px; height: 18px; border-radius: 5px; color: #fff; font-size: 10px;
+    display: inline-flex; align-items: center; justify-content: center; flex: 0 0 18px;
+  }
+  .g1 { background: #0f9d76; } .g2 { background: #3d5afe; } .g3 { background: #b54708; } .g4 { background: #7c3aed; }
+  .pname { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .pcount { font-size: 10.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .git { color: var(--text-faint); font-size: 10px; }
+  .more { color: var(--text-faint); font-size: 11px; letter-spacing: 2px; }
+  .sub { display: flex; gap: 6px; align-items: center; height: 26px; padding: 0 4px 0 30px; font-size: 11.5px; color: var(--text-dim); }
+  .sub .tt { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub .tm { font-size: 10px; color: var(--text-faint); }
+  .viewall { display: flex; align-items: center; height: 24px; padding-left: 30px; font-size: 11px; color: var(--accent); }
+  .llinks { margin-top: auto; border-top: 1px solid var(--border); padding-top: 8px; display: flex; flex-direction: column; gap: 1px; }
+  .llink { display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border-radius: 6px; font-size: 12px; color: var(--text-dim); }
+  .llink .g { width: 14px; text-align: center; color: var(--text-faint); font-size: 11px; }
+  .llink.on { background: var(--surface-3); color: var(--text); font-weight: 600; }
+
+  /* ── 右区通用 ── */
+  .main { flex: 1; min-width: 0; display: flex; flex-direction: column; overflow: hidden; background: var(--surface); position: relative; }
+  .main.hidden { display: none; }
+  .page-head {
+    flex: 0 0 auto; display: flex; align-items: flex-end; gap: 16px; flex-wrap: wrap;
+    padding: 16px 22px 12px; border-bottom: 1px solid var(--border);
+  }
+  .ph-main { flex: 1 1 240px; min-width: 0; }
+  .ph-title { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; }
+  .ph-title .count { font-size: 11px; font-weight: 600; color: var(--text-faint); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 1px 8px; }
+  .ph-sub { margin-top: 3px; font-size: 11.5px; color: var(--text-faint); }
+  .ph-actions { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+  .search-box { width: 225px; padding: 6px 10px; border: 1px solid var(--border); border-radius: 8px; background: #fff; color: var(--text-faint); font-size: 11.5px; }
+  .btn {
+    font-family: var(--font); font-size: 12px; padding: 6px 12px; border-radius: 8px;
+    border: 1px solid var(--border-strong); background: #fff; color: var(--text-dim); cursor: pointer; white-space: nowrap;
+  }
+  .btn:hover { border-color: var(--text-faint); color: var(--text); }
+  .btn.primary { background: var(--accent); border-color: var(--accent); color: #fff; font-weight: 600; }
+  .btn.primary:hover { background: #2f4bea; }
+  .btn.ghost { border-color: transparent; background: transparent; }
+  .scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 4px 22px 22px; }
+
+  /* Agent 分组列表 */
+  .agroup { margin-top: 10px; }
+  .ahead { display: flex; align-items: center; gap: 6px; padding: 6px; font-size: 11.5px; font-weight: 700; color: var(--text-faint); letter-spacing: .02em; }
+  .ahead .chev { font-size: 9px; }
+  .ahead .cnt { font-weight: 500; color: #b6bcc6; }
+  .ahead .more { margin-left: auto; }
+  .arow {
+    display: flex; align-items: center; gap: 10px; padding: 10px 8px;
+    border-bottom: 1px solid #f0f1f4; border-radius: 8px; cursor: pointer;
+  }
+  .arow:hover { background: var(--surface-2); }
+  .arow.on { background: var(--accent-soft); }
+  .avatar {
+    width: 26px; height: 26px; border-radius: 7px; flex: 0 0 26px;
+    display: inline-flex; align-items: center; justify-content: center;
+    font-size: 11.5px; font-weight: 600; color: #fff; background: #3d5afe;
+  }
+  .avatar.a1 { background: #0f9d76; } .avatar.a2 { background: #3d5afe; }
+  .avatar.a3 { background: #7c3aed; } .avatar.a4 { background: #b54708; }
+  .amain { flex: 1; min-width: 0; }
+  .aname { display: flex; align-items: center; gap: 6px; font-size: 13px; font-weight: 600; color: var(--text); }
+  .adesc { margin-top: 1px; font-size: 11.5px; color: var(--text-faint); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .astat { flex: 0 0 auto; text-align: right; font-size: 11px; color: var(--text-faint); font-variant-numeric: tabular-nums; line-height: 1.5; }
+  .astat b { color: var(--text-dim); font-weight: 600; }
+  .mini-tag { font-size: 10px; padding: 0 6px; border-radius: 999px; background: var(--surface-2); color: var(--text-dim); border: 1px solid var(--border); }
+  .mini-tag.ok { background: var(--ok-soft); color: var(--ok); border-color: #cfeadd; }
+
+  /* ── 详情 ── */
+  .detail-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 22px 26px; }
+  .back { display: inline-flex; align-items: center; gap: 6px; padding: 4px 0; margin-bottom: 8px; border: none; background: transparent; color: var(--text-dim); font-size: 12px; font-family: var(--font); cursor: pointer; }
+  .back:hover { color: var(--accent); }
+  .dhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; margin-bottom: 14px; }
+  .dhead .avatar { width: 40px; height: 40px; border-radius: 11px; font-size: 17px; flex: 0 0 40px; }
+  .dhead-main { flex: 1 1 260px; min-width: 0; }
+  .dname { display: flex; align-items: center; gap: 8px; font-size: 17px; font-weight: 700; }
+  .dmeta { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 2px; font-size: 11.5px; color: var(--text-faint); }
+  .ddsec { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 560px; }
+  .dhead-actions { margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; }
+  .stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 14px; }
+  .stat { border: 1px solid var(--border); border-radius: 10px; padding: 10px 12px; background: #fff; }
+  .stat .v { font-size: 20px; font-weight: 700; line-height: 1.25; }
+  .stat .l { font-size: 10.5px; color: var(--text-faint); }
+  .dgrid { display: grid; grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr); gap: 12px; align-items: start; }
+  .card { border: 1px solid var(--border); border-radius: 10px; padding: 12px 14px; background: #fff; margin-bottom: 12px; }
+  .card h3 { margin: 0 0 8px; font-size: 11px; font-weight: 700; color: var(--text-faint); letter-spacing: .04em; }
+  .def {
+    font-family: var(--mono); font-size: 11px; line-height: 1.7; color: #3a4250; white-space: pre-wrap;
+    background: #fbfbfc; border: 1px dashed var(--border-strong); border-radius: 8px;
+    padding: 9px 11px; max-height: 152px; overflow: hidden;
+  }
+  .expand { display: inline-block; margin-top: 6px; font-size: 11px; color: var(--accent); }
+  .cap { display: flex; gap: 8px; padding: 6px 0; border-bottom: 1px dashed #eef0f3; font-size: 11.5px; color: var(--text-dim); }
+  .cap:last-child { border-bottom: 0; }
+  .cap .k { flex: 0 0 64px; color: var(--text-faint); }
+  .chips { display: flex; flex-wrap: wrap; gap: 5px; }
+  .chip { font-size: 10.5px; padding: 1px 7px; border-radius: 999px; background: var(--accent-soft); color: #3f4c8f; border: 1px solid #dde3ff; }
+  .chip.plain { background: var(--surface-2); color: var(--text-dim); border-color: var(--border); }
+  .sess { display: flex; justify-content: space-between; gap: 10px; padding: 6px 0; border-bottom: 1px dashed #eef0f3; font-size: 11.5px; }
+  .sess:last-child { border-bottom: 0; }
+  .sess .n { color: var(--text-faint); font-size: 10.5px; }
+
+  /* ── 方案 A 子视图切换 ── */
+  .seg { display: inline-flex; gap: 4px; padding: 8px 0 0; }
+  .seg button {
+    font-family: var(--font); font-size: 11.5px; padding: 4px 10px; border-radius: 999px;
+    border: 1px solid var(--border); background: #fff; color: var(--text-dim); cursor: pointer;
+  }
+  .seg button.on { background: var(--surface-3); color: var(--text); border-color: var(--border-strong); font-weight: 600; }
+  .segbar { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: #fcfcfd; }
+  .segbar .hint { color: var(--text-faint); font-size: 11px; }
+
+  /* ── 方案 B：三栏 ── */
+  .agentpane {
+    width: 300px; flex: 0 0 300px; min-height: 0;
+    background: #fff; border-right: 1px solid var(--border);
+    padding: 12px 10px 10px 14px; display: flex; flex-direction: column;
+  }
+  .agentpane .phead { display: flex; align-items: center; gap: 6px; padding: 0 2px 8px; }
+  .agentpane .phead .label { flex: 1; font-size: 11px; font-weight: 700; letter-spacing: .05em; color: var(--text-faint); }
+  .agentpane .new { display: flex; align-items: center; justify-content: center; gap: 6px; height: 32px; margin: 0 2px 8px; border-radius: 8px; background: var(--accent); color: #fff; font-size: 12px; font-weight: 600; }
+  .agentpane .treescroll { flex: 1 1 auto; min-height: 0; overflow: hidden; }
+  .agentpane .ahead { padding: 6px 4px; }
+  .agentpane .arow { padding: 7px 6px; gap: 8px; }
+  .agentpane .avatar { width: 22px; height: 22px; border-radius: 6px; font-size: 10px; flex: 0 0 22px; }
+  .agentpane .aname { font-size: 12px; }
+  .agentpane .adesc { font-size: 10.5px; }
+  .agentpane .astat { display: none; }
+  .agentpane .plinks { margin-top: auto; border-top: 1px solid var(--border); padding-top: 8px; }
+
+  .main.compact .stats { grid-template-columns: repeat(2, 1fr); }
+  .main.compact .dgrid { grid-template-columns: 1fr; }
+  .main.compact .dhead-actions { margin-left: 0; }
+
+  /* ── 方案 C：抽屉 ── */
+  .scrim { position: absolute; inset: 0; background: rgba(15, 23, 42, .16); z-index: 2; }
+  .drawer {
+    position: absolute; top: 0; right: 0; bottom: 0; width: 470px; z-index: 3;
+    background: #fff; border-left: 1px solid var(--border-strong);
+    box-shadow: -18px 0 44px rgba(16, 24, 40, .16);
+    display: flex; flex-direction: column;
+  }
+  .drawer-head { flex: 0 0 auto; display: flex; align-items: center; gap: 10px; padding: 14px 16px; border-bottom: 1px solid var(--border); }
+  .drawer-head .t { flex: 1; min-width: 0; }
+  .drawer-head .n { font-size: 14px; font-weight: 700; }
+  .drawer-head .m { font-size: 11px; color: var(--text-faint); }
+  .drawer-scroll { flex: 1 1 auto; min-height: 0; overflow: auto; padding: 12px 16px 20px; }
+  .drawer .stats { grid-template-columns: repeat(2, 1fr); }
+  .drawer .dgrid { grid-template-columns: 1fr; }
+  .drawer .def { max-height: 120px; }
+
+  /* ── 对比表 ── */
+  table { width: 100%; border-collapse: collapse; background: #fff; border: 1px solid var(--border); border-radius: var(--radius); overflow: hidden; font-size: 13px; }
+  th, td { text-align: left; padding: 10px 12px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { background: #f8f9fb; color: var(--text-dim); font-size: 12px; font-weight: 600; }
+  td:first-child { color: var(--text-faint); width: 148px; }
+  tr:last-child td { border-bottom: 0; }
+  td.rec { background: #f7fdf9; }
+  .rec-tag { display: inline-block; margin-left: 6px; font-size: 10px; color: var(--ok); background: var(--ok-soft); border: 1px solid #cfeadd; border-radius: 999px; padding: 0 7px; }
+  .pick {
+    display: flex; gap: 12px; align-items: flex-start; margin-top: 16px;
+    background: var(--accent-soft); border: 1px solid #dde3ff; border-radius: var(--radius); padding: 13px 16px;
+  }
+  .pick p { flex: 1; margin: 0; color: #2c3770; font-size: 13px; }
+  .pick b { color: #1d2a68; }
+  .footer { margin-top: 26px; color: var(--text-faint); font-size: 12px; }
+
+  @media (max-width: 1080px) {
+    .leftbar { width: 236px; flex-basis: 236px; }
+    .agentpane { width: 264px; flex-basis: 264px; }
+    .drawer { width: 420px; }
+    .stats { grid-template-columns: repeat(2, 1fr); }
+  }
+  @media (max-width: 900px) {
+    .app-body { height: auto; flex-wrap: wrap; }
+    .leftbar { display: none; }
+    .dgrid { grid-template-columns: 1fr; }
+    .drawer { width: 100%; }
+    .agentpane { display: none; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Agent 管理页 · 左栏保持，列表移到右侧</h1>
+  <p class="subtitle">
+    现状是「Agent 管理」整页接管左栏（左栏换成 Agent 列表）。本次只调整页面外壳：<b>左栏始终是项目树</b>，Agent 列表进入右侧区域。
+    数据、接口、分组、共享、草稿对话均不变，只改前端布局与导航。
+  </p>
+
+  <section class="panel">
+    <h2><span class="dot"></span>我的理解（这部分不需要你回答）</h2>
+    <ul>
+      <li><b>左栏不动</b>：进入 Agent 管理后，左栏仍是「项目 → 会话」树 + 搜索 + 底部入口（知识库 / 设置 / 帮助 / 关于 / 插件等），与「全部会话」页一致。</li>
+      <li><b>列表搬右</b>：Agent 列表（分组、搜索、新建、行尾菜单、用量摘要）整体从左侧挪到右侧内容区，不再占用左栏。</li>
+      <li><b>入口不变</b>：左栏底部「Agent 管理」仍是入口，进入时高亮当前项；不新增第二个入口。</li>
+      <li><b>功能不缩水</b>：新建 Agent 的对话、详情编辑、发布 / 复制 / 删除 / 移动分组、从 Agent 开会话，全部保留。</li>
+      <li><b>纯前端改动</b>：<span class="ref">web/src/pages/Agents.tsx</span> 的页面外壳 + <span class="ref">App.tsx</span> 的接线；后端接口、数据表、路由 hash 规则均不动。</li>
+      <li class="cite">依据：现状见 <span class="ref">web/src/pages/Agents.tsx</span> 的 <span class="ref">AgentsPage</span>（左栏 <span class="ref">aside.home-side.agents-side</span>，右栏 <span class="ref">.home-main.agents-main</span>）；原设计口径「整页二栏，替换原项目左栏」见 <span class="ref">docs/superpowers/specs/2026-12-13-agent-management-design.md</span> §1 第 19 条、§5.4。</li>
+    </ul>
+  </section>
+
+  <section class="panel qa">
+    <h2><span class="dot"></span>需要你拍板的问题</h2>
+    <ol>
+      <li>
+        <b>列表和详情怎么摆？</b>这是唯一影响结构的题，见下方 A / B / C。
+        <span class="default">请选一个</span>
+      </li>
+      <li>
+        <b>进入 Agent 管理后默认落在哪？</b>
+        方案 A：默认列表页（更像「全部会话」）；方案 B / C：默认第一个 Agent 详情（和现在一样）。
+        <span class="default">按所选方案</span>
+      </li>
+      <li>
+        <b>详情编辑未保存时，点左栏项目 / 会话怎么办？</b>
+        左栏恢复可点后，需要拦一次「有未保存改动，确认离开？」。
+        <span class="default">默认：拦确认，取消则留在详情</span>
+      </li>
+      <li>
+        <b>列表要不要加「我的 / 共享」分段筛选？</b>
+        现有共享 Agent 已单独成组。
+        <span class="default">默认：v1 不加，保持分组 + 搜索</span>
+      </li>
+      <li>
+        <b>窄屏（≤760px）怎么办？</b>
+        左栏本来就降级为横排 chip。
+        <span class="default">默认：Agent 列表与详情二选一；抽屉方案下抽屉全屏</span>
+      </li>
+    </ol>
+  </section>
+
+  <div class="tabs" role="tablist">
+    <button class="on" data-view="a">方案 A · 右区整页列表</button>
+    <button data-view="b">方案 B · 右区两栏</button>
+    <button data-view="c">方案 C · 列表常驻 + 详情抽屉</button>
+    <button data-view="compare">对比与建议</button>
+  </div>
+
+  <!-- ══════════════════ 方案 A ══════════════════ -->
+  <section class="view on" id="view-a">
+    <div class="note">
+      <span>◆</span>
+      <div>
+        <b>方案 A｜把 Agent 列表当成右区的一个页面。</b>
+        与「全部会话」同构：左栏项目树不动，右区整页显示 Agent 列表；点某个 Agent 后，右区切换为详情，顶部给「← Agent 管理」返回。
+        新建 Agent 的草稿对话也占右区整页。
+      </div>
+    </div>
+
+    <div class="win">
+      <div class="win-bar">
+        <span class="dot3"></span><span class="dot3"></span><span class="dot3"></span>
+        <span class="win-url">https://dev-agent.tejingc.cn/#/agents</span>
+      </div>
+      <div class="app-chrome">
+        <span class="app-tab">首页会话列表与新建按钮</span>
+        <span class="app-tab on">Agent 管理</span>
+        <span class="app-tab">LubanAgentWebHost</span>
+        <span class="spacer" style="flex:1"></span>
+      </div>
+
+      <div class="segbar">
+        <div class="seg">
+          <button class="on" data-pane="a-list">① 列表页（进入后）</button>
+          <button data-pane="a-detail">② 点开一个 Agent（详情）</button>
+        </div>
+        <span class="hint">右区在同一位置切换，左栏始终不变</span>
+      </div>
+
+      <div class="app-body">
+        <!-- 左栏：项目树（三套方案共用） -->
+        <aside class="leftbar">
+          <div class="lhead">
+            <span class="ico">▥</span>
+            <span class="label">项目</span>
+            <span class="add">▣</span>
+          </div>
+          <div class="side-search">搜索项目或会话</div>
+          <div class="proj-list">
+            <div class="proj">
+              <span class="chev">▸</span><span class="badge g1">再</span>
+              <span class="pname">再鼎凯捷乐白求恩…</span><span class="git">⑂</span><span class="pcount">3</span><span class="more">⋯</span>
+            </div>
+            <div class="proj">
+              <span class="chev">▾</span><span class="badge g2">企</span>
+              <span class="pname">企微信达COE</span><span class="pcount">2</span><span class="more">⋯</span>
+            </div>
+            <div class="sub"><span class="tt">创建dbx数据库连接MCP</span><span class="tm">12/04</span></div>
+            <div class="sub"><span class="tt">按钮不显示情况排查</span><span class="tm">12/04</span></div>
+            <div class="proj">
+              <span class="chev">▸</span><span class="badge g3">北</span>
+              <span class="pname">北白科研项目管理</span><span class="git">⑂</span><span class="pcount">1</span><span class="more">⋯</span>
+            </div>
+            <div class="proj hot">
+              <span class="chev">▾</span><span class="badge g4">L</span>
+              <span class="pname">lubanagent工作目录</span><span class="pcount">16</span><span class="more">⋯</span>
+            </div>
+            <div class="sub"><span class="tt">LubanAgentWebHo</span><span class="tm">7 小时前</span></div>
+            <div class="sub"><span class="tt">首页会话列表与新建按钮逻辑</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">右键菜单与搜索按钮调整</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">仪表盘时间筛选与默认项调整</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">视觉伴侣链接处理要求</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">增加会话token用量统计</span><span class="tm">3 天前</span></div>
+            <div class="viewall">查看全部（16）</div>
+          </div>
+          <div class="llinks">
+            <div class="llink on"><span class="g">◈</span>Agent 管理</div>
+            <div class="llink"><span class="g">▤</span>知识库</div>
+            <div class="llink"><span class="g">⚙</span>设置</div>
+            <div class="llink"><span class="g">?</span>帮助</div>
+            <div class="llink"><span class="g">i</span>关于</div>
+            <div class="llink"><span class="g">⚡</span>插件</div>
+          </div>
+        </aside>
+
+        <!-- A · 列表 -->
+        <main class="main" id="a-list">
+          <div class="page-head">
+            <div class="ph-main">
+              <div class="ph-title">Agent 管理 <span class="count">4</span></div>
+              <div class="ph-sub">按分组管理你的 Agent；他人共享的 Agent 只读，可复制到我的</div>
+            </div>
+            <div class="ph-actions">
+              <div class="search-box">搜索名称、分组或描述</div>
+              <button class="btn primary">＋ 新建 Agent</button>
+            </div>
+          </div>
+
+          <div class="scroll">
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>ci/cd</span><span class="cnt">1</span><span class="more">⋯</span></div>
+              <div class="arow on">
+                <span class="avatar a1">鲁</span>
+                <div class="amain">
+                  <div class="aname">鲁班九号</div>
+                  <div class="adesc">专注于构建云效（Yunxiao）流水线的 CI/CD Agent</div>
+                </div>
+                <div class="astat"><b>11</b> 次 · <b>1</b> 会话<br>529.3万 token</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>研发效率</span><span class="cnt">1</span><span class="more">⋯</span></div>
+              <div class="arow">
+                <span class="avatar a3">代</span>
+                <div class="amain">
+                  <div class="aname">代码审查员 <span class="mini-tag ok">共享</span></div>
+                  <div class="adesc">按团队规范审查改动，输出可执行的修改建议</div>
+                </div>
+                <div class="astat"><b>47</b> 次 · <b>9</b> 会话<br>126.4万 token</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>未分组</span><span class="cnt">1</span></div>
+              <div class="arow">
+                <span class="avatar a4">发</span>
+                <div class="amain">
+                  <div class="aname">发布巡检助手</div>
+                  <div class="adesc">上线前核对流水线、变更清单与回滚预案</div>
+                </div>
+                <div class="astat"><b>3</b> 次 · <b>0</b> 会话<br>—</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>共享</span><span class="cnt">1</span></div>
+              <div class="arow">
+                <span class="avatar a2">张</span>
+                <div class="amain">
+                  <div class="aname">张三的巡检助手</div>
+                  <div class="adesc">由张三共享 · 只读，可复制到我的</div>
+                </div>
+                <div class="astat"><b>12</b> 次 · <b>3</b> 会话<br>8.2万 token</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+          </div>
+        </main>
+
+        <!-- A · 详情 -->
+        <main class="main hidden" id="a-detail">
+          <div class="detail-scroll">
+            <button class="back">← Agent 管理</button>
+            <div class="dhead">
+              <span class="avatar a1">鲁</span>
+              <div class="dhead-main">
+                <div class="dname">鲁班九号 <span class="mini-tag">ci/cd</span></div>
+                <div class="dmeta"><span class="ddsec">专注于构建云效（Yunxiao）流水线的 CI/CD Agent</span></div>
+              </div>
+              <div class="dhead-actions">
+                <button class="btn primary">开始对话</button>
+                <button class="btn">编辑</button>
+                <button class="btn ghost">⋯</button>
+              </div>
+            </div>
+
+            <div class="stats">
+              <div class="stat"><div class="v">11</div><div class="l">使用次数（轮次）</div></div>
+              <div class="stat"><div class="v">1</div><div class="l">关联会话</div></div>
+              <div class="stat"><div class="v">529.3万</div><div class="l">累计 Token</div></div>
+              <div class="stat"><div class="v">48.1万</div><div class="l">平均每轮 Token</div></div>
+            </div>
+
+            <div class="dgrid">
+              <div>
+                <div class="card">
+                  <h3>定义</h3>
+                  <div class="def"># 角色
+你是「鲁班九号」，一个专注于云效（Yunxiao）流水线构建的 CI/CD Agent，服务于任意项目工作空间。
+
+# 目标
+1. 帮助用户在云效中创建、修改、调试和优化流水线（Pipeline），覆盖构建、测试、代码检查、部署等阶段。
+2. 在流水线失败时快速定位原因，给出可执行的修复方案。
+3. 沉淀流水线配置说明与使用文档。</div>
+                  <span class="expand">展开全部</span>
+                </div>
+                <div class="card">
+                  <h3>最近会话</h3>
+                  <div class="sess"><span>LubanAgentWebHo</span><span class="n">1 小时前 · 512.7万 tok</span></div>
+                </div>
+              </div>
+              <div>
+                <div class="card">
+                  <h3>能力</h3>
+                  <div class="cap"><span class="k">技能</span><div class="chips"><span class="chip">云效流水线诊断</span></div></div>
+                  <div class="cap"><span class="k">MCP</span><div class="chips"><span class="chip">云效 MCP</span></div></div>
+                  <div class="cap"><span class="k">连接器</span><div class="chips"><span class="chip">云效·dev-agent</span></div></div>
+                  <div class="cap"><span class="k">默认项目</span><span>未设置</span></div>
+                  <div class="cap"><span class="k">默认模型</span><span>跟随全局</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════ 方案 B ══════════════════ -->
+  <section class="view" id="view-b">
+    <div class="note warn">
+      <span>◆</span>
+      <div>
+        <b>方案 B｜右区再分两栏。</b>
+        左栏项目树不动；右区左侧是 Agent 列表（约 300px，可拖动），右侧是详情 / 草稿。
+        这是离现有实现最近的改法，但 1240px 视口下详情只剩约 600px。
+      </div>
+    </div>
+
+    <div class="win">
+      <div class="win-bar">
+        <span class="dot3"></span><span class="dot3"></span><span class="dot3"></span>
+        <span class="win-url">https://dev-agent.tejingc.cn/#/agents/a/…</span>
+      </div>
+      <div class="app-chrome">
+        <span class="app-tab">首页会话列表与新建按钮</span>
+        <span class="app-tab on">Agent 管理</span>
+        <span class="app-tab">LubanAgentWebHost</span>
+        <span class="spacer" style="flex:1"></span>
+      </div>
+
+      <div class="app-body">
+        <aside class="leftbar">
+          <div class="lhead"><span class="ico">▥</span><span class="label">项目</span><span class="add">▣</span></div>
+          <div class="side-search">搜索项目或会话</div>
+          <div class="proj-list">
+            <div class="proj"><span class="chev">▸</span><span class="badge g1">再</span><span class="pname">再鼎凯捷乐白求恩…</span><span class="git">⑂</span><span class="pcount">3</span><span class="more">⋯</span></div>
+            <div class="proj"><span class="chev">▾</span><span class="badge g2">企</span><span class="pname">企微信达COE</span><span class="pcount">2</span><span class="more">⋯</span></div>
+            <div class="sub"><span class="tt">创建dbx数据库连接MCP</span><span class="tm">12/04</span></div>
+            <div class="sub"><span class="tt">按钮不显示情况排查</span><span class="tm">12/04</span></div>
+            <div class="proj"><span class="chev">▸</span><span class="badge g3">北</span><span class="pname">北白科研项目管理</span><span class="git">⑂</span><span class="pcount">1</span><span class="more">⋯</span></div>
+            <div class="proj hot"><span class="chev">▾</span><span class="badge g4">L</span><span class="pname">lubanagent工作目录</span><span class="pcount">16</span><span class="more">⋯</span></div>
+            <div class="sub"><span class="tt">LubanAgentWebHo</span><span class="tm">7 小时前</span></div>
+            <div class="sub"><span class="tt">首页会话列表与新建按钮逻辑</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">右键菜单与搜索按钮调整</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">仪表盘时间筛选与默认项调整</span><span class="tm">3 天前</span></div>
+            <div class="viewall">查看全部（16）</div>
+          </div>
+          <div class="llinks">
+            <div class="llink on"><span class="g">◈</span>Agent 管理</div>
+            <div class="llink"><span class="g">▤</span>知识库</div>
+            <div class="llink"><span class="g">⚙</span>设置</div>
+            <div class="llink"><span class="g">?</span>帮助</div>
+            <div class="llink"><span class="g">i</span>关于</div>
+            <div class="llink"><span class="g">⚡</span>插件</div>
+          </div>
+        </aside>
+
+        <section class="agentpane">
+          <div class="phead"><span class="label">AGENTS</span><span class="more">≪</span></div>
+          <div class="new">＋ 新建 Agent</div>
+          <div class="side-search">搜索名称、分组或描述</div>
+          <div class="treescroll">
+            <div class="ahead"><span class="chev">▾</span><span>ci/cd</span><span class="cnt">1</span><span class="more">⋯</span></div>
+            <div class="arow on">
+              <span class="avatar a1">鲁</span>
+              <div class="amain"><div class="aname">鲁班九号</div><div class="adesc">云效流水线 CI/CD Agent</div></div>
+            </div>
+            <div class="ahead"><span class="chev">▾</span><span>研发效率</span><span class="cnt">1</span><span class="more">⋯</span></div>
+            <div class="arow">
+              <span class="avatar a3">代</span>
+              <div class="amain"><div class="aname">代码审查员</div><div class="adesc">按团队规范审查改动</div></div>
+            </div>
+            <div class="ahead"><span class="chev">▾</span><span>未分组</span><span class="cnt">1</span></div>
+            <div class="arow">
+              <span class="avatar a4">发</span>
+              <div class="amain"><div class="aname">发布巡检助手</div><div class="adesc">上线前核对风险</div></div>
+            </div>
+            <div class="ahead"><span class="chev">▾</span><span>共享</span><span class="cnt">1</span></div>
+            <div class="arow">
+              <span class="avatar a2">张</span>
+              <div class="amain"><div class="aname">张三的巡检助手</div><div class="adesc">他人共享 · 只读</div></div>
+            </div>
+          </div>
+          <div class="plinks">
+            <div class="llink on"><span class="g">◈</span>Agent 管理</div>
+            <div class="llink"><span class="g">▤</span>知识库</div>
+            <div class="llink"><span class="g">⚙</span>设置</div>
+          </div>
+        </section>
+
+        <main class="main compact">
+          <div class="detail-scroll">
+            <div class="dhead">
+              <span class="avatar a1">鲁</span>
+              <div class="dhead-main">
+                <div class="dname">鲁班九号 <span class="mini-tag">ci/cd</span></div>
+                <div class="dmeta"><span class="ddsec">专注于构建云效流水线的 CI/CD Agent</span></div>
+              </div>
+              <div class="dhead-actions">
+                <button class="btn primary">开始对话</button>
+                <button class="btn">编辑</button>
+                <button class="btn ghost">⋯</button>
+              </div>
+            </div>
+
+            <div class="stats">
+              <div class="stat"><div class="v">11</div><div class="l">使用次数（轮次）</div></div>
+              <div class="stat"><div class="v">1</div><div class="l">关联会话</div></div>
+              <div class="stat"><div class="v">529.3万</div><div class="l">累计 Token</div></div>
+              <div class="stat"><div class="v">48.1万</div><div class="l">平均每轮 Token</div></div>
+            </div>
+
+            <div class="dgrid">
+              <div class="card">
+                <h3>定义</h3>
+                <div class="def"># 角色
+你是「鲁班九号」，一个专注于云效（Yunxiao）流水线构建的 CI/CD Agent，服务于任意项目工作空间。
+
+# 目标
+1. 帮助用户在云效中创建、修改、调试和优化流水线（Pipeline），覆盖构建、测试、代码检查、部署等阶段。
+2. 在流水线失败时快速定位原因，给出可执行的修复方案。
+3. 沉淀流水线配置说明与使用文档。</div>
+                <span class="expand">展开全部</span>
+              </div>
+              <div class="card">
+                <h3>能力</h3>
+                <div class="cap"><span class="k">技能</span><div class="chips"><span class="chip">云效流水线诊断</span></div></div>
+                <div class="cap"><span class="k">MCP</span><div class="chips"><span class="chip">云效 MCP</span></div></div>
+                <div class="cap"><span class="k">连接器</span><div class="chips"><span class="chip">云效·dev-agent</span></div></div>
+                <div class="cap"><span class="k">默认项目</span><span>未设置</span></div>
+                <div class="cap"><span class="k">默认模型</span><span>跟随全局</span></div>
+              </div>
+              <div class="card">
+                <h3>最近会话</h3>
+                <div class="sess"><span>LubanAgentWebHo</span><span class="n">1 小时前 · 512.7万 tok</span></div>
+              </div>
+            </div>
+          </div>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════ 方案 C ══════════════════ -->
+  <section class="view" id="view-c">
+    <div class="note">
+      <span>◆</span>
+      <div>
+        <b>方案 C｜列表常驻，详情从右侧滑出。</b>
+        右区整页仍是 Agent 列表；点某行从右侧滑出约 470px 的详情抽屉，列表保持可见；
+        抽屉里可以「打开完整详情」进入整页编辑。
+      </div>
+    </div>
+
+    <div class="win">
+      <div class="win-bar">
+        <span class="dot3"></span><span class="dot3"></span><span class="dot3"></span>
+        <span class="win-url">https://dev-agent.tejingc.cn/#/agents</span>
+      </div>
+      <div class="app-chrome">
+        <span class="app-tab">首页会话列表与新建按钮</span>
+        <span class="app-tab on">Agent 管理</span>
+        <span class="app-tab">LubanAgentWebHost</span>
+        <span class="spacer" style="flex:1"></span>
+      </div>
+
+      <div class="app-body">
+        <aside class="leftbar">
+          <div class="lhead"><span class="ico">▥</span><span class="label">项目</span><span class="add">▣</span></div>
+          <div class="side-search">搜索项目或会话</div>
+          <div class="proj-list">
+            <div class="proj"><span class="chev">▸</span><span class="badge g1">再</span><span class="pname">再鼎凯捷乐白求恩…</span><span class="git">⑂</span><span class="pcount">3</span><span class="more">⋯</span></div>
+            <div class="proj"><span class="chev">▾</span><span class="badge g2">企</span><span class="pname">企微信达COE</span><span class="pcount">2</span><span class="more">⋯</span></div>
+            <div class="sub"><span class="tt">创建dbx数据库连接MCP</span><span class="tm">12/04</span></div>
+            <div class="sub"><span class="tt">按钮不显示情况排查</span><span class="tm">12/04</span></div>
+            <div class="proj"><span class="chev">▸</span><span class="badge g3">北</span><span class="pname">北白科研项目管理</span><span class="git">⑂</span><span class="pcount">1</span><span class="more">⋯</span></div>
+            <div class="proj hot"><span class="chev">▾</span><span class="badge g4">L</span><span class="pname">lubanagent工作目录</span><span class="pcount">16</span><span class="more">⋯</span></div>
+            <div class="sub"><span class="tt">LubanAgentWebHo</span><span class="tm">7 小时前</span></div>
+            <div class="sub"><span class="tt">首页会话列表与新建按钮逻辑</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">右键菜单与搜索按钮调整</span><span class="tm">3 天前</span></div>
+            <div class="sub"><span class="tt">仪表盘时间筛选与默认项调整</span><span class="tm">3 天前</span></div>
+            <div class="viewall">查看全部（16）</div>
+          </div>
+          <div class="llinks">
+            <div class="llink on"><span class="g">◈</span>Agent 管理</div>
+            <div class="llink"><span class="g">▤</span>知识库</div>
+            <div class="llink"><span class="g">⚙</span>设置</div>
+            <div class="llink"><span class="g">?</span>帮助</div>
+            <div class="llink"><span class="g">i</span>关于</div>
+            <div class="llink"><span class="g">⚡</span>插件</div>
+          </div>
+        </aside>
+
+        <main class="main">
+          <div class="page-head">
+            <div class="ph-main">
+              <div class="ph-title">Agent 管理 <span class="count">4</span></div>
+              <div class="ph-sub">按分组管理你的 Agent；他人共享的 Agent 只读，可复制到我的</div>
+            </div>
+            <div class="ph-actions">
+              <div class="search-box">搜索名称、分组或描述</div>
+              <button class="btn primary">＋ 新建 Agent</button>
+            </div>
+          </div>
+
+          <div class="scroll">
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>ci/cd</span><span class="cnt">1</span><span class="more">⋯</span></div>
+              <div class="arow on">
+                <span class="avatar a1">鲁</span>
+                <div class="amain"><div class="aname">鲁班九号</div><div class="adesc">专注于构建云效（Yunxiao）流水线的 CI/CD Agent</div></div>
+                <div class="astat"><b>11</b> 次 · <b>1</b> 会话<br>529.3万 token</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>研发效率</span><span class="cnt">1</span><span class="more">⋯</span></div>
+              <div class="arow">
+                <span class="avatar a3">代</span>
+                <div class="amain"><div class="aname">代码审查员 <span class="mini-tag ok">共享</span></div><div class="adesc">按团队规范审查改动，输出可执行的修改建议</div></div>
+                <div class="astat"><b>47</b> 次 · <b>9</b> 会话<br>126.4万 token</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>未分组</span><span class="cnt">1</span></div>
+              <div class="arow">
+                <span class="avatar a4">发</span>
+                <div class="amain"><div class="aname">发布巡检助手</div><div class="adesc">上线前核对流水线、变更清单与回滚预案</div></div>
+                <div class="astat"><b>3</b> 次 · <b>0</b> 会话<br>—</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+            <div class="agroup">
+              <div class="ahead"><span class="chev">▾</span><span>共享</span><span class="cnt">1</span></div>
+              <div class="arow">
+                <span class="avatar a2">张</span>
+                <div class="amain"><div class="aname">张三的巡检助手</div><div class="adesc">由张三共享 · 只读，可复制到我的</div></div>
+                <div class="astat"><b>12</b> 次 · <b>3</b> 会话<br>8.2万 token</div>
+                <span class="more">⋯</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="scrim"></div>
+          <aside class="drawer">
+            <div class="drawer-head">
+              <span class="avatar a1">鲁</span>
+              <div class="t">
+                <div class="n">鲁班九号</div>
+                <div class="m">ci/cd · 专注于云效流水线</div>
+              </div>
+              <button class="btn ghost" title="关闭">✕</button>
+            </div>
+            <div class="drawer-scroll">
+              <div class="stats">
+                <div class="stat"><div class="v">11</div><div class="l">使用次数</div></div>
+                <div class="stat"><div class="v">1</div><div class="l">关联会话</div></div>
+                <div class="stat"><div class="v">529.3万</div><div class="l">累计 Token</div></div>
+                <div class="stat"><div class="v">48.1万</div><div class="l">平均每轮</div></div>
+              </div>
+              <div class="dhead-actions" style="margin:0 0 12px">
+                <button class="btn primary">开始对话</button>
+                <button class="btn">编辑</button>
+                <button class="btn">打开完整详情</button>
+              </div>
+              <div class="card">
+                <h3>定义</h3>
+                <div class="def"># 角色
+你是「鲁班九号」，一个专注于云效（Yunxiao）流水线构建的 CI/CD Agent，服务于任意项目工作空间。
+
+# 目标
+1. 帮助用户在云效中创建、修改、调试和优化流水线（Pipeline），覆盖构建、测试、代码检查、部署等阶段。
+2. 在流水线失败时快速定位原因，给出可执行的修复方案。</div>
+                <span class="expand">展开全部</span>
+              </div>
+              <div class="card">
+                <h3>能力</h3>
+                <div class="cap"><span class="k">技能</span><div class="chips"><span class="chip">云效流水线诊断</span></div></div>
+                <div class="cap"><span class="k">MCP</span><div class="chips"><span class="chip">云效 MCP</span></div></div>
+                <div class="cap"><span class="k">连接器</span><div class="chips"><span class="chip">云效·dev-agent</span></div></div>
+                <div class="cap"><span class="k">默认项目</span><span>未设置</span></div>
+              </div>
+            </div>
+          </aside>
+        </main>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════════════ 对比与建议 ══════════════════ -->
+  <section class="view" id="view-compare">
+    <table>
+      <thead>
+        <tr><th>维度</th><th>方案 A · 右区整页列表</th><th>方案 B · 右区两栏</th><th>方案 C · 列表常驻 + 抽屉</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>左栏</td>
+          <td class="rec">项目树原样（推荐）</td>
+          <td>项目树原样</td>
+          <td>项目树原样</td>
+        </tr>
+        <tr>
+          <td>Agent 列表</td>
+          <td class="rec">右区整页，横向全宽，分组行信息最完整</td>
+          <td>右区左侧约 300px，与现有左栏宽度接近</td>
+          <td>右区整页 + 详情浮层</td>
+        </tr>
+        <tr>
+          <td>详情可用宽度（1240 视口）</td>
+          <td class="rec">约 900px：4 张统计卡一行、定义与能力两列</td>
+          <td>约 600px：统计卡 2×2、定义与能力塌成一列</td>
+          <td>抽屉约 470px：信息够看，编辑偏窄</td>
+        </tr>
+        <tr>
+          <td>切换 Agent</td>
+          <td>先「← Agent 管理」回列表，再选</td>
+          <td class="rec">直接点列表，最快</td>
+          <td>直接点列表，抽屉换内容</td>
+        </tr>
+        <tr>
+          <td>改动量</td>
+          <td>中：拆掉 Agent 左栏，列表搬进主区，补返回与列表态路由</td>
+          <td class="rec">小：外层加 <span class="ref">ProjectSidebar</span>，现有二栏基本不动</td>
+          <td>大：新增抽屉、焦点管理、窄屏覆盖层</td>
+        </tr>
+        <tr>
+          <td>主要风险</td>
+          <td>详情与列表不能同屏，需要用户接受「返回」这一步</td>
+          <td>三栏拥挤；1240 及以下详情明显变窄，能力区可能再次被裁</td>
+          <td>抽屉里的编辑表单偏窄，交互模式在本产品里是新的</td>
+        </tr>
+        <tr>
+          <td>适合</td>
+          <td class="rec">要页面清爽、和「全部会话」同一观感</td>
+          <td>想保留现在「列表 + 详情」的肌肉记忆</td>
+          <td>以浏览、快速预览为主，少在列表页编辑</td>
+        </tr>
+      </tbody>
+    </table>
+
+    <div class="pick">
+      <span>✓</span>
+      <p>
+        <b>推荐 A。</b>现截图里详情右列（能力）已贴到可视区边缘；再叠加项目左栏后，B 的详情只剩约 600px，
+        四张统计卡与定义 / 能力双列都会被迫降级。A 把列表和详情做成同一右区的两个页面，详情宽度回到约 900px，且与「全部会话」页的阅读动线一致。
+        改动集中在 <span class="ref">Agents.tsx</span> 外壳与 <span class="ref">App.tsx</span> 接线，风险可控。
+      </p>
+    </div>
+
+    <div class="panel" style="margin-top:16px">
+      <h2><span class="dot"></span>选中后我会怎么改（任一方案都不动后端）</h2>
+      <ul>
+        <li><b>方案 A</b>：<span class="ref">AgentsPage</span> 的外壳改为「<span class="ref">ProjectSidebar</span> + 右区」；列表以 <span class="ref">#/agents</span> 渲染在右区，详情 <span class="ref">#/agents/a/&lt;id&gt;</span> 仍在右区并加返回；新建 <span class="ref">#/agents/new</span> 占右区。列表搜索 / 分组折叠状态提升到页面级，返回时不丢。</li>
+        <li><b>方案 B</b>：在现有 <span class="ref">AgentsPage</span> 的 <span class="ref">.home-body</span> 首位插入 <span class="ref">ProjectSidebar</span>，保留现有 Agent 左栏与 <span class="ref">lib/agentPanel.ts</span> 的拖宽；补三栏下的断点样式。</li>
+        <li><b>方案 C</b>：在方案 A 的列表页上加抽屉组件；点击行只更新预览，编辑与新建仍走整页，避免在抽屉里塞长表单。</li>
+        <li>三套都要处理：编辑态未保存时点左栏项目 / 会话，先确认再离开；左栏「Agent 管理」入口保持当前项高亮。</li>
+      </ul>
+    </div>
+
+    <p class="footer">选好后回复方案字母即可（例如「用 A」）。上面 5 个问题如无特别说明，按各自「默认」执行。</p>
+  </section>
+</div>
+
+<script>
+  (function () {
+    var tabs = document.querySelectorAll('.tabs button');
+    var views = document.querySelectorAll('.view');
+    tabs.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        tabs.forEach(function (b) { b.classList.remove('on'); });
+        views.forEach(function (v) { v.classList.remove('on'); });
+        btn.classList.add('on');
+        var target = document.getElementById('view-' + btn.getAttribute('data-view'));
+        if (target) target.classList.add('on');
+      });
+    });
+
+    var segButtons = document.querySelectorAll('[data-pane]');
+    var panes = {
+      'a-list': document.getElementById('a-list'),
+      'a-detail': document.getElementById('a-detail')
+    };
+    segButtons.forEach(function (btn) {
+      btn.addEventListener('click', function () {
+        segButtons.forEach(function (b) { b.classList.remove('on'); });
+        btn.classList.add('on');
+        Object.keys(panes).forEach(function (key) {
+          var pane = panes[key];
+          if (!pane) return;
+          if (key === btn.getAttribute('data-pane')) pane.classList.remove('hidden');
+          else pane.classList.add('hidden');
+        });
+      });
+    });
+  })();
+</script>
+</body>
+</html>

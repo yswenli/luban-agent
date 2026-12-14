@@ -64,12 +64,12 @@ function CapabilityRow(props: { kind: CapabilityKind; label: string; detail: Age
 /**
  * Agent 详情与编辑表单。
  *
- * 数据自己按 `agentId` 拉取，写操作完成后通过 `onChanged` 让左栏刷新；
+ * 数据自己按 `agentId` 拉取，写操作完成后通过 `onChanged` 让列表刷新；
  * 「开始对话 / 复制 / 发布 / 删除」的确认与接口调用由页面壳统一处理，这里只发起请求。
  */
 export function AgentDetail(props: {
   agentId: string;
-  /** 左栏写操作后递增，触发详情重新拉取（重命名 / 发布 / 移动分组）。 */
+  /** 列表写操作后递增，触发详情重新拉取（重命名 / 发布 / 移动分组）。 */
   version: number;
   narrow: boolean;
   starting: boolean;
@@ -108,7 +108,7 @@ export function AgentDetail(props: {
       const data = await getAgent(agentId);
       if (seq !== request || disposed || agentId !== props.agentId) return;
       setDetail(data);
-      // 只刷新数据（左栏改名 / 发布）时保留正在编辑的输入
+      // 只刷新数据（列表改名 / 发布）时保留正在编辑的输入
       if (resetForm) setForm(fieldsFromDetail(data));
     } catch (cause) {
       if (seq !== request || disposed || agentId !== props.agentId) return;
@@ -121,7 +121,7 @@ export function AgentDetail(props: {
     }
   };
 
-  // 切 Agent 时退出编辑态；左栏改了同一 Agent（改名 / 发布 / 移动分组）只刷新数据。
+  // 切 Agent 时退出编辑态；列表改了同一 Agent（改名 / 发布 / 移动分组）只刷新数据。
   // 两者合一个 effect：分开写会在「改完再切 Agent」时对同一 id 发两次请求。
   let lastAgentId = '';
   let lastVersion = -1;

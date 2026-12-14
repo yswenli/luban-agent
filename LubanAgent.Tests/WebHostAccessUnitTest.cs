@@ -208,6 +208,17 @@ public class WebHostAccessUnitTest
     }
 
     [TestMethod]
+    public void 环回基地址只认本机地址()
+    {
+        Assert.IsTrue(WebHostAccess.IsLoopbackAddress("https://127.0.0.1:18080"));
+        Assert.IsTrue(WebHostAccess.IsLoopbackAddress("https://localhost:18080"));
+        Assert.IsTrue(WebHostAccess.IsLoopbackAddress("http://[::1]:18080"));
+        Assert.IsFalse(WebHostAccess.IsLoopbackAddress("https://192.168.3.215:18080"));
+        Assert.IsFalse(WebHostAccess.IsLoopbackAddress("https://dev-agent.example.com"));
+        Assert.IsFalse(WebHostAccess.IsLoopbackAddress(null), "地址缺失按非环回处理，由调用方兜底");
+    }
+
+    [TestMethod]
     public void 换发凭据的Cookie不带Domain且带HttpOnly()
     {
         var cookie = WebHostAccess.BuildAuthCookie("tok");

@@ -1037,6 +1037,13 @@ body.is-sorting .side-sessions {
   color: var(--text);
 }
 
+/* 当前页入口：在 Agent 管理页高亮「Agent 管理」 */
+.side-link.current {
+  background: var(--surface-3);
+  color: var(--text);
+  font-weight: 600;
+}
+
 /* 插件自带页面：单独一段放在入口组底部，与固定的知识库/设置一组区分开 */
 .side-plugin-links {
   display: flex;
@@ -8727,7 +8734,12 @@ a.nav-item {
 
 /* ── Agent 管理页（pages/Agents.tsx 与 pages/agents/*） ─────────────────── */
 
-/* 左栏「新建 Agent」主按钮：与搜索框同一内缩，避免贴边 */
+/* 三栏布局：Agent 列表栏属于右区工作区，用白色与项目栏（--surface-side）区分开 */
+.agents-page .agents-side {
+  background: var(--surface);
+}
+
+/* Agent 栏顶部「新建 Agent」主按钮：与搜索框同一内缩，避免贴边 */
 .agents-new {
   width: calc(100% - 10px);
   margin: 0 2px 8px 8px;
@@ -8856,7 +8868,7 @@ a.nav-item {
   font-variant-numeric: tabular-nums;
 }
 
-/* 左栏共享标记：只标作者自己的共享 Agent，他人共享已在「共享」组内 */
+/* Agent 栏的共享标记：只标作者自己的共享 Agent，他人共享已在「共享」组内 */
 .agents-row-tag {
   flex: 0 0 auto;
   padding: 0 6px;
@@ -8928,13 +8940,6 @@ a.nav-item {
 .agents-rail-item .agents-avatar {
   width: 22px;
   height: 22px;
-}
-
-/* 底部入口的当前项高亮 */
-.agents-side-links .side-link.current {
-  background: var(--surface-3);
-  color: var(--text);
-  font-weight: 600;
 }
 
 /* 右栏：详情 / 草稿共用一列布局，滚动交给内部容器 */
@@ -9492,9 +9497,22 @@ a.nav-item {
   }
 }
 
+/* 三栏布局下详情列会被 Agent 列表拖窄：按容器宽度而不是视口提前降级，
+   否则 1240 视口下四张统计卡刚好挤出横向滚动。 */
+@container (max-width: 680px) {
+  .agents-detail-grid {
+    grid-template-columns: 1fr;
+  }
+
+  .agents-pane .stat-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
 @media (max-width: 760px) {
-  /* 窄屏只渲染列表或详情一栏：让当前栏撑满剩余高度，并保留自己的滚动 */
-  .agents-page .home-side {
+  /* 窄屏只渲染列表或详情一栏：让 Agent 列表撑满剩余高度，并保留自己的滚动。
+     项目栏按全局窄屏规则变成横排 chip，不参与这里的高度分配。 */
+  .agents-page .agents-side {
     flex: 1 1 auto;
     min-height: 0;
     padding: 12px 14px 10px;
@@ -9507,18 +9525,6 @@ a.nav-item {
 
   .agents-page .agents-tree {
     min-height: 0;
-  }
-
-  .agents-page .agents-side-links {
-    flex-direction: row;
-    flex-wrap: wrap;
-    gap: 6px;
-    padding-top: 8px;
-    margin-top: auto;
-  }
-
-  .agents-page .side-link.current {
-    padding: 0 10px;
   }
 
   .agents-field-row.two,

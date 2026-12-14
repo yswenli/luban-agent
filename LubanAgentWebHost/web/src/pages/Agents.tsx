@@ -2,8 +2,8 @@ import { createEffect, createMemo, createSignal, For, onMount, Show } from 'soli
 
 import { ConfirmActionDialog, Modal, TextPromptDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
-import { AboutDialog, HelpDialog } from '../components/InfoDialogs';
 import { PopMenu, menuAt } from '../components/PopMenu';
+import { ProjectSidebar } from '../components/ProjectSidebar';
 import { SideResizer } from '../components/SideResizer';
 import {
   copyAgent,
@@ -18,19 +18,17 @@ import {
   agentPanelCollapsed,
   agentPanelTarget,
   agentPanelWidth,
+  syncAgentPanelWidth,
   toggleAgentPanelCollapsed,
 } from '../lib/agentPanel';
 import { formatNumber } from '../lib/format';
 import {
   openAgents,
   openNewAgent,
-  openPlugins,
   openSession,
-  openSettings,
-  openWiki,
   useRoute,
 } from '../lib/router';
-import { useNarrowViewport } from '../lib/sidebar';
+import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { AgentDetail as AgentDetailData, AgentSummary } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { bootstrap, LLM_WIKI_TYPE, refreshSessions, showToast } from '../stores/app';
@@ -40,7 +38,7 @@ import { AgentDetail } from './agents/AgentDetail';
 import { AgentDraftView } from './agents/AgentDraftView';
 import { AgentProjectPicker } from './agents/AgentProjectPicker';
 
-/** 左栏一行分组：`shared` 是他人共享的虚拟组，`raw` 为后端分组名（空串 = 未分组）。 */
+/** Agent 栏一行分组：`shared` 是他人共享的虚拟组，`raw` 为后端分组名（空串 = 未分组）。 */
 interface AgentGroup {
   key: string;
   name: string;
@@ -186,9 +184,9 @@ function SharedStartDialog(props: {
 }
 
 /**
- * Agent 管理页：左栏分组树、右栏详情 / 对话式新建。
+ * Agent 管理页：项目栏 + Agent 列表栏 + 详情 / 对话式新建（三栏）。
  *
- * 列表独立取数（不进首页 store），左栏宽度与收起态走 `lib/agentPanel.ts`。
+ * 列表独立取数（不进首页 store），Agent 栏宽度与收起态走 `lib/agentPanel.ts`。
  * 分组就是 `groupName` 字符串：重命名 / 删除分组走后端 `/agents/renameGroup` 一条语句批量改，不逐成员保存。
  */
 export function AgentsPage() {
@@ -205,7 +203,6 @@ export function AgentsPage() {
   const [dialog, setDialog] = createSignal<DialogState | null>(null);
   /** 移动分组弹窗自身的提交态：弹窗留在原地等请求结束，不提前关闭。 */
   const [moving, setMoving] = createSignal(false);
-  const [info, setInfo] = createSignal<'help' | 'about' | null>(null);
   const [detailVersion, setDetailVersion] = createSignal(0);
   /** 详情处于编辑态且有未保存改动；离开前需确认。 */
   const [detailDirty, setDetailDirty] = createSignal(false);
@@ -215,6 +212,10 @@ export function AgentsPage() {
   const [starting, setStarting] = createSignal(false);
 
   const collapsed = () => agentPanelCollapsed() && !narrow();
+
+  // 项目栏宽度 / 收起态变化后重算 Agent 栏可用上限：三栏下不能让列表把详情压到不可读。
+  createEffect(() => syncAgentPanelWidth());
+
   const routeAgents = () => {
     const current = route();
     return current.name === 'agents' ? current : null;
@@ -537,6 +538,12 @@ export function AgentsPage() {
 
   return (
     <div class="home-body agents-page">
+      {/* 左栏保持项目树：Agent 管理不再接管项目栏，列表放在右侧区域 */}
+      <ProjectSidebar searchFocus beforeNavigate={guardLeave} />
+      <Show when={!narrow() && !sidebarCollapsed()}>
+        <SideResizer label={t('sessionList.resizeLabel')} />
+      </Show>
+
       <Show when={!narrow() || !hasPane()}>
         <aside
           class="home-side agents-side"
@@ -679,33 +686,6 @@ export function AgentsPage() {
               </Show>
             </div>
           </Show>
-
-          <div class="side-links agents-side-links">
-            <button class="side-link current" title={t('agents.manage')} onClick={() => guardLeave(() => openAgents())}>
-              <Icon name="agents" size={16} />
-              <Show when={!collapsed()}>{t('agents.manage')}</Show>
-            </button>
-            <button class="side-link" title={t('sidebar.wiki')} onClick={() => openWiki()}>
-              <Icon name="file" size={16} />
-              <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>
-            </button>
-            <button class="side-link" title={t('sidebar.settings')} onClick={() => openSettings()}>
-              <Icon name="settings" size={16} />
-              <Show when={!collapsed()}>{t('sidebar.settings')}</Show>
-            </button>
-            <button class="side-link" title={t('app.help')} onClick={() => setInfo('help')}>
-              <Icon name="help" size={16} />
-              <Show when={!collapsed()}>{t('app.help')}</Show>
-            </button>
-            <button class="side-link" title={t('app.about')} onClick={() => setInfo('about')}>
-              <Icon name="info" size={16} />
-              <Show when={!collapsed()}>{t('app.about')}</Show>
-            </button>
-            <button class="side-link" title={t('sidebar.plugins')} onClick={() => openPlugins()}>
-              <Icon name="plug" size={16} />
-              <Show when={!collapsed()}>{t('sidebar.plugins')}</Show>
-            </button>
-          </div>
         </aside>
       </Show>
 
@@ -1045,14 +1025,6 @@ export function AgentsPage() {
           onClose={() => setPicker(null)}
           onPick={(workspaceId) => void pickProject(workspaceId)}
         />
-      </Show>
-
-      <Show when={info() === 'help'}>
-        <HelpDialog onClose={() => setInfo(null)} />
-      </Show>
-
-      <Show when={info() === 'about'}>
-        <AboutDialog onClose={() => setInfo(null)} />
       </Show>
     </div>
   );

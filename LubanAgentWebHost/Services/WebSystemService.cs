@@ -156,13 +156,14 @@ public static class WebSystemService
         ensureUser: false);
 
     /// <summary>
-    /// 局域网入口二维码（PNG）：浏览器端「关于」弹窗展示，手机扫码直接打开本实例。
+    /// 入口二维码（PNG）：浏览器端「关于」弹窗展示，手机扫码直接打开本实例。
     /// </summary>
     /// <remarks>
-    /// 手机上的 <c>127.0.0.1</c> 指向手机自己，所以只编码局域网入口地址；
-    /// 图片由 <see cref="CodeUtil"/> 生成，与终端二维码取同一个地址来源。
-    /// 地址只含宿主进程内登记的短码（<c>/e/{code}</c>），打开后由宿主换回带令牌的地址，
-    /// 二维码因此只需编码 40 个字符，模块数明显少于直接编码令牌。
+    /// 基地址取自当前请求的 <c>Host</c> / <c>X-Forwarded-Host</c>，二维码因此与用户此刻看到的
+    /// 页面地址同源——经反向代理用域名访问时就是该域名，不再固定编码本机网卡地址。
+    /// 手机上的 <c>127.0.0.1</c> 指向手机自己，所以请求来源是环回地址时仍回落到局域网地址。
+    /// 图片由 <see cref="CodeUtil"/> 生成；地址只含宿主进程内登记的短码（<c>/e/{code}</c>），
+    /// 打开后由宿主换回带令牌的地址，二维码因此只需编码 40 个字符，模块数明显少于直接编码令牌。
     /// 响应走 SAEA 的 <c>FileResult</c>，自带 <c>Cache-Control: no-cache</c>：
     /// 短码与会话令牌同时到期，浏览器每次打开弹窗都重新取图，不会留住旧码。
     /// </remarks>
@@ -174,10 +175,11 @@ public static class WebSystemService
             var settings = runtime.Settings;
             var entry = await runtime.Auth.CreateEntryTokenAsync(WebApi.UserId).ConfigureAwait(false);
             var code = runtime.EntryLinks.Register(entry.Token, entry.ExpiresAt);
-            var entryUrl = WebHostAccess.BuildLanCodeEntryUrl(
+            var baseAddress = WebRequestAddress.ResolveForPhone(
+                WebApi.Request,
                 settings.Port,
-                code,
                 settings.UseHttps);
+            var entryUrl = WebHostAccess.BuildCodeEntryUrl(baseAddress, code);
 
             var stream = CodeUtil.Write(entryUrl, EnumCodeType.QRCode, EntryQrSize, EntryQrSize);
             return new FileResult(stream, "image/png", HttpStatusCode.OK);

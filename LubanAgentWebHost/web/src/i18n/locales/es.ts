@@ -1052,6 +1052,9 @@ const es = {
   'chat.imagesAndFiles': 'Imágenes y archivos',
   'chat.commands': 'Comandos',
   'chat.ctxMenuTitle': 'Presupuesto de contexto',
+  'chat.ctxWindowTitle': 'Ventana de contexto',
+  'chat.ctxWindowNote': 'Cambia esta capacidad del modelo para todas las sesiones; se aplica desde el siguiente turno',
+  'chat.ctxWindowEdit': 'Ajustar ventana de contexto',
   'chat.windowLabel': 'Ventana',
   'chat.ctxNote':
     'Se compacta automáticamente al superarlo · cuanto menor es el nivel, antes se compacta',
@@ -1088,6 +1091,8 @@ const es = {
   'chat.searchRoleNotice': 'Aviso',
   'chat.interrupted': 'Interrumpido',
   'chat.replyDuration': 'Duración de la respuesta de este turno',
+  'chat.messageDuration': 'Duración {duration}',
+  'chat.messageTokens': '{tokens} tokens',
   'chat.tokenUsage': 'Uso de token de este turno',
   'chat.attachment': 'Adjunto',
   'chat.viewAttachment': 'Ver {name}',
@@ -1307,7 +1312,7 @@ const es = {
   'info.readmeLoading': 'Leyendo el README…',
   'info.qrTitle': 'Abra esta interfaz en el móvil escaneando el código',
   'info.qrHint':
-    'Con el móvil y el ordenador en la misma red local, escanee el código para abrir esta interfaz en el móvil',
+    'Escanee el código para abrir esta interfaz en el móvil',
   'info.description':
     'Solución de AI Agent basada en Microsoft Agent Framework: un único núcleo de ejecución unifica la TUI de línea de comandos, el cliente de escritorio multiplataforma y el servicio local de Agent.',
   'info.version': 'Versión',

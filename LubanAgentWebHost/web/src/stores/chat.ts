@@ -940,6 +940,42 @@ export function createChat(sessionId: string) {
     );
   }
 
+  /**
+   * 本轮收尾后回填服务端采集的用量。
+   *
+   * `done` 帧不带耗时与 token，实时气泡只有本机起始时刻；耗时/token 是随助手消息
+   * 落库的，收尾时回读最近一条助手消息补上，刷新页面前也能和历史回放保持一致。
+   * 读取失败不提示：用量只是元信息，下次整页刷新会由历史回放补上。
+   */
+  async function syncRoundMetrics(assistantId: string): Promise<void> {
+    try {
+      const messages = await get<SessionMessage[]>('/session/latestMessages', {
+        sessionId,
+        count: 1,
+        view: 'web',
+      });
+      // 只认「最新一条就是助手消息」：本轮还没落库时最新一条是用户/摘要，
+      // 此时回读会拿到上一轮的用量，宁可不补也不能显示错数。
+      const latest = messages?.[messages.length - 1];
+      if (!latest || latest.role !== 'assistant') return;
+      // 再按时间兜底：落库时刻早于本轮起点，说明这是上一轮的助手消息
+      const bubble = items().find(
+        (item): item is Extract<ChatItem, { kind: 'assistant' }> =>
+          item.kind === 'assistant' && item.id === assistantId,
+      );
+      const startedAt = bubble ? Date.parse(bubble.time) : Number.NaN;
+      const createdAt = Date.parse(latest.createdAt);
+      if (Number.isFinite(startedAt) && Number.isFinite(createdAt) && createdAt < startedAt) return;
+      updateAssistant(assistantId, (item) => {
+        if (latest.tokens != null) item.tokens = latest.tokens;
+        if (latest.durationMs != null) item.durationMs = latest.durationMs;
+        if (latest.createdAt) item.time = latest.createdAt;
+      });
+    } catch {
+      /* 用量回读失败保持现状 */
+    }
+  }
+
   /** 取消尚未执行的合帧回调。 */
   function cancelDeltaFrame(): void {
     if (deltaFrame === null) return;
@@ -1763,9 +1799,10 @@ export function createChat(sessionId: string) {
         return true;
       }
       if (done) {
-        // done 帧不带服务端时刻：重连续传留下的「只有起点」的思考段本地无从落定，
-        // 此时本轮已入库，回读历史可直接拿到落库耗时（否则要等下次整页刷新才显示）
+        // done 帧不带用量：回读刚落库的助手消息，把耗时/token 补回实时气泡，
+        // 与历史回放保持同一结尾。思考段未落定时走整页历史重载，已含用量。
         if (hasUnsettledThinking(items())) await loadHistory(true);
+        else await syncRoundMetrics(targetId);
         finishStream(targetId, true, streamController);
         return true;
       }

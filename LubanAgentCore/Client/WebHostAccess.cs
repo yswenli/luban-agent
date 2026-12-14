@@ -185,6 +185,17 @@ public static class WebHostAccess
         => BuildCodeEntryUrl(BuildBaseAddress("127.0.0.1", port, https), code);
 
     /// <summary>
+    /// 基地址是否指向本机环回（<c>127.0.0.1</c>、<c>localhost</c>、<c>[::1]</c>）。
+    /// </summary>
+    /// <remarks>
+    /// 手机上的环回地址指向手机自己，这样的入口只能在本机打开；二维码生成时据此回落到局域网地址。
+    /// </remarks>
+    /// <param name="baseAddress">形如 <c>https://127.0.0.1:18080</c>；非法或为空按「非环回」处理。</param>
+    /// <returns>主机为环回地址时返回 true。</returns>
+    public static bool IsLoopbackAddress(string? baseAddress)
+        => Uri.TryCreate(baseAddress, UriKind.Absolute, out var uri) && uri.IsLoopback;
+
+    /// <summary>
     /// 拼出 <c>scheme://host:port</c> 形式的基地址。
     /// </summary>
     /// <param name="host">主机名或 IP。</param>

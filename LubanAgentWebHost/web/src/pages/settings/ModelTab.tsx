@@ -3,22 +3,13 @@ import { createEffect, createSignal, For, Show } from 'solid-js';
 import { Modal } from '../../components/Dialog';
 import { resetAgent, settingsApi } from '../../lib/settings';
 import type { ModelItem, ModelProfile, ProviderListItem } from '../../lib/types';
+import { WINDOW_PRESETS } from '../../lib/modelWindow';
 import { reloadSessionGenerations, selectModel, selection, showToast } from '../../stores/app';
 import { FormActions, SettingsPane, TextField } from './Shared';
 import { t, type MessageKey } from '../../i18n';
 
 /** 标准链路能发出的思考档位，顺序即弹窗里的勾选顺序。 */
 const SENDABLE_EFFORTS = ['None', 'Low', 'Medium', 'High', 'ExtraHigh'] as const;
-
-/** 上下文窗口下拉的预设值；与对话页档位刻度一致，1M 取 1024K。 */
-const WINDOW_PRESETS = [
-  { value: 128_000, label: '128K' },
-  { value: 200_000, label: '200K' },
-  { value: 300_000, label: '300K' },
-  { value: 400_000, label: '400K' },
-  { value: 600_000, label: '600K' },
-  { value: 1_048_576, label: '1M' },
-] as const;
 
 /** 档位显示名；与对话页保持一致。 */
 const EFFORT_LABELS: Record<string, MessageKey> = {

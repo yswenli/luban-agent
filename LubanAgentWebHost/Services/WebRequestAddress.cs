@@ -59,6 +59,33 @@ public static class WebRequestAddress
             ?? WebHostAccess.BuildBaseAddress(WebHostAccess.GetPreferredLanHost(), port, hostUsesHttps);
 
     /// <summary>
+    /// 取手机扫码能打开的基地址：请求头优先，请求指向环回地址时回落到局域网地址。
+    /// </summary>
+    /// <remarks>
+    /// 手机上的 <c>127.0.0.1</c> 指向手机自己，环回来源必须换成本机局域网地址；
+    /// 其余情况（局域网 IP、主机名、反向代理域名）一律与用户此刻访问的地址同源，
+    /// 二维码因此与当前页面地址保持一致。无请求头时的兜底同样落在局域网地址上。
+    /// </remarks>
+    /// <param name="request">当前请求。</param>
+    /// <param name="port">宿主监听端口。</param>
+    /// <param name="hostUsesHttps">宿主是否以 HTTPS 提供服务。</param>
+    /// <returns>形如 <c>https://agent.example.com</c>。</returns>
+    public static string ResolveForPhone(HttpRequest? request, int port, bool hostUsesHttps)
+        => PickForPhone(FromHeaders(request, hostUsesHttps), port, hostUsesHttps);
+
+    /// <summary>
+    /// 在没有请求对象时也能判定的回落规则（纯逻辑，便于单测）。
+    /// </summary>
+    /// <param name="requestAddress">请求头解析出的基地址；缺失时为 null。</param>
+    /// <param name="port">宿主监听端口。</param>
+    /// <param name="hostUsesHttps">宿主是否以 HTTPS 提供服务。</param>
+    /// <returns>可直接用于二维码的基地址。</returns>
+    internal static string PickForPhone(string? requestAddress, int port, bool hostUsesHttps)
+        => requestAddress is not null && !WebHostAccess.IsLoopbackAddress(requestAddress)
+            ? requestAddress
+            : WebHostAccess.BuildBaseAddress(WebHostAccess.GetPreferredLanHost(), port, hostUsesHttps);
+
+    /// <summary>
     /// 校验并归一化 <c>scheme://authority</c>：只接受 http/https 且 authority 不含路径与空白。
     /// </summary>
     /// <remarks>

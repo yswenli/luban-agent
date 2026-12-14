@@ -32,10 +32,11 @@ import {
   truncate,
 } from '../lib/format';
 import { collapseFragmentedText } from '../lib/fragments';
+import { WINDOW_PRESETS } from '../lib/modelWindow';
 import { openSettings, openSessions, openWiki } from '../lib/router';
-import { settingsApi } from '../lib/settings';
+import { resetAgent, settingsApi } from '../lib/settings';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
-import type { AgentSummary, AvailableSkill, StoredAttachment, WebCommand } from '../lib/types';
+import type { AgentSummary, AvailableSkill, ModelProfile, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import {
   WORKSPACE_MIN_WIDTH,
@@ -66,6 +67,7 @@ import {
   loadSessionGeneration,
   refreshProviderModels,
   refreshSessions,
+  reloadSessionGenerations,
   renameSession,
   revealProjectSessions,
   saveSessionGeneration,
@@ -215,6 +217,12 @@ export function ChatPage(props: { sessionId: string }) {
   const [effortMenu, setEffortMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [permissionMenu, setPermissionMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number } | null>(null);
+  /** 上下文窗口菜单：与设置页「模型能力」的窗口下拉同源，改的是当前会话模型的档案。 */
+  const [windowMenu, setWindowMenu] = createSignal<{ x: number; y: number } | null>(null);
+  const [windowProfile, setWindowProfile] = createSignal<ModelProfile | null>(null);
+  const [windowBusy, setWindowBusy] = createSignal(false);
+  /** 上次打开上下文预算菜单的锚点：菜单里切到窗口菜单时复用同一位置。 */
+  let ctxMenuAnchor: DOMRect | null = null;
   const [modelMenu, setModelMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [modelsLoading, setModelsLoading] = createSignal(false);
   const [moreMenu, setMoreMenu] = createSignal<{ x: number; y: number } | null>(null);
@@ -719,6 +727,77 @@ export function ChatPage(props: { sessionId: string }) {
     }
     return items;
   };
+
+  /**
+   * 打开上下文窗口菜单。
+   *
+   * 与设置页「模型能力」的窗口下拉同源：改的是当前会话模型的上下文窗口，
+   * 不是会话预算档位；保存后该模型的所有会话共用新窗口。
+   */
+  async function openWindowMenu(rect: DOMRect | null): Promise<void> {
+    if (!rect) return;
+    setWindowProfile(null);
+    setWindowMenu(
+      menuAt(rect, { width: 230, height: 96 + (WINDOW_PRESETS.length + 3) * 34, gap: 6, align: 'start' }),
+    );
+    const model = sessionModel(props.sessionId);
+    if (!model?.providerId || !model.modelId) return;
+    try {
+      setWindowProfile(await settingsApi.getModelProfile(model.providerId, model.modelId));
+    } catch {
+      /* 档案读不到时仍可展示预设，保存前会再读一次 */
+    }
+  }
+
+  /**
+   * 写入模型上下文窗口。
+   *
+   * 服务端按整体替换保存档案，只改窗口时必须把原思考档位登记原样带回，
+   * 否则会把「可发档位」清成未知。
+   */
+  async function saveContextWindow(value: number): Promise<void> {
+    if (windowBusy()) return;
+    const model = sessionModel(props.sessionId);
+    if (!model?.providerId || !model.modelId) {
+      showToast(t('app.modelUnselected'), 'error');
+      return;
+    }
+
+    setWindowBusy(true);
+    try {
+      const profile =
+        windowProfile() ?? (await settingsApi.getModelProfile(model.providerId, model.modelId));
+      await settingsApi.saveModelProfile({
+        providerId: model.providerId,
+        modelId: model.modelId,
+        reasoningEfforts: profile.reasoningEfforts ?? null,
+        contextWindow: value,
+      });
+      setWindowMenu(null);
+      setWindowProfile(null);
+      // 配置已落盘：重建 Agent 并重拉会话参数，pill 与预算档位立即按新窗口刷新
+      await resetAgent();
+      await reloadSessionGenerations();
+      showToast(t('model.profileSaved'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setWindowBusy(false);
+    }
+  }
+
+  /** 自定义窗口：数值校验与设置页一致，只接受正整数。 */
+  function promptContextWindow(): void {
+    const current = tierWindow();
+    const input = window.prompt(t('model.windowSection'), current > 0 ? String(current) : '');
+    if (input === null) return;
+    const value = Number(input.trim());
+    if (!Number.isInteger(value) || value <= 0) {
+      showToast(t('model.windowInvalid'), 'error');
+      return;
+    }
+    void saveContextWindow(value);
+  }
 
   const commandQuery = createMemo(() => {
     const value = input();
@@ -2454,18 +2533,21 @@ export function ChatPage(props: { sessionId: string }) {
                 </button>
               </Show>
 
-              {/* 上下文预算：窗口未知（无档位）不显示；单档模型（窗口 < 300K）只读展示窗口本身 */}
+              {/* 上下文预算：窗口未知（无档位）不显示；单档模型点开是模型上下文窗口本身 */}
               <Show when={tierOptions().length > 0}>
                 <Show
                   when={tierOptions().length > 1}
                   fallback={
-                    <span
-                      class="pill-btn value static"
-                      title={t('chat.ctxFixedTitle', { window: formatTier(contextPillValue()) })}
+                    <button
+                      class="pill-btn value"
+                      title={t('chat.ctxWindowTitle')}
+                      disabled={optimizing() || unassigned()}
+                      onClick={(event) => void openWindowMenu(event.currentTarget.getBoundingClientRect())}
                     >
                       <Icon name="layers" size={13} />
                       {t('chat.ctxLabel', { tier: formatTier(contextPillValue()) })}
-                    </span>
+                      <Icon name="chevron-down" size={13} />
+                    </button>
                   }
                 >
                   <button
@@ -2474,7 +2556,8 @@ export function ChatPage(props: { sessionId: string }) {
                     disabled={optimizing() || unassigned()}
                     onClick={(event) => {
                       const rect = event.currentTarget.getBoundingClientRect();
-                      setCtxMenu(menuAt(rect, { width: 230, height: 64 + tierOptions().length * 34, gap: 6, align: 'start' }));
+                      ctxMenuAnchor = rect;
+                      setCtxMenu(menuAt(rect, { width: 230, height: 98 + (ctxMenuTiers().length + 1) * 34, gap: 6, align: 'start' }));
                     }}
                   >
                     <Icon name="layers" size={13} />
@@ -2770,6 +2853,83 @@ export function ChatPage(props: { sessionId: string }) {
                   );
                 }}
               </For>
+              {/* 预算档位之外单独给出模型窗口入口：窗口是模型能力，改完所有会话共用 */}
+              <div class="menu-ctx" />
+              <button
+                class="menu-item"
+                onClick={() => {
+                  const anchor = ctxMenuAnchor;
+                  setCtxMenu(null);
+                  void openWindowMenu(anchor);
+                }}
+              >
+                <span class="tier">{t('chat.ctxWindowEdit')}</span>
+                <span class="hint-role">{formatTier(tierWindow())}</span>
+                <div class="spacer" />
+                <Icon name="chevron-right" size={14} />
+              </button>
+            </div>
+          </PopMenu>
+        )}
+      </Show>
+
+      <Show when={windowMenu()}>
+        {(menu) => (
+          <PopMenu
+            style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '230px' }}
+            onClose={() => {
+              setWindowMenu(null);
+              setWindowProfile(null);
+            }}
+          >
+            <div class="menu-ctx standalone">
+              <div class="menu-ctx-head">
+                {t('chat.ctxWindowTitle')}
+                <Show when={tierWindow() > 0}>
+                  <span class="win">
+                    {t('chat.windowLabel')} <b>{formatTier(tierWindow())}</b>
+                  </span>
+                </Show>
+              </div>
+              <div class="menu-ctx-note">{t('chat.ctxWindowNote')}</div>
+              <Show when={windowProfile()?.builtinContextWindow}>
+                {(builtin) => (
+                  <button
+                    class="menu-item"
+                    classList={{ active: tierWindow() === builtin() }}
+                    disabled={windowBusy()}
+                    onClick={() => void saveContextWindow(builtin())}
+                  >
+                    <span class="tier">{t('model.windowFollow')}</span>
+                    <span class="hint-role">{formatTier(builtin())}</span>
+                    <div class="spacer" />
+                    <Show when={tierWindow() === builtin()}>
+                      <Icon name="check" size={15} />
+                    </Show>
+                  </button>
+                )}
+              </Show>
+              <For each={WINDOW_PRESETS}>
+                {(preset) => (
+                  <button
+                    class="menu-item"
+                    classList={{ active: tierWindow() === preset.value }}
+                    disabled={windowBusy()}
+                    onClick={() => void saveContextWindow(preset.value)}
+                  >
+                    <span class="tier">{preset.label}</span>
+                    <div class="spacer" />
+                    <Show when={tierWindow() === preset.value}>
+                      <Icon name="check" size={15} />
+                    </Show>
+                  </button>
+                )}
+              </For>
+              <button class="menu-item" disabled={windowBusy()} onClick={promptContextWindow}>
+                <span class="tier">{t('model.custom')}</span>
+                <div class="spacer" />
+                <Icon name="chevron-right" size={14} />
+              </button>
             </div>
           </PopMenu>
         )}
@@ -3187,18 +3347,19 @@ function ChatRow(props: {
               </Index>
 
               <div class="msg-meta">
-                <Show when={item().history && !item().interrupted}>
-                  <span class="status history">{t('chat.history')}</span>
-                </Show>
                 <Show when={item().interrupted}>
                   <span class="status interrupted" title={t('chat.interrupted')}>{t('chat.interrupted')}</span>
                 </Show>
                 <span>{formatMessageTime(item().time)}</span>
                 <Show when={formatDuration(item().durationMs)}>
-                  <span class="metric" title={t('chat.replyDuration')}>{formatDuration(item().durationMs)}</span>
+                  <span class="metric" title={t('chat.replyDuration')}>
+                    {t('chat.messageDuration', { duration: formatDuration(item().durationMs) })}
+                  </span>
                 </Show>
                 <Show when={item().tokens}>
-                  <span class="metric" title={t('chat.tokenUsage')}>{formatNumber(item().tokens!)} tok</span>
+                  <span class="metric" title={t('chat.tokenUsage')}>
+                    {t('chat.messageTokens', { tokens: formatNumber(item().tokens!) })}
+                  </span>
                 </Show>
               </div>
             </div>

@@ -1033,6 +1033,9 @@ const en = {
   'chat.imagesAndFiles': 'Images and files',
   'chat.commands': 'Commands',
   'chat.ctxMenuTitle': 'Context budget',
+  'chat.ctxWindowTitle': 'Context window',
+  'chat.ctxWindowNote': 'Changes this model capability for all sessions; applies from the next round',
+  'chat.ctxWindowEdit': 'Adjust context window',
   'chat.windowLabel': 'Window',
   'chat.ctxNote': 'Auto-compacts when exceeded · smaller tiers compact earlier',
   'chat.ctxTierTitle':
@@ -1067,6 +1070,8 @@ const en = {
   'chat.searchRoleNotice': 'Notice',
   'chat.interrupted': 'Interrupted',
   'chat.replyDuration': 'Response time for this round',
+  'chat.messageDuration': 'Took {duration}',
+  'chat.messageTokens': '{tokens} tokens',
   'chat.tokenUsage': 'Token usage for this round',
   'chat.attachment': 'Attachment',
   'chat.viewAttachment': 'View {name}',
@@ -1282,7 +1287,7 @@ const en = {
   'info.readmeLoading': 'Reading README…',
   'info.qrTitle': 'Scan the code to open this page on your phone',
   'info.qrHint':
-    'Connect your phone and computer to the same LAN, then scan to open this page on your phone',
+    'Scan the code to open this page on your phone',
   'info.description':
     'An AI agent solution built on Microsoft Agent Framework: one core runtime shared by the command-line TUI, the cross-platform desktop client and the local agent service.',
   'info.version': 'Version',

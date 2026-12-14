@@ -7,6 +7,7 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Client;
 using LubanAgentWebHost.Services;
 
 namespace LubanAgent.Tests;
@@ -181,6 +182,48 @@ public class WebFileLinkUnitTest
     public void Normalize_BlankHost_IsRejected()
     {
         Assert.IsNull(WebRequestAddress.Normalize(null, "  "));
+    }
+
+    [TestMethod]
+    public void PickForPhone_DomainFromRequest_IsKept()
+    {
+        Assert.AreEqual(
+            "https://dev-agent.example.com",
+            WebRequestAddress.PickForPhone("https://dev-agent.example.com", 18080, hostUsesHttps: true),
+            "经反向代理用域名访问时，二维码必须与当前页面地址一致");
+    }
+
+    [TestMethod]
+    public void PickForPhone_LoopbackFromRequest_FallsBackToLan()
+    {
+        var expected = WebHostAccess.BuildBaseAddress(
+            WebHostAccess.GetPreferredLanHost(),
+            18080,
+            https: true);
+
+        Assert.AreEqual(
+            expected,
+            WebRequestAddress.PickForPhone("https://127.0.0.1:18080", 18080, hostUsesHttps: true),
+            "手机上的 127.0.0.1 指向手机自己，必须回落到局域网地址");
+        Assert.AreEqual(
+            expected,
+            WebRequestAddress.PickForPhone("https://localhost:18080", 18080, hostUsesHttps: true),
+            "localhost 与 127.0.0.1 同等处理");
+        Assert.AreEqual(
+            expected,
+            WebRequestAddress.PickForPhone("https://[::1]:18080", 18080, hostUsesHttps: true),
+            "IPv6 环回同样回落");
+    }
+
+    [TestMethod]
+    public void PickForPhone_NoRequestHeaders_FallsBackToLan()
+    {
+        var expected = WebHostAccess.BuildBaseAddress(
+            WebHostAccess.GetPreferredLanHost(),
+            18080,
+            https: false);
+
+        Assert.AreEqual(expected, WebRequestAddress.PickForPhone(null, 18080, hostUsesHttps: false));
     }
 
     [TestMethod]

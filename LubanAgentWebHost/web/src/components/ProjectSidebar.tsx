@@ -59,11 +59,13 @@ function projectTitle(workspace: Workspace, collapsed: boolean): string {
  * 左侧项目栏：首页与会话页共用同一份内容与宽度状态（知识库页有自己的左栏）。
  *
  * 项目行：单击只展开/收起它下面的会话菜单，双击才切右栏到该项目的会话列表；
- * 行首 chevron 与双击同义（纯展开/收起）。收起态、窄屏 chip 与搜索态没有可开关的二级菜单，
- * 这时单击就直接打开（否则收起侧边栏后无法切项目）。
+ * 行首 chevron 与双击同义（纯展开/收起）。收起态、窄屏 chip 与搜索态没有可开关的二级菜单，这时单击就直接打开（否则收起侧边栏后无法切项目）。
  * 展开后列出该项目最近 8 条会话，点击会话直接打开。搜索框同时匹配项目名与会话标题。
+ *
+ * `beforeNavigate` 给宿主页拦截「会离开当前页面」的点击：Agent 详情有未保存改动时先确认，
+ * 取消则留在原页；首页 / 会话页不传，行为不变。
  */
-export function ProjectSidebar(props: { searchFocus?: boolean }) {
+export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: (go: () => void) => void }) {
   const [projectMenu, setProjectMenu] = createSignal<{ x: number; y: number; workspaceId: string } | null>(null);
   const [projectDialog, setProjectDialog] = createSignal<ProjectAction | null>(null);
   const [newProject, setNewProject] = createSignal(false);
@@ -77,6 +79,12 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
   const narrow = useNarrowViewport();
   // 窄屏强制展开：栏位变成横排 chip，收起态在窄屏没有意义
   const collapsed = () => sidebarCollapsed() && !narrow();
+
+  /** 离开当前页的点击统一过 `beforeNavigate`：宿主页可用它做未保存拦截。 */
+  const guarded = (go: () => void): void => {
+    if (props.beforeNavigate) props.beforeNavigate(go);
+    else go();
+  };
 
   const workspaces = () => projectWorkspaces();
   const selectedId = () => selectedProjectId();
@@ -201,8 +209,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
   }
 
   function onSessionClick(projectId: string, sessionId: string): void {
-    selectProject(projectId);
-    openSession(sessionId);
+    guarded(() => {
+      selectProject(projectId);
+      openSession(sessionId);
+    });
   }
 
   /**
@@ -403,8 +413,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                         <button
                           class="side-session-more"
                           onClick={() => {
-                            revealProjectSessions(projectId);
-                            openSessions();
+                            guarded(() => {
+                              revealProjectSessions(projectId);
+                              openSessions();
+                            });
                           }}
                         >
                           {t('sidebar.viewAllSessions', { count: entry.sessions.length })}
@@ -504,8 +516,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                   <button
                     class="side-session-more"
                     onClick={() => {
-                      revealProjectSessions(UNASSIGNED_PROJECT);
-                      openSessions();
+                      guarded(() => {
+                        revealProjectSessions(UNASSIGNED_PROJECT);
+                        openSessions();
+                      });
                     }}
                   >
                     {t('sidebar.viewAllSessions', { count: unassigned().sessions.length })}
@@ -521,11 +535,16 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
         </div>
 
         <div class="side-links">
-          <button class="side-link" title={t('agents.manage')} onClick={() => openAgents()}>
+          <button
+            class="side-link"
+            classList={{ current: route().name === 'agents' }}
+            title={t('agents.manage')}
+            onClick={() => guarded(() => openAgents())}
+          >
             <Icon name="agents" size={16} />
             <Show when={!collapsed()}>{t('agents.manage')}</Show>
           </button>
-          <button class="side-link" title={t('sidebar.wiki')} onClick={() => openWiki()}>
+          <button class="side-link" title={t('sidebar.wiki')} onClick={() => guarded(() => openWiki())}>
             <Icon name="file" size={16} />
             <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>
           </button>
@@ -553,7 +572,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                   <button
                     class="side-link"
                     title={entry.label}
-                    onClick={() => openPlugin(entry.pluginId, entry.entryId)}
+                    onClick={() => guarded(() => openPlugin(entry.pluginId, entry.entryId))}
                   >
                     <Show when={entry.iconUrl} fallback={<Icon name={entry.icon || 'plug'} size={16} />}>
                       {(url) => <img class="side-plugin-logo" src={url()} width={16} height={16} alt="" />}
@@ -584,8 +603,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean }) {
                 const project = activeProject();
                 setProjectMenu(null);
                 if (!project) return;
-                void createSessionInWorkspace(project.workspaceId).then((sessionId) => {
-                  if (sessionId) openSession(sessionId);
+                guarded(() => {
+                  void createSessionInWorkspace(project.workspaceId).then((sessionId) => {
+                    if (sessionId) openSession(sessionId);
+                  });
                 });
               }}
             >

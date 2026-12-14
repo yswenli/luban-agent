@@ -1038,6 +1038,9 @@ const ru = {
   'chat.imagesAndFiles': 'Изображения и файлы',
   'chat.commands': 'Команды',
   'chat.ctxMenuTitle': 'Бюджет контекста',
+  'chat.ctxWindowTitle': 'Окно контекста',
+  'chat.ctxWindowNote': 'Меняет возможность модели для всех сессий; применяется со следующего раунда',
+  'chat.ctxWindowEdit': 'Настроить окно контекста',
   'chat.windowLabel': 'Окно',
   'chat.ctxNote': 'После превышения сжимается автоматически · меньше уровень — раньше сжатие',
   'chat.ctxTierTitle':
@@ -1072,6 +1075,8 @@ const ru = {
   'chat.searchRoleNotice': 'Уведомление',
   'chat.interrupted': 'Прервано',
   'chat.replyDuration': 'Время ответа в этом раунде',
+  'chat.messageDuration': 'Заняло {duration}',
+  'chat.messageTokens': '{tokens} токенов',
   'chat.tokenUsage': 'Расход token в этом раунде',
   'chat.attachment': 'Вложение',
   'chat.viewAttachment': 'Посмотреть {name}',
@@ -1289,7 +1294,7 @@ const ru = {
   'info.readmeLoading': 'Чтение README…',
   'info.qrTitle': 'Откройте этот интерфейс на телефоне по QR-коду',
   'info.qrHint':
-    'Подключите телефон и компьютер к одной локальной сети и отсканируйте код, чтобы открыть интерфейс на телефоне',
+    'Отсканируйте код, чтобы открыть этот интерфейс на телефоне',
   'info.description':
     'Решение AI Agent на базе Microsoft Agent Framework: единое ядро выполнения, объединяющее консольный TUI, кроссплатформенный десктопный клиент и локальную службу Agent.',
   'info.version': 'Версия',
