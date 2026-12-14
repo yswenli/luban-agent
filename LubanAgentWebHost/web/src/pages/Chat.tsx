@@ -2340,10 +2340,12 @@ export function ChatPage(props: { sessionId: string }) {
             <Show when={chat.pending().length > 0}>
               <div class="composer-pending">
                 <For each={chat.pending()}>
-                  {(item) => (
+                  {(item) => {
+                    const preview = item.previewUrl ?? item.previewSrc;
+                    return (
                     <div class="pending-item" classList={{ uploading: item.status === 'uploading', error: item.status === 'error' }}>
                       <Show
-                        when={isImageMediaType(item.mediaType) && item.previewUrl}
+                        when={isImageMediaType(item.mediaType) && preview}
                         fallback={
                           <span class="fileicon">
                             <Icon name={isImageMediaType(item.mediaType) ? 'image' : 'file'} size={16} />
@@ -2352,10 +2354,10 @@ export function ChatPage(props: { sessionId: string }) {
                       >
                         <img
                           class="thumb"
-                          src={item.previewUrl}
+                          src={preview}
                           alt={item.fileName}
                           title={t('chat.viewLarge')}
-                          onClick={() => setThumbZoom({ url: item.previewUrl!, name: item.fileName })}
+                          onClick={() => setThumbZoom({ url: preview!, name: item.fileName })}
                         />
                       </Show>
                       <span class="meta">
@@ -2370,7 +2372,8 @@ export function ChatPage(props: { sessionId: string }) {
                         <Icon name="close" size={13} />
                       </button>
                     </div>
-                  )}
+                    );
+                  }}
                 </For>
               </div>
             </Show>

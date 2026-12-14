@@ -1,6 +1,7 @@
 import { createSignal } from 'solid-js';
 
 import { ApiError, get, post } from '../lib/api';
+import { fileReadUrl } from '../lib/filePreview';
 import { extensionOf, formatBytes } from '../lib/format';
 import { prepareImageForUpload } from '../lib/image';
 import { notify } from '../lib/notify';
@@ -765,6 +766,9 @@ function rejectAttachment(name: string, size: number, isImage: boolean, policy: 
   }
   return null;
 }
+
+/** 服务端 `/file/read` 对图片预览的上限是 10MB，超了只会拿到 413 提示页，因此超限图片不设 `previewSrc`。 */
+const MAX_PREVIEW_IMAGE_BYTES = 10 * 1024 * 1024;
 
 /** 单次合帧允许累积的最大字符数：攒满即立刻冲刷，控制单次气泡更新的渲染体量。 */
 const DELTA_FLUSH_LIMIT = 8192;
@@ -2508,6 +2512,10 @@ export function createChat(sessionId: string) {
         status: 'ready',
         path: absPath,
         webPath: entry.path,
+        previewSrc:
+          isImageExtension(policy, entry.name) && (entry.size ?? 0) <= MAX_PREVIEW_IMAGE_BYTES
+            ? fileReadUrl({ path: entry.path, workspaceId: context.workspaceId })
+            : undefined,
       };
       setPending((list) => [...list, item]);
       processedPaths.add(key);

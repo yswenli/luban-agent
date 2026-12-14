@@ -313,6 +313,8 @@ export interface PendingAttachment {
   status: 'uploading' | 'ready' | 'error';
   error?: string;
   previewUrl?: string;
+  /** 工作区图片的预览地址（`/file/read` 相对路径 URL）；上传得到的批次仍用 `previewUrl`。 */
+  previewSrc?: string;
 }
 
 /* ── 设置页（文件型条目与供应商 / 模型） ─────────────────────────────── */
