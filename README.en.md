@@ -727,8 +727,8 @@ luban-agent/
 | `POST /agent/autoSessionName` | Summarise a conversation into a session title of at most 15 characters |
 | `GET` / `POST` `/agent/sessionSettings`, `/agent/saveSessionSettings` | Read / write the reasoning tier and context budget tier effective for a session (global defaults when no session is given) |
 | `POST /agent/reset` | Drop the server-cached Agent for a session |
-| `/agents/*` | Agent management: list / detail / save / delete / publish / copy / metadata-only rename and move / start a session from an Agent / read or switch the session's current Agent / capability catalog |
-| `/agentDraft/*` | Create an Agent by chatting: start a draft, one chat turn, finish with the card's final fields and persist (served by `AgentsController`) |
+| `/agent/*` | Agent management: list / detail / save / delete / publish / copy / metadata-only rename and move / start a session from an Agent / read or switch the session's current Agent / capability catalog |
+| `/agent/startDraft`, `/agent/chatDraft`, `/agent/finishDraft` | Create an Agent by chatting: start a draft, one chat turn, finish with the card's final fields and persist (served by `AgentController`) |
 | `/session/*` | Session CRUD, messages, statistics, switching, todo truth |
 | `/workspace/*` | Workspace list/create/switch/delete/rename, authorization and config directory, cache scanning |
 | `GET /system/cache`, `POST /system/cacheClean` | Scan temp files and uploaded attachments per workspace, and clean them by retention period |

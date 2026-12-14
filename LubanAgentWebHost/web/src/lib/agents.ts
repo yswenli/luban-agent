@@ -20,17 +20,17 @@ import type {
  * 新建 / 修改、删除、发布、复制、开会话都是 POST，`post` 会把请求体包成 `{ payload }`。
  */
 export async function listAgents(): Promise<AgentSummary[]> {
-  const data = await get<{ items: AgentSummary[] }>('/agents/list');
+  const data = await get<{ items: AgentSummary[] }>('/agent/list');
   return data?.items ?? [];
 }
 
 /** 取详情；不存在或无权访问时接口返回 404，由调用方捕获 `ApiError`。 */
 export function getAgent(agentId: string): Promise<AgentDetail> {
-  return get<AgentDetail>('/agents/detail', { agentId });
+  return get<AgentDetail>('/agent/detail', { agentId });
 }
 
 export function saveAgent(body: AgentSaveBody): Promise<AgentSaveResult> {
-  return post<AgentSaveResult>('/agents/save', body);
+  return post<AgentSaveResult>('/agent/save', body);
 }
 
 /**
@@ -43,44 +43,44 @@ export async function patchAgentMeta(
   name: string,
   groupName: string,
 ): Promise<AgentSummary> {
-  const data = await post<{ agent: AgentSummary }>('/agents/patchMeta', { agentId, name, groupName });
+  const data = await post<{ agent: AgentSummary }>('/agent/patchMeta', { agentId, name, groupName });
   return data.agent;
 }
 
 export async function deleteAgent(agentId: string): Promise<boolean> {
-  const data = await post<{ deleted: boolean }>('/agents/delete', { agentId });
+  const data = await post<{ deleted: boolean }>('/agent/delete', { agentId });
   return data?.deleted === true;
 }
 
 /** 发布为共享或取消发布，返回更新后的列表行。 */
 export function publishAgent(agentId: string, shared: boolean): Promise<AgentSummary> {
-  return post<AgentSummary>('/agents/publish', { agentId, shared });
+  return post<AgentSummary>('/agent/publish', { agentId, shared });
 }
 
 /** 复制为当前用户的私有 Agent。 */
 export function copyAgent(agentId: string): Promise<AgentCopyResult> {
-  return post<AgentCopyResult>('/agents/copy', { agentId });
+  return post<AgentCopyResult>('/agent/copy', { agentId });
 }
 
 /** 重命名分组；`to` 为空串表示把成员移到未分组。返回受影响的 Agent 数。 */
 export async function renameGroup(from: string, to: string): Promise<number> {
-  const data = await post<{ renamed: number }>('/agents/renameGroup', { from, to });
+  const data = await post<{ renamed: number }>('/agent/renameGroup', { from, to });
   return data?.renamed ?? 0;
 }
 
 /** 从 Agent 发起会话；缺省项目时作者可用 Agent 的默认项目。 */
 export function startAgentSession(agentId: string, workspaceId?: string): Promise<AgentStartSessionResult> {
-  return post<AgentStartSessionResult>('/agents/startSession', { agentId, workspaceId });
+  return post<AgentStartSessionResult>('/agent/startSession', { agentId, workspaceId });
 }
 
 /** 当前项目作用域下可关联的能力目录；缺省项目只返回全局来源。 */
 export function getAgentCatalog(workspaceId?: string): Promise<AgentCatalog> {
-  return get<AgentCatalog>('/agents/catalog', { workspaceId });
+  return get<AgentCatalog>('/agent/catalog', { workspaceId });
 }
 
 /** 会话当前绑定的 Agent；未绑定或已不可见时为 null。 */
 export async function getSessionAgent(sessionId: string): Promise<AgentSummary | null> {
-  const data = await get<{ agent: AgentSummary | null }>('/agents/sessionAgent', { sessionId });
+  const data = await get<{ agent: AgentSummary | null }>('/agent/sessionAgent', { sessionId });
   return data?.agent ?? null;
 }
 
@@ -89,21 +89,21 @@ export async function attachSessionAgent(
   sessionId: string,
   agentId: string | null,
 ): Promise<AgentSummary | null> {
-  const data = await post<{ agent: AgentSummary | null }>('/agents/attachSession', { sessionId, agentId });
+  const data = await post<{ agent: AgentSummary | null }>('/agent/attachSession', { sessionId, agentId });
   return data?.agent ?? null;
 }
 
 /** 开始草稿对话（固定开场白，不调用模型）。 */
 export function startAgentDraft(): Promise<AgentDraftStart> {
-  return post<AgentDraftStart>('/agentDraft/start');
+  return post<AgentDraftStart>('/agent/startDraft');
 }
 
 /** 推进一步草稿对话。 */
 export function chatAgentDraft(draftId: string, message: string): Promise<AgentDraftChat> {
-  return post<AgentDraftChat>('/agentDraft/chat', { draftId, message });
+  return post<AgentDraftChat>('/agent/chatDraft', { draftId, message });
 }
 
 /** 结束草稿对话并按草稿新建 Agent；`draft` 为草稿卡上的最终字段，缺省时用服务端草稿。 */
 export function finishAgentDraft(draftId: string, draft?: AgentDraftData | null): Promise<AgentDraftFinish> {
-  return post<AgentDraftFinish>('/agentDraft/finish', { draftId, draft: draft ?? null });
+  return post<AgentDraftFinish>('/agent/finishDraft', { draftId, draft: draft ?? null });
 }

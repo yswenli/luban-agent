@@ -727,8 +727,8 @@ luban-agent/
 | `POST /agent/autoSessionName` | 把一段对话概括成不超过 15 字的会话主题 |
 | `GET` / `POST` `/agent/sessionSettings`、`/agent/saveSessionSettings` | 读取 / 写入会话（缺省会话则全局默认）生效的思考档位与上下文预算档位 |
 | `POST /agent/reset` | 丢弃服务端缓存的会话 Agent |
-| `/agents/*` | Agent 管理：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 只改名称与分组 / 从 Agent 开会话 / 读取或切换会话当前 Agent / 能力目录 |
-| `/agentDraft/*` | 对话创建 Agent：开始草稿、对话一轮、带着卡片最终字段完成并落库（由 `AgentsController` 提供） |
+| `/agent/*` | Agent 管理：列表 / 详情 / 保存 / 删除 / 发布 / 复制 / 只改名称与分组 / 从 Agent 开会话 / 读取或切换会话当前 Agent / 能力目录 |
+| `/agent/startDraft`、`/agent/chatDraft`、`/agent/finishDraft` | 对话创建 Agent：开始草稿、对话一轮、带着卡片最终字段完成并落库（由 `AgentController` 提供） |
 | `/session/*` | 会话增删改查、消息、统计、切换、待办真值 |
 | `/workspace/*` | 工作区列表/创建/切换/删除/重命名、授权与配置目录、缓存扫描 |
 | `GET /system/cache`、`POST /system/cacheClean` | 各工作区临时文件与上传附件的占用扫描、按保留期清理 |

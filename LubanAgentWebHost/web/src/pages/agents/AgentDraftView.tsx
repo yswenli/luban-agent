@@ -48,7 +48,7 @@ function draftDataFromFields(value: AgentFieldValue): AgentDraftData {
 /**
  * 对话式新建 Agent。
  *
- * 草稿由服务端保存（`/agentDraft/*`），卡片上的本地修改不在服务端草稿里；
+ * 草稿由服务端保存（`/agent/startDraft`、`/agent/chatDraft`、`/agent/finishDraft`），卡片上的本地修改不在服务端草稿里；
  * 保存时把卡片当前字段作为最终值一并提交，避免用户改动被静默丢弃。
  */
 export function AgentDraftView(props: {

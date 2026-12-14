@@ -36,7 +36,7 @@
 
 ### 2.3 运行期如何绑定知识库
 
-- 会话只存 `DbSession.WorkspaceId`；起轮次时 `LubanAgentCore/Hosting/CoreSeams.cs` 的 `AgentWorkspaceResolver.ResolveAsync` 用 `IWorkspaceManager.GetWorkspaceAsync` 解析描述，解析不到就抛「会话未绑定工作区」，`WebAgentService.ChatAsync` 返回 409。
+- 会话只存 `DbSession.WorkspaceId`；起轮次时 `LubanAgentCore/Hosting/CoreSeams.cs` 的 `CoreWorkspaceResolver.ResolveAsync` 用 `IWorkspaceManager.GetWorkspaceAsync` 解析描述，解析不到就抛「会话未绑定工作区」，`WebAgentService.ChatAsync` 返回 409。
 - 工作区类型决定 Profile：`CoreAgentProfileResolver.Resolve` 对 `type=LlmWiki` 使用 `LubanAgentCore/Agents/LlmWikiAgentProfile.cs`；该 Profile 默认工具组含 `wiki / retrieval / filesystem / context / log / skill / skillmanage / mcpmanage / webfile`，其中 `wiki`、`filesystem`、`skillmanage` 可写。
 - 检索工具按会话工作区隔离：`SqliteVectorStore.ResolveWorkspaceId` 在未显式传 `workspaceId` 时取 `DefaultContextState.WorkspaceId`；`CoreSessionRuntimeInitializer` 会用会话绑定的工作区填充该值。
 - 会话创建 `WebSessionService.CreateAsync` 目前只接受本人工作区（`GetWorkspaceAsync`）。
@@ -138,15 +138,14 @@ public static class WorkspaceVisibility
 framework 侧 `luban-framework/LuBan.AIAgent/Hosting/WorkspaceDescriptor.cs`：
 
 ```csharp
-public sealed record WorkspaceDescriptor(
-    string Id,
-    string Name,
-    string RootPath,
-    string Type,
-    bool ReadOnly = false);
+public sealed record WorkspaceDescriptor(string Id, string Name, string RootPath, string Type)
+{
+    /// <summary>本次运行是否只能读取该工作区；默认 false。</summary>
+    public bool ReadOnly { get; init; }
+}
 ```
 
-- 可选参数保持现有 4 参构造调用兼容。
+- **不改**主构造签名，只增加 `init` 属性：现有 4 参构造调用与已编译插件引用的构造签名都保持兼容。
 - 只表达「本次运行只能读该工作区」，不改变工具选择逻辑；工具选择仍由 Profile 决定。
 
 #### 5.1.3 数据库升级
@@ -159,7 +158,7 @@ new LlmWikiMetaRepository().Context.CodeFirst.InitTables<DbLlmWikiMeta>();
 
 - 新表由 CodeFirst 创建；现有库即使跳过整套初始化，也会在这里显式建表（与 `EnsureAgentTables` 同口径）。
 - 旧知识库没有元数据行：`WorkspaceManager` 读取时按 `private + 未分组` 默认值处理，无需回填。
-- 删除知识库时 `WorkspaceManager.DeleteWorkspaceAsync` 调 `LlmWikiMetaRepository.DeleteByWorkspaceAsync(workspaceId)`（物理删除），避免孤儿行。
+- 删除知识库时 `WorkspaceManager.DeleteWorkspaceAsync` 调 `LlmWikiMetaRepository.DeleteByWorkspaceAsync(workspaceId)`（物理删除），避免孤儿行；该删除失败只记日志，不阻断工作区/索引清理。
 
 ### 5.2 后端类型与接口
 
@@ -177,7 +176,7 @@ Task<WorkspaceInfo> CreateWorkspaceAsync(
 ```
 
 - `WorkspaceManager` 创建 `ai_workspace` 后，**仅当 `type == LlmWiki`** 时写入 `ai_llmwiki_meta`（`GroupName`、`Visibility`、`PublishedAt`）。
-- 元数据写入失败不回滚工作区：知识库仍按默认私有/未分组创建；`LlmWikiManagementService.CreateAsync` 记录错误并返回失败提示，用户可在详情页补设分组/可见性。这个取舍避免跨仓储事务，代价是「建库成功但公开设置失败」需要一次重试。
+- 元数据写入失败不回滚工作区：知识库仍按默认私有/未分组创建，返回的实际状态以元数据读取为准（前端看到私有、未分组，可再切换公共）。这个取舍避免跨仓储事务，代价是「建库成功但公开设置未生效」需要用户再操作一次。
 - `HttpWorkspaceManager` 同步签名并透传 `WorkspaceCreateRequest.GroupName / IsPublic`；`WorkspaceCreateRequest` 增加这两个可选字段。Normal 项目创建不传，行为不变。
 - `ILlmWikiManagementService.CreateAsync` 增加 `string? groupName = null, bool isPublic = false` 可选参数；实现透传给 `IWorkspaceManager.CreateWorkspaceAsync`；`HttpLlmWikiManagementService` 与 `LlmWikiCreateRequest` 同步。CLI 现有调用不传，行为不变。
 - 修正同路径跨类型误复用：`WebLlmWikiService.CreateAsync` 的 ensure 分支只在既有工作区 `Type == LlmWiki` 时复用；同路径已是 Normal 项目时返回 409「该地址已被项目使用」。`WebWorkspaceService.CreateAsync` 的 ensure 分支只在既有工作区 `Type == Normal` 时复用；同路径已是知识库时返回 409「该地址已被知识库使用」。
@@ -190,7 +189,7 @@ Task<WorkspaceInfo> CreateWorkspaceAsync(
 Task<DbLlmWikiMeta?> GetByWorkspaceIdAsync(string workspaceId);
 Task<List<DbLlmWikiMeta>> GetByWorkspaceIdsAsync(IReadOnlyCollection<string> workspaceIds);
 Task<List<DbLlmWikiMeta>> GetPublicAsync();
-Task InsertAsync(DbLlmWikiMeta meta);
+Task UpsertAsync(DbLlmWikiMeta meta);
 Task<int> UpdateGroupAsync(string workspaceId, string groupName);
 Task<int> UpdateVisibilityAsync(string workspaceId, string visibility, DateTime? publishedAt);
 Task<int> RenameGroupAsync(IReadOnlyCollection<string> workspaceIds, string toGroup);
@@ -204,11 +203,10 @@ Task DeleteByWorkspaceAsync(string workspaceId);
 `WorkspaceRepository` 增加：
 
 ```csharp
-Task<DbWorkspace?> GetByIdAnyUserAsync(string workspaceId);
 Task<List<DbWorkspace>> GetByWorkspaceIdsAnyUserAsync(IReadOnlyCollection<string> workspaceIds);
 ```
 
-用于公共知识库解析与列表合并；不改变现有按用户过滤的方法。
+用于公共知识库列表合并（同一 `WorkspaceId` 有历史重复时取 `CreateTime` 最早的一条）；单条公共解析复用现有 `GetOwnerRecordAsync`（最早登记者），不改变现有按用户过滤的方法。
 
 #### 5.2.3 可见性查询（`IWorkspaceManager` 新增方法）
 
@@ -220,10 +218,10 @@ Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic
 Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup);
 ```
 
-- `GetVisibleWorkspaceAsync`：先按 `(workspaceId, userId)` 取本人工作区（走现有 `IsAccessibleAsync`），读元数据后返回；取不到时按 id 取任意用户工作区，仅当 `Type == LlmWiki`、元数据 `Visibility == public`、`!IsDelete`、`!WorkspaceRootsStore.IsDeniedPath(root, currentUser)` 才返回，`IsReadOnly = true`。返回前走 `ToWorkspaceInfo`，把作者根路径放入 `_knownRoots` 供 wiki 服务同步解析。
+- `GetVisibleWorkspaceAsync`：先按 `(workspaceId, userId)` 取本人工作区（走现有 `IsAccessibleAsync`），读元数据后返回；取不到时用现有 `GetOwnerRecordAsync(workspaceId)` 取最早登记者，仅当 `Type == LlmWiki`、元数据 `Visibility == public`、`!IsDelete`、`!WorkspaceRootsStore.IsDeniedPath(root, currentUser)` 才返回，`IsReadOnly = true`。返回前走 `ToWorkspaceInfo`，把作者根路径放入 `_knownRoots` 供 wiki 服务同步解析。
 - `GetVisibleLlmWikisAsync`：本人全部 `LlmWiki` + 其他用户 `Visibility == public` 的 `LlmWiki`；分别读元数据并合并，按 `PublishedAt` 倒序、再按名称排序。本人项 `IsReadOnly = false`。
 - `UpdateLlmWikiGroupAsync`：仅本人记录；分组名 Trim，长度上限 64；无元数据行时插入默认行后更新。
-- `SetLlmWikiVisibilityAsync`：本人可双向切换；管理员仅可把**已公共**项改回私有（看不到他人私有项）；设置 `PublishedAt = isPublic ? Now : null`。管理员分支先用 `GetByIdAnyUserAsync` 取作者行，再以该行 `UserId` 做归属校验并更新元数据；不允许把他人私有项设为公共。
+- `SetLlmWikiVisibilityAsync`：本人可双向切换；管理员仅可把**已公共**项改回私有（看不到他人私有项）；设置 `PublishedAt = isPublic ? Now : null`。管理员分支先用 `GetOwnerRecordAsync` 取作者行，再以该行 `UserId` 做归属校验并更新元数据；不允许把他人私有项设为公共。
 - `RenameLlmWikiGroupAsync`：仅本人；先取本人全部知识库 id，再批量改元数据 `GroupName`，空 `to` 表示移到未分组；返回受影响行数。
 - `HttpWorkspaceManager` 对上述方法：`GetVisibleWorkspaceAsync` 回落 `GetWorkspaceAsync`；`GetVisibleLlmWikisAsync` 回落本人知识库；其余返回 `null` / `0`（远程 CLI/Codex 不参与公共知识库）。
 
@@ -235,7 +233,7 @@ Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup);
 - 写方法（`IndexFilesAsync`、`StartIndexAsync`、`RebuildAsync`、`StartRebuildAsync`、`PrepareIngestAsync`、`StartIngestAsync`、`ClearAsync`）继续用 `RequireWorkspaceAsync` → `GetWorkspaceAsync`（仅本人）。
 - `DeleteAsync` 继续走 `IWorkspaceManager.DeleteWorkspaceAsync`（内部仅本人，并清理元数据）。
 
-路径脱敏：`/llmwiki/listFiles` 与 `/llmwiki/search` 对非作者返回相对知识库根目录的路径，不返回宿主绝对路径。Web 侧新增映射 DTO（字段名与现有前端一致：`filePath / language / chunkCount / indexedTime`，`filePath / startLine / endLine / content / score`），在 `WebLlmWikiService` 里用 `GetVisibleWorkspaceAsync` 拿到的根目录做 `Path.GetRelativePath`，统一替换 `\` 为 `/`。作者本人仍返回绝对路径，行为不变。
+路径脱敏：`/llmwiki/listFiles` 与 `/llmwiki/search` 对非作者返回相对知识库根目录的路径，不返回宿主绝对路径。Web 侧新增映射 DTO，字段与现有前端类型完全对齐：`WikiFileDto(filePath, language, chunkCount, indexedTime)`、`WikiSearchHitDto(chunkId, filePath, startLine, endLine, chunkType, symbolName, language, content, score)`；在 `WebLlmWikiService` 里用 `GetVisibleWorkspaceAsync` 拿到的根目录做 `Path.GetRelativePath`，统一替换 `\` 为 `/`；结果以 `..` 开头（越界/符号链接）时回落 `Path.GetFileName`。作者本人仍返回绝对路径，行为不变。
 
 `WebLlmWikiService` 端点权限：
 
@@ -295,18 +293,21 @@ public sealed record LlmWikiGroupRenamedDto(int Renamed);
 
 `LlmWikiCreateRequest` 增加 `string? GroupName`、`bool IsPublic`。
 
-`WebLlmWikiService.ListAsync` 用 `GetVisibleLlmWikisAsync`，并复用 `AgentUserRepository` 的显示名查询（新增 `GetDisplayNamesAsync(IReadOnlyCollection<string> userIds)`，与 `ManagedAgentRepository.GetOwnerNamesAsync` 同口径）填 `OwnerName`；`IsOwner = UserId == WebApi.UserId`；非作者 `RootPath = null`。
+`WebLlmWikiService.ListAsync`、`PublishAsync`、`PatchMetaAsync` 返回 `LlmWikiBaseDto`。**`CreateAsync` 保持返回 `WorkspaceDto`**：远程 CLI 的 `HttpLlmWikiManagementService` 按 `WorkspaceDto` 反序列化，改返回类型会破坏 CLI；前端 `wikiApi.create` 继续返回 `Workspace`，创建后调用 `/llmwiki/list` 刷新并选中新 id。`OwnerName` 复用 `AgentUserRepository` 的显示名查询（新增 `GetDisplayNamesAsync(IReadOnlyCollection<string> userIds)`，与 `ManagedAgentRepository.GetOwnerNamesAsync` 同口径）；`IsOwner = UserId == WebApi.UserId`；非作者 `RootPath = null`。`RenameGroupAsync` 返回 `{ renamed }`。
 
 ### 5.3 公共知识库对话（只读）
 
 #### 5.3.1 会话解析与描述符
 
-`CoreSeams.AgentWorkspaceResolver.ResolveAsync` 改为：
+`CoreSeams.CoreWorkspaceResolver.ResolveAsync` 改为：
 
 ```csharp
 var ws = await workspaceManager.GetVisibleWorkspaceAsync(workspaceId);
 if (ws is null) throw new InvalidOperationException("会话未绑定工作区");
-return new WorkspaceDescriptor(ws.WorkspaceId, ws.Name, ws.RootPath, ws.Type, ws.IsReadOnly);
+return new WorkspaceDescriptor(ws.WorkspaceId, ws.Name, ws.RootPath, ws.Type)
+{
+    ReadOnly = ws.IsReadOnly
+};
 ```
 
 `WebSessionService.CreateAsync` 改为 `GetVisibleWorkspaceAsync`；若 `workspace.IsReadOnly`，仅 `Type == LlmWiki` 才放行，否则 404。
@@ -349,7 +350,8 @@ public sealed class PublicLlmWikiAgentProfile : LlmWikiAgentProfile
             toolGroups: enableTools ? ToolGroups : [],
             retrievalMode: null,
             useSessionHistory: true,
-            toolsOptions: BuildToolOptions());
+            toolsOptions: BuildToolOptions(),
+            cancellationToken: cancellationToken);
     }
 }
 ```
@@ -359,7 +361,7 @@ public sealed class PublicLlmWikiAgentProfile : LlmWikiAgentProfile
 3. 新增产品侧只读检索工具组 `LubanAgentCore/Tools/PublicRetrieval/PublicRetrievalToolPlugin.cs`（实现框架公开接口 `ILuBanToolPlugin`，在 `AgentHostBuilder` 用 `services.AddScoped<ILuBanToolPlugin, PublicRetrievalToolPlugin>()` 注册）：
    - `GroupName = "retrieval-public"`，`IsOptIn = true`。
    - 只提供 `SearchCodeAsync` 与 `GetIndexStatsAsync` 两个方法；**不注册** `IndexDirectoryAsync` / `IndexContentAsync`。
-   - `SearchCodeAsync` 调用 `IRetrievalService.SearchAsync` 后，把 `RetrievalResult.FilePath` 用知识库根目录转成相对路径（`\` → `/`）再交给模型；根目录从当前作用域的 `DefaultContextState.WorkspaceRoot`（或 `IWorkspaceManager.GetKnownRootPath(WorkspaceId)`）解析；越界路径回落文件名。
+   - `SearchCodeAsync` 调用 `IRetrievalService.SearchAsync` 后，把 `RetrievalResult.FilePath` 用知识库根目录转成相对路径（`\` → `/`）再交给模型；根目录从当前作用域的 `DefaultContextState.WorkspaceRoot`（或 `IWorkspaceManager.GetKnownRootPath(WorkspaceId)`）解析。绝对路径才转换；已是相对路径原样保留；越界路径回落文件名。
    - 不接入 `IToolConfirmationService`，因为该组没有写动作。
 
 `CoreAgentProfileResolver.Resolve`：
@@ -402,6 +404,8 @@ if (workspace.Type == WorkspaceTypes.LlmWiki)
 </div>
 ```
 
+- 中栏宽度与收起态新增独立状态 `web/src/lib/wikiPanel.ts`（照 `lib/agentPanel.ts` 同形，localStorage 键 `luban.web.wikiPanelWidth / luban.web.wikiPanelCollapsed`）；不复用 `lib/sidebar.ts`，避免项目栏与知识库栏互相改宽。宽屏上限按「项目栏 + 知识库栏 + 详情最小宽度」计算；中栏头部提供收起/展开按钮。
+- 窄屏沿用智能体页策略：项目栏按现有 CSS 变横排 chip；有选中详情时只渲染详情并提供「返回列表」，未选中时只渲染中栏；不在窄屏同时堆叠三栏。
 - 中栏顶部：标题（知识库）、`+ 新建`、搜索框。
 - 两区：
   - **我的**：当前用户自己的全部知识库（私有 + 已公共），已公共行带「公共」标签。分组与分组操作只在本人维度发生。
@@ -421,7 +425,7 @@ if (workspace.Type == WorkspaceTypes.LlmWiki)
 
 #### 5.4.1 路由与选择态
 
-本次不新增知识库 URL；`selected` 仍是页面内信号。`openWiki()` 行为不变。刷新页面回到知识库页时默认选中可见列表第一项。
+本次不新增知识库 URL；`selected` 仍是页面内信号。`openWiki()` 行为不变。宽屏刷新页面回到知识库页时默认选中可见列表第一项；窄屏不自动选中，点行进入详情，详情头提供返回列表（清空 `selected`）。
 
 ### 5.5 文案
 
@@ -440,9 +444,9 @@ if (workspace.Type == WorkspaceTypes.LlmWiki)
 
 ### 6.1 变更点
 
-- `luban-framework/LuBan.AIAgent/Hosting/WorkspaceDescriptor.cs`：增加可选 `ReadOnly` 参数。
+- `luban-framework/LuBan.AIAgent/Hosting/WorkspaceDescriptor.cs`：在主构造之外增加 `public bool ReadOnly { get; init; }`，**不改** 4 参主构造。
 - 不改 `IAgentProfile` 签名；`CoreAgentProfileResolver` 读取 `workspace.ReadOnly`。
-- framework 单元测试 `LuBan.XTestProject` 增加一条：`new WorkspaceDescriptor("w","W",root,"LlmWiki")` 的 `ReadOnly` 默认为 false；5 参构造为 true。
+- framework 单元测试 `LuBan.XTestProject` 增加一条：4 参构造的 `ReadOnly` 默认为 false；对象初始化器 `{ ReadOnly = true }` 为 true。
 
 ### 6.2 落码期依赖形态
 
@@ -454,7 +458,7 @@ if (workspace.Type == WorkspaceTypes.LlmWiki)
 
 ### 6.3 发布风险
 
-- 只改 `WorkspaceDescriptor` 的记录签名，属于源兼容的可选参数；但任何按位置解构 4 元组的代码（如有）不受影响，因为新增参数在末尾。
+- `WorkspaceDescriptor` 只新增 `init` 属性，4 参主构造与自动生成的 `Deconstruct` 均不变；已编译插件引用的构造函数签名保持兼容。
 - framework 其他项目可能通过 `PackageReference` 引用旧版 `LuBan.AIAgent`；本次只要求 agent 侧与 framework 主体同版本发布，不改其他包的依赖。
 - 发包前不得在 PR/提交里声称「已发布」；验证记录必须区分「本地 ProjectReference 构建通过」与「人工发包后 PackageReference 构建通过」。
 
@@ -475,8 +479,9 @@ if (workspace.Type == WorkspaceTypes.LlmWiki)
 3. 单测：`dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj`。
    - 新增/修改：
      - `ManagementServiceUnitTest`：读方法接受可见公共工作区，写方法拒绝仅可见工作区。
-     - 新增 `PublicLlmWikiProfileUnitTest`：`WorkspaceDescriptor(..., ReadOnly: true)` 走只读 Profile；`ToolGroups` 只含 `retrieval-public/context`；`CoreAgentProfileResolver` 对 `ReadOnly` 返回只读 Profile；`PublicRetrievalToolPlugin` 只注册 `searchCode/getIndexStats`，且对绝对路径做相对化。
+     - 新增 `PublicLlmWikiProfileUnitTest`：`WorkspaceDescriptor { ReadOnly = true }` 走只读 Profile；`ToolGroups` 只含 `retrieval-public/context`；`CoreAgentProfileResolver` 对 `ReadOnly` 返回只读 Profile；`PublicRetrievalToolPlugin` 只注册 `searchCode/getIndexStats`，且对绝对路径做相对化。
      - `WorkspaceVisibility` 常量与 DTO 映射的纯函数测试。
+     - `AgentProtocolUnitTest.知识库路由全部落在llmwiki前缀下`：路由数 13 → 17（新增 `List / Publish / PatchMeta / RenameGroup`）。
 4. 前端：`cd LubanAgentWebHost/web && npm run i18n:check && npm run build`（构建产物写入 `../wwwroot`）。
 5. 手动冒烟（两个账号 + 同一宿主）：
    - A 建知识库并索引 → 设为公共 → B 在「公共」区看到，能看统计/文件/检索，能开会话提问。
@@ -496,6 +501,7 @@ if (workspace.Type == WorkspaceTypes.LlmWiki)
 | 公共读者借附件读取作者目录 | `WebAgentService` 对 `workspace.ReadOnly` 拒绝附件；文件面板入口隐藏 |
 | 公共读接口/工具结果泄露宿主绝对路径 | Web 读接口映射相对路径；只读检索组把 `FilePath` 相对化；公共 Profile 关闭 `RetrievalMode=auto` 并自写提示词（不含根目录） |
 | 作者配置的 `schemaPath` 越界读取宿主文件 | `LlmWikiAgentProfile` 用 `WorkspaceManager.IsWithin` 校验后再读；公共 Profile 不读作者配置 |
+| `ReadOnly` 只是标记，不是框架级沙箱 | 强制只读由 `CoreAgentProfileResolver` 选择 `PublicLlmWikiAgentProfile` + 只读工具组承担；后续新增知识库 Profile 必须同样处理，测试覆盖 resolver 分支 |
 | framework 发包协调失败 | 落码期用 `TEMP-LOCAL-VERIFY` 直连源码；发包前不合并/不宣称发布；发包后改回 PackageReference 并复测 |
 | 元数据写入与工作区创建非原子 | 元数据失败只丢分组/公开设置，工作区仍按默认私有；详情页可补设；不引入跨仓储事务 |
 | i18n 缺键导致前端构建失败 | zh-CN 先定键，14 个语言包同步补齐后跑 `i18n:check` |

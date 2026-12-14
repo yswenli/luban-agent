@@ -187,7 +187,7 @@ function SharedStartDialog(props: {
  * Agent 管理页：项目栏 + Agent 列表栏 + 详情 / 对话式新建（三栏）。
  *
  * 列表独立取数（不进首页 store），Agent 栏宽度与收起态走 `lib/agentPanel.ts`。
- * 分组就是 `groupName` 字符串：重命名 / 删除分组走后端 `/agents/renameGroup` 一条语句批量改，不逐成员保存。
+ * 分组就是 `groupName` 字符串：重命名 / 删除分组走后端 `/agent/renameGroup` 一条语句批量改，不逐成员保存。
  */
 export function AgentsPage() {
   const route = useRoute();
