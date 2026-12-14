@@ -152,6 +152,16 @@ public sealed record UnlockAccountRequest
     public string UserId { get; init; } = "";
 }
 
+/// <summary>内置管理员分配角色入参。</summary>
+public sealed record SetRoleRequest
+{
+    /// <summary>目标用户标识。</summary>
+    public string UserId { get; init; } = "";
+
+    /// <summary>是否设为管理员。</summary>
+    public bool IsAdmin { get; init; }
+}
+
 /// <summary>管理员删除用户入参。</summary>
 public sealed record DeleteUserRequest
 {

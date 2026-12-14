@@ -3,8 +3,8 @@ import { createSignal, onMount, Show } from 'solid-js';
 import { copyText } from '../../lib/copyText';
 import { formatServerDateTime, parseServerUtc } from '../../lib/format';
 import { showToast } from '../../stores/app';
-import { listUsers, deleteUser, resetPassword, unlockUser, userLabel, currentUser, type AuthUser } from '../../stores/auth';
-import { FormActions, SettingsPane, TextField } from './Shared';
+import { listUsers, deleteUser, resetPassword, unlockUser, userLabel, currentUser, setUserRole, type AuthUser } from '../../stores/auth';
+import { FormActions, SelectField, SettingsPane, TextField } from './Shared';
 import { t } from '../../i18n';
 
 /**
@@ -12,6 +12,7 @@ import { t } from '../../i18n';
  *
  * 重置会让目标用户的旧密码与全部已登录会话立即失效；新密码只在本次响应里出现，
  * 刷新后无法再取回，所以页面上保留复制按钮并明确提示。
+ * 角色由内置管理员直接在下拉里改，其余管理员只读。
  */
 export function UsersTab() {
   const [users, setUsers] = createSignal<AuthUser[]>([]);
@@ -38,6 +39,34 @@ export function UsersTab() {
 
   /* 自我重置会让当前会话立即失效、新密码只返回一次；本人改密走「账号」页。 */
   const self = (user: AuthUser): boolean => user.userId === currentUser()?.userId;
+
+  /* 角色分配是内置管理员的专属权限；普通管理员能看用户页，但下拉只读。 */
+  const canAssignRole = (): boolean => currentUser()?.isBuiltIn === true;
+
+  const roleHint = (user: AuthUser): string | undefined => {
+    if (self(user)) return t('users.roleSelf');
+    return canAssignRole() ? undefined : t('users.roleBuiltInOnly');
+  };
+
+  const changeRole = async (value: string): Promise<void> => {
+    const user = active();
+    if (!user) return;
+    const isAdmin = value === 'admin';
+    if (isAdmin === user.isAdmin) return;
+
+    setBusy(true);
+    try {
+      const updated = await setUserRole(user.userId, isAdmin);
+      setUsers((list) => list.map((item) => (item.userId === updated.userId ? updated : item)));
+      showToast(t('users.roleChanged'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+      // 失败时按服务端重新拉取，避免下拉停留在未生效的值
+      await reload(user.userId);
+    } finally {
+      setBusy(false);
+    }
+  };
 
   /* 服务端 UTC 时间不带时区后缀，直接 new Date 会按本地时间解读，必须走 parseServerUtc。 */
   const locked = (user: AuthUser): boolean => {
@@ -138,11 +167,16 @@ export function UsersTab() {
           <>
             <div class="field-grid">
               <TextField label={t('account.userName')} value={user().userName} readOnly onInput={() => undefined} />
-              <TextField
+              <SelectField
                 label={t('account.role')}
-                value={user().isAdmin ? t('account.roleAdmin') : t('account.roleUser')}
-                readOnly
-                onInput={() => undefined}
+                value={user().isAdmin ? 'admin' : 'user'}
+                options={[
+                  { value: 'admin', label: t('account.roleAdmin') },
+                  { value: 'user', label: t('account.roleUser') },
+                ]}
+                hint={roleHint(user())}
+                disabled={busy() || self(user()) || !canAssignRole()}
+                onChange={(value) => void changeRole(value)}
               />
               <TextField
                 label={t('account.userId')}

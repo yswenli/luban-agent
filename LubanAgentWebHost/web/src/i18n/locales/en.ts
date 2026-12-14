@@ -769,6 +769,9 @@ const en = {
   'users.deleteBuiltIn': 'The built-in administrator cannot be deleted',
   'users.adminSuffix': ' · Admin',
   'users.builtinSuffix': ' · Built-in',
+  'users.roleSelf': 'You cannot change your own role',
+  'users.roleBuiltInOnly': 'Only the built-in administrator can assign roles',
+  'users.roleChanged': 'Role updated',
 
   // ── Invitations (pages/settings/InviteTab.tsx) ──────────────────────────
   'invite.title': 'Invitations',

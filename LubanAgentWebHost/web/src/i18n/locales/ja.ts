@@ -734,6 +734,9 @@ const ja = {
   'users.deleteBuiltIn': '組み込み管理者は削除できません',
   'users.adminSuffix': ' · 管理者',
   'users.builtinSuffix': ' · 組み込み',
+  'users.roleSelf': '自分のロールは変更できません',
+  'users.roleBuiltInOnly': 'ロールを割り当てられるのは組み込み管理者のみです',
+  'users.roleChanged': 'ロールを更新しました',
 
   // ── 招待コード（pages/settings/InviteTab.tsx） ───────────────────────────
   'invite.title': '招待コード',

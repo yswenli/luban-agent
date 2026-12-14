@@ -718,6 +718,9 @@ const th = {
   'users.deleteBuiltIn': 'ไม่สามารถลบผู้ดูแลระบบในตัวได้',
   'users.adminSuffix': ' · ผู้ดูแลระบบ',
   'users.builtinSuffix': ' · ในตัว',
+  'users.roleSelf': 'คุณไม่สามารถเปลี่ยนบทบาทของตัวเองได้',
+  'users.roleBuiltInOnly': 'เฉพาะผู้ดูแลระบบในตัวเท่านั้นที่กำหนดบทบาทได้',
+  'users.roleChanged': 'อัปเดตบทบาทแล้ว',
 
   // ── รหัสเชิญ (pages/settings/InviteTab.tsx) ──────────────────────────────
   'invite.title': 'รหัสเชิญ',

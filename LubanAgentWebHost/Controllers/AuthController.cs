@@ -109,6 +109,12 @@ public sealed class AuthController : Controller
     [HttpPost]
     public Task<ActionResult> ResetPassword(string payload) => WebAuthService.ResetPasswordAsync(payload);
 
+    /// <summary>分配角色（仅内置管理员；不能改自己）。</summary>
+    /// <param name="payload">包装后的 <see cref="SetRoleRequest"/> JSON。</param>
+    /// <returns>更新后的用户信息。</returns>
+    [HttpPost]
+    public Task<ActionResult> SetRole(string payload) => WebAuthService.SetRoleAsync(payload);
+
     /// <summary>解锁指定用户（仅管理员）。</summary>
     /// <param name="payload">包装后的 <see cref="UnlockAccountRequest"/> JSON。</param>
     /// <returns>是否清除了锁定状态。</returns>

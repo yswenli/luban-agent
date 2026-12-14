@@ -171,4 +171,13 @@ public class AgentUserRepository : AgentRepository<DbAgentUser>
         => UpdateAsync(
             u => new DbAgentUser { Language = language, UpdateTime = DateTime.Now },
             u => u.UserId == userId && !u.IsDelete);
+
+    /// <summary>修改角色（是否管理员）。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="isAdmin">是否管理员。</param>
+    /// <returns>是否更新到行。</returns>
+    public Task<bool> UpdateIsAdminAsync(string userId, bool isAdmin)
+        => UpdateAsync(
+            u => new DbAgentUser { IsAdmin = isAdmin, UpdateTime = DateTime.Now },
+            u => u.UserId == userId && !u.IsDelete);
 }

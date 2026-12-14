@@ -735,6 +735,9 @@ const pt = {
   'users.deleteBuiltIn': 'O administrador integrado não pode ser excluído',
   'users.adminSuffix': ' · Administrador',
   'users.builtinSuffix': ' · Incorporado',
+  'users.roleSelf': 'Você não pode alterar seu próprio perfil',
+  'users.roleBuiltInOnly': 'Apenas o administrador interno pode atribuir perfis',
+  'users.roleChanged': 'Perfil atualizado',
 
   // ── Códigos de convite（pages/settings/InviteTab.tsx） ─────────────────
   'invite.title': 'Códigos de convite',

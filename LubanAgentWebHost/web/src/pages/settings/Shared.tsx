@@ -214,11 +214,17 @@ export function SelectField(props: {
   options: { value: string; label: string }[];
   hint?: string;
   wide?: boolean;
+  disabled?: boolean;
   onChange: (value: string) => void;
 }) {
   return (
     <Field label={props.label} hint={props.hint} wide={props.wide}>
-      <select class="text-input" value={props.value} onChange={(event) => props.onChange(event.currentTarget.value)}>
+      <select
+        class="text-input"
+        value={props.value}
+        disabled={props.disabled}
+        onChange={(event) => props.onChange(event.currentTarget.value)}
+      >
         <For each={props.options}>{(item) => <option value={item.value}>{item.label}</option>}</For>
       </select>
     </Field>

@@ -780,6 +780,9 @@ const es = {
   'users.deleteBuiltIn': 'El administrador integrado no se puede eliminar',
   'users.adminSuffix': ' · Administrador',
   'users.builtinSuffix': ' · Integrado',
+  'users.roleSelf': 'No puedes cambiar tu propio rol',
+  'users.roleBuiltInOnly': 'Solo el administrador integrado puede asignar roles',
+  'users.roleChanged': 'Rol actualizado',
 
   // ── Invitaciones (pages/settings/InviteTab.tsx) ─────────────────────────
   'invite.title': 'Invitaciones',

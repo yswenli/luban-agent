@@ -729,6 +729,9 @@ const ko = {
   'users.deleteBuiltIn': '기본 제공 관리자는 삭제할 수 없습니다',
   'users.adminSuffix': ' · 관리자',
   'users.builtinSuffix': ' · 내장',
+  'users.roleSelf': '자신의 역할은 변경할 수 없습니다',
+  'users.roleBuiltInOnly': '역할을 할당할 수 있는 것은 내장 관리자뿐입니다',
+  'users.roleChanged': '역할이 업데이트되었습니다',
 
   // ── 초대 코드(pages/settings/InviteTab.tsx) ──────────────────────────────
   'invite.title': '초대 코드',

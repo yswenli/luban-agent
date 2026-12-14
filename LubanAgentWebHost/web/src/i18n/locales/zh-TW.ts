@@ -733,6 +733,9 @@ const zhTW = {
   'users.deleteBuiltIn': '內建管理員不可刪除',
   'users.adminSuffix': ' · 管理員',
   'users.builtinSuffix': ' · 內建',
+  'users.roleSelf': '不能修改自己的角色',
+  'users.roleBuiltInOnly': '只有內建管理員可以分配角色',
+  'users.roleChanged': '角色已更新',
 
   // ── 邀請碼（pages/settings/InviteTab.tsx） ───────────────────────────────
   'invite.title': '邀請碼',

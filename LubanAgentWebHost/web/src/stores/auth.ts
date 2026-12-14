@@ -198,6 +198,11 @@ export async function resetPassword(userId: string): Promise<string> {
   return result?.password ?? '';
 }
 
+/** 分配角色（仅内置管理员；不能改自己）；返回更新后的用户。 */
+export function setUserRole(userId: string, isAdmin: boolean): Promise<AuthUser> {
+  return post<AuthUser>('/auth/setRole', { userId, isAdmin });
+}
+
 /** 解锁指定用户（仅管理员）：清零失败计数并清除锁定。 */
 export async function unlockUser(userId: string): Promise<boolean> {
   const result = await post<{ unlocked: boolean }>('/auth/unlock', { userId });

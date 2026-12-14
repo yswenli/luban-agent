@@ -735,6 +735,9 @@ const it = {
   'users.deleteBuiltIn': 'L’amministratore integrato non può essere eliminato',
   'users.adminSuffix': ' · amministratore',
   'users.builtinSuffix': ' · integrato',
+  'users.roleSelf': 'Non puoi cambiare il tuo ruolo',
+  'users.roleBuiltInOnly': "Solo l'amministratore integrato può assegnare i ruoli",
+  'users.roleChanged': 'Ruolo aggiornato',
 
   // ── Codici invito (pages/settings/InviteTab.tsx) ────────────────────────
   'invite.title': 'Codici invito',

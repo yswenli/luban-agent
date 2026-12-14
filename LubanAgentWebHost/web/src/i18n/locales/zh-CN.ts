@@ -740,6 +740,9 @@ const zhCN = {
   'users.deleteBuiltIn': '内置管理员不可删除',
   'users.adminSuffix': ' · 管理员',
   'users.builtinSuffix': ' · 内置',
+  'users.roleSelf': '不能修改自己的角色',
+  'users.roleBuiltInOnly': '只有内置管理员可以分配角色',
+  'users.roleChanged': '角色已更新',
 
   // ── 邀请码（pages/settings/InviteTab.tsx） ───────────────────────────────
   'invite.title': '邀请码',

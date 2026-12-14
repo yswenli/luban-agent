@@ -735,6 +735,9 @@ const pl = {
   'users.deleteBuiltIn': 'Wbudowanego administratora nie można usunąć',
   'users.adminSuffix': ' · Administrator',
   'users.builtinSuffix': ' · Wbudowany',
+  'users.roleSelf': 'Nie możesz zmienić własnej roli',
+  'users.roleBuiltInOnly': 'Tylko wbudowany administrator może przypisywać role',
+  'users.roleChanged': 'Rola zaktualizowana',
 
   // ── Kody zaproszeń (pages/settings/InviteTab.tsx) ───────────────────────
   'invite.title': 'Kody zaproszeń',

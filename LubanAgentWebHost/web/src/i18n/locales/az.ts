@@ -769,6 +769,9 @@ const az = {
   'users.deleteBuiltIn': 'Daxili administrator silinə bilməz',
   'users.adminSuffix': ' · Administrator',
   'users.builtinSuffix': ' · Daxili',
+  'users.roleSelf': 'Öz rolunuzu dəyişə bilməzsiniz',
+  'users.roleBuiltInOnly': 'Rolları yalnız daxili administrator təyin edə bilər',
+  'users.roleChanged': 'Rol yeniləndi',
 
   // ── Dəvət kodları (pages/settings/InviteTab.tsx) ─────────────────────────
   'invite.title': 'Dəvət kodları',

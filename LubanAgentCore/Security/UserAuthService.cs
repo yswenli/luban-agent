@@ -662,6 +662,37 @@ public sealed class UserAuthService
     }
 
     /// <summary>
+    /// 内置管理员给他人分配角色（管理员 / 普通用户）。
+    /// </summary>
+    /// <remarks>
+    /// 内置管理员自身角色固定，不允许改；调用方（Web 层）另需限制为内置管理员并拒绝修改自己。
+    /// 角色改动只更新 <see cref="DbAgentUser.IsAdmin"/>，不递增令牌版本、不踢下线：
+    /// 服务端每次鉴权都按库里的值判定，权限立即生效；目标页面刷新后才会更新菜单。
+    /// </remarks>
+    /// <param name="targetUserId">目标用户标识。</param>
+    /// <param name="isAdmin">是否设为管理员。</param>
+    /// <returns>更新后的用户信息。</returns>
+    /// <exception cref="AuthException">用户不存在，或目标是内置管理员。</exception>
+    public async Task<AuthUserDto> SetRoleAsync(string targetUserId, bool isAdmin)
+    {
+        var user = await _users.GetByUserIdAsync(targetUserId).ConfigureAwait(false)
+                   ?? throw new AuthException(404, "用户不存在");
+
+        if (user.IsBuiltIn)
+        {
+            throw new AuthException(400, "内置管理员的角色不可变更");
+        }
+
+        if (user.IsAdmin != isAdmin)
+        {
+            await _users.UpdateIsAdminAsync(user.UserId, isAdmin).ConfigureAwait(false);
+            user.IsAdmin = isAdmin;
+        }
+
+        return ToDto(user);
+    }
+
+    /// <summary>
     /// 管理员删除他人账号：软删除并立即失效其登录状态。
     /// </summary>
     /// <remarks>

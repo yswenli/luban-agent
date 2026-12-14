@@ -735,6 +735,9 @@ const id = {
   'users.deleteBuiltIn': 'Administrator bawaan tidak dapat dihapus',
   'users.adminSuffix': ' · Admin',
   'users.builtinSuffix': ' · Bawaan',
+  'users.roleSelf': 'Anda tidak dapat mengubah peran sendiri',
+  'users.roleBuiltInOnly': 'Hanya administrator bawaan yang dapat menetapkan peran',
+  'users.roleChanged': 'Peran diperbarui',
 
   // ── Kode undangan (pages/settings/InviteTab.tsx) ───────────────────────
   'invite.title': 'Kode undangan',

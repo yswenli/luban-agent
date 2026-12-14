@@ -402,6 +402,47 @@ public static class WebAuthService
         ensureUser: false);
 
     /// <summary>
+    /// 内置管理员分配角色：不能改自己，内置管理员自身角色固定。
+    /// </summary>
+    /// <param name="payload">包装后的 <see cref="SetRoleRequest"/> JSON。</param>
+    /// <returns>更新后的用户信息。</returns>
+    public static Task<ActionResult> SetRoleAsync(string payload) => WebApi.RunGuardedAsync(
+        async () =>
+        {
+            if (await EnsureBuiltInAdminAsync().ConfigureAwait(false) is { } denied)
+            {
+                return denied;
+            }
+
+            if (!WebApi.TryReadPayload<SetRoleRequest>(payload, out var request)
+                || string.IsNullOrWhiteSpace(request?.UserId))
+            {
+                return WebApi.FailJson(400, "用户标识不能为空");
+            }
+
+            var userId = request!.UserId.Trim();
+
+            // 自己的角色不能改：内置管理员是最上层账号，自降后可能没人能再管理宿主。
+            if (string.Equals(userId, WebApi.UserId, StringComparison.Ordinal))
+            {
+                return WebApi.FailJson(400, "不能修改自己的角色");
+            }
+
+            try
+            {
+                var user = await WebApi.Runtime.Auth
+                    .SetRoleAsync(userId, request.IsAdmin)
+                    .ConfigureAwait(false);
+                return WebApi.OkJson(user);
+            }
+            catch (AuthException ex)
+            {
+                return WebApi.FailJson(ex.Code, ex.Message);
+            }
+        },
+        ensureUser: false);
+
+    /// <summary>
     /// 解锁指定用户（仅管理员）：清零失败计数并清除锁定。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="UnlockAccountRequest"/> JSON。</param>
@@ -578,6 +619,24 @@ public static class WebAuthService
             || await WebApi.Runtime.Auth.ValidateAsync(claims).ConfigureAwait(false) is not { IsAdmin: true })
         {
             return WebApi.FailJson(403, "需要管理员权限");
+        }
+
+        return null;
+    }
+
+    /// <summary>分配角色仅内置管理员可用；宿主固定令牌视为运维放行。</summary>
+    /// <returns>拒绝响应；有权限返回 null。</returns>
+    private static async Task<ActionResult?> EnsureBuiltInAdminAsync()
+    {
+        if (WebApi.IsBearerRequest)
+        {
+            return null;
+        }
+
+        if (WebApi.CurrentClaims is not { } claims
+            || await WebApi.Runtime.Auth.ValidateAsync(claims).ConfigureAwait(false) is not { IsAdmin: true, IsBuiltIn: true })
+        {
+            return WebApi.FailJson(403, "只有内置管理员可以分配角色");
         }
 
         return null;

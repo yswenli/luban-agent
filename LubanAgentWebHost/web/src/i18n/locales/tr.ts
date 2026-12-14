@@ -734,6 +734,9 @@ const tr = {
   'users.deleteBuiltIn': 'Yerleşik yönetici silinemez',
   'users.adminSuffix': ' · Yönetici',
   'users.builtinSuffix': ' · Yerleşik',
+  'users.roleSelf': 'Kendi rolünüzü değiştiremezsiniz',
+  'users.roleBuiltInOnly': 'Rolleri yalnızca yerleşik yönetici atayabilir',
+  'users.roleChanged': 'Rol güncellendi',
 
   // ── Davet kodları (pages/settings/InviteTab.tsx) ────────────────────────
   'invite.title': 'Davet kodları',

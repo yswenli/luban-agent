@@ -770,6 +770,9 @@ const ru = {
   'users.deleteBuiltIn': 'Встроенного администратора удалить нельзя',
   'users.adminSuffix': ' · администратор',
   'users.builtinSuffix': ' · встроенный',
+  'users.roleSelf': 'Вы не можете изменить собственную роль',
+  'users.roleBuiltInOnly': 'Назначать роли может только встроенный администратор',
+  'users.roleChanged': 'Роль обновлена',
 
   // ── Приглашения (pages/settings/InviteTab.tsx) ──────────────────────────
   'invite.title': 'Приглашения',
