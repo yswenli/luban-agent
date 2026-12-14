@@ -156,7 +156,12 @@ public class SkillCatalogServiceUnitTest
         public Task<WorkspaceInfo?> GetWorkspaceAsync(string workspaceId)
             => Task.FromResult(ById.TryGetValue(workspaceId, out var ws) ? ws : null);
 
-        public Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = "Normal")
+        public Task<WorkspaceInfo> CreateWorkspaceAsync(
+            string rootPath,
+            string? name = null,
+            string type = "Normal",
+            string? groupName = null,
+            bool isPublic = false)
             => throw new NotSupportedException();
 
         public Task TouchAsync(string workspaceId) => throw new NotSupportedException();
@@ -178,6 +183,21 @@ public class SkillCatalogServiceUnitTest
         public Task<bool> RenameWorkspaceAsync(string workspaceId, string name) => throw new NotSupportedException();
 
         public string? GetKnownRootPath(string? workspaceId) => null;
+
+        public Task<WorkspaceInfo?> GetVisibleWorkspaceAsync(string workspaceId)
+            => GetWorkspaceAsync(workspaceId);
+
+        public Task<IReadOnlyList<WorkspaceInfo>> GetVisibleLlmWikisAsync()
+            => throw new NotSupportedException();
+
+        public Task<WorkspaceInfo?> UpdateLlmWikiGroupAsync(string workspaceId, string groupName)
+            => throw new NotSupportedException();
+
+        public Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+            => throw new NotSupportedException();
+
+        public Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup)
+            => throw new NotSupportedException();
     }
 
     private sealed class StubUserContext : LuBan.AIAgent.Abstractions.IUserContext

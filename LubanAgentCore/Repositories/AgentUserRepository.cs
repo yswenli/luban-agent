@@ -34,6 +34,27 @@ public class AgentUserRepository : AgentRepository<DbAgentUser>
     public Task<DbAgentUser?> GetByUserIdAsync(string userId)
         => GetFirstAsync(u => u.UserId == userId && !u.IsDelete);
 
+    /// <summary>批量取用户显示名，键为用户标识。</summary>
+    /// <param name="userIds">用户标识集合。</param>
+    /// <returns>显示名映射；不存在的用户不返回。</returns>
+    public async Task<IReadOnlyDictionary<string, string>> GetDisplayNamesAsync(
+        IReadOnlyCollection<string> userIds)
+    {
+        var ids = userIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count == 0) return new Dictionary<string, string>(StringComparer.Ordinal);
+
+        var users = await AsQueryable()
+            .Where(u => ids.Contains(u.UserId) && !u.IsDelete)
+            .Select(u => new { u.UserId, u.UserName, u.DisplayName })
+            .ToListAsync()
+            .ConfigureAwait(false);
+
+        return users.ToDictionary(
+            u => u.UserId,
+            u => string.IsNullOrWhiteSpace(u.DisplayName) ? u.UserName : u.DisplayName!,
+            StringComparer.Ordinal);
+    }
+
     /// <summary>按用户标识查找（含已删除，仅用于注册时判重）。</summary>
     /// <remarks>
     /// 必须绕开软删过滤器：<c>user_id</c> 上的唯一索引不含删除条件，软删行仍占着登录名，

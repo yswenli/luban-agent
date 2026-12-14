@@ -39,11 +39,22 @@ public sealed class HttpWorkspaceManager(AgentServerClient client) : IWorkspaceM
 
     /// <inheritdoc />
     public async Task<WorkspaceInfo> CreateWorkspaceAsync(
-        string rootPath, string? name = null, string type = WorkspaceTypes.Normal)
+        string rootPath,
+        string? name = null,
+        string type = WorkspaceTypes.Normal,
+        string? groupName = null,
+        bool isPublic = false)
     {
         var workspace = await client.PostAsync<WorkspaceDto>(
             AgentApiRoutes.Workspace.Create,
-            new WorkspaceCreateRequest { RootPath = rootPath, Name = name, Type = type })
+            new WorkspaceCreateRequest
+            {
+                RootPath = rootPath,
+                Name = name,
+                Type = type,
+                GroupName = groupName,
+                IsPublic = isPublic
+            })
             .ConfigureAwait(false);
 
         Register(workspace);
@@ -85,6 +96,28 @@ public sealed class HttpWorkspaceManager(AgentServerClient client) : IWorkspaceM
         var workspaces = await GetUserWorkspacesAsync().ConfigureAwait(false);
         return workspaces.FirstOrDefault(w => string.Equals(w.WorkspaceId, workspaceId, StringComparison.Ordinal));
     }
+
+    /// <inheritdoc />
+    public Task<WorkspaceInfo?> GetVisibleWorkspaceAsync(string workspaceId)
+        => GetWorkspaceAsync(workspaceId);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<WorkspaceInfo>> GetVisibleLlmWikisAsync()
+        => (await GetUserWorkspacesAsync().ConfigureAwait(false))
+            .Where(w => string.Equals(w.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal))
+            .ToList();
+
+    /// <inheritdoc />
+    public Task<WorkspaceInfo?> UpdateLlmWikiGroupAsync(string workspaceId, string groupName)
+        => Task.FromResult<WorkspaceInfo?>(null);
+
+    /// <inheritdoc />
+    public Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+        => Task.FromResult<WorkspaceInfo?>(null);
+
+    /// <inheritdoc />
+    public Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup)
+        => Task.FromResult(0);
 
     /// <inheritdoc />
     public async Task<bool> EnsureAuthorizedAsync(WorkspaceInfo workspace)

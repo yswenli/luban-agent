@@ -198,11 +198,12 @@ public static class WebSessionService
             return WebApi.FailJson(400, "workspaceId 不能为空");
         }
 
-        // 工作区必须属于当前用户（用户作用域查询已含 owner/私有路径过滤）。
+        // 本人工作区，或他人已公共的知识库（只读会话）；其余一律 404。
         var workspace = await scope.GetRequiredService<IWorkspaceManager>()
-            .GetWorkspaceAsync(workspaceId)
+            .GetVisibleWorkspaceAsync(workspaceId)
             .ConfigureAwait(false);
-        if (workspace is null)
+        if (workspace is null
+            || (workspace.IsReadOnly && !string.Equals(workspace.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal)))
         {
             return WebApi.FailJson(404, "工作区不存在");
         }

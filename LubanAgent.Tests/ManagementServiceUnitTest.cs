@@ -60,7 +60,7 @@ public class ManagementServiceUnitTest
 
         var created = await svc.CreateAsync("知识库", @"D:\kb", WorkspaceTypes.LlmWiki);
 
-        Assert.AreEqual(@"D:\kb|知识库|LlmWiki", fake.LastCreate);
+        Assert.AreEqual(@"D:\kb|知识库|LlmWiki||False", fake.LastCreate);
         Assert.AreEqual("created:" + @"D:\kb", created.WorkspaceId);
     }
 
@@ -211,6 +211,49 @@ public class ManagementServiceUnitTest
     }
 
     // ---------------- LLM Wiki 管理 ----------------
+
+    [TestMethod]
+    public async Task 读方法_允许可见公共工作区()
+    {
+        var workspaces = new FakeWorkspaceManager();
+        workspaces.AddVisible(new WorkspaceInfo
+        {
+            WorkspaceId = "w",
+            RootPath = @"C:\kb",
+            Type = WorkspaceTypes.LlmWiki,
+            IsReadOnly = true
+        });
+        var svc = NewWikiService(workspaces: workspaces);
+
+        var files = await svc.ListFilesAsync("w");
+        Assert.IsNotNull(files);
+    }
+
+    [TestMethod]
+    public async Task 写方法_拒绝仅可见公共工作区()
+    {
+        var workspaces = new FakeWorkspaceManager();
+        workspaces.AddVisible(new WorkspaceInfo
+        {
+            WorkspaceId = "w",
+            RootPath = @"C:\kb",
+            Type = WorkspaceTypes.LlmWiki,
+            IsReadOnly = true
+        });
+        var svc = NewWikiService(workspaces: workspaces);
+
+        var threw = false;
+        try
+        {
+            await svc.ClearAsync("w");
+        }
+        catch (InvalidOperationException)
+        {
+            threw = true;
+        }
+
+        Assert.IsTrue(threw, "仅可见的公共工作区不应允许清空索引");
+    }
 
     [TestMethod]
     public async Task LlmWiki_SearchAsync_RawOnly_UsesRetrieval()
@@ -484,10 +527,23 @@ public class ManagementServiceUnitTest
         public WorkspaceInfo? LastEnsured { get; private set; }
         public int EnsureAuthorizedCalls { get; private set; }
 
-        public Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = WorkspaceTypes.Normal)
+        public Task<WorkspaceInfo> CreateWorkspaceAsync(
+            string rootPath,
+            string? name = null,
+            string type = WorkspaceTypes.Normal,
+            string? groupName = null,
+            bool isPublic = false)
         {
-            LastCreate = $"{rootPath}|{name}|{type}";
-            return Task.FromResult(new WorkspaceInfo { WorkspaceId = "created:" + rootPath, Name = name ?? "", RootPath = rootPath, Type = type });
+            LastCreate = $"{rootPath}|{name}|{type}|{groupName}|{isPublic}";
+            return Task.FromResult(new WorkspaceInfo
+            {
+                WorkspaceId = "created:" + rootPath,
+                Name = name ?? "",
+                RootPath = rootPath,
+                Type = type,
+                GroupName = groupName ?? "",
+                Visibility = isPublic ? WorkspaceVisibility.Public : WorkspaceVisibility.Private
+            });
         }
 
         public Task TouchAsync(string workspaceId)
@@ -538,6 +594,28 @@ public class ManagementServiceUnitTest
 
         public string? GetKnownRootPath(string? workspaceId)
             => workspaceId is not null && ById.TryGetValue(workspaceId, out var ws) ? ws.RootPath : null;
+
+        public Dictionary<string, WorkspaceInfo> Visible { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public void AddVisible(WorkspaceInfo workspace) => Visible[workspace.WorkspaceId] = workspace;
+
+        public Task<WorkspaceInfo?> GetVisibleWorkspaceAsync(string workspaceId)
+            => Task.FromResult(Visible.TryGetValue(workspaceId, out var ws)
+                ? ws
+                : ById.TryGetValue(workspaceId, out var own) ? own : null);
+
+        public Task<IReadOnlyList<WorkspaceInfo>> GetVisibleLlmWikisAsync()
+            => Task.FromResult<IReadOnlyList<WorkspaceInfo>>(
+                Workspaces.Where(w => w.Type == WorkspaceTypes.LlmWiki).ToList());
+
+        public Task<WorkspaceInfo?> UpdateLlmWikiGroupAsync(string workspaceId, string groupName)
+            => Task.FromResult<WorkspaceInfo?>(null);
+
+        public Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+            => Task.FromResult<WorkspaceInfo?>(null);
+
+        public Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup)
+            => Task.FromResult(0);
     }
 
     // ---------------- Stub：会话 ----------------

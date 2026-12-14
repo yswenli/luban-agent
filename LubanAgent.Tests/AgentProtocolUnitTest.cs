@@ -328,7 +328,7 @@ public class AgentProtocolUnitTest
             .Select(f => (string)f.GetRawConstantValue()!)
             .ToList();
 
-        Assert.AreEqual(13, routes.Count, "知识库路由应与 ILlmWikiManagementService 的 14 个方法面对齐（Clear/Delete 共用工作区入参）");
+        Assert.AreEqual(17, routes.Count, "知识库路由 17 条：原 13 + List/Publish/PatchMeta/RenameGroup");
         foreach (var route in routes)
         {
             Assert.IsTrue(route.StartsWith("/llmwiki/", StringComparison.Ordinal), route);

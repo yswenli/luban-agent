@@ -53,6 +53,12 @@ public sealed record WorkspaceCreateRequest
     /// <summary>类型：Normal / LlmWiki；null 取 Normal。</summary>
     public string? Type { get; init; }
 
+    /// <summary>知识库分组名；非知识库忽略。</summary>
+    public string? GroupName { get; init; }
+
+    /// <summary>知识库是否公共；非知识库忽略。默认 false（私有）。</summary>
+    public bool IsPublic { get; init; }
+
     /// <summary>
     /// 来源：<c>directory</c>（默认，使用 <see cref="RootPath"/>）或 <c>git</c>
     /// （按 <see cref="GitUrl"/> 克隆到 <c>~/.luban-agent/repositories/{Name}</c>）。

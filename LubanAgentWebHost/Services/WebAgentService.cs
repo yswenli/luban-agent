@@ -356,6 +356,11 @@ public static class WebAgentService
                 .ResolveAsync(resolution.SessionId)
                 .ConfigureAwait(false);
 
+            if (workspace.ReadOnly && input.Attachments is { Count: > 0 })
+            {
+                return WebApi.FailJson(400, "公共知识库对话不支持附件");
+            }
+
             var prepared = PrepareAttachments(
                 probe.GetRequiredService<AttachmentService>(),
                 prompt,
@@ -397,7 +402,7 @@ public static class WebAgentService
 
         // 桌宠档案：GetMine 走静态仓储、自管连接，不依赖上面的 probe scope。
         // LlmWiki 工作区不启用桌宠互动：其工具组白名单不含 pet，且专属人设不能被桌宠段落覆盖。
-        var pet = workspace.Type == WorkspaceTypes.LlmWiki
+        var pet = workspace.ReadOnly || workspace.Type == WorkspaceTypes.LlmWiki
             ? null
             : await WebPetService.GetMine(userId).ConfigureAwait(false);
 
@@ -473,7 +478,8 @@ public static class WebAgentService
                 // 上一份待办未完时并入强制收尾指令：只跑一次 agent，不产生额外回合，
                 // 也不会让 token/耗时统计被第二次运行重置。LlmWiki 不启用 todo 工具组。
                 var shouldInjectTodo = false;
-                if (workspace.Type != WorkspaceTypes.LlmWiki
+                if (!workspace.ReadOnly
+                    && workspace.Type != WorkspaceTypes.LlmWiki
                     && handle.Host.Services.GetService<ISessionManager>() is { } todoSessionManager)
                 {
                     var recent = await todoSessionManager
@@ -486,12 +492,12 @@ public static class WebAgentService
 
                 // Agent 只对普通工作区生效：知识库人设带检索硬约束，注入角色块会把它顶掉
                 var systemPrompt = AgentPromptComposer.Compose(
-                    input.System,
+                    workspace.ReadOnly ? null : input.System,
                     petSection,
                     todoDirective,
                     agent?.Name,
                     agent?.Definition,
-                    allowAgent: workspace.Type == WorkspaceTypes.Normal);
+                    allowAgent: !workspace.ReadOnly && workspace.Type == WorkspaceTypes.Normal);
 
                 var request = new AgentRunRequest
                 {

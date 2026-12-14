@@ -7,7 +7,8 @@ import {
   readExpandedProjects,
   readSelectedProject,
 } from '../lib/sidebar';
-import type { Bootstrap, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
+import type { Bootstrap, LlmWikiBase, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
+import { wikiApi } from '../lib/wiki';
 import { forgetSession, pruneSessions } from './tabs';
 import { t } from '../i18n';
 
@@ -24,6 +25,9 @@ const [bootError, setBootError] = createSignal<string | null>(null);
 const [sessions, setSessions] = createSignal<SessionSummary[]>([]);
 const [sessionsLoading, setSessionsLoading] = createSignal(false);
 const [sessionsError, setSessionsError] = createSignal<string | null>(null);
+
+/** 可见知识库（本人 + 他人公共）：会话页据此显示公共知识库名与只读标记。 */
+const [visibleWikiBases, setVisibleWikiBases] = createSignal<LlmWikiBase[]>([]);
 
 const [commands, setCommands] = createSignal<WebCommand[]>([]);
 
@@ -89,6 +93,8 @@ export {
   permissionModeKey,
   setPermissionModeKey,
   generationSettings,
+  visibleWikiBases,
+  setVisibleWikiBases,
   toasts,
 };
 
@@ -101,6 +107,15 @@ export function showToast(text: string, kind: ToastItem['kind'] = 'info'): void 
   }, kind === 'error' ? 5200 : 3000);
 }
 
+/** 刷新可见知识库目录；失败不影响项目/会话主流程。 */
+export async function refreshVisibleWikiBases(): Promise<void> {
+  try {
+    setVisibleWikiBases(await wikiApi.list());
+  } catch {
+    /* 知识库目录不是首屏必需数据，失败时保留旧值 */
+  }
+}
+
 export async function loadBootstrap(): Promise<void> {
   setBooting(true);
   setBootError(null);
@@ -108,6 +123,7 @@ export async function loadBootstrap(): Promise<void> {
     const data = await get<Bootstrap>('/system/bootstrap');
     setBootstrap(data);
     setSelection(data.selection ?? null);
+    await refreshVisibleWikiBases();
     selectValidProject();
     if (data.permissionModes.length > 0 && !data.permissionModes.some((mode) => mode.key === permissionModeKey())) {
       setPermissionModeKey(data.permissionModes[0].key);
@@ -561,7 +577,9 @@ export function sessionModelLabel(sessionId: string): string {
 
 export function workspaceName(workspaceId: string | null | undefined): string {
   if (!workspaceId) return '';
-  return bootstrap()?.workspaces.find((item) => item.workspaceId === workspaceId)?.name ?? '';
+  return bootstrap()?.workspaces.find((item) => item.workspaceId === workspaceId)?.name
+    ?? visibleWikiBases().find((item) => item.workspaceId === workspaceId)?.name
+    ?? '';
 }
 
 /** 知识库工作区类型（`Workspace.Type`），只在知识库页展示，不进首页项目列表。 */
@@ -627,9 +645,17 @@ export function moveProject(workspaceId: string, toIndex: number): void {
 
 /** 知识库工作区标识集合：首页会话列表据此隐藏知识库内的会话。 */
 export function wikiWorkspaceIds(): Set<string> {
+  const ids = (bootstrap()?.workspaces ?? [])
+    .filter((item) => item.type === LLM_WIKI_TYPE)
+    .map((item) => item.workspaceId);
+  return new Set([...ids, ...visibleWikiBases().map((item) => item.workspaceId)]);
+}
+
+/** 他人公共知识库的 id 集合：会话页据此隐藏附件与目录面板。 */
+export function readonlyWikiWorkspaceIds(): Set<string> {
   return new Set(
-    (bootstrap()?.workspaces ?? [])
-      .filter((item) => item.type === LLM_WIKI_TYPE)
+    visibleWikiBases()
+      .filter((item) => !item.isOwner)
       .map((item) => item.workspaceId),
   );
 }

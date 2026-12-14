@@ -61,6 +61,21 @@ public class WorkspaceRepository : AgentRepository<DbWorkspace>
     }
 
     /// <summary>
+    /// 按工作区ID集合跨用户取记录（不含软删）；同一 id 有历史重复时由调用方取最早一条。
+    /// </summary>
+    /// <param name="workspaceIds">工作区ID集合。</param>
+    /// <returns>工作区记录列表。</returns>
+    public async Task<List<DbWorkspace>> GetByWorkspaceIdsAnyUserAsync(IReadOnlyCollection<string> workspaceIds)
+    {
+        var ids = workspaceIds.Where(id => !string.IsNullOrWhiteSpace(id)).Distinct(StringComparer.Ordinal).ToList();
+        if (ids.Count == 0) return new List<DbWorkspace>();
+
+        return await AsQueryable()
+            .Where(w => ids.Contains(w.WorkspaceId) && !w.IsDelete)
+            .ToListAsync();
+    }
+
+    /// <summary>
     /// 按工作区ID取最早登记者（历史共享根归属）；同秒创建时按主键稳定排序。
     /// </summary>
     /// <param name="workspaceId">工作区ID。</param>

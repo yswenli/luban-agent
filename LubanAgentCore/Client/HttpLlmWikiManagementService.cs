@@ -33,11 +33,22 @@ namespace LubanAgentCore.Client;
 public sealed class HttpLlmWikiManagementService(AgentServerClient client) : ILlmWikiManagementService
 {
     /// <inheritdoc />
-    public async Task<WorkspaceInfo> CreateAsync(string rootPath, string? name, CancellationToken ct = default)
+    public async Task<WorkspaceInfo> CreateAsync(
+        string rootPath,
+        string? name,
+        string? groupName = null,
+        bool isPublic = false,
+        CancellationToken ct = default)
     {
         var dto = await client.PostAsync<WorkspaceDto>(
             AgentApiRoutes.LlmWiki.Create,
-            new LlmWikiCreateRequest { RootPath = rootPath, Name = name },
+            new LlmWikiCreateRequest
+            {
+                RootPath = rootPath,
+                Name = name,
+                GroupName = groupName,
+                IsPublic = isPublic
+            },
             ct).ConfigureAwait(false);
 
         return ToInfo(dto);

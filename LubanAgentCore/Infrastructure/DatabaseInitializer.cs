@@ -64,6 +64,7 @@ public static class DatabaseInitializer
         RecalculateSessionTotals();
 
         EnsureLlmWikiTablesAndCleanupLegacy(messages);
+        EnsureLlmWikiMetaTable();
         EnsureWorktreeSessionTable();
         EnsureAuthTables();
         EnsureGitCredentialTable();
@@ -365,6 +366,22 @@ public static class DatabaseInitializer
         {
             Logger.Error("清理旧版 RAG 工作区记录失败", ex);
             messages.Add($"清理旧版 RAG 工作区记录失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 确保知识库元数据表存在。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
+    /// </summary>
+    private static void EnsureLlmWikiMetaTable()
+    {
+        try
+        {
+            new LlmWikiMetaRepository().Context.CodeFirst.InitTables<DbLlmWikiMeta>();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("初始化 LLM Wiki 元数据表失败", ex);
         }
     }
 

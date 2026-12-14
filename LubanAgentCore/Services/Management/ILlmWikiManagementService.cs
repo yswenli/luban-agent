@@ -35,7 +35,12 @@ namespace LubanAgentCore.Services.Management;
 public interface ILlmWikiManagementService
 {
     /// <summary>创建 LLM Wiki 知识库工作区（<c>-new</c>）。</summary>
-    Task<WorkspaceInfo> CreateAsync(string rootPath, string? name, CancellationToken ct = default);
+    Task<WorkspaceInfo> CreateAsync(
+        string rootPath,
+        string? name,
+        string? groupName = null,
+        bool isPublic = false,
+        CancellationToken ct = default);
 
     /// <summary>删除知识库工作区并级联清理会话与索引（<c>-delete</c>）。</summary>
     Task DeleteAsync(string workspaceId, CancellationToken ct = default);

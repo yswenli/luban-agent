@@ -67,6 +67,7 @@ import {
   setPermissionModeKey,
   loadSessionGeneration,
   refreshProviderModels,
+  readonlyWikiWorkspaceIds,
   refreshSessions,
   reloadSessionGenerations,
   renameSession,
@@ -627,6 +628,11 @@ export function ChatPage(props: { sessionId: string }) {
   /** 未归属项目的旧会话：没有工作区根，只能看历史与删除，不能发消息或加附件。 */
   const unassigned = createMemo(() => !!session() && !session()!.workspaceId);
 
+  /** 他人公共知识库会话：只读检索问答，不支持附件与目录面板。 */
+  const readonlyWikiSession = createMemo(() =>
+    readonlyWikiWorkspaceIds().has(session()?.workspaceId ?? ''),
+  );
+
   /** 本会话生效的生成参数；尚未拉取时为 null，按「跟随模型」处理。 */
   const generation = createMemo(() => sessionGeneration(props.sessionId));
 
@@ -968,7 +974,7 @@ export function ChatPage(props: { sessionId: string }) {
       if (event.isComposing || event.defaultPrevented) return;
       if (!(event.ctrlKey || event.metaKey) || !event.shiftKey || event.altKey) return;
       // 与「+」按钮同一套门禁：改写中或未归属工作区时不响应
-      if (optimizing() || unassigned()) return;
+      if (optimizing() || unassigned() || readonlyWikiSession()) return;
 
       if (event.code === 'KeyC') {
         if (!isCaptureSupported()) return;
@@ -1649,6 +1655,10 @@ export function ChatPage(props: { sessionId: string }) {
       showToast(t('chat.unassignedReadonly'), 'info');
       return;
     }
+    if (readonlyWikiSession()) {
+      showToast(t('wiki.publicNoAttach'), 'info');
+      return;
+    }
     await chat.addFiles(files);
   }
 
@@ -1762,6 +1772,10 @@ export function ChatPage(props: { sessionId: string }) {
 
   // 工作区面板一旦打开过就保持挂载：开合交给 CSS 收放，重开时目录树与预览仍在，不用重新拉一遍
   const [workspacePainted, setWorkspacePainted] = createSignal(workspaceOpen());
+  // 公共知识库会话不提供作者目录浏览：切到这类会话时收起可能已打开的面板。
+  createEffect(() => {
+    if (readonlyWikiSession() && workspaceOpen()) toggleWorkspacePanel();
+  });
   createEffect(() => {
     if (workspaceOpen()) setWorkspacePainted(true);
   });
@@ -1975,15 +1989,17 @@ export function ChatPage(props: { sessionId: string }) {
             </span>
           </button>
         </Show>
-        <button
-          class="icon-btn"
-          classList={{ active: workspaceOpen() }}
-          title={t('chat.viewWorkspace')}
-          aria-pressed={workspaceOpen()}
-          onClick={toggleWorkspacePanel}
-        >
-          <Icon name="panel-right" size={18} />
-        </button>
+        <Show when={!readonlyWikiSession()}>
+          <button
+            class="icon-btn"
+            classList={{ active: workspaceOpen() }}
+            title={t('chat.viewWorkspace')}
+            aria-pressed={workspaceOpen()}
+            onClick={toggleWorkspacePanel}
+          >
+            <Icon name="panel-right" size={18} />
+          </button>
+        </Show>
         <button
           class="icon-btn"
           title={t('chat.more')}
@@ -2514,8 +2530,8 @@ export function ChatPage(props: { sessionId: string }) {
             <div class="composer-bar">
               <button
                 class="pill-btn"
-                title={t('chat.addFilesTitle')}
-                disabled={optimizing() || unassigned()}
+                title={readonlyWikiSession() ? t('wiki.publicNoAttach') : t('chat.addFilesTitle')}
+                disabled={optimizing() || unassigned() || readonlyWikiSession()}
                 onClick={(event) => {
                   const rect = event.currentTarget.getBoundingClientRect();
                   setPlusMenu(menuAt(rect, { width: 214, height: plusMenuHeight, gap: 6, align: 'start' }));

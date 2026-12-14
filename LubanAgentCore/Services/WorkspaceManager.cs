@@ -62,6 +62,26 @@ public class WorkspaceInfo
     /// 是否已授权访问根目录
     /// </summary>
     public bool IsAuthorized { get; set; }
+
+    /// <summary>
+    /// 知识库分组名；空串表示未分组。非知识库忽略此字段。
+    /// </summary>
+    public string GroupName { get; set; } = "";
+
+    /// <summary>
+    /// 知识库可见性：private / public。非知识库恒为 private。
+    /// </summary>
+    public string Visibility { get; set; } = WorkspaceVisibility.Private;
+
+    /// <summary>
+    /// 首次/最近设为公共的时间；私有或非知识库为 null。
+    /// </summary>
+    public DateTime? PublishedAt { get; set; }
+
+    /// <summary>
+    /// 本次读取是否为他人公共知识库（运行期只读标记，不持久化）。
+    /// </summary>
+    public bool IsReadOnly { get; set; }
 }
 
 /// <summary>
@@ -76,7 +96,12 @@ public interface IWorkspaceManager
     /// <param name="name">显示名（可选；空白时普通工作区取目录名，LLM Wiki 取 <see cref="WorkspaceManager.DefaultLlmWikiName"/>）</param>
     /// <param name="type">工作区类型：Normal | LlmWiki</param>
     /// <returns>工作区信息</returns>
-    Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = WorkspaceTypes.Normal);
+    Task<WorkspaceInfo> CreateWorkspaceAsync(
+        string rootPath,
+        string? name = null,
+        string type = WorkspaceTypes.Normal,
+        string? groupName = null,
+        bool isPublic = false);
 
     /// <summary>
     /// 标记工作区为最近活跃：确保配置目录存在并刷新 <see cref="WorkspaceInfo.LastActiveAt"/>。
@@ -159,6 +184,38 @@ public interface IWorkspaceManager
     /// </summary>
     /// <param name="workspaceId">工作区ID</param>
     string? GetKnownRootPath(string? workspaceId);
+
+    /// <summary>
+    /// 按工作区ID取当前用户可见的工作区：本人工作区，或他人已公共的知识库（只读）。
+    /// </summary>
+    /// <param name="workspaceId">工作区ID。</param>
+    /// <returns>可见工作区；不存在或不可见时返回 null。</returns>
+    Task<WorkspaceInfo?> GetVisibleWorkspaceAsync(string workspaceId);
+
+    /// <summary>
+    /// 取当前用户可见的全部知识库：本人全部 + 他人公共。
+    /// </summary>
+    /// <returns>可见知识库列表。</returns>
+    Task<IReadOnlyList<WorkspaceInfo>> GetVisibleLlmWikisAsync();
+
+    /// <summary>更新本人知识库的分组。</summary>
+    /// <param name="workspaceId">知识库工作区ID。</param>
+    /// <param name="groupName">分组名；空串表示未分组。</param>
+    /// <returns>更新后的工作区；不存在或非本人时返回 null。</returns>
+    Task<WorkspaceInfo?> UpdateLlmWikiGroupAsync(string workspaceId, string groupName);
+
+    /// <summary>设置知识库可见性。</summary>
+    /// <param name="workspaceId">知识库工作区ID。</param>
+    /// <param name="isPublic">true 设为公共，false 设为私有。</param>
+    /// <param name="isAdmin">当前用户是否管理员。</param>
+    /// <returns>更新后的工作区；无权或不存在时返回 null。</returns>
+    Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin);
+
+    /// <summary>重命名本人知识库分组。</summary>
+    /// <param name="fromGroup">原分组名。</param>
+    /// <param name="toGroup">目标分组名；空串表示未分组。</param>
+    /// <returns>受影响行数。</returns>
+    Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup);
 }
 
 /// <summary>
@@ -174,6 +231,7 @@ public class WorkspaceManager : IWorkspaceManager
     public const string DefaultLlmWikiName = "llmwiki";
 
     private readonly WorkspaceRepository _repo;
+    private readonly LlmWikiMetaRepository _meta = new();
     private readonly BuiltinSkillCatalog _builtinSkills;
     private readonly BuiltinRuleCatalog _builtinRules;
     private readonly string _userId;
@@ -192,6 +250,18 @@ public class WorkspaceManager : IWorkspaceManager
     public string? GetKnownRootPath(string? workspaceId)
         => string.IsNullOrEmpty(workspaceId) ? null
             : _knownRoots.TryGetValue(workspaceId, out var root) ? root : null;
+
+    /// <summary>
+    /// 判断一条工作区记录是否可作为「他人公共知识库」被当前用户读取。
+    /// </summary>
+    /// <param name="ws">工作区记录。</param>
+    /// <param name="meta">知识库元数据；可为 null。</param>
+    /// <param name="userId">当前用户。</param>
+    /// <returns>可读返回 true。</returns>
+    internal static bool CanReadPublicLlmWiki(DbWorkspace ws, DbLlmWikiMeta? meta, string userId)
+        => string.Equals(ws.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal)
+           && meta is { Visibility: WorkspaceVisibility.Public }
+           && !string.Equals(ws.UserId, userId, StringComparison.Ordinal);
 
     /// <summary>
     /// 判断路径是否在工作区根目录内。
@@ -270,7 +340,12 @@ public class WorkspaceManager : IWorkspaceManager
     /// <summary>
     /// 创建工作区（内部含路径唯一性校验，避免 TOCTOU 竞态）
     /// </summary>
-    public async Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = WorkspaceTypes.Normal)
+    public async Task<WorkspaceInfo> CreateWorkspaceAsync(
+        string rootPath,
+        string? name = null,
+        string type = WorkspaceTypes.Normal,
+        string? groupName = null,
+        bool isPublic = false)
     {
         // 归一化后再入库：去除末尾分隔符、解析符号链接、统一大小写，
         // 避免同一目录因写法差异（尾斜杠/大小写）被登记为多个工作区
@@ -315,7 +390,31 @@ public class WorkspaceManager : IWorkspaceManager
         };
         await _repo.InsertAsync(ws);
         EnsureConfigDirectory(ws.RootPath, type);
-        return ToWorkspaceInfo(ws);
+
+        var info = ToWorkspaceInfo(ws);
+        if (type == WorkspaceTypes.LlmWiki)
+        {
+            try
+            {
+                var meta = new DbLlmWikiMeta
+                {
+                    WorkspaceId = ws.WorkspaceId,
+                    GroupName = (groupName ?? string.Empty).Trim(),
+                    Visibility = isPublic ? WorkspaceVisibility.Public : WorkspaceVisibility.Private,
+                    PublishedAt = isPublic ? DateTime.Now : null,
+                    CreateTime = DateTime.Now
+                };
+                await _meta.UpsertAsync(meta).ConfigureAwait(false);
+                ApplyMeta(info, meta);
+            }
+            catch (Exception ex)
+            {
+                // 元数据只是分组/公开设置，失败时仍按默认私有、未分组返回。
+                Logger.Warn($"写入知识库元数据失败: {ws.WorkspaceId}", ex);
+            }
+        }
+
+        return info;
     }
 
     /// <summary>
@@ -395,11 +494,22 @@ public class WorkspaceManager : IWorkspaceManager
     {
         var list = await _repo.GetUserWorkspacesAsync(_userId);
         var accessible = new List<WorkspaceInfo>(list.Count);
+        var wikiIds = list
+            .Where(ws => string.Equals(ws.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal))
+            .Select(ws => ws.WorkspaceId)
+            .ToList();
+        var metas = wikiIds.Count == 0
+            ? new Dictionary<string, DbLlmWikiMeta>(StringComparer.Ordinal)
+            : (await _meta.GetByWorkspaceIdsAsync(wikiIds).ConfigureAwait(false))
+                .ToDictionary(m => m.WorkspaceId, StringComparer.Ordinal);
+
         foreach (var ws in list)
         {
             if (await IsAccessibleAsync(ws))
             {
-                accessible.Add(ToWorkspaceInfo(ws));
+                var info = ToWorkspaceInfo(ws);
+                ApplyMeta(info, metas.GetValueOrDefault(ws.WorkspaceId));
+                accessible.Add(info);
             }
         }
 
@@ -495,6 +605,15 @@ public class WorkspaceManager : IWorkspaceManager
         await wikiChunkRepo.DeleteByWorkspaceAsync(workspaceId);
 
         await _repo.PurgeByWorkspaceAsync(workspaceId, _userId);
+
+        try
+        {
+            await _meta.DeleteByWorkspaceAsync(workspaceId).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"删除知识库元数据失败: {workspaceId}", ex);
+        }
 
         // 只删 Agent 配置目录，工作区/知识库根目录及用户文件原样保留。
         // 历史共享根即使已经迁移软删，也必须看到其他登记并保留配置目录。
@@ -637,6 +756,195 @@ public class WorkspaceManager : IWorkspaceManager
         var owner = await _repo.GetOwnerRecordAsync(ws.WorkspaceId);
         return owner is null
             || string.Equals(owner.UserId, _userId, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 按工作区ID取当前用户可见的工作区：本人工作区，或他人已公共的知识库（只读）。
+    /// </summary>
+    /// <param name="workspaceId">工作区ID。</param>
+    /// <returns>可见工作区；不存在或不可见时返回 null。</returns>
+    public async Task<WorkspaceInfo?> GetVisibleWorkspaceAsync(string workspaceId)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId)) return null;
+
+        var own = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId).ConfigureAwait(false);
+        if (own is not null && await IsAccessibleAsync(own).ConfigureAwait(false))
+        {
+            var ownMeta = await _meta.GetByWorkspaceIdAsync(workspaceId).ConfigureAwait(false);
+            var ownInfo = ToWorkspaceInfo(own);
+            ApplyMeta(ownInfo, ownMeta);
+            return ownInfo;
+        }
+
+        var owner = await _repo.GetOwnerRecordAsync(workspaceId).ConfigureAwait(false);
+        if (owner is null) return null;
+
+        var meta = await _meta.GetByWorkspaceIdAsync(workspaceId).ConfigureAwait(false);
+        if (!CanReadPublicLlmWiki(owner, meta, _userId)) return null;
+        if (WorkspaceRootsStore.IsDeniedPath(owner.RootPath, _userId)) return null;
+
+        var info = ToWorkspaceInfo(owner);
+        ApplyMeta(info, meta);
+        info.IsReadOnly = true;
+        return info;
+    }
+
+    /// <summary>
+    /// 取当前用户可见的全部知识库：本人全部 + 他人公共。
+    /// </summary>
+    /// <returns>可见知识库列表。</returns>
+    public async Task<IReadOnlyList<WorkspaceInfo>> GetVisibleLlmWikisAsync()
+    {
+        var own = (await GetUserWorkspacesAsync().ConfigureAwait(false))
+            .Where(ws => string.Equals(ws.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal))
+            .ToList();
+
+        var result = new List<WorkspaceInfo>(own);
+        var ownIds = own.Select(ws => ws.WorkspaceId).ToHashSet(StringComparer.Ordinal);
+
+        var publicMetas = await _meta.GetPublicAsync().ConfigureAwait(false);
+        var candidates = publicMetas
+            .Where(m => !ownIds.Contains(m.WorkspaceId))
+            .ToList();
+        if (candidates.Count == 0) return result;
+
+        var rows = await _repo.GetByWorkspaceIdsAnyUserAsync(candidates.Select(m => m.WorkspaceId).ToList())
+            .ConfigureAwait(false);
+        var owners = rows
+            .GroupBy(ws => ws.WorkspaceId, StringComparer.Ordinal)
+            .ToDictionary(
+                g => g.Key,
+                g => g.OrderBy(ws => ws.CreateTime).ThenBy(ws => ws.Id).First(),
+                StringComparer.Ordinal);
+        var metaById = candidates.ToDictionary(m => m.WorkspaceId, StringComparer.Ordinal);
+
+        foreach (var (id, meta) in metaById)
+        {
+            if (!owners.TryGetValue(id, out var ws)) continue;
+            if (!CanReadPublicLlmWiki(ws, meta, _userId)) continue;
+            if (WorkspaceRootsStore.IsDeniedPath(ws.RootPath, _userId)) continue;
+
+            var info = ToWorkspaceInfo(ws);
+            ApplyMeta(info, meta);
+            info.IsReadOnly = true;
+            result.Add(info);
+        }
+
+        return result
+            .OrderByDescending(ws => ws.PublishedAt ?? DateTime.MinValue)
+            .ThenBy(ws => ws.Name, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+    }
+
+    /// <summary>更新本人知识库的分组。</summary>
+    /// <param name="workspaceId">知识库工作区ID。</param>
+    /// <param name="groupName">分组名；空串表示未分组。</param>
+    /// <returns>更新后的工作区；不存在或非本人时返回 null。</returns>
+    public async Task<WorkspaceInfo?> UpdateLlmWikiGroupAsync(string workspaceId, string groupName)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId)) return null;
+
+        var ws = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId).ConfigureAwait(false);
+        if (ws is null
+            || !string.Equals(ws.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal)
+            || !await IsAccessibleAsync(ws).ConfigureAwait(false))
+        {
+            return null;
+        }
+
+        var group = (groupName ?? string.Empty).Trim();
+        if (group.Length > 64) throw new ArgumentException("分组名不能超过 64 字", nameof(groupName));
+
+        var meta = await _meta.GetByWorkspaceIdAsync(workspaceId).ConfigureAwait(false)
+            ?? new DbLlmWikiMeta { WorkspaceId = workspaceId, CreateTime = DateTime.Now };
+        meta.GroupName = group;
+        await _meta.UpsertAsync(meta).ConfigureAwait(false);
+
+        var info = ToWorkspaceInfo(ws);
+        ApplyMeta(info, meta);
+        return info;
+    }
+
+    /// <summary>设置知识库可见性。</summary>
+    /// <param name="workspaceId">知识库工作区ID。</param>
+    /// <param name="isPublic">true 设为公共，false 设为私有。</param>
+    /// <param name="isAdmin">当前用户是否管理员。</param>
+    /// <returns>更新后的工作区；无权或不存在时返回 null。</returns>
+    public async Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId)) return null;
+
+        var own = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId).ConfigureAwait(false);
+        if (own is not null
+            && string.Equals(own.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal)
+            && await IsAccessibleAsync(own).ConfigureAwait(false))
+        {
+            return await SetVisibilityCoreAsync(own, isPublic).ConfigureAwait(false);
+        }
+
+        // 管理员只能取消他人已公共项，不能把他人私有项设为公共。
+        if (!isAdmin || isPublic) return null;
+
+        var owner = await _repo.GetOwnerRecordAsync(workspaceId).ConfigureAwait(false);
+        if (owner is null || !string.Equals(owner.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal))
+            return null;
+
+        var existing = await _meta.GetByWorkspaceIdAsync(workspaceId).ConfigureAwait(false);
+        if (existing is null
+            || !string.Equals(existing.Visibility, WorkspaceVisibility.Public, StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        return await SetVisibilityCoreAsync(owner, isPublic: false).ConfigureAwait(false);
+    }
+
+    private async Task<WorkspaceInfo> SetVisibilityCoreAsync(DbWorkspace ws, bool isPublic)
+    {
+        var meta = await _meta.GetByWorkspaceIdAsync(ws.WorkspaceId).ConfigureAwait(false)
+            ?? new DbLlmWikiMeta { WorkspaceId = ws.WorkspaceId, CreateTime = DateTime.Now };
+        meta.Visibility = isPublic ? WorkspaceVisibility.Public : WorkspaceVisibility.Private;
+        meta.PublishedAt = isPublic ? DateTime.Now : null;
+        await _meta.UpsertAsync(meta).ConfigureAwait(false);
+
+        var info = ToWorkspaceInfo(ws);
+        ApplyMeta(info, meta);
+        return info;
+    }
+
+    /// <summary>重命名本人知识库分组。</summary>
+    /// <param name="fromGroup">原分组名。</param>
+    /// <param name="toGroup">目标分组名；空串表示未分组。</param>
+    /// <returns>受影响行数。</returns>
+    public async Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup)
+    {
+        var from = (fromGroup ?? string.Empty).Trim();
+        var to = (toGroup ?? string.Empty).Trim();
+        if (from.Length == 0) throw new ArgumentException("原分组名不能为空", nameof(fromGroup));
+        if (from.Length > 64 || to.Length > 64) throw new ArgumentException("分组名不能超过 64 字");
+        if (string.Equals(from, to, StringComparison.Ordinal)) return 0;
+
+        var ids = (await GetVisibleLlmWikisAsync().ConfigureAwait(false))
+            .Where(ws => !ws.IsReadOnly && string.Equals(ws.GroupName, from, StringComparison.Ordinal))
+            .Select(ws => ws.WorkspaceId)
+            .ToList();
+        return ids.Count == 0
+            ? 0
+            : await _meta.RenameGroupAsync(ids, to).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 把知识库元数据映射到工作区信息；无元数据时保持默认私有、未分组。
+    /// </summary>
+    /// <param name="info">工作区信息。</param>
+    /// <param name="meta">知识库元数据；可为 null。</param>
+    internal static void ApplyMeta(WorkspaceInfo info, DbLlmWikiMeta? meta)
+    {
+        if (meta is null) return;
+
+        info.GroupName = meta.GroupName;
+        info.Visibility = meta.Visibility;
+        info.PublishedAt = meta.PublishedAt;
     }
 
     /// <summary>

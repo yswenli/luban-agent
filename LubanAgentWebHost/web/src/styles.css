@@ -9543,3 +9543,27 @@ a.nav-item {
     margin: 0 0 8px;
   }
 }
+
+
+/* ── 知识库三栏（pages/LlmWiki.tsx） ───────────────────────────────────── */
+.wiki-page .wiki-side { min-width: 0; }
+.wiki-tree { display: flex; flex-direction: column; gap: 6px; padding: 4px 6px 10px; overflow-y: auto; min-height: 0; }
+.wiki-section-item { display: flex; flex-direction: column; gap: 2px; }
+.wiki-section-head, .wiki-group-head { display: flex; align-items: center; gap: 6px; min-height: 30px; padding: 0 6px; border-radius: var(--radius-sm); color: var(--text-2); }
+.wiki-section-head:hover, .wiki-group-head:hover { background: var(--surface-hover); }
+.wiki-section-head .section-label { flex: 1 1 auto; }
+.wiki-group-item { display: flex; flex-direction: column; gap: 2px; padding-left: 10px; }
+.wiki-group-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.wiki-row-item { display: flex; align-items: center; gap: 7px; min-height: 32px; padding: 0 8px 0 22px; border-radius: var(--radius-sm); cursor: pointer; }
+.wiki-row-item:hover { background: var(--surface-hover); }
+.wiki-row-item.selected { background: var(--surface-active); color: var(--text-1); }
+.wiki-row-item .side-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.wiki-row-tag { flex: 0 0 auto; font-size: 10px; }
+.wiki-row-owner { flex: 0 0 auto; max-width: 90px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 10px; color: var(--text-3); }
+.wiki-main-scroll { min-height: 0; }
+.wiki-page .wiki-main { min-width: 0; }
+.checkbox-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+@media (max-width: 760px) {
+  .wiki-page .wiki-side { flex: 1 1 auto; min-height: 0; }
+  .wiki-page .wiki-main { padding: 0 14px; }
+}
