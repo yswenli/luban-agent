@@ -80,7 +80,7 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     /// <inheritdoc />
     public async Task<IReadOnlyList<WikiFileInfo>> ListFilesAsync(string workspaceId, CancellationToken ct = default)
     {
-        var workspace = await RequireWorkspaceAsync(workspaceId);
+        var workspace = await RequireReadableWorkspaceAsync(workspaceId);
         var files = await _files.GetByWorkspaceAsync(workspace.WorkspaceId);
         return files
             .Select(f => new WikiFileInfo(f.FilePath, f.Language, f.ChunkCount, f.IndexedTime))
@@ -108,7 +108,7 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     public async Task<IReadOnlyList<RetrievalResult>> SearchAsync(
         string workspaceId, string query, WikiSearchScope scope, CancellationToken ct = default)
     {
-        var workspace = await RequireWorkspaceAsync(workspaceId);
+        var workspace = await RequireReadableWorkspaceAsync(workspaceId);
         var id = workspace.WorkspaceId;
 
         if (scope == WikiSearchScope.RawOnly)
@@ -127,7 +127,7 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
         if (string.IsNullOrEmpty(workspaceId))
             throw new InvalidOperationException("必须指定工作区");
 
-        var workspace = await RequireWorkspaceAsync(workspaceId);
+        var workspace = await RequireReadableWorkspaceAsync(workspaceId);
         var stats = await RequireWiki().GetStatsAsync(ct, workspace.WorkspaceId);
         var files = await _files.GetByWorkspaceAsync(workspace.WorkspaceId);
         var chunks = await _chunks.CountByWorkspaceAsync(workspace.WorkspaceId);
@@ -138,7 +138,7 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
     /// <inheritdoc />
     public async Task<WikiLintReport> LintAsync(string workspaceId, CancellationToken ct = default)
     {
-        var workspace = await RequireWorkspaceAsync(workspaceId);
+        var workspace = await RequireReadableWorkspaceAsync(workspaceId);
         return await RequireWiki().LintAsync(ct, workspace.WorkspaceId);
     }
 
@@ -244,6 +244,11 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
 
     private async Task<WorkspaceInfo> RequireWorkspaceAsync(string workspaceId)
         => await _workspaces.GetWorkspaceAsync(workspaceId)
+           ?? throw new InvalidOperationException($"找不到工作区: {workspaceId}");
+
+    /// <summary>读操作允许本人工作区或他人公共知识库。</summary>
+    private async Task<WorkspaceInfo> RequireReadableWorkspaceAsync(string workspaceId)
+        => await _workspaces.GetVisibleWorkspaceAsync(workspaceId)
            ?? throw new InvalidOperationException($"找不到工作区: {workspaceId}");
 
     private IRetrievalService RequireRetrieval()
