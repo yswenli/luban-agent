@@ -282,13 +282,20 @@ const paths: Record<string, () => JSX.Element> = {
       <path d="M5 20a7 7 0 0 1 14 0" />
     </>
   ),
-  // Agent：前后两个协作主体，右后者用半身弧线示意，区别于单个「用户」图标
+  // Agent：左半脑实心轮廓 + 右侧三路电路引线与节点，区别于单个「用户」图标
   agents: () => (
     <>
-      <circle cx="9" cy="8" r="3.2" />
-      <path d="M3.5 19.5a5.5 5.5 0 0 1 11 0" />
-      <path d="M15.6 5.4a3.2 3.2 0 0 1 0 5.2" />
-      <path d="M17.4 14a5.5 5.5 0 0 1 3.1 5.5" />
+      <path
+        d="M11.2 3.4C10 2.2 8 2.1 6.7 3.1 4.9 2.8 3.1 3.9 2.9 5.8 1.9 6.7 1.7 8.2 2.5 9.4 1.8 10.6 2.1 12.2 3.2 13 3.1 14.7 4.3 16.2 6 16.4 6.7 18.2 8.5 19.3 10.4 18.9H11.2Z"
+        fill="currentColor"
+        stroke="none"
+      />
+      <path d="M12.4 8.2h2.2a3.1 3.1 0 0 0 3.1-3.1" />
+      <circle cx="18.2" cy="4.4" r="1.35" fill="currentColor" stroke="none" />
+      <path d="M12.4 12h4.6" />
+      <circle cx="19.4" cy="12" r="1.65" fill="currentColor" stroke="none" />
+      <path d="M12.4 15.8h2.2a3.1 3.1 0 0 1 3.1 3.1" />
+      <circle cx="18.2" cy="19.6" r="1.35" fill="currentColor" stroke="none" />
     </>
   ),
   key: () => (
