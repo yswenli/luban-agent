@@ -23,11 +23,13 @@ public static class TokenBudgetPipeline
     /// <param name="inner">原始客户端（通常已包含请求转储）。</param>
     /// <param name="options">预算配置。</param>
     /// <param name="sessionId">会话标识提供器；路由/压缩等无会话场景可传 null。</param>
+    /// <param name="workspaceRoot">工作区根目录提供器；工具结果溢出时写到该目录下，为 null 或取不到根时不落盘。</param>
     /// <returns>包装后的客户端。</returns>
     public static IChatClient Wrap(
         IChatClient inner,
         TokenBudgetOptions options,
-        Func<string?>? sessionId = null)
+        Func<string?>? sessionId = null,
+        Func<string?>? workspaceRoot = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentNullException.ThrowIfNull(options);
@@ -44,7 +46,7 @@ public static class TokenBudgetPipeline
 
         if (options.ToolResultBudgetEnabled)
         {
-            client = new ToolResultBudgetChatClient(client, options);
+            client = new ToolResultBudgetChatClient(client, options, workspaceRoot);
         }
 
         if (options.RecallRelocationEnabled)

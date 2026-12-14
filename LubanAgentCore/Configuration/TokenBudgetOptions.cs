@@ -50,6 +50,29 @@ public sealed class TokenBudgetOptions
     /// <summary>单条工具结果保留的最大字符数；超出按头尾截断。</summary>
     public int ToolResultMaxChars { get; set; } = 24_000;
 
+    /// <summary>
+    /// 是否把超长工具结果落盘到会话工作区、只在上下文里留占位提示。
+    /// 代码默认关闭以保持旧行为（结果只截断不落盘）；由 WebHost 配置开启。
+    /// </summary>
+    public bool ToolResultSpillEnabled { get; set; } = false;
+
+    /// <summary>
+    /// 工具结果超过该字符数才落盘（小于单条上限时仍走截断路径）。
+    /// </summary>
+    public int ToolResultSpillThresholdChars { get; set; } = 12_000;
+
+    /// <summary>落盘后上下文里保留的结果头部字符数，便于模型判断内容。</summary>
+    public int ToolResultSpillHeadChars { get; set; } = 4_000;
+
+    /// <summary>落盘后上下文里保留的结果尾部字符数（常含错误收尾）。</summary>
+    public int ToolResultSpillTailChars { get; set; } = 1_000;
+
+    /// <summary>
+    /// 本轮（最后一条用户消息之后）工具结果允许占用的最大字符数；0 表示不限制。
+    /// 代码默认 0 以保持旧行为；由 WebHost 配置开启。
+    /// </summary>
+    public int ToolResultCurrentTurnMaxChars { get; set; } = 0;
+
     /// <summary>单条结果截断时保留的头部字符数。</summary>
     public int ToolResultHeadChars { get; set; } = 12_000;
 

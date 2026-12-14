@@ -445,6 +445,97 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 审计_记录用途固定前缀与工具名()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-audit-purpose-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+            var client = new LlmCallAuditChatClient(new CapturingChatClient(), options, () => "s");
+            var tool = AIFunctionFactory.Create((string path) => "ok", "Read", "读取文件");
+
+            using (TokenBudgetScope.Enter("s", null, "compaction"))
+            {
+                await client.GetResponseAsync(
+                    [new ChatMessage(ChatRole.User, "hi")],
+                    new ChatOptions { Instructions = "系统提示", Tools = [tool] });
+            }
+
+            var line = File.ReadAllText(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            StringAssert.Contains(line, "\"purpose\":\"compaction\"");
+            StringAssert.Contains(line, "\"instructionsChars\":4");
+            StringAssert.Contains(line, "\"toolNames\":[\"Read\"]");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task 审计_记录落盘工具结果条数与字符数()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-audit-spill-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+            var client = new LlmCallAuditChatClient(new CapturingChatClient(), options, () => "s-spill");
+            var spilled = "[... 全文已落盘：D:/ws/.luban-agent/temp/tool-output/c1_ab12cd34.txt（精确内容见 .raw）；原始 9,000 字符 ...]";
+
+            await client.GetResponseAsync(
+            [
+                new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", spilled)]),
+                new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", "普通结果")])
+            ]);
+
+            var line = File.ReadAllText(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            // 落盘真的接上时审计里能看到 spilled>0；为 0 说明只剩截断在起作用
+            StringAssert.Contains(line, "\"spilled\":1", line);
+            StringAssert.Contains(line, "\"spilledChars\":" + spilled.Length, line);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task 审计_无usage时标记估算输入()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-audit-estimate-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+
+            // 无 UsageContent：input 按「汉字 1 字 1 token、其余 4 字符 1 token」估算，output 记 null
+            var noUsage = new LlmCallAuditChatClient(new CapturingChatClient(), options, () => "s");
+            await noUsage.GetResponseAsync(
+                [new ChatMessage(ChatRole.System, "系统提示"), new ChatMessage(ChatRole.User, "你好")]);
+
+            var withUsage = new LlmCallAuditChatClient(
+                new CapturingChatClient
+                {
+                    Usage = new UsageDetails { InputTokenCount = 50, OutputTokenCount = 5 }
+                },
+                options,
+                () => "s");
+            await withUsage.GetResponseAsync([new ChatMessage(ChatRole.User, "你好")]);
+
+            var lines = File.ReadAllLines(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            Assert.AreEqual(2, lines.Length);
+            StringAssert.Contains(lines[0], "\"usageEstimated\":true");
+            StringAssert.Contains(lines[0], "\"input\":6");
+            StringAssert.Contains(lines[0], "\"output\":null");
+            StringAssert.Contains(lines[1], "\"usageEstimated\":false");
+            StringAssert.Contains(lines[1], "\"input\":50");
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void 回合作用域_释放后恢复上一层()
     {
         using (TokenBudgetScope.Enter("outer"))
@@ -457,6 +548,28 @@ public class TokenBudgetUnitTest
             Assert.AreEqual("outer", TokenBudgetScope.SessionId);
         }
         Assert.IsNull(TokenBudgetScope.SessionId);
+    }
+
+    [TestMethod]
+    public void 回合作用域_携带工作区与用途并逐层恢复()
+    {
+        using (TokenBudgetScope.Enter("outer", @"D:\ws", "turn"))
+        {
+            Assert.AreEqual("outer", TokenBudgetScope.SessionId);
+            Assert.AreEqual(@"D:\ws", TokenBudgetScope.ToolOutputRoot);
+            Assert.AreEqual("turn", TokenBudgetScope.Purpose);
+            using (TokenBudgetScope.Enter("inner", null, "compaction"))
+            {
+                Assert.AreEqual("inner", TokenBudgetScope.SessionId);
+                Assert.IsNull(TokenBudgetScope.ToolOutputRoot);
+                Assert.AreEqual("compaction", TokenBudgetScope.Purpose);
+            }
+            Assert.AreEqual("outer", TokenBudgetScope.SessionId);
+            Assert.AreEqual(@"D:\ws", TokenBudgetScope.ToolOutputRoot);
+            Assert.AreEqual("turn", TokenBudgetScope.Purpose);
+        }
+        Assert.IsNull(TokenBudgetScope.ToolOutputRoot);
+        Assert.IsNull(TokenBudgetScope.Purpose);
     }
 
     [TestMethod]
@@ -487,6 +600,500 @@ public class TokenBudgetUnitTest
         StringAssert.Contains(sentText, "已截断");
         Assert.IsTrue(sentText.StartsWith("{\"IsSuccess\": false"), "头部应保留失败标记");
         Assert.IsTrue(sentText.EndsWith("\"}"), "尾部应保留 JSON 收尾");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_超限落盘并保留JSON壳()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillHeadChars = 200,
+            ToolResultSpillTailChars = 100,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+        var payload = new string('a', 5_000);
+        var raw = "{\"isSuccess\":false,\"message\":\"boom\",\"data\":\"" + payload + "\"}";
+
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "Read", null)]),
+             new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", raw)])]);
+
+        var sent = (string)inner.LastMessages![1].Contents.OfType<FunctionResultContent>().Single().Result!;
+        StringAssert.Contains(sent, "\"isSuccess\":false");
+        StringAssert.Contains(sent, "\"message\":\"boom\"");
+        StringAssert.Contains(sent, "tool-output");
+        StringAssert.Contains(sent, "可能已被清理");
+        Assert.IsTrue(sent.Length < 1_000);
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_无工作区根时退化为头尾截断()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillHeadChars = 200,
+            ToolResultSpillTailChars = 100,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => null);
+
+        var big = new string('a', 100_000);
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "Read", null)]),
+             new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", big)])]);
+
+        var sent = (string)inner.LastMessages![1].Contents.OfType<FunctionResultContent>().Single().Result!;
+        StringAssert.Contains(sent, "已截断");
+        Assert.IsTrue(sent.Length < 24_000);
+    }
+
+    [TestMethod]
+    public async Task 预算管线_把工作区根传给工具结果预算()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 100,
+            ToolResultSpillHeadChars = 20,
+            ToolResultSpillTailChars = 10
+        };
+        var inner = new CapturingChatClient();
+        var client = TokenBudgetPipeline.Wrap(inner, options, () => "s", () => ws.Root);
+
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 1_000))])]);
+
+        var sent = (string)inner.LastMessages![0].Contents.OfType<FunctionResultContent>().Single().Result!;
+        StringAssert.Contains(sent, "tool-output");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_落盘后保留失败与取消标记()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillHeadChars = 200,
+            ToolResultSpillTailChars = 100,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+
+        var failed = "{\"isSuccess\":false,\"message\":\"boom\",\"data\":\"" + new string('y', 5_000) + "\"}";
+        var cancelled = "{\"userCancelled\":true,\"message\":\"stopped\",\"data\":\"" + new string('z', 5_000) + "\"}";
+        await client.GetResponseAsync(
+            [
+                new ChatMessage(ChatRole.Assistant,
+                [
+                    new FunctionCallContent("c1", "Bash", null),
+                    new FunctionCallContent("c2", "Bash", null)
+                ]),
+                new ChatMessage(ChatRole.Tool,
+                [
+                    new FunctionResultContent("c1", failed),
+                    new FunctionResultContent("c2", cancelled)
+                ])
+            ]);
+
+        var results = inner.LastMessages![1].Contents.OfType<FunctionResultContent>()
+            .Select(r => (string)r.Result!)
+            .ToList();
+        StringAssert.Contains(results[0], "\"isSuccess\":false");
+        StringAssert.Contains(results[0], "\"message\":\"boom\"");
+        StringAssert.Contains(results[1], "\"userCancelled\":true");
+        StringAssert.Contains(results[1], "\"message\":\"stopped\"");
+        foreach (var text in results)
+        {
+            StringAssert.Contains(text, "tool-output");
+            StringAssert.Contains(text, "可能已被清理");
+            Assert.IsTrue(text.Length < 1_000);
+        }
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_低于落盘阈值原样透传()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+
+        var tiny = new FunctionResultContent("c1", "ok");
+        await client.GetResponseAsync([new ChatMessage(ChatRole.Tool, [tiny])]);
+
+        Assert.AreSame(tiny, inner.LastMessages![0].Contents.OfType<FunctionResultContent>().Single(),
+            "未超阈值时应原样透传，避免无谓写盘");
+        Assert.IsFalse(
+            Directory.Exists(Path.Combine(ws.Root, ".luban-agent", "temp", "tool-output")),
+            "未超阈值不应创建落盘目录");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_非JSON结果落盘后保留头尾与路径()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 500,
+            ToolResultSpillHeadChars = 100,
+            ToolResultSpillTailChars = 50,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+
+        var text = new string('a', 1_950) + new string('z', 50);
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "Bash", null)]),
+             new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", text)])]);
+
+        var sent = (string)inner.LastMessages![1].Contents.OfType<FunctionResultContent>().Single().Result!;
+        Assert.IsTrue(sent.StartsWith(new string('a', 100), StringComparison.Ordinal), "头部应按落盘头长保留");
+        Assert.IsTrue(sent.EndsWith(new string('z', 50), StringComparison.Ordinal), "尾部应按落盘尾长保留");
+        StringAssert.Contains(sent, "tool-output");
+        StringAssert.Contains(sent, "可能已被清理");
+        Assert.IsFalse(sent.Contains("已截断", StringComparison.Ordinal), "落盘成功时不应再走截断提示");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮总量硬上限()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 10_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 12_000,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "读") };
+        for (var i = 0; i < 6; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 4_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var total = ToolChars(inner.LastMessages!);
+        Assert.IsTrue(total <= 12_000 + 2_000, $"当前轮应压到上限附近，实际 {total}");
+        Assert.IsTrue(inner.LastMessages!.Last().Contents.OfType<FunctionResultContent>()
+            .Single().Result is string s && s.Length == 4_000, "最后一条应尽量保留");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮小结果替换为无路径占位符()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 10_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 4_000,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "读") };
+        for (var i = 0; i < 6; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 1_500))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        Assert.IsTrue(ToolChars(sent) <= 4_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        var results = sent.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.IsTrue(results.Any(r => r.Contains("内容较小、已省略")),
+            "小结果应被替换为“内容较小、已省略”的占位符");
+        Assert.IsFalse(results.Any(r => r.Contains("内容较小、已省略") && r.Contains("tool-output")),
+            "小结果占位符不应带落盘路径");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮失败结果优先保留()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 10_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultKeepCurrentTurn = 1,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "批量执行") };
+        for (var i = 0; i < 6; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Bash", null)]));
+            var text = i == 1
+                ? "{\"isSuccess\":false,\"message\":\"boom\",\"data\":\"" + new string('y', 4_000) + "\"}"
+                : new string('x', 4_000);
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", text)]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        Assert.IsTrue(ToolChars(sent) <= 10_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        var results = sent.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.IsTrue(results[1].Contains("isSuccess") && results[1].Length > 4_000,
+            "失败结果应优先保留原文，先清成功结果");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_无用户消息时当前轮按最近若干条保护()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 10_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 9_000,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage>();
+        for (var i = 0; i < 6; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 4_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        Assert.IsTrue(ToolChars(sent) <= 9_000, $"没有 user 消息时也应压到上限内，实际 {ToolChars(sent)}");
+        Assert.IsTrue(sent.Last().Contents.OfType<FunctionResultContent>()
+            .Single().Result is string s && s.Length == 4_000, "最近结果仍应保留");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮只有一条超限结果时降级为头尾截断()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "读"),
+            new(ChatRole.Assistant, [new FunctionCallContent("c0", "Read", null)]),
+            new(ChatRole.Tool, [new FunctionResultContent("c0", new string('x', 20_000))])
+        };
+
+        await client.GetResponseAsync(messages);
+
+        var text = (string)inner.LastMessages![2].Contents.OfType<FunctionResultContent>().Single().Result!;
+        // 唯一一条本轮结果也受保护：不得整条省略，只能压成头尾截断；单条缩不到上限属可接受
+        Assert.IsFalse(text.Contains("已省略", StringComparison.Ordinal), "受保护的最近结果不能被整条省略");
+        Assert.IsFalse(text.Contains("内容较小", StringComparison.Ordinal), "受保护的最近结果不能换小结果占位符");
+        StringAssert.Contains(text, "已截断");
+        Assert.IsTrue(text.Length < 20_000, $"应保留可读头尾，实际 {text.Length}");
+        Assert.IsTrue(text.StartsWith(new string('x', 100), StringComparison.Ordinal), "头部证据应保留");
+        Assert.IsTrue(text.EndsWith(new string('x', 100), StringComparison.Ordinal), "尾部证据应保留");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_生产配置四条一万一千五结果压进上限()
+    {
+        // 与 WebHost appsettings 一致：单条 12k（头 6k / 尾 2k），本轮上限 32k、保护最近 4 条。
+        // 4 × 11,500 = 46,000 全部落在保护区间内，且单条都未超 12k、总量未到 60k 触发线，
+        // 只有受保护结果降级为小头尾才能压下来。
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 12_000,
+            ToolResultHeadChars = 6_000,
+            ToolResultTailChars = 2_000,
+            ToolResultTriggerChars = 60_000,
+            ToolResultCurrentTurnMaxChars = 32_000,
+            ToolResultKeepCurrentTurn = 4,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "并发读 4 个文件") };
+        for (var i = 0; i < 4; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 11_500))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        var total = ToolChars(sent);
+        Assert.IsTrue(total < 34_000, $"受保护结果降级后本轮总量应低于约 34k，实际 {total}");
+
+        var results = sent.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.AreEqual(4, results.Count);
+        Assert.IsFalse(results.Any(r => r.Contains("已省略", StringComparison.Ordinal)),
+            "受保护结果不能被整条省略");
+        Assert.IsTrue(results.Any(r => r.Contains("已截断", StringComparison.Ordinal)),
+            "超出上限时应至少降级一条受保护结果");
+        foreach (var text in results)
+        {
+            Assert.IsTrue(text.Length <= 11_500, $"任何结果都不应比原文更长，实际 {text.Length}");
+            Assert.IsTrue(text.StartsWith(new string('x', 100), StringComparison.Ordinal), "头部证据应保留");
+            Assert.IsTrue(text.EndsWith(new string('x', 100), StringComparison.Ordinal), "尾部证据应保留");
+        }
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_受保护短结果截断不越界()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        // 两条各 8,000 字符都在保护区间内，总长 16,000 超上限：受保护结果会走到头尾截断，
+        // 头尾长度（默认 12,000 / 2,000）超过正文长度，截断必须按正文夹取而不是抛异常。
+        var messages = new List<ChatMessage> { new(ChatRole.User, "读") };
+        for (var i = 0; i < 2; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 8_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var results = inner.LastMessages!.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.AreEqual(2, results.Count);
+        foreach (var text in results)
+        {
+            Assert.IsFalse(text.Contains("已省略", StringComparison.Ordinal), "受保护结果不能被整条省略");
+            Assert.IsTrue(text.Length <= 8_000, $"结果不应比原文更长，实际 {text.Length}");
+            Assert.IsTrue(text.Length >= 1_400, $"应保留可读头尾，实际 {text.Length}");
+            Assert.IsTrue(text.StartsWith(new string('x', 100), StringComparison.Ordinal), "头部证据应保留");
+            Assert.IsTrue(text.EndsWith(new string('x', 100), StringComparison.Ordinal), "尾部证据应保留");
+        }
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮落盘结果压成短预览且保留路径()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillHeadChars = 4_000,
+            ToolResultSpillTailChars = 1_000,
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 5_000,
+            ToolResultKeepCurrentTurn = 1,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "读") };
+        for (var i = 0; i < 3; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 5_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        var results = sent.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.IsTrue(ToolChars(sent) <= 5_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        foreach (var text in results)
+        {
+            StringAssert.Contains(text, "tool-output");
+            StringAssert.Contains(text, ".txt");
+            Assert.IsTrue(text.Length < 2_000, $"已落盘结果应压成约 1,000 字符预览 + 路径，实际 {text.Length}");
+        }
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮失败结果也需压缩时保留失败语义()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 24_000,
+            ToolResultTriggerChars = 1_000_000,
+            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultKeepCurrentTurn = 1,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "批量执行") };
+        for (var i = 0; i < 5; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Bash", null)]));
+            var text = i is 1 or 2 or 3
+                ? "{\"isSuccess\":false,\"message\":\"boom\",\"data\":\"" + new string('y', 4_000) + "\"}"
+                : new string('x', 4_000);
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", text)]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        Assert.IsTrue(ToolChars(sent) <= 10_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        var results = sent.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        // 成功候选压完仍超限，失败结果才被压缩；占位符必须保留失败语义
+        Assert.IsTrue(results.Any(r => r.Contains("失败的工具结果已省略")), "失败结果压缩后应保留失败语义");
+        Assert.IsTrue(results.Any(r => r.Contains("失败的工具结果已省略") && r.Contains("错误详情")),
+            "失败占位符应提示重新获取错误详情");
+        Assert.AreEqual(4_000, results[^1].Length, "受保护的最近结果仍应原样保留");
     }
 
     [TestMethod]

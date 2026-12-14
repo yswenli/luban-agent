@@ -304,6 +304,8 @@ const ja = {
   'usage.lastInput': 'Latest input {tokens}',
   'usage.contextNow': 'Latest input {tokens}',
   'usage.inputHint': 'Input is the sum of all LLM requests in the turn; latest input is the last request input.',
+  'usage.effectiveCost': 'Effective cost',
+  'usage.effectiveCostHint': 'Estimated at 0.1x for cached reads and 4x for output; for reference only.',
   // ── Git 管理（components/WorkspaceGitPanel.tsx） ─────────────────────────
   'workspaceGit.tab': 'Git 管理',
   'workspaceGit.tabHint': 'Git 管理：コミット、プッシュ、プル、ブランチ切り替え',
