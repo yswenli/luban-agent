@@ -335,6 +335,10 @@ export function AgentDetail(props: {
                         props.onPublish(data().summary, data().summary.visibility !== 'shared')
                       }
                     >
+                      <Icon
+                        name={data().summary.visibility === 'shared' ? 'unshare' : 'share'}
+                        size={15}
+                      />
                       {data().summary.visibility === 'shared' ? t('agents.unpublish') : t('agents.publish')}
                     </button>
                     <button

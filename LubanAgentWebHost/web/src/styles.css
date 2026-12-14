@@ -6797,7 +6797,7 @@ a.nav-item {
   color: var(--danger);
 }
 
-/* 生成提交信息期间的面板遮罩：z-index 高于右键菜单层（60），低于弹窗（100） */
+/* git 操作在途时的面板遮罩：z-index 高于右键菜单层（60），低于弹窗（100） */
 .ws-git-busy {
   position: absolute;
   inset: 0;
@@ -6827,6 +6827,18 @@ a.nav-item {
   height: 18px;
   margin: 0;
   border-width: 2px;
+}
+
+/* 按钮内的 loading：尺寸压到图标大小，颜色跟随按钮文字（primary 按钮上也能看清） */
+.ws-git-btn-spinner {
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  border-width: 2px;
+  border-color: currentColor;
+  border-top-color: transparent;
+  opacity: 0.75;
 }
 
 .ws-menu-item:disabled {

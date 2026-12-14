@@ -163,8 +163,27 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   }
 
   const stateOf = (root: string): RepoState => states()[root] ?? EMPTY_STATE;
-  /** 任一仓库正在生成提交信息：整面板遮罩 + 键盘焦点禁用。 */
-  const generating = (): boolean => repos().some((repo) => stateOf(repo.root).op === 'generate');
+  /** 任一仓库的在途操作：整面板遮罩 + 键盘焦点禁用（同一仓库同时只允许一个操作）。 */
+  const activeOp = (): Exclude<RepoState['op'], null> | null =>
+    repos()
+      .map((repo) => stateOf(repo.root).op)
+      .find((op) => op !== null) ?? null;
+  const panelBusy = (): boolean => activeOp() !== null;
+  /** 遮罩文案按在途操作取，与按钮上的 loading 文案一致。 */
+  const panelBusyLabel = (): string => {
+    switch (activeOp()) {
+      case 'pull':
+        return t('workspaceGit.pulling');
+      case 'push':
+        return t('workspaceGit.pushing');
+      case 'commit':
+        return t('workspaceGit.committing');
+      case 'generate':
+        return t('workspaceGit.generating');
+      default:
+        return t('workspaceGit.loading');
+    }
+  };
   const messageOf = (root: string): string => messages()[root] ?? '';
   const uncheckedOf = (root: string): ReadonlySet<string> => unchecked()[root] ?? EMPTY_PATHS;
   const branchListOf = (root: string): GitBranch[] => branches()[root] ?? [];
@@ -641,7 +660,9 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
             title={hasConflict() ? t('workspaceGit.conflictHint') : t('workspaceGit.pull')}
             onClick={() => void pull(repo())}
           >
-            <Icon name="arrow-down" size={14} />
+            <Show when={state().op === 'pull'} fallback={<Icon name="arrow-down" size={14} />}>
+              <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
+            </Show>
             {state().op === 'pull' ? t('workspaceGit.pulling') : t('workspaceGit.pull')}
           </button>
           <button
@@ -656,7 +677,9 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
             }
             onClick={() => void push(repo())}
           >
-            <Icon name="arrow-up" size={14} />
+            <Show when={state().op === 'push'} fallback={<Icon name="arrow-up" size={14} />}>
+              <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
+            </Show>
             {state().op === 'push' ? t('workspaceGit.pushing') : t('workspaceGit.push')}
           </button>
         </div>
@@ -721,7 +744,9 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
               disabled={busy()}
               onClick={() => void generateMessage(repo())}
             >
-              <Icon name="sparkles" size={14} />
+              <Show when={state().op === 'generate'} fallback={<Icon name="sparkles" size={14} />}>
+                <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
+              </Show>
             </button>
           </div>
           <div class="ws-git-commit-actions">
@@ -735,8 +760,12 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
               }
               onClick={() => void commit(repo())}
             >
-              <Icon name="git" size={14} />
-              {t('workspaceGit.commit', { count: checkedCount() })}
+              <Show when={state().op === 'commit'} fallback={<Icon name="git" size={14} />}>
+                <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
+              </Show>
+              {state().op === 'commit'
+                ? t('workspaceGit.committing')
+                : t('workspaceGit.commit', { count: checkedCount() })}
             </button>
           </div>
           <Show when={hasConflict()}>
@@ -750,7 +779,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   return (
     <>
       <div class="ws-git-panel" style={{ '--ws-git-left-width': listWidthCss() }}>
-      <div class="ws-git-left" inert={generating()}>
+      <div class="ws-git-left" inert={panelBusy()}>
         <div class="ws-git-bar">
           <button
             class="icon-btn"
@@ -759,7 +788,9 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
             disabled={scanning()}
             onClick={() => void reloadAll()}
           >
-            <Icon name="refresh" size={14} />
+            <Show when={scanning()} fallback={<Icon name="refresh" size={14} />}>
+              <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
+            </Show>
           </button>
           <Show when={scanning()}>
             <span class="ws-git-note">{t('workspaceGit.scanning')}</span>
@@ -779,7 +810,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
         </div>
       </div>
       <SideResizer label={t('workspaceGit.resizeList')} target={listResizeTarget} />
-      <div class="ws-git-right" inert={generating()}>
+      <div class="ws-git-right" inert={panelBusy()}>
         <Show
           when={selected()}
           fallback={<div class="ws-git-empty">{t('workspaceGit.selectFile')}</div>}
@@ -811,11 +842,11 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
           )}
         </Show>
       </div>
-      <Show when={generating()}>
+      <Show when={panelBusy()}>
         <div class="ws-git-busy" role="status" aria-busy="true">
           <div class="ws-git-busy-box">
             <span class="spinner" />
-            {t('workspaceGit.generating')}
+            {panelBusyLabel()}
           </div>
         </div>
       </Show>
