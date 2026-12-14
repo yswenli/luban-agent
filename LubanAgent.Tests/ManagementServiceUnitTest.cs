@@ -477,10 +477,23 @@ public class ManagementServiceUnitTest
         public WorkspaceInfo? LastEnsured { get; private set; }
         public int EnsureAuthorizedCalls { get; private set; }
 
-        public Task<WorkspaceInfo> CreateWorkspaceAsync(string rootPath, string? name = null, string type = WorkspaceTypes.Normal)
+        public Task<WorkspaceInfo> CreateWorkspaceAsync(
+            string rootPath,
+            string? name = null,
+            string type = WorkspaceTypes.Normal,
+            string? groupName = null,
+            bool isPublic = false)
         {
-            LastCreate = $"{rootPath}|{name}|{type}";
-            return Task.FromResult(new WorkspaceInfo { WorkspaceId = "created:" + rootPath, Name = name ?? "", RootPath = rootPath, Type = type });
+            LastCreate = $"{rootPath}|{name}|{type}|{groupName}|{isPublic}";
+            return Task.FromResult(new WorkspaceInfo
+            {
+                WorkspaceId = "created:" + rootPath,
+                Name = name ?? "",
+                RootPath = rootPath,
+                Type = type,
+                GroupName = groupName ?? "",
+                Visibility = isPublic ? WorkspaceVisibility.Public : WorkspaceVisibility.Private
+            });
         }
 
         public Task TouchAsync(string workspaceId)
@@ -531,6 +544,26 @@ public class ManagementServiceUnitTest
 
         public string? GetKnownRootPath(string? workspaceId)
             => workspaceId is not null && ById.TryGetValue(workspaceId, out var ws) ? ws.RootPath : null;
+
+        public Dictionary<string, WorkspaceInfo> Visible { get; } = new(StringComparer.OrdinalIgnoreCase);
+
+        public Task<WorkspaceInfo?> GetVisibleWorkspaceAsync(string workspaceId)
+            => Task.FromResult(Visible.TryGetValue(workspaceId, out var ws)
+                ? ws
+                : ById.TryGetValue(workspaceId, out var own) ? own : null);
+
+        public Task<IReadOnlyList<WorkspaceInfo>> GetVisibleLlmWikisAsync()
+            => Task.FromResult<IReadOnlyList<WorkspaceInfo>>(
+                Workspaces.Where(w => w.Type == WorkspaceTypes.LlmWiki).ToList());
+
+        public Task<WorkspaceInfo?> UpdateLlmWikiGroupAsync(string workspaceId, string groupName)
+            => Task.FromResult<WorkspaceInfo?>(null);
+
+        public Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+            => Task.FromResult<WorkspaceInfo?>(null);
+
+        public Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup)
+            => Task.FromResult(0);
     }
 
     // ---------------- Stub：会话 ----------------
