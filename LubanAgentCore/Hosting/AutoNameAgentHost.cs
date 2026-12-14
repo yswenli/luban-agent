@@ -55,8 +55,10 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
         var budget = services.GetService<Configuration.TokenBudgetOptions>();
         var waitForFirstToken = budget?.AutoNameAfterFirstToken ?? true;
 
-        // 会话标识写进 AsyncLocal：ProviderRouter 创建的客户端也能把它记进审计
-        using var scope = Infrastructure.TokenBudgetScope.Enter(request.SessionId);
+        // 会话标识与工具输出根写进 AsyncLocal：ProviderRouter 创建的客户端也能把调用记进审计，
+        // 并把溢出的工具结果落到当前工作区
+        var workspace = services.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>();
+        using var scope = Infrastructure.TokenBudgetScope.Enter(request.SessionId, workspace?.RootPath, "turn");
 
         // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
         var started = !waitForFirstToken;

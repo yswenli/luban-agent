@@ -565,6 +565,27 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 预算管线_把工作区根传给工具结果预算()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 100,
+            ToolResultSpillHeadChars = 20,
+            ToolResultSpillTailChars = 10
+        };
+        var inner = new CapturingChatClient();
+        var client = TokenBudgetPipeline.Wrap(inner, options, () => "s", () => ws.Root);
+
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", new string('x', 1_000))])]);
+
+        var sent = (string)inner.LastMessages![0].Contents.OfType<FunctionResultContent>().Single().Result!;
+        StringAssert.Contains(sent, "tool-output");
+    }
+
+    [TestMethod]
     public async Task 工具结果预算_落盘后保留失败与取消标记()
     {
         using var ws = new TempWorkspace();

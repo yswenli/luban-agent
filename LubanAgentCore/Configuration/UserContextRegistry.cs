@@ -218,7 +218,11 @@ public sealed class UserContextRegistry
             providers[p.Name] = (new OpenAI.OpenAIClient(credential, clientOptions), clientOptions);
         }
         // Provider 路由统一走框架实现；请求落盘与 token 预算能力由产品装饰器注入。
+        // per-user 长生命周期对象拿不到工作区，工具输出根改从回合作用域取。
         return new LuBanChatClient(providers, decorateClient: c =>
-            TokenBudgetPipeline.Wrap(new RequestDumpChatClient(c), tokenBudget));
+            TokenBudgetPipeline.Wrap(
+                new RequestDumpChatClient(c),
+                tokenBudget,
+                workspaceRoot: () => TokenBudgetScope.ToolOutputRoot));
     }
 }

@@ -189,7 +189,8 @@ public static class AgentHostBuilder
             var client = TokenBudgetPipeline.Wrap(
                 new RequestDumpChatClient(cm.CreateChatClient()),
                 budget,
-                () => sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>()?.SessionId);
+                () => sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>()?.SessionId,
+                () => sp.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>()?.RootPath);
             return ChatClientResilience.Wrap(client, opts);
         });
 
