@@ -748,7 +748,7 @@ function mediaTypeOf(name: string, policy: AttachmentPolicy | undefined): string
 }
 
 /** 与上传同一套口径；返回可直接 toast 的拒绝原因，null 表示通过。 */
-function rejectAttachment(name: string, size: number, policy: AttachmentPolicy | undefined): string | null {
+function rejectAttachment(name: string, size: number, isImage: boolean, policy: AttachmentPolicy | undefined): string | null {
   const extension = extensionOf(name);
   if (!extension) return t('chat.unknownFileType', { name });
   if (policy && !policy.extensions.some((item) => item.toLowerCase() === extension)) {
@@ -757,10 +757,10 @@ function rejectAttachment(name: string, size: number, policy: AttachmentPolicy |
   if (policy && policy.undecodableExtensions.some((item) => item.toLowerCase() === extension)) {
     return t('chat.undecodable', { ext: extension });
   }
-  if (policy && !isImageExtension(policy, name) && size > policy.maxTextBytes) {
+  if (policy && !isImage && size > policy.maxTextBytes) {
     return t('chat.textTooLarge', { size: formatBytes(policy.maxTextBytes) });
   }
-  if (policy && isImageExtension(policy, name) && size > policy.maxImageUploadBytes) {
+  if (policy && isImage && size > policy.maxImageUploadBytes) {
     return t('chat.imageTooLarge', { size: formatBytes(policy.maxImageUploadBytes) });
   }
   return null;
@@ -2334,7 +2334,7 @@ export function createChat(sessionId: string) {
 
     const accepted: File[] = [];
     for (const file of files) {
-      const reason = rejectAttachment(file.name, file.size, policy);
+      const reason = rejectAttachment(file.name, file.size, isImageAttachment(policy, file), policy);
       if (reason) {
         showToast(reason, 'error');
         continue;
@@ -2483,13 +2483,18 @@ export function createChat(sessionId: string) {
       }
     }
 
+    const processedPaths = new Set<string>();
     for (const entry of entries) {
-      // 同路径已在队列中：服务端会对相同路径 Distinct，卡片不能多于实际附件
-      if (current.some((item) => item.path === joinWorkspacePath(context.rootPath, entry.path))) continue;
       // 目录条目本轮静默跳过（Task 3 再补提示）
       if (entry.type === 'dir') continue;
 
-      const reason = rejectAttachment(entry.name, entry.size ?? 0, policy);
+      const absPath = joinWorkspacePath(context.rootPath, entry.path);
+      // 大小写不敏感的路径去重：批内 + 队列（每轮重新读 pending，捕获上游并发写入）
+      const key = absPath.toLowerCase();
+      if (processedPaths.has(key)) continue;
+      if (pending().some((item) => item.path?.toLowerCase() === key)) continue;
+
+      const reason = rejectAttachment(entry.name, entry.size ?? 0, isImageExtension(policy, entry.name), policy);
       if (reason) {
         showToast(reason, 'error');
         continue;
@@ -2501,10 +2506,11 @@ export function createChat(sessionId: string) {
         mediaType: mediaTypeOf(entry.name, policy),
         size: entry.size ?? 0,
         status: 'ready',
-        path: joinWorkspacePath(context.rootPath, entry.path),
+        path: absPath,
         webPath: entry.path,
       };
       setPending((list) => [...list, item]);
+      processedPaths.add(key);
     }
   }
 
