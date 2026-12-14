@@ -8,7 +8,8 @@
 	<ItemGroup>
 		<!-- 框架包走 nexus3 私有源，版本人工控制。
 		     这四个包必须同版本（避免「新 AIAgent + 旧 Common」混装）。 -->
-		<PackageReference Include="LuBan.AIAgent" Version="2026.12.11.1" />
+		<!-- TEMP-LOCAL-VERIFY：framework ReadOnly 未发包前直连源码；发包后改回 PackageReference 并使用人工发布版本 -->
+		<ProjectReference Include="..\..\luban-framework\LuBan.AIAgent\LuBan.AIAgent.csproj" />
 		<PackageReference Include="LuBan.Common" Version="2026.12.11.1" />
 		<PackageReference Include="LuBan.Logging" Version="2026.12.11.1" />
 		<PackageReference Include="LuBan.Orm" Version="2026.12.11.1" />
