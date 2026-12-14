@@ -266,8 +266,13 @@ public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunG
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, input!.WorkspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var report = await scope.GetRequiredService<ILlmWikiManagementService>()
-            .IndexFilesAsync(input!.WorkspaceId.Trim(), NormalizeGlob(input.Glob))
+            .IndexFilesAsync(input.WorkspaceId.Trim(), NormalizeGlob(input.Glob))
             .ConfigureAwait(false);
         return WebApi.OkJson(report);
     });
@@ -284,8 +289,13 @@ public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunG
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, input!.WorkspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var task = await scope.GetRequiredService<ILlmWikiManagementService>()
-            .StartIndexAsync(input!.WorkspaceId.Trim(), NormalizeGlob(input.Glob))
+            .StartIndexAsync(input.WorkspaceId.Trim(), NormalizeGlob(input.Glob))
             .ConfigureAwait(false);
         return WebApi.OkJson(task);
     });
@@ -418,6 +428,11 @@ public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunG
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, workspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var task = await scope.GetRequiredService<ILlmWikiManagementService>()
             .StartRebuildAsync(workspaceId)
             .ConfigureAwait(false);
@@ -441,6 +456,11 @@ public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunG
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, input.WorkspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         // 逐文件进度只在宿主侧可见，客户端不传 IProgress
         var draft = await scope.GetRequiredService<ILlmWikiManagementService>()
             .PrepareIngestAsync(input.WorkspaceId.Trim(), input.Target.Trim(), progress: null)
@@ -465,6 +485,11 @@ public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunG
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (!await OwnsWorkspaceAsync(scope, input.WorkspaceId).ConfigureAwait(false))
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+
         var task = await scope.GetRequiredService<ILlmWikiManagementService>()
             .StartIngestAsync(input.WorkspaceId.Trim(), input.Target.Trim())
             .ConfigureAwait(false);

@@ -53,7 +53,7 @@ public class ManagementServiceUnitTest
 
         var created = await svc.CreateAsync("知识库", @"D:\kb", WorkspaceTypes.LlmWiki);
 
-        Assert.AreEqual(@"D:\kb|知识库|LlmWiki", fake.LastCreate);
+        Assert.AreEqual(@"D:\kb|知识库|LlmWiki||False", fake.LastCreate);
         Assert.AreEqual("created:" + @"D:\kb", created.WorkspaceId);
     }
 
