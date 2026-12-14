@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： WorkspaceEnsureUnitTest
+*文件名：WorkspaceEnsureUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/20
 *描述：S2d §13.2 「新建并使用」ensure 幂等语义纯函数单测——rootPath 规范化比较
+*
 *     （大小写不敏感、尾分隔符归一）。壳层 WebWorkspaceService 依赖静态 WebApi.Runtime
 *     （起不来），只有转发与 IO，不单测；ensure 三态的「规范化命中」判据抽为
 *     WorkspaceIdGenerator.IsSameRoot 纯函数在此覆盖。夹具一律合成路径（temp 下合成名），

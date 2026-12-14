@@ -1,11 +1,10 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.Commands
-*文件名： SessionCommand
-*版本号： V1.0.0.0
+*文件名：SessionCommand
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
@@ -14,6 +13,7 @@
 *描述：Session 命令 - 管理会话
 *
 *****************************************************************************/
+
 namespace LubanAgentCli.Commands;
 
 /// <summary>

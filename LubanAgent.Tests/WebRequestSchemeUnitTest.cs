@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： WebRequestSchemeUnitTest
+*文件名：WebRequestSchemeUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/23
 *描述：请求协议判定：转发头优先、缺失时按宿主是否 TLS
 *
 *****************************************************************************/

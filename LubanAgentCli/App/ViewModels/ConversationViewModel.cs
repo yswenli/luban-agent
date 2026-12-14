@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.ViewModels
-*文件名： ConversationViewModel
-*版本号： V1.0.0.0
+*文件名：ConversationViewModel
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/8/11
 *描述：单个会话的 ViewModel：绑定固定 sessionId，经 IAgentHost 按会话路由流式对话，
+*
 *消费 UI 无关的 AgentStreamEvent 序列并编排为 Block 文档；所有 UI 更新通过 IUiDispatcher
 *编组到 UI 线程
 *

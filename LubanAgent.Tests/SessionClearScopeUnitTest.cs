@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： SessionClearScopeUnitTest
+*文件名：SessionClearScopeUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/26
 *描述：清空会话的范围判定单测——
+*
 *      ① 显式清全部：指定工作区只决定补建落点，无效或未指定则不补建；
 *      ② 未指定工作区且非清全部：要求调用方显式指定工作区；
 *      ③ 指定工作区：只清该区、不补建，非本人工作区直接拒绝。

@@ -1,8 +1,14 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Services.Agents
-*文件名： IAgentModelLookup
+*文件名：IAgentModelLookup
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：按当前用户判断默认模型是否存在；复制与保存时据此清空不可用项。
 *

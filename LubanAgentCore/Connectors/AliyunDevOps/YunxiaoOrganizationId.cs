@@ -1,12 +1,13 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Connectors.AliyunDevOps
-*文件名： YunxiaoOrganizationId
-*版本号： V1.0.0.0
+*文件名：YunxiaoOrganizationId
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
-*创建人： yswenli
+*创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/23
 *描述：云效组织 ID 的解析口径（显式参数空白视为未提供，回落连接器配置）

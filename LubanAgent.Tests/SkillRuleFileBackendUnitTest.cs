@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： SkillRuleFileBackendUnitTest
+*文件名：SkillRuleFileBackendUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/27
 *描述：Skill / Rule 管理服务的「文件型」后端单测。
+*
 *      服务把 SKILL.md 与 rules/*.json 的读写约定从 Codex 设置页搬进 Core，
 *      这里锁死三件事：frontmatter/JSON 往返不丢字段、技能保存只改 frontmatter 不动目录
 *      （规则改名仍移动/删除旧文件）、以及 Id 不允许路径穿越。

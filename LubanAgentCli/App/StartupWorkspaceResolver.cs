@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App
-*文件名： StartupWorkspaceResolver
-*版本号： V1.0.0.0
+*文件名：StartupWorkspaceResolver
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/18
 *描述：启动阶段解析默认工作区：取最近活跃非 LLM Wiki 工作区并恢复其最近会话；
+*
 *无可用工作区时弹出创建表单（路径/名称/AGENTS.md 描述），随后授权、选中并可选生成 AGENTS.md。
 *调用位置：StartupDialog 关闭之后、RootView 创建之前（CLI 侧主导，向导不再处理工作区）
 *

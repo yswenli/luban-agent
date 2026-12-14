@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： LocalSourceLayoutUnitTest
+*文件名：LocalSourceLayoutUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/20
 *描述：云效 S2e §14 修复三——本地源码检出形态判定纯函数单测（LocalSourceLayout.Detect）——
+*
 *      原形态 {root}/{repoName} 子目录 / 形态 A 根目录名≈库名 / 形态 B 根含 .git（综合库特征子目录 ≥2、
 *      单端库退化为根含 .git 即认）；都不命中 → None（出检出序列的原行为前提）。
 *      全部用临时目录（Path.GetTempPath()），不写真实 LocalApplicationData；夹具一律合成名。

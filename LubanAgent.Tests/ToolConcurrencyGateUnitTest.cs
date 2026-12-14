@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： ToolConcurrencyGateUnitTest
+*文件名：ToolConcurrencyGateUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/10
 *描述：文件类工具串行策略与闸门：策略分类、同资源串行、不同资源互不阻塞。
 *
 *****************************************************************************/

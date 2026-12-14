@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： ToolResultSpillStoreUnitTest
+*文件名：ToolResultSpillStoreUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/14
 *描述：工具结果落盘存储单元测试：折行、raw 保留原文、幂等复用、命名清洗与空值退化。
 *
 *****************************************************************************/

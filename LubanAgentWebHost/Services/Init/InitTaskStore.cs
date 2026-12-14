@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentWebHost.Services.Init
-*文件名： InitTaskStore
+*文件名：InitTaskStore
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化任务态落盘（设计 §4.4，D6）——
+*
 *      JSON 状态文件 + 原子写（tmp + Move 替换），路径可注入；
 *      同代号互斥（TryBegin）、部分重跑留痕（Upsert 按 Repo 合并 Libs）。
 *口径：docs/实施设计-云效DevOps工作台Web插件-S2.md §4.4

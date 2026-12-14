@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Services
-*文件名： GitErrorClassifier
+*文件名：GitErrorClassifier
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/27
 *描述：把 git 的 stderr 归类成前端可处理的失败原因
 *
 *****************************************************************************/

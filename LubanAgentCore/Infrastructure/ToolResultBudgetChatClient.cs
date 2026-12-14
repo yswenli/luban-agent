@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Infrastructure
-*文件名： ToolResultBudgetChatClient
-*版本号： V1.0.0.0
+*文件名：ToolResultBudgetChatClient
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/8
 *描述：请求侧工具结果预算。单条超长优先全文落盘、上下文只留头尾与路径，落盘不可用时按头尾截断；
+*
 *      旧的大结果按阈值清理为占位符；保留最近结果、失败结果与小结果，保证模型仍能定位问题、必要时重新读取。
 *      本轮结果另有独立总量上限：超限时落盘项只留预览与路径、大结果换占位符、小结果换无路径占位符。
 *

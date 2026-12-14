@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： YunxiaoInitServiceUnitTest
+*文件名：YunxiaoInitServiceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化服务 Part1（manifests + preflight）单测（设计 §3/§4 / S2b §11）——
+*
 *      模板源翻页聚合（ListTemplateRepositoriesAsync）/ 代号前缀替换派生 + 命令序列 + 脱敏透传 /
 *      复用库标记（ReusedLibs）与结构待校验 / 目录·端口冲突 / sessionReady 门禁（仅新建库）/
 *      非法参数 400 语义 / 预检零副作用 / 执行复用语义 / FR-3 流水线 Exists 与 SkipIfExisting。

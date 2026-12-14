@@ -1,14 +1,21 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： ProjexClientUnitTest
+*文件名：ProjexClientUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/18
 *描述：云效研发项目域（Projex）客户端单测 —— 只测纯函数（请求装配 / 响应解析），
+*
 *      不引 HttpMessageHandler 桩（照 YunxiaoResponseParserUnitTest 先例）
 *口径：2026-11-18 真机取证 —— 搜索响应为裸 JSON 数组（分页在 X-Total/X-Page/X-Per-Page
 *      响应头），名称检索经 conditions 的 conditionGroups JSON 串，perPage 界值 [1,200]
+*
 *****************************************************************************/
 
 namespace LubanAgent.Tests;

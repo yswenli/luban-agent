@@ -1,10 +1,19 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： YunxiaoResponseParserUnitTest
+*文件名：YunxiaoResponseParserUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/10/22
 *描述：云效响应体解析器单测（2026-10-22 真机取证锁口径）
+*
 *      口径：成功＝裸数组 / 裸对象 / 裸标量（不套 result 外壳）；失败＝带 errorCode 的包裹体（errorCode 是字符串）
+*
 *****************************************************************************/
 
 namespace LubanAgent.Tests;

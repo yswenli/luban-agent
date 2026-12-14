@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Services.Agents
-*文件名： AgentPromptComposer
+*文件名：AgentPromptComposer
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：按固定顺序拼装系统提示词：基础人设 → Agent 角色块 → 桌宠段 → 待办指令；
+*
 *      没有可追加内容时返回 null，让框架按工作区 Profile 决定人设。
 *
 *****************************************************************************/

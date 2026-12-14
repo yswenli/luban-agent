@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentWebHost.Services.Init
-*文件名： GitCommandPlanner
+*文件名：GitCommandPlanner
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化 git 指令序列规划纯函数（设计 §4.2 + S2c §12.1.2/§12.2）——
+*
 *      PlanCloneRenamePush：clone 母版 → 批量 mv 改名 → 固定文案 commit → remote set-url 新库 → push；
 *      PlanLocalCheckout：无源码本地检出（clone 目标库 → 切 develop）；
 *      PlanSwitchDevelopLocal：新建库尾部切 develop（远端无 develop）。

@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentWebHost.Services
-*文件名： WorkspaceCacheScanner
+*文件名：WorkspaceCacheScanner
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/28
 *描述：工作区临时目录的扫描与回收（纯逻辑，不依赖宿主状态，便于单测）
 *
 *****************************************************************************/

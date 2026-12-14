@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Configuration
-*文件名： SessionModelSelection
+*文件名：SessionModelSelection
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/17
 *描述：会话级模型选择：会话单独记录模型时用会话的，否则回落全局默认模型
 *
 *****************************************************************************/

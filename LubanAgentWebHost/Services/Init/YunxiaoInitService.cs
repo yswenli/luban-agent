@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentWebHost.Services.Init
-*文件名： YunxiaoInitService
+*文件名：YunxiaoInitService
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化服务 Part1（manifests + preflight）（设计 §3/§4 / S2b §11）——
+*
 *      模板库（自定义模板接口）全量翻页聚合 / 代码组 / 工作区清单 / 会话通路探测；
 *      预检零副作用：NamingDeriver 派生 + GitCommandPlanner 序列 + 冲突检查 + 复用标记。
 *      执行编排（Exec/Retry）在批次 C 追加。

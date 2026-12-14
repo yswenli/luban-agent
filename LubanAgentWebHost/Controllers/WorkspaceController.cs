@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentWebHost.Controllers
-*文件名： WorkspaceController
+*文件名：WorkspaceController
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/5
 *描述：工作区接口：列表 / 最近活跃 / 创建 / 删除 / 重命名
 *
 *****************************************************************************/

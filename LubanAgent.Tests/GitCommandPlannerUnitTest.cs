@@ -1,15 +1,22 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： GitCommandPlannerUnitTest
+*文件名：GitCommandPlannerUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化 git 指令序列纯函数单测（GitCommandPlanner）——
+*
 *      clone → 批量 mv 改名 → 固定文案 commit → remote set-url 新库 → push
 *      （展示与执行同一份序列，防展示≠执行）
 *口径：docs/实施设计-云效DevOps工作台Web插件-S2.md §4.2
 *夹具：URL 一律合成裸地址（无凭据形态），断言序列零 pt- / 零 @ / 零控制字符
+*
 *****************************************************************************/
 
 using LubanAgentWebHost.Services.Init;

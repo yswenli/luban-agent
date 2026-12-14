@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： ProviderModelManagementUnitTest
+*文件名：ProviderModelManagementUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/27
 *描述：Provider / 模型管理服务的删除语义与快照克隆单测。
+*
 *      锁死既有缺陷修复：删除的正是当前选中模型所属 Provider 时，改走 ClearSelectedModel，
 *      不得再抛 ArgumentException("模型不能为空")（原实现会让命令层只打印红字、丢失成功文案）。
 *      同时校验边界：删除别的 Provider 不动当前选择；删除不存在的 Provider 明确报错。

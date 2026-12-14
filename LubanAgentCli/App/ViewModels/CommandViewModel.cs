@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.ViewModels
-*文件名： CommandViewModel
-*版本号： V1.0.0.0
+*文件名：CommandViewModel
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/8/11
 *描述：内联命令路由，解析 / 输入为命令执行，结果通过 TuiOutputWriter 输出到会话文档。
+*
 *统一 /help /clear /mode 和 /provider /model /session 等所有命令。
 *
 *****************************************************************************/

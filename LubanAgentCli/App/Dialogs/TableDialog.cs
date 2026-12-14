@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.Dialogs
-*文件名： TableDialog
-*版本号： V1.0.0.0
+*文件名：TableDialog
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/22
 *描述：表格对话框。显示标题、数据表格和操作按钮。
+*
 *      支持可选模式（selectable=true，显示"选择"按钮）和只读模式（selectable=false，显示"关闭"按钮）。
 *      通过 <see cref="SelectedIndex"/> 属性获取用户选择的行索引。
 *      Enter 确认当前选中行，Esc 关闭。

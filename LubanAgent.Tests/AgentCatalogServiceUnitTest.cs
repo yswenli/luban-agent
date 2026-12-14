@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AgentCatalogServiceUnitTest
+*文件名：AgentCatalogServiceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：Agent 能力目录服务单测——用三个假管理服务锁定取数作用域、状态映射与 key 去重，
+*
 *      不触碰 LuBanOrm 与真实注册表。
 *
 *****************************************************************************/

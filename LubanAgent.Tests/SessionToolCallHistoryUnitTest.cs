@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： SessionToolCallHistoryUnitTest
+*文件名：SessionToolCallHistoryUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/23
 *描述：会话历史工具调用回放的单测。
+*
 *     锁定真机现场：插件在项目会话里跑完的回合，切换会话后看不到任何工具卡片，
 *     因为历史回填只读 content、丢弃了 tool_calls。本文件锁死「落库形态 → 回放记录」的解析口径。
 *

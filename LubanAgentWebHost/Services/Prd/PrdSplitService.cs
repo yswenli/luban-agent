@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentWebHost.Services.Prd
-*文件名： PrdSplitService
+*文件名：PrdSplitService
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/20
 *描述：PRD 拆分预览：同步来源 + 一次性非流式模型调用 + 输出归一化
 *
 *****************************************************************************/

@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.Dialogs
-*文件名： BaseDialog
-*版本号： V1.0.0.0
+*文件名：BaseDialog
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/22
 *描述：弹出层基类，提供统一的样式、标题、按钮和行为。
+*
 *      所有自定义弹出层（ConfirmDialog、ChooseDialog、FormDialog、TableDialog、ProgressDialog）
 *      均继承此基类，确保视觉风格一致。
 *

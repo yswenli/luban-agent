@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： YunxiaoSettingsServiceUnitTest
+*文件名：YunxiaoSettingsServiceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/18
 *描述：云效连接配置服务（YunxiaoSettingsService，Core 共享版）行为测试：
+*
 *      SaveAsync 的 PAT 三分支语义（null 保持 / 空串清除 / 有值覆盖）、
 *      规范键落盘、幂等、HasPat 不泄露明文；
 *      并以 DI 形状断言钉死 C28（WebHost 可写 CredentialStore 注册）。
@@ -11,6 +19,7 @@
 *      LubanAgentCore.Security.CredentialStore / UserContextRegistry——
 *      后者 GetOrCreate 内部走 ConfigManager.GetDefaultConfigPath 会写真实
 *      LocalApplicationData 配置（UserContextRegistry.cs:87-93），造成测试污染。
+*
 *****************************************************************************/
 
 namespace LubanAgent.Tests;

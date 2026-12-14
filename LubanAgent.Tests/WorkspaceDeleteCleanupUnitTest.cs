@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： WorkspaceDeleteCleanupUnitTest
+*文件名：WorkspaceDeleteCleanupUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/12
 *描述：删除工作区/知识库时的目录清理——
+*
 *      只删根目录下的 .luban-agent 配置目录，工作区目录本身与用户文件必须保留；
 *      目录缺失或不可删时不得抛异常（数据库清理仍要继续）。
 *

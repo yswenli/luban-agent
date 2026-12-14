@@ -1,11 +1,10 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App
-*文件名： TerminalGuiDispatcher
-*版本号： V1.0.0.0
+*文件名：TerminalGuiDispatcher
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
@@ -14,6 +13,7 @@
 *描述：基于 IApplication 的 UI 线程调度实现
 *
 *****************************************************************************/
+
 namespace LubanAgentCli.App;
 
 /// <summary>

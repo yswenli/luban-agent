@@ -1,10 +1,10 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
 *命名空间：LubanAgent.Plugin.YunXiao
-*文件名： YunXiaoPlugin
-*版本号： V0.1.0.0
+*文件名：YunXiaoPlugin
+*版本号：V0.1.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
@@ -13,7 +13,6 @@
 *描述：「云效 DevOps 工作台」Web 插件入口（骨架）
 *
 *****************************************************************************/
-
 
 namespace LubanAgent.Plugin.YunXiao;
 

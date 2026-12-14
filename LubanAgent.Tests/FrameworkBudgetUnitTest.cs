@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： FrameworkBudgetUnitTest
+*文件名：FrameworkBudgetUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/8
 *描述：框架侧 token 预算改造的回归测试：Read 原生行数/字符预算、TodoWrite 增量合并。
+*
 *      只用临时目录与纯内存状态，不访问网络、不启动 Agent。
 *
 *****************************************************************************/

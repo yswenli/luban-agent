@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentWebHost.Services.Init
-*文件名： LocalSourceLayout
+*文件名：LocalSourceLayout
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/20
 *描述：云效 S2e §14 修复三——本地源码检出形态判定纯函数（零副作用，只读目录元数据）：
+*
 *      原形态 {root}/{repoName} 子目录 + 形态 A 工作区根本身即检出 + 形态 B 根含 .git（综合库再验特征子目录）。
 *      命中任一 → 已有源码 → 预检/执行零 git 步骤、不再误报「本地未克隆」。
 *口径：docs/实施设计-云效DevOps工作台Web插件-S2.md §14 第 3 条

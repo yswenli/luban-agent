@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： YamlSubstitutorUnitTest
+*文件名：YamlSubstitutorUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 FR-3 流水线 YAML 占位符替换 + diff 单测（设计 §4.6）——
+*
 *      表驱动替换对（代号段 + 占位符并行）、长 From 先替防子串误伤、
 *      无匹配原样、空串容错、逐行简单 unified diff（增/删/改）。
 *      夹具一律合成名（TPLX/NEWX），禁用值零引用。

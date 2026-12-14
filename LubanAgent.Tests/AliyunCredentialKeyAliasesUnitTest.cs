@@ -1,10 +1,19 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AliyunCredentialKeyAliasesUnitTest
+*文件名：AliyunCredentialKeyAliasesUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/10/19
 *描述：验证云效凭据键别名表（历史拼写 → 规范键、历史环境变量名），
+*
 *      确保框架去厂商化后旧安装的凭据仍可被读到
+*
 *****************************************************************************/
 
 namespace LubanAgent.Tests;

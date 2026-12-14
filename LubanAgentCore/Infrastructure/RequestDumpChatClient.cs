@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCore.Infrastructure
-*文件名： RequestDumpChatClient
-*版本号： V1.0.0.0
+*文件名：RequestDumpChatClient
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/22
 *描述：包装原始 IChatClient，在调用失败（含网络超时）时将完整请求（消息、选项、异常）转储为 JSON 文件，
+*
 *       用于诊断网关 500/超时等无法从日志回溯入参的问题。必须包裹在 ResilientChatClient 之内，
 *       保证每次重试的原始异常都能被记录，且不改变上层容错包装的幂等判断。
 *

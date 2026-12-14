@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： GitConflictParserUnitTest
+*文件名：GitConflictParserUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/8
 *描述：GitConflictParser 冲突标记切块与解决写回纯函数（冲突块解析/diff3 基线跳过/取舍写回）
 *
 *****************************************************************************/

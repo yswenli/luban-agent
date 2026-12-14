@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Protocol
-*文件名： AgentApiRoutes
+*文件名：AgentApiRoutes
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/9
 *描述：LubanAgentWebHost 的 HTTP 路由表（客户端 SDK 与服务端控制器共用同一组常量）
 *
 *****************************************************************************/

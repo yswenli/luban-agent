@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Services.Agents
-*文件名： AgentSessionStartPlanner
+*文件名：AgentSessionStartPlanner
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：从 Agent 发起会话的完整决策：可见性、显式 / 默认项目解析、是否套用默认模型。
+*
 *      输入全部显式传入，工作区查询走 IAgentWorkspaceLookup 小缝，便于脱离数据库单测。
 *
 *****************************************************************************/

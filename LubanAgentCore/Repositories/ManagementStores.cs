@@ -1,17 +1,22 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Repositories
-*文件名： ManagementStores
-*版本号： V1.0.0.0
+*文件名：ManagementStores
+*版本号：V1.0.0.0
 *唯一标识：新建
+*当前的用户域：WALLE
 *创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/27
 *描述：管理服务（工作区/会话/LLM Wiki）所需的仓储能力最小抽象。
+*
 *      目的：管理服务只依赖自己真正用到的方法，既可脱离数据库做单测，
 *      也避免把整张 ORM 仓储类型泄漏到服务契约里。
 *
 *****************************************************************************/
+
 namespace LubanAgentCore.Repositories;
 
 /// <summary>

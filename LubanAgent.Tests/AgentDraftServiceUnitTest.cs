@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AgentDraftServiceUnitTest
+*文件名：AgentDraftServiceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：草稿对话服务单测——用内存假仓储、假模型与大模型缝覆盖开场白、消息追加、
+*
 *      目录失败中止、解析降级、上下文裁剪与结束创建，不触发 LuBanOrm。
 *
 *****************************************************************************/

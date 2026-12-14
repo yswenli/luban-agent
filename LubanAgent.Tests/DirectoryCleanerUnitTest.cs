@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： DirectoryCleanerUnitTest
+*文件名：DirectoryCleanerUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/20
 *描述：DirectoryCleaner 单测——复现并锁死真机缺陷 RC5：
+*
 *      git 的 pack 文件（.git/objects/pack/*.pack|.idx|.rev）是只读的，
 *      裸 Directory.Delete 必抛 UnauthorizedAccessException，且抛错前已删掉
 *      HEAD / config / refs，把目录留成「只剩只读文件」的残缺态；

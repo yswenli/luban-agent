@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.Dialogs
-*文件名： FormDialog
-*版本号： V1.0.0.0
+*文件名：FormDialog
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/22
 *描述：表单对话框。显示标题、动态字段列表和"确定/取消"按钮。
+*
 *      支持单行输入（TextField）、多行输入（TextView）、密码输入。
 *      通过 <see cref="Values"/> 属性获取用户输入值。取消时为 null。
 *      Enter 触发校验并提交，Esc 取消。

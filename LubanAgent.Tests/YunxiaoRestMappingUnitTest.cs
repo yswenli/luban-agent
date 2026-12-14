@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： YunxiaoRestMappingUnitTest
+*文件名：YunxiaoRestMappingUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 REST 映射纯函数单测（批次 D 任务 9）——WebYunxiaoService.MapError：
+*
 *      YunxiaoWorkbenchResult → ApiEnvelope 错误码映射口径（400/404/409/503 + Ok 透传）。
 *      说明：壳层其余部分依赖静态 WebApi.Runtime（起不来），不单测（S1 结论）；
 *      本映射抽成纯函数后与壳层共用唯一口径。

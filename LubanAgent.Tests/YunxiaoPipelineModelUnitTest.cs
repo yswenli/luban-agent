@@ -1,10 +1,19 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： YunxiaoPipelineModelUnitTest
+*文件名：YunxiaoPipelineModelUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/10/22
 *描述：云效流水线模型反序列化口径单测（2026-10-22 真机取证校正）
+*
 *      口径：列表接口 pipelineId/pipelineName 与详情接口 id/name 的<b>拼写差异 + 数字型 id</b>都要吃得住
+*
 *****************************************************************************/
 
 namespace LubanAgent.Tests;

@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AgentTodoTruthUnitTest
+*文件名：AgentTodoTruthUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/7
 *描述：服务端待办真值单测——锁死 TodoWrite 参数解析、快照与 done 帧下发口径，
+*
 *      以及「脏参数不覆盖、空数组明确清空」这两条防误清判定。
 *
 *****************************************************************************/

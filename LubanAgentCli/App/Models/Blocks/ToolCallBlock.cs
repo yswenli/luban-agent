@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.Models.Blocks
-*文件名： ToolCallBlock
-*版本号： V1.0.0.0
+*文件名：ToolCallBlock
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/8/11
 *描述：Agent 工具调用，单行“工具执行中”可见状态块（参考 Claude Code）。
+*
 *运行中显示动画 spinner + ⏳ + 友好中文动作名 + 实时耗时；完成后变为
 *✓ 动作完成（成功）或 ✗ 动作失败（失败）。工具方法名经 ToolDisplayNames
 *映射为友好中文动作名（如 GrepAsync → 全仓搜索）。替代原先“正在调用工具”

@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCodex.Views
-*文件名： SplashWindow
-*版本号： V1.0.0.0
+*文件名：SplashWindow.axaml
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/2
 *描述：Luban AI Agent 启动闪屏。居中展示 530x300 启动图，并显示初始化进度；
+*
 *      由 App.OnFrameworkInitializationCompleted 驱动状态更新，初始化完成且主窗体就绪后延迟 1s 关闭。
 *
 *****************************************************************************/

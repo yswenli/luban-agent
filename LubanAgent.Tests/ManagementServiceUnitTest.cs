@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： ManagementServiceUnitTest
+*文件名：ManagementServiceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/27
 *描述：Task 17 搬迁到 Core 的三个管理服务单测。
+*
 *      ① 工作区管理：六个方法严格转发，授权门禁跳过不存在的工作区；
 *      ② 会话管理：列表按是否给工作区走两条数据源，其余方法转发并映射；
 *      ③ LLM Wiki 管理：三种检索范围选路、状态取当前工作区、清空顺序、

@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Infrastructure
-*文件名： RecallRelocationChatClient
-*版本号： V1.0.0.0
+*文件名：RecallRelocationChatClient
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/8
 *描述：把每轮变化的记忆召回从历史前部移到本轮用户消息之前，让「摘要 + 历史」
+*
 *      成为稳定前缀，避免召回内容变化导致整段历史缓存失效。
 *
 *****************************************************************************/

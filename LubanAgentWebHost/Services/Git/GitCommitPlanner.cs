@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentWebHost.Services.Git
-*文件名： GitCommitPlanner
+*文件名：GitCommitPlanner
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/8
 *描述：Git 管理页签的勾选式统一提交命令计划纯函数（add/restore/commit 参数序列、MM 去重、冲突门禁）
 *
 *****************************************************************************/

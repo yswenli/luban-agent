@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AgentSessionStartPlannerUnitTest
+*文件名：AgentSessionStartPlannerUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：从 Agent 发起会话的完整决策单测——显式项目优先、知识库拒绝、非作者默认项目不适用、
+*
 *      他人私有不可见、显式项目必须属于查看者。使用假查询缝，不触发 LuBanOrm。
 *
 *****************************************************************************/

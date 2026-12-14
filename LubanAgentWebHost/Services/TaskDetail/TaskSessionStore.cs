@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentWebHost.Services.TaskDetail
-*文件名： TaskSessionStore
+*文件名：TaskSessionStore
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/23
 *描述：任务与宿主工作区会话的有效绑定存储；同一工作项仅保留最新绑定
+*
 *****************************************************************************/
 
 using System.Text.Json;

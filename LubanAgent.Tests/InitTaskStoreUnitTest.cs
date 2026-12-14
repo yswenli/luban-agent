@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： InitTaskStoreUnitTest
+*文件名：InitTaskStoreUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 任务态落盘（InitTaskStore）单测（设计 §4.4）——
+*
 *      原子写读回 / 重启模拟 / 部分重跑留痕 / TryBegin 互斥与终态放行 /
 *      损坏 JSON 容错 / 路径注入（禁写真实 LocalApplicationData，只用临时目录）。
 *

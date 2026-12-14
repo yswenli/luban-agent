@@ -1,11 +1,10 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli
-*文件名： GlobalUsings
-*版本号： V1.0.0.0
+*文件名：GlobalUsings
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
@@ -14,6 +13,7 @@
 *描述：全局 using 引用，统一引入项目各层及第三方库的命名空间
 *
 *****************************************************************************/
+
 global using LuBan.AIAgent;
 global using LuBan.AIAgent.Abstractions;
 global using LuBan.AIAgent.Configuration;

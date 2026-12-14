@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： WebYunxiaoServiceUnitTest
+*文件名：WebYunxiaoServiceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/18
 *描述：云效工作台业务编排（YunxiaoWorkbenchService）单测：只读探活口径（临时 PAT、不落配置）、
+*
 *      先校验后保存（D7：探活失败零落盘）、格式/组织地址校验、分页默认与截断、不泄露 PAT 明文。
 *      说明：壳层 WebYunxiaoService 依赖静态 WebApi.Runtime（起不来），只有转发，不单测。
 *      全程用手写假 IProjexClient / IYunxiaoSettingsService / IYunxiaoCredentialProvider，

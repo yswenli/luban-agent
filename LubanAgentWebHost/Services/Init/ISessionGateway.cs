@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentWebHost.Services.Init
-*文件名： ISessionGateway
+*文件名：ISessionGateway
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化会话通路收口契约（设计 §4.3，R-S2-1 的隔离层）——
+*
 *      建专用会话 / 下发装配工具的指令（内部 Chat SSE 通道）/ 工具确认 / 最终回执。
 *口径：docs/实施设计-云效DevOps工作台Web插件-S2.md §4.3
 *      实测记录（2026-11-18，最小回路 R-S2-1）见 SessionGateway 帧解析注释。

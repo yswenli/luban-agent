@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： InterruptedHistoryReplayUnitTest
+*文件名：InterruptedHistoryReplayUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/7
 *描述：中断轮次回放口径的单测。
+*
 *     中断轮次不再整条丢弃（丢弃会留下「用户说了话、助手没回」的悬空轮次，
 *     重发「继续」时模型只能把同一段内容从头重跑），改为以 assistant 身份回放正文，
 *     尾部标注本轮被截断、工具结果未知。本文件锁死该口径。

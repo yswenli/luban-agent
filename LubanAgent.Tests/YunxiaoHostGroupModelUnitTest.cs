@@ -1,11 +1,20 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： YunxiaoHostGroupModelUnitTest
+*文件名：YunxiaoHostGroupModelUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/10/23
 *描述：云效主机组（部署目标）模型反序列化口径单测
+*
 *      口径：列表 = 裸数组且 hostInfos 恒为 null；详情 = 裸对象且带 hostInfos；
 *            id 是 JSON 数字（路径键必须是它，不是 uuid）
+*
 *****************************************************************************/
 
 namespace LubanAgent.Tests;

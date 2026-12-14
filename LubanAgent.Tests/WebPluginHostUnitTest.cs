@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： WebPluginHostUnitTest
+*文件名：WebPluginHostUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/17
 *描述：Web 宿主插件管理侧纯函数单测：路径归一与越界校验、页面声明回读与校验、zip 解包守卫、插件根定位
+*
 *      说明：安装 / 升级 / 启停需要 PluginManager 与用户作用域（sealed 具体类），覆盖依赖手动冒烟。
 *
 *****************************************************************************/

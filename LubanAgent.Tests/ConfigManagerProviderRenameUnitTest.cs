@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： ConfigManagerProviderRenameUnitTest
+*文件名：ConfigManagerProviderRenameUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/11
 *描述：Provider 重命名语义单测。
+*
 *      锁死「标识改动即重命名」的约束：密钥 / 基址 / 显示名 / 超时 / 自定义模型原样保留，
 *      当前选中模型的供应商前缀与刷新模型缓存同步迁移；目标标识被占用或原标识不存在时明确报错且不改动配置。
 *

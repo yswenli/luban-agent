@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AttachmentBareImageMentionUnitTest
+*文件名：AttachmentBareImageMentionUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/26
 *描述：裸图片路径识别单测——锁死真机缺陷：
+*
 *      用户输入「D:\图片\a.png 看看这个图里面有什么」时，路径既没有 @ 前缀，
 *      也不满足「整段内容恰为文件路径」的拖拽判定，于是附件通道一条都不命中，
 *      模型只能拿到文本路径并改用 ReadFile 读二进制，最后报「无 Pillow/无视觉工具」。

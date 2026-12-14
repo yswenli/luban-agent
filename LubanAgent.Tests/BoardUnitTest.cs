@@ -1,12 +1,19 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： BoardUnitTest
+*文件名：BoardUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/23
 *描述：S4 迭代任务看板纯函数契约单测
+*
 *      覆盖：迭代排序与选择、列内排序（空值置末）、完成态判定、预计完成日期解析
+*
 *****************************************************************************/
 
 using LubanAgentCore.Connectors.AliyunDevOps;

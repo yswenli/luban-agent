@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentWebHost.Services.Init
-*文件名： YamlSubstitutor
+*文件名：YamlSubstitutor
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 FR-3 流水线 YAML 占位符替换 + diff 生成纯函数（设计 §4.6）——
+*
 *      表驱动精确替换（代号段 + 占位符并行，不做全文盲替，测试/生产段天然不动）+
 *      逐行简单 unified 风格 diff（-/+ 行块，无库依赖）。
 *口径：docs/实施设计-云效DevOps工作台Web插件-S2.md §4.6

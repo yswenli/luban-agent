@@ -1,14 +1,13 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentCore.Connectors.AliyunDevOps.Mcp
-*文件名： YunxiaoMCPClient
-*版本号： V1.0.0.0
+*文件名：YunxiaoMCPClient
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
-*创建人： yswenli
+*创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/15
 *描述：云效进程内 MCP 客户端 - 避免 PAT 落盘明文

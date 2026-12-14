@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： ModelProfileSanitizeUnitTest
+*文件名：ModelProfileSanitizeUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/20
 *描述：模型能力档案写入前收敛单测
+*
 *      锁死三条：标准链路发不出的档位（minimal / max）与非法名字一律丢弃；
 *      非正数窗口按未知处理；全空的用户档案等同删除登记。
 *

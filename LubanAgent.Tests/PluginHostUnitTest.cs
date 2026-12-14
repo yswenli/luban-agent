@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： PluginHostUnitTest
+*文件名：PluginHostUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/27
 *描述：Task 18 插件宿主下沉到 Core 后的行为单测。
+*
 *      覆盖：侧栏条目的登记/覆盖/移除与变更通知、缺 id 忽略；
 *            面板工厂覆盖时丢弃旧实例、注销时的「同步解绑 → OnUnloading → 移除」顺序、
 *            未实例化面板不触发解绑；UI 线程封送接缝；命令登记；无活动会话时 MCP 注册不崩。

@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AttachmentSkillReferenceUnitTest
+*文件名：AttachmentSkillReferenceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/23
 *描述：`@` 技能补全与附件校验单测——锁死口径：
+*
 *      CLI 输入框选中技能后会插入 `@技能标识`，它不是文件路径；
 *      提交校验必须能按「已知技能标识」跳过，否则会被判为无效附件而阻止发送。
 *      未知标识、真实文件引用与大小写口径在本用例中一并固定。

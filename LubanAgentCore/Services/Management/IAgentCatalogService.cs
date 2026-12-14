@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Services.Management
-*文件名： IAgentCatalogService
+*文件名：IAgentCatalogService
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：当前作用域可关联的技能 / MCP / 连接器目录；管理服务据此过滤未知 key
+*
 *      并计算详情里的能力状态。
 *
 *****************************************************************************/

@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App
-*文件名： TuiUiService
-*版本号： V1.0.0.0
+*文件名：TuiUiService
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/8/12
 *描述：基于 Terminal.Gui Dialog/MessageBox/TableView/ListView 的 ITuiUiService 实现，
+*
 *支持 UI 线程直跑与后台线程编组等待两种调用方式。
 *作为外观层，内部使用 BaseDialog 子类的各个对话框组件。
 *

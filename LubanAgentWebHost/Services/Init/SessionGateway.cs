@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgentWebHost.Services.Init
-*文件名： SessionGateway
+*文件名：SessionGateway
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化会话通路收口实现（设计 §4.3）——
+*
 *      in-process 解析 IAgentHost / IToolConfirmationBroker / ISessionManager，
 *      SendAsync 走 Chat/SSE 通道（EnableTools=true）消费事件流到终态，
 *      tool.confirm 帧按预批清单逐条放行/拒绝；SSE 帧解析抽 internal static 纯函数（可测）。

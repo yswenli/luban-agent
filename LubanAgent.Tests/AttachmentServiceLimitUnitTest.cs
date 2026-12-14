@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AttachmentServiceLimitUnitTest
+*文件名：AttachmentServiceLimitUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/29
 *描述：附件数量上限单测——锁死「正文 @引用 + UI 附件合并后超限」的整轮失败缺陷：
+*
 *      AttachmentService.ProcessAsync 原实现在超限时直接抛 InvalidOperationException，
 *      而框架层 AgentHost 是按上限截断并下发 attachment.skipped，两层口径不一致，
 *      一旦框架上限被调大，产品侧就会先抛，整轮对话直接失败（用户输入已清空、无从补救）。

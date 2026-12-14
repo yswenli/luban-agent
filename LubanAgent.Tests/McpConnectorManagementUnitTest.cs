@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： McpConnectorManagementUnitTest
+*文件名：McpConnectorManagementUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/27
 *描述：Task 16 搬迁到 Core 的两个管理服务单测。
+*
 *      ① MCP「文件型」后端：mcps/<name>.json 往返不丢字段、改名即删旧文件、
 *        名称排序、路径穿越拒绝、传工作区根时并入工作区配置；
 *      ② 连接器探测（TestAsync）的三条早退分支：未声明 / 提供方未注册 / 凭据缺失。

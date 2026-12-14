@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentWebHost.Controllers
-*文件名： YunxiaoController
+*文件名：YunxiaoController
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/18
 *描述：云效工作台 REST（薄路由，照抄 PluginController 形态：只做参数透传，业务在 WebYunxiaoService）
 *
 *****************************************************************************/

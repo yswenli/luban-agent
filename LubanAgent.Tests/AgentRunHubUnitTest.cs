@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AgentRunHubUnitTest
+*文件名：AgentRunHubUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/11
 *描述：轮次中心单测——锁死 seq 分配、快照累积、环形缓冲滑窗、慢订阅者摘除、
+*
 *      终态收尾、同会话抢占、按 runId 精确取消这几条判定。
 *      这些判定靠手动冒烟看不出来：一旦 seq 或缓冲窗口错位，重连就会静默丢帧或重复正文。
 *

@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Services
-*文件名： SessionAutoNameRunner
+*文件名：SessionAutoNameRunner
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：会话自动命名的触发判定与落库：仅首条消息、仅默认标题，成功后广播标题变更
 *
 *****************************************************************************/

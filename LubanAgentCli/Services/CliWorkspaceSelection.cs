@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCli.Services
-*文件名： CliWorkspaceSelection
+*文件名：CliWorkspaceSelection
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/28
 *描述：CLI 宿主级工作区选中态。只保存「当前选中的工作区」，不再维护进程级指针。
 *
 *****************************************************************************/

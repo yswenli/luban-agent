@@ -1,9 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： WorkspaceGitIntegrationUnitTest
+*文件名：WorkspaceGitIntegrationUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/8
 *描述：Git 管理页签真实仓库集成冒烟（真跑 git：仓库发现 / 状态 / diff / 提交 / 切分支 / 冲突解决全流程），
+*
 *      每个用例在独立临时目录里建真实仓库、测后清理；git 不可用时用例 Inconclusive 而非伪造通过
 *
 *****************************************************************************/

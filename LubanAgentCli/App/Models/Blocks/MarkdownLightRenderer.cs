@@ -1,20 +1,21 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.Models.Blocks
-*文件名： MarkdownLightRenderer
-*版本号： V1.0.0.0
+*文件名：MarkdownLightRenderer
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/8/12
 *描述：轻量 Markdown 渲染器，支持 headers/bold/italic/strikethrough/code/lists/tasklists/links，
+*
 *输出带色 TextSegment 列表，供 AssistantMessageBlock 自绘使用
 *
 *****************************************************************************/
+
 using Color = Terminal.Gui.Drawing.Color;
 
 namespace LubanAgentCli.App.Models.Blocks;

@@ -1,17 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCli.App.Dialogs
-*文件名： ConfirmDialog
-*版本号： V1.0.0.0
+*文件名：ConfirmDialog
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/22
 *描述：确认对话框。显示标题、消息和"是/否"按钮。
+*
 *      通过 <see cref="Result"/> 属性获取用户选择结果。
 *      危险操作默认"否"防误触，确认操作默认"是"。
 *      Enter 等同于默认按钮，Esc 等同于非默认按钮。

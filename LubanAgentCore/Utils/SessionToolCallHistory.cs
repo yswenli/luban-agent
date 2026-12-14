@@ -1,21 +1,22 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*Author：yswenli
 *命名空间：LubanAgentCore.Utils
-*文件名： SessionToolCallHistory
-*版本号： V1.0.0.0
+*文件名：SessionToolCallHistory
+*版本号：V1.0.0.0
 *唯一标识：新建
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/10/23
 *描述：把会话库落库的 tool_calls JSON 还原成可供 UI 回放的工具调用记录。
+*
 *     落库形态见框架 SessionChatHistoryProvider.SerializeToolCalls：
 *     [{"name":"工具名","callId":"调用ID","arguments":"<参数 JSON 字符串>"}]
 *
 *****************************************************************************/
+
 namespace LubanAgentCore.Utils;
 
 /// <summary>

@@ -1,15 +1,22 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
 *机器名称：WALLE
-*公司名称：Walle
 *命名空间：LubanAgent.Tests
-*文件名： NamingDeriverUnitTest
+*文件名：NamingDeriverUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/11/19
 *描述：云效 S2 项目初始化命名派生纯函数单测（NamingDeriver）——
+*
 *      代号解析（首个 - 前段）/ 代号前缀替换改名 / 流水线分组前缀解析（首个 _DEV_Deploy_ 之前）/
 *      三段派生（仓库名前缀替换 + 子目录按需派生 + 流水线名只替换代号段）
 *口径：docs/实施设计-云效DevOps工作台Web插件-S2.md §4.1 + §11.1
 *夹具：一律合成名（TPLX-Mixed / TPLX-Service / ACME_DEV_Deploy_DEMO-Mobile / NEWX），禁止组织专有真值
+*
 *****************************************************************************/
 
 using LubanAgentWebHost.Services.Init;

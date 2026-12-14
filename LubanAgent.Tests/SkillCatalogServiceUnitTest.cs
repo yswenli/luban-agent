@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： SkillCatalogServiceUnitTest
+*文件名：SkillCatalogServiceUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/23
 *描述：三端 `@` 技能候选取数口径单测——锁死数据源语义：
+*
 *      1) 传 sessionId 时按“会话绑定工作区”加载，不能混入其他工作区的技能；
 *      2) sessionId 缺失 / 查不到时只保留全局来源（不再回退进程级“当前工作区”）；
 *      3) 结果带 IsBuiltin 标记，供三端区分内置与文件技能。

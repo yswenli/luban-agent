@@ -1,10 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： AgentPromptComposerUnitTest
+*文件名：AgentPromptComposerUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/13
 *描述：系统提示词拼装单测——固定顺序、全空返回 null、不支持 Agent 时忽略角色块、
+*
 *      缺基础人设时用默认人设打底。
 *
 *****************************************************************************/

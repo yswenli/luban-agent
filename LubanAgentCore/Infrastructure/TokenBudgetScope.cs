@@ -1,11 +1,17 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgentCore.Infrastructure
-*文件名： TokenBudgetScope
-*版本号： V1.0.0.0
+*文件名：TokenBudgetScope
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/8
 *描述：以 AsyncLocal 传递当前回合的会话标识、工具输出根目录与用途。审计、预算等装饰器
+*
 *      在 ProviderRouter 创建出的客户端上也能拿到会话，从而把 token 归因到具体会话；
 *      工具结果装饰器据此把溢出的结果落到会话工作区。
 *

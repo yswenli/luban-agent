@@ -1,8 +1,15 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： WebGitProcessEnvironmentProviderUnitTest
+*文件名：WebGitProcessEnvironmentProviderUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/11
 *描述：Agent git 工具的凭据环境提供者（早期返回语义，不依赖数据库）
 *
 *****************************************************************************/

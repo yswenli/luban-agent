@@ -1,12 +1,21 @@
 /****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
-*CLR版本： .net10.0
+*CLR版本：.net10.0
+*机器名称：WALLE
 *命名空间：LubanAgent.Tests
-*文件名： YunxiaoToolDefinitionsUnitTest
+*文件名：YunxiaoToolDefinitionsUnitTest
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/10/19
 *描述：验证云效 MCP 工具定义（共 13 个）的名称、数量与 schema 形状
+*
 *      助手驱动：删 codeup_clone / codeup_push（git 一律走 git 工具组），
 *      补 codeup_list_template_repos / codeup_get_repo / codeup_list_groups 三个只读工具
 *      迁自框架 LuBan.XTestProject（去厂商化：厂商用例随实现迁入产品测试项目）
+*
 *****************************************************************************/
 
 namespace LubanAgent.Tests;
