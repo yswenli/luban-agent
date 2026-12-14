@@ -1,22 +1,38 @@
-import { createSignal, For, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js';
 
 import { ConfirmActionDialog, Modal, TextPromptDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
+import { PopMenu, menuAt } from '../components/PopMenu';
+import { ProjectSidebar } from '../components/ProjectSidebar';
 import { SideResizer } from '../components/SideResizer';
 import { openSession } from '../lib/router';
-import { sidebarCollapsed, sideWidth, useNarrowViewport } from '../lib/sidebar';
+import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import { settingsApi } from '../lib/settings';
 import type {
   IndexReport,
   LintFinding,
+  LlmWikiBase,
   RetrievalHit,
   WikiFileInfo,
   WikiLintReport,
   WikiStatus,
-  Workspace,
 } from '../lib/types';
 import { indexSummary, wikiApi } from '../lib/wiki';
-import { createSessionInWorkspace, refreshSessions, refreshWorkspaces, renameWorkspace, sessions, showToast } from '../stores/app';
+import {
+  createSessionInWorkspace,
+  refreshSessions,
+  sessions,
+  setVisibleWikiBases,
+  showToast,
+} from '../stores/app';
+import { currentUser } from '../stores/auth';
+import {
+  syncWikiPanelWidth,
+  toggleWikiPanelCollapsed,
+  wikiPanelCollapsed,
+  wikiPanelTarget,
+  wikiPanelWidth,
+} from '../lib/wikiPanel';
 import { t, type MessageKey } from '../i18n';
 
 /** 一张统计卡。 */
@@ -29,14 +45,26 @@ function Stat(props: { label: string; value: string }) {
   );
 }
 
+interface WikiGroup {
+  key: string;
+  name: string;
+  raw: string;
+  items: LlmWikiBase[];
+}
+
+type RowMenu = { base: LlmWikiBase; x: number; y: number };
+type GroupMenu = { name: string; count: number; x: number; y: number };
+
+const MENU_ITEM_HEIGHT = 34;
+
 /**
  * LLM Wiki 知识库管理页。
  *
- * 知识库是 `type=LlmWiki` 的工作区：列表直接筛工作区，索引 / 检索 / 重建 / lint 走 `/llmwiki/*`。
- * 索引与重建是宿主侧同步长任务，按钮期间保持禁用并提示耗时。
+ * 三栏：项目树 | 知识库菜单（我的/公共 + 分组）| 详情。
+ * 本人可维护分组与可见性；他人公共知识库只读，可检索、可开会话。
  */
 export function LlmWikiPage() {
-  const [bases, setBases] = createSignal<Workspace[]>([]);
+  const [bases, setBases] = createSignal<LlmWikiBase[]>([]);
   const [selected, setSelected] = createSignal<string | null>(null);
   const [status, setStatus] = createSignal<WikiStatus | null>(null);
   const [files, setFiles] = createSignal<WikiFileInfo[]>([]);
@@ -50,25 +78,43 @@ export function LlmWikiPage() {
   const [creating, setCreating] = createSignal(false);
   const [newPath, setNewPath] = createSignal('');
   const [newName, setNewName] = createSignal('');
+  const [newGroup, setNewGroup] = createSignal('');
+  const [newPublic, setNewPublic] = createSignal(false);
   const [saving, setSaving] = createSignal(false);
   const [chatBusy, setChatBusy] = createSignal(false);
 
-  const [pendingDelete, setPendingDelete] = createSignal<Workspace | null>(null);
-  const [pendingRename, setPendingRename] = createSignal<Workspace | null>(null);
+  const [pendingDelete, setPendingDelete] = createSignal<LlmWikiBase | null>(null);
+  const [pendingRename, setPendingRename] = createSignal<LlmWikiBase | null>(null);
+  const [pendingMove, setPendingMove] = createSignal<LlmWikiBase | null>(null);
+  const [pendingGroupRename, setPendingGroupRename] = createSignal<{ name: string; count: number } | null>(null);
+  const [pendingGroupDelete, setPendingGroupDelete] = createSignal<{ name: string; count: number } | null>(null);
   const [pendingClear, setPendingClear] = createSignal(false);
+  const [rowMenu, setRowMenu] = createSignal<RowMenu | null>(null);
+  const [groupMenu, setGroupMenu] = createSignal<GroupMenu | null>(null);
+
+  const [search, setSearch] = createSignal('');
+  const [collapsedSections, setCollapsedSections] = createSignal<string[]>([]);
+  const [collapsedGroups, setCollapsedGroups] = createSignal<string[]>([]);
+
+  const narrow = useNarrowViewport();
+  const collapsed = () => wikiPanelCollapsed() && !narrow();
 
   const current = () => bases().find((item) => item.workspaceId === selected()) ?? null;
+  const isOwner = () => current()?.isOwner === true;
+  const isAdmin = () => currentUser()?.isAdmin === true;
+
+  createEffect(() => syncWikiPanelWidth());
 
   const reload = async (keep?: string | null) => {
     try {
-      const list = await settingsApi.listWorkspaces();
-      const wiki = (list ?? []).filter((item) => item.type === 'LlmWiki');
-      setBases(wiki);
+      const list = await wikiApi.list();
+      setBases(list);
+      setVisibleWikiBases(list);
       const next = keep ?? selected();
-      if (next && wiki.some((item) => item.workspaceId === next)) {
+      if (next && list.some((item) => item.workspaceId === next)) {
         await select(next);
-      } else if (wiki.length > 0) {
-        await select(wiki[0].workspaceId);
+      } else if (!narrow() && list.length > 0) {
+        await select(list[0].workspaceId);
       } else {
         setSelected(null);
         setStatus(null);
@@ -175,11 +221,12 @@ export function LlmWikiPage() {
     if (!rootPath || saving()) return;
     setSaving(true);
     try {
-      const workspace = await wikiApi.create(rootPath, newName());
+      const workspace = await wikiApi.create(rootPath, newName(), newGroup(), newPublic());
       setCreating(false);
       setNewPath('');
       setNewName('');
-      await refreshWorkspaces();
+      setNewGroup('');
+      setNewPublic(false);
       await reload(workspace?.workspaceId ?? null);
       showToast(t('wiki.created'), 'success');
     } catch (error) {
@@ -189,18 +236,50 @@ export function LlmWikiPage() {
     }
   };
 
-  const remove = (workspace: Workspace) =>
+  const remove = (base: LlmWikiBase) =>
     run('delete', async () => {
-      await wikiApi.remove(workspace.workspaceId);
-      await refreshWorkspaces();
+      await wikiApi.remove(base.workspaceId);
       await reload(null);
       showToast(t('wiki.deleted'), 'success');
     });
 
-  /** 只改显示名，磁盘目录与索引都不动（与项目重命名同一接口）。 */
-  const rename = async (workspace: Workspace, name: string) => {
-    if (await renameWorkspace(workspace.workspaceId, name, t('wiki.renamed'))) {
-      await reload(workspace.workspaceId);
+  const rename = async (base: LlmWikiBase, name: string) => {
+    try {
+      await wikiApi.patchMeta(base.workspaceId, name, null);
+      await reload(base.workspaceId);
+      showToast(t('wiki.renamed'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
+  };
+
+  const moveGroup = async (base: LlmWikiBase, groupName: string) => {
+    try {
+      await wikiApi.patchMeta(base.workspaceId, null, groupName);
+      await reload(base.workspaceId);
+      showToast(t('wiki.group.renamed'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
+  };
+
+  const publish = async (base: LlmWikiBase, makePublic: boolean) => {
+    try {
+      await wikiApi.publish(base.workspaceId, makePublic);
+      await reload(base.workspaceId);
+      showToast(makePublic ? t('wiki.published') : t('wiki.unpublished'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
+  };
+
+  const renameGroup = async (from: string, to: string) => {
+    try {
+      await wikiApi.renameGroup(from, to);
+      await reload(null);
+      showToast(to ? t('wiki.group.renamed') : t('wiki.group.deleted'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
     }
   };
 
@@ -208,7 +287,6 @@ export function LlmWikiPage() {
   const authorize = (workspaceId: string) =>
     run('authorize', async () => {
       await settingsApi.authorizeWorkspace(workspaceId);
-      await refreshWorkspaces();
       await reload(workspaceId);
       showToast(t('wiki.authorized'), 'success');
     });
@@ -223,15 +301,9 @@ export function LlmWikiPage() {
       showToast(t('wiki.cleared'), 'success');
     });
 
-  /** 只有已索引文件与切块都存在时才允许对话，避免打开一个零召回的知识库会话。 */
   const indexReady = () =>
     (status()?.indexedFiles ?? 0) > 0 && (status()?.indexedChunks ?? 0) > 0;
 
-  /**
-   * 打开知识库对话：每个知识库固定复用同一个会话。
-   *
-   * 直接按 workspaceId 建会话，不改动首页的项目选中态——否则首页「新建会话」会落进知识库。
-   */
   const startChat = async () => {
     const workspace = current();
     if (!workspace || chatBusy() || !indexReady()) return;
@@ -252,262 +324,504 @@ export function LlmWikiPage() {
 
   const findingText = (finding: LintFinding) => `${finding.path} · ${finding.detail}`;
 
-  const narrow = useNarrowViewport();
-  // 窄屏左栏变横排 chip（见 styles.css 的 760px 断点），那时栏宽由 CSS 接管，拖拽条要隐掉
-  const draggable = () => !narrow() && !sidebarCollapsed();
+  const grouped = (items: LlmWikiBase[], prefix: string): WikiGroup[] => {
+    const named = new Map<string, LlmWikiBase[]>();
+    const ungrouped: LlmWikiBase[] = [];
+    for (const item of items) {
+      const name = (item.groupName ?? '').trim();
+      if (!name) {
+        ungrouped.push(item);
+        continue;
+      }
+      const bucket = named.get(name) ?? [];
+      bucket.push(item);
+      named.set(name, bucket);
+    }
+    const result = [...named.keys()]
+      .sort((a, b) => a.localeCompare(b))
+      .map((name) => ({ key: `${prefix}:g:${name}`, name, raw: name, items: named.get(name) ?? [] }));
+    if (ungrouped.length > 0) {
+      result.push({ key: `${prefix}:g:`, name: t('wiki.ungrouped'), raw: '', items: ungrouped });
+    }
+    return result;
+  };
 
-  return (
-    <div class="home-body">
-      <aside
-        class="home-side"
-        classList={{ collapsed: sidebarCollapsed() && !narrow() }}
-        style={sidebarCollapsed() || narrow() ? undefined : { 'flex-basis': `${sideWidth()}px` }}
-      >
-        <div class="side-head">
-          <span class="section-label">{t('wiki.sectionTitle')}</span>
-          <div class="side-actions">
-            <button class="icon-btn" title={t('wiki.new')} onClick={() => setCreating(true)}>
-              <Icon name="plus" size={17} />
-            </button>
-          </div>
+  const matches = (base: LlmWikiBase, keyword: string): boolean =>
+    [base.name, base.groupName, base.ownerName].some((text) =>
+      (text ?? '').toLowerCase().includes(keyword),
+    );
+
+  const mine = createMemo(() => {
+    const keyword = search().trim().toLowerCase();
+    const list = bases().filter((item) => item.isOwner);
+    return grouped(keyword ? list.filter((item) => matches(item, keyword)) : list, 'mine');
+  });
+
+  const shared = createMemo(() => {
+    const keyword = search().trim().toLowerCase();
+    const list = bases().filter((item) => !item.isOwner);
+    return grouped(keyword ? list.filter((item) => matches(item, keyword)) : list, 'public');
+  });
+
+  const sectionCollapsed = (key: string) => collapsedSections().includes(key);
+  const toggleSection = (key: string) =>
+    setCollapsedSections((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    );
+  const groupCollapsed = (key: string) => collapsedGroups().includes(key);
+  const toggleGroup = (key: string) =>
+    setCollapsedGroups((current) =>
+      current.includes(key) ? current.filter((item) => item !== key) : [...current, key],
+    );
+
+  const openRowMenu = (event: MouseEvent, base: LlmWikiBase) => {
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const rows = base.isOwner ? 4 : isAdmin() && !base.isOwner ? 1 : 0;
+    if (rows === 0) return;
+    const position = menuAt(rect, { width: 188, height: rows * MENU_ITEM_HEIGHT + 12, align: 'end' });
+    setRowMenu({ base, ...position });
+  };
+
+  const openGroupMenu = (event: MouseEvent, group: WikiGroup) => {
+    event.stopPropagation();
+    const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
+    const position = menuAt(rect, { width: 172, height: 2 * MENU_ITEM_HEIGHT + 12, align: 'end' });
+    setGroupMenu({ name: group.raw, count: group.items.length, ...position });
+  };
+
+  const row = (base: LlmWikiBase) => (
+    <div
+      class="wiki-row-item"
+      classList={{ selected: base.workspaceId === selected() }}
+      role="button"
+      tabIndex={0}
+      title={base.isOwner ? base.rootPath ?? base.name : `${base.name} · ${base.ownerName ?? ''}`}
+      onClick={() => void select(base.workspaceId)}
+      onKeyDown={(event) => {
+        if (event.target !== event.currentTarget) return;
+        if (event.key === 'Enter' || event.key === ' ') {
+          event.preventDefault();
+          void select(base.workspaceId);
+        }
+      }}
+    >
+      <span class="ws-badge">📚</span>
+      <span class="side-name">{base.name}</span>
+      <Show when={base.visibility === 'public'}>
+        <span class="tag wiki-row-tag">{t('wiki.publicTag')}</span>
+      </Show>
+      <Show when={!base.isOwner}>
+        <span class="wiki-row-owner" title={base.ownerName ?? ''}>{base.ownerName ?? ''}</span>
+      </Show>
+      <Show when={base.isOwner || (isAdmin() && base.visibility === 'public')}>
+        <button
+          class="icon-btn"
+          title={t('common.more')}
+          onClick={(event) => openRowMenu(event, base)}
+        >
+          <Icon name="more" size={15} />
+        </button>
+      </Show>
+    </div>
+  );
+
+  const section = (key: string, title: string, groups: WikiGroup[]) => (
+    <Show when={groups.length > 0}>
+      <div class="wiki-section-item">
+        <div
+          class="wiki-section-head"
+          role="button"
+          tabIndex={0}
+          onClick={() => toggleSection(key)}
+          onKeyDown={(event) => {
+            if (event.target !== event.currentTarget) return;
+            if (event.key === 'Enter' || event.key === ' ') {
+              event.preventDefault();
+              toggleSection(key);
+            }
+          }}
+        >
+          <button class="side-chevron" aria-expanded={!sectionCollapsed(key)} onClick={(event) => {
+            event.stopPropagation();
+            toggleSection(key);
+          }}>
+            <Icon name={sectionCollapsed(key) ? 'chevron-right' : 'chevron-down'} size={13} />
+          </button>
+          <span class="section-label">{title}</span>
+          <span class="side-count">{groups.reduce((sum, group) => sum + group.items.length, 0)}</span>
         </div>
-
-        <div class="side-list">
-          <For each={bases()}>
-            {(item) => (
-              <div
-                class="side-item"
-                classList={{ selected: item.workspaceId === selected() }}
-                role="button"
-                tabIndex={0}
-                title={item.rootPath}
-                onClick={() => void select(item.workspaceId)}
-                onKeyDown={(event) => {
-                  if (event.target !== event.currentTarget) return;
-                  if (event.key === 'Enter' || event.key === ' ') {
-                    event.preventDefault();
-                    void select(item.workspaceId);
-                  }
-                }}
-              >
-                <span class="ws-badge">📚</span>
-                <span class="side-name">{item.name || item.rootPath}</span>
-                <span class="session-actions">
-                  <button
-                    class="icon-btn"
-                    title={t('wiki.renameTitle')}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setPendingRename(item);
-                    }}
-                  >
-                    <Icon name="pencil" size={15} />
+        <Show when={!sectionCollapsed(key)}>
+          <For each={groups}>
+            {(group) => (
+              <div class="wiki-group-item">
+                <div
+                  class="wiki-group-head"
+                  role="button"
+                  tabIndex={0}
+                  onClick={() => toggleGroup(group.key)}
+                  onKeyDown={(event) => {
+                    if (event.target !== event.currentTarget) return;
+                    if (event.key === 'Enter' || event.key === ' ') {
+                      event.preventDefault();
+                      toggleGroup(group.key);
+                    }
+                  }}
+                >
+                  <button class="side-chevron" aria-expanded={!groupCollapsed(group.key)} onClick={(event) => {
+                    event.stopPropagation();
+                    toggleGroup(group.key);
+                  }}>
+                    <Icon name={groupCollapsed(group.key) ? 'chevron-right' : 'chevron-down'} size={12} />
                   </button>
-                  <button
-                    class="icon-btn"
-                    title={t('wiki.deleteTitle')}
-                    onClick={(event) => {
-                      event.stopPropagation();
-                      setPendingDelete(item);
-                    }}
-                  >
-                    <Icon name="trash" size={15} />
-                  </button>
-                </span>
+                  <span class="wiki-group-name">{group.name}</span>
+                  <span class="side-count">{group.items.length}</span>
+                  <Show when={key === 'mine' && group.raw}>
+                    <span class="session-actions">
+                      <button
+                        class="icon-btn"
+                        title={t('wiki.group.rename')}
+                        onClick={(event) => openGroupMenu(event, group)}
+                      >
+                        <Icon name="more" size={15} />
+                      </button>
+                    </span>
+                  </Show>
+                </div>
+                <Show when={!groupCollapsed(group.key)}>
+                  <For each={group.items}>{row}</For>
+                </Show>
               </div>
             )}
           </For>
-          <Show when={bases().length === 0}>
-            <span class="side-hint faint">{t('wiki.emptySide')}</span>
-          </Show>
-        </div>
-      </aside>
-      <Show when={draggable()}>
-        <SideResizer label={t('wiki.resizeLabel')} />
+        </Show>
+      </div>
+    </Show>
+  );
+
+  const showList = () => !narrow() || !selected();
+  const showDetail = () => !narrow() || !!selected();
+
+  return (
+    <div class="home-body wiki-page">
+      <ProjectSidebar searchFocus />
+      <Show when={!narrow() && !sidebarCollapsed()}>
+        <SideResizer label={t('sessionList.resizeLabel')} />
       </Show>
 
-      <div class="home-main">
-        <Show
-          when={current()}
-          fallback={
-            <div class="empty">
-              <Icon name="brain" size={30} />
-              <h2>{t('wiki.emptyTitle')}</h2>
-              <p>{t('wiki.emptyHint')}</p>
-              <button class="btn primary" onClick={() => setCreating(true)}>
-                <Icon name="plus" size={16} />
-                {t('wiki.new')}
+      <Show when={showList()}>
+        <aside
+          class="home-side wiki-side"
+          classList={{ collapsed: collapsed() }}
+          style={narrow() || collapsed() ? undefined : { 'flex-basis': `${wikiPanelWidth()}px` }}
+        >
+          <div class="side-head">
+            <Show when={!narrow()}>
+              <button
+                class="icon-btn side-toggle"
+                title={collapsed() ? t('sidebar.expand') : t('sidebar.collapse')}
+                onClick={toggleWikiPanelCollapsed}
+              >
+                <Icon name="panel-left" size={17} />
+              </button>
+            </Show>
+            <Show when={!collapsed()}>
+              <span class="section-label">{t('wiki.sectionTitle')}</span>
+            </Show>
+            <div class="side-actions">
+              <button class="icon-btn" title={t('wiki.new')} onClick={() => setCreating(true)}>
+                <Icon name="plus" size={17} />
               </button>
             </div>
-          }
-        >
-          {(workspace) => (
-            <>
-              <div class="home-scroll wiki-main">
-                <div class="wiki-head">
-                  <div>
-                    <div class="dialog-title">{workspace().name || workspace().rootPath}</div>
-                    <div class="dialog-sub mono">{workspace().rootPath}</div>
-                  </div>
-                  <div class="spacer" />
-                  <Show when={!workspace().isAuthorized}>
-                    <button class="btn ghost" disabled={!!busy()} onClick={() => void authorize(workspace().workspaceId)}>
-                      {busy() === 'authorize' ? t('wiki.authorizing') : t('wiki.authorize')}
-                    </button>
-                  </Show>
-                  <button class="btn ghost" disabled={!!busy()} onClick={() => void reload(selected())}>
-                    <Icon name="refresh" size={15} />
-                    {t('common.refresh')}
-                  </button>
-                </div>
+          </div>
 
-                <div class="stat-grid">
-                  <Stat label={t('wiki.pageCount')} value={String(status()?.pageCount ?? 0)} />
-                  <Stat label={t('wiki.indexedFiles')} value={String(status()?.indexedFiles ?? 0)} />
-                  <Stat label={t('wiki.indexedChunks')} value={String(status()?.indexedChunks ?? 0)} />
-                </div>
-                <Show when={status()?.lastRebuildSummary}>
-                  <div class="notice ok" style={{ 'margin-bottom': '12px' }}>
-                    <Icon name="check" size={16} />
-                    <span>{t('wiki.lastRebuild', { summary: status()!.lastRebuildSummary ?? '' })}</span>
-                  </div>
-                </Show>
+          <Show when={!collapsed()}>
+            <div class="side-search">
+              <input
+                type="search"
+                placeholder={t('wiki.searchPlaceholder')}
+                aria-label={t('wiki.searchPlaceholder')}
+                value={search()}
+                onInput={(event) => setSearch(event.currentTarget.value)}
+              />
+            </div>
+          </Show>
 
-                <div class="wiki-actions">
-                  <input
-                    class="text-input mono"
-                    placeholder={t('wiki.globPlaceholder')}
-                    value={glob()}
-                    onInput={(event) => setGlob(event.currentTarget.value)}
-                  />
-                  <button class="btn" disabled={!!busy()} onClick={() => void doIndex()}>
-                    {busy() === 'index' ? t('wiki.indexing') : t('wiki.index')}
-                  </button>
-                  <button class="btn" disabled={!!busy()} onClick={() => void doRebuild()}>
-                    {busy() === 'rebuild' ? t('wiki.rebuilding') : t('wiki.rebuild')}
-                  </button>
-                  <button class="btn ghost" disabled={!!busy()} onClick={() => void doLint()}>
-                    {busy() === 'lint' ? t('wiki.linting') : 'Lint'}
-                  </button>
-                  <button class="btn danger" disabled={!!busy()} onClick={() => setPendingClear(true)}>
-                    {t('wiki.clearIndex')}
-                  </button>
-                </div>
+          <Show when={!collapsed()}>
+            <div class="wiki-tree">
+              {section('mine', t('wiki.privateSection'), mine())}
+              {section('public', t('wiki.publicSection'), shared())}
+              <Show when={bases().length === 0}>
+                <span class="side-hint faint">{t('wiki.emptySide')}</span>
+              </Show>
+              <Show when={bases().length > 0 && mine().length === 0 && shared().length === 0}>
+                <span class="side-hint faint">{t('agents.noMatch')}</span>
+              </Show>
+            </div>
+          </Show>
+        </aside>
+      </Show>
 
-                <Show when={report()}>
-                  <div class="notice" style={{ 'margin-bottom': '12px' }}>
-                    <Icon name="info" size={16} />
-                    <span>{report()}</span>
-                  </div>
-                </Show>
+      <Show when={!narrow() && !collapsed()}>
+        <SideResizer label={t('wiki.resizeLabel')} target={wikiPanelTarget} />
+      </Show>
 
-                <div class="searchrow" style={{ 'margin-bottom': '12px' }}>
-                  <Icon name="search" size={16} />
-                  <input
-                    type="search"
-                    placeholder={t('wiki.searchPlaceholder')}
-                    value={query()}
-                    onInput={(event) => setQuery(event.currentTarget.value)}
-                    onKeyDown={(event) => {
-                      if (event.key === 'Enter') void doSearch();
-                    }}
-                  />
-                  <button
-                    class="icon-btn search-action"
-                    title={t('wiki.search')}
-                    disabled={!!busy() || !query().trim()}
-                    onClick={() => void doSearch()}
-                  >
-                    <Icon name="search" size={16} />
-                  </button>
-                </div>
-
-                <Show when={hits().length > 0}>
-                  <div class="wiki-section">
-                    <div class="section-label">{t('wiki.hits', { count: hits().length })}</div>
-                    <For each={hits()}>
-                      {(hit) => (
-                        <div class="wiki-row">
-                          <div class="wiki-row-head">
-                            <span class="mono wiki-path">
-                              {hit.filePath}:{hit.startLine}-{hit.endLine}
-                            </span>
-                            <span class="tag">score {hit.score.toFixed(3)}</span>
-                          </div>
-                          <div class="wiki-row-body mono">{hit.content}</div>
-                        </div>
-                      )}
-                    </For>
-                  </div>
-                </Show>
-
-                <Show when={lint()}>
-                  {(result) => (
-                    <div class="wiki-section">
-                      <div class="section-label">
-                        {t('wiki.lintReport', {
-                          pages: result().pageCount,
-                          findings: result().findings.length,
-                        })}
-                      </div>
+      <Show when={showDetail()}>
+        <div class="home-main wiki-main">
+          <Show
+            when={current()}
+            fallback={
+              <div class="empty">
+                <Icon name="brain" size={30} />
+                <h2>{t('wiki.emptyTitle')}</h2>
+                <p>{t('wiki.emptyHint')}</p>
+                <button class="btn primary" onClick={() => setCreating(true)}>
+                  <Icon name="plus" size={16} />
+                  {t('wiki.new')}
+                </button>
+              </div>
+            }
+          >
+            {(workspace) => (
+              <>
+                <div class="home-scroll wiki-main-scroll">
+                  <div class="wiki-head">
+                    <Show when={narrow()}>
+                      <button class="btn ghost" onClick={() => setSelected(null)}>
+                        <Icon name="arrow-left" size={15} />
+                        {t('wiki.privateSection')}
+                      </button>
+                    </Show>
+                    <div>
+                      <div class="dialog-title">{workspace().name}</div>
                       <Show
-                        when={result().findings.length > 0}
+                        when={workspace().isOwner}
                         fallback={
-                          <div class="notice ok">
-                            <Icon name="check" size={16} />
-                            <span>{t('wiki.lintClean')}</span>
+                          <div class="dialog-sub">
+                            {t('wiki.ownerTag', { name: workspace().ownerName ?? '' })} · {t('wiki.publicTag')}
                           </div>
                         }
                       >
-                        <For each={result().findings}>
-                          {(finding) => (
-                            <div class="wiki-row">
-                              <span class="tag">{finding.kind}</span>
-                              <span class="mono">{findingText(finding)}</span>
-                            </div>
-                          )}
-                        </For>
+                        <div class="dialog-sub mono">{workspace().rootPath}</div>
                       </Show>
                     </div>
-                  )}
-                </Show>
+                    <div class="spacer" />
+                    <Show when={workspace().isOwner && !workspace().isAuthorized}>
+                      <button class="btn ghost" disabled={!!busy()} onClick={() => void authorize(workspace().workspaceId)}>
+                        {busy() === 'authorize' ? t('wiki.authorizing') : t('wiki.authorize')}
+                      </button>
+                    </Show>
+                    <Show when={workspace().isOwner || (isAdmin() && workspace().visibility === 'public')}>
+                      <button
+                        class="btn ghost"
+                        disabled={!!busy()}
+                        onClick={() => void publish(workspace(), workspace().visibility !== 'public')}
+                      >
+                        {workspace().visibility === 'public' ? t('wiki.unpublish') : t('wiki.publish')}
+                      </button>
+                    </Show>
+                    <button class="btn ghost" disabled={!!busy()} onClick={() => void reload(selected())}>
+                      <Icon name="refresh" size={15} />
+                      {t('common.refresh')}
+                    </button>
+                  </div>
 
-                <div class="wiki-section">
-                  <div class="section-label">{t('wiki.indexedFilesHeading', { count: files().length })}</div>
-                  <Show
-                    when={files().length > 0}
-                    fallback={<span class="side-hint faint">{t('wiki.noIndex')}</span>}
-                  >
-                    <For each={files()}>
-                      {(file) => (
-                        <div class="wiki-row">
-                          <span class="mono wiki-path">{file.filePath}</span>
-                          <span class="tag">{file.language ?? t('wiki.unknownLanguage')}</span>
-                          <span class="faint">{t('wiki.chunks', { count: file.chunkCount })}</span>
-                        </div>
-                      )}
-                    </For>
+                  <Show when={!workspace().isOwner}>
+                    <div class="notice" style={{ 'margin-bottom': '12px' }}>
+                      <Icon name="info" size={16} />
+                      <span>{t('wiki.publicReadonly')}</span>
+                    </div>
                   </Show>
+
+                  <div class="stat-grid">
+                    <Stat label={t('wiki.pageCount')} value={String(status()?.pageCount ?? 0)} />
+                    <Stat label={t('wiki.indexedFiles')} value={String(status()?.indexedFiles ?? 0)} />
+                    <Stat label={t('wiki.indexedChunks')} value={String(status()?.indexedChunks ?? 0)} />
+                  </div>
+                  <Show when={status()?.lastRebuildSummary}>
+                    <div class="notice ok" style={{ 'margin-bottom': '12px' }}>
+                      <Icon name="check" size={16} />
+                      <span>{t('wiki.lastRebuild', { summary: status()!.lastRebuildSummary ?? '' })}</span>
+                    </div>
+                  </Show>
+
+                  <Show when={workspace().isOwner}>
+                    <div class="wiki-actions">
+                      <input
+                        class="text-input mono"
+                        placeholder={t('wiki.globPlaceholder')}
+                        value={glob()}
+                        onInput={(event) => setGlob(event.currentTarget.value)}
+                      />
+                      <button class="btn" disabled={!!busy()} onClick={() => void doIndex()}>
+                        {busy() === 'index' ? t('wiki.indexing') : t('wiki.index')}
+                      </button>
+                      <button class="btn" disabled={!!busy()} onClick={() => void doRebuild()}>
+                        {busy() === 'rebuild' ? t('wiki.rebuilding') : t('wiki.rebuild')}
+                      </button>
+                      <button class="btn ghost" disabled={!!busy()} onClick={() => void doLint()}>
+                        {busy() === 'lint' ? t('wiki.linting') : 'Lint'}
+                      </button>
+                      <button class="btn danger" disabled={!!busy()} onClick={() => setPendingClear(true)}>
+                        {t('wiki.clearIndex')}
+                      </button>
+                    </div>
+                  </Show>
+
+                  <Show when={report()}>
+                    <div class="notice" style={{ 'margin-bottom': '12px' }}>
+                      <Icon name="info" size={16} />
+                      <span>{report()}</span>
+                    </div>
+                  </Show>
+
+                  <div class="searchrow" style={{ 'margin-bottom': '12px' }}>
+                    <Icon name="search" size={16} />
+                    <input
+                      type="search"
+                      placeholder={t('wiki.searchPlaceholder')}
+                      value={query()}
+                      onInput={(event) => setQuery(event.currentTarget.value)}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter') void doSearch();
+                      }}
+                    />
+                    <button
+                      class="icon-btn search-action"
+                      title={t('wiki.search')}
+                      disabled={!!busy() || !query().trim()}
+                      onClick={() => void doSearch()}
+                    >
+                      <Icon name="search" size={16} />
+                    </button>
+                  </div>
+
+                  <Show when={hits().length > 0}>
+                    <div class="wiki-section">
+                      <div class="section-label">{t('wiki.hits', { count: hits().length })}</div>
+                      <For each={hits()}>
+                        {(hit) => (
+                          <div class="wiki-row">
+                            <div class="wiki-row-head">
+                              <span class="mono wiki-path">
+                                {hit.filePath}:{hit.startLine}-{hit.endLine}
+                              </span>
+                              <span class="tag">score {hit.score.toFixed(3)}</span>
+                            </div>
+                            <div class="wiki-row-body mono">{hit.content}</div>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  </Show>
+
+                  <Show when={lint()}>
+                    {(result) => (
+                      <div class="wiki-section">
+                        <div class="section-label">
+                          {t('wiki.lintReport', {
+                            pages: result().pageCount,
+                            findings: result().findings.length,
+                          })}
+                        </div>
+                        <Show
+                          when={result().findings.length > 0}
+                          fallback={
+                            <div class="notice ok">
+                              <Icon name="check" size={16} />
+                              <span>{t('wiki.lintClean')}</span>
+                            </div>
+                          }
+                        >
+                          <For each={result().findings}>
+                            {(finding) => (
+                              <div class="wiki-row">
+                                <span class="tag">{finding.kind}</span>
+                                <span class="mono">{findingText(finding)}</span>
+                              </div>
+                            )}
+                          </For>
+                        </Show>
+                      </div>
+                    )}
+                  </Show>
+
+                  <div class="wiki-section">
+                    <div class="section-label">{t('wiki.indexedFilesHeading', { count: files().length })}</div>
+                    <Show
+                      when={files().length > 0}
+                      fallback={<span class="side-hint faint">{t('wiki.noIndex')}</span>}
+                    >
+                      <For each={files()}>
+                        {(file) => (
+                          <div class="wiki-row">
+                            <span class="mono wiki-path">{file.filePath}</span>
+                            <span class="tag">{file.language ?? t('wiki.unknownLanguage')}</span>
+                            <span class="faint">{t('wiki.chunks', { count: file.chunkCount })}</span>
+                          </div>
+                        )}
+                      </For>
+                    </Show>
+                  </div>
                 </div>
-              </div>
-              <div class="wiki-footer">
-                <Show when={!indexReady()}>
-                  <span class="stat-hint">{t('wiki.needIndex')}</span>
-                </Show>
-                <button
-                  class="btn primary"
-                  disabled={!indexReady() || !!busy() || chatBusy()}
-                  title={indexReady() ? t('wiki.chatTitleReady') : t('wiki.chatTitleNotReady')}
-                  onClick={() => void startChat()}
-                >
-                  <Icon name="message" size={16} />
-                  {chatBusy() ? t('wiki.opening') : t('wiki.chat')}
-                </button>
-              </div>
-            </>
-          )}
-        </Show>
-      </div>
+                <div class="wiki-footer">
+                  <Show when={!indexReady()}>
+                    <span class="stat-hint">{t('wiki.needIndex')}</span>
+                  </Show>
+                  <button
+                    class="btn primary"
+                    disabled={!indexReady() || !!busy() || chatBusy()}
+                    title={indexReady() ? t('wiki.chatTitleReady') : t('wiki.chatTitleNotReady')}
+                    onClick={() => void startChat()}
+                  >
+                    <Icon name="message" size={16} />
+                    {chatBusy() ? t('wiki.opening') : t('wiki.chat')}
+                  </button>
+                </div>
+              </>
+            )}
+          </Show>
+        </div>
+      </Show>
+
+      <Show when={rowMenu()}>
+        {(menu) => (
+          <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px` }} onClose={() => setRowMenu(null)}>
+            <Show when={menu().base.isOwner}>
+              <button class="menu-item" onClick={() => { setPendingRename(menu().base); setRowMenu(null); }}>
+                {t('wiki.renameTitle')}
+              </button>
+              <button class="menu-item" onClick={() => { setPendingMove(menu().base); setRowMenu(null); }}>
+                {t('wiki.moveGroup')}
+              </button>
+              <button class="menu-item" onClick={() => { void publish(menu().base, menu().base.visibility !== 'public'); setRowMenu(null); }}>
+                {menu().base.visibility === 'public' ? t('wiki.unpublish') : t('wiki.publish')}
+              </button>
+              <button class="menu-item danger" onClick={() => { setPendingDelete(menu().base); setRowMenu(null); }}>
+                {t('wiki.deleteTitle')}
+              </button>
+            </Show>
+            <Show when={!menu().base.isOwner && isAdmin() && menu().base.visibility === 'public'}>
+              <button class="menu-item danger" onClick={() => { void publish(menu().base, false); setRowMenu(null); }}>
+                {t('wiki.unpublish')}
+              </button>
+            </Show>
+          </PopMenu>
+        )}
+      </Show>
+
+      <Show when={groupMenu()}>
+        {(menu) => (
+          <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px` }} onClose={() => setGroupMenu(null)}>
+            <button class="menu-item" onClick={() => { setPendingGroupRename({ name: menu().name, count: menu().count }); setGroupMenu(null); }}>
+              {t('wiki.group.rename')}
+            </button>
+            <button class="menu-item danger" onClick={() => { setPendingGroupDelete({ name: menu().name, count: menu().count }); setGroupMenu(null); }}>
+              {t('wiki.group.delete')}
+            </button>
+          </PopMenu>
+        )}
+      </Show>
 
       <Show when={creating()}>
         <Modal
@@ -547,21 +861,38 @@ export function LlmWikiPage() {
                 }}
               />
             </div>
+            <div class="field">
+              <div class="section-label">{t('wiki.createGroup')}</div>
+              <input
+                class="text-input"
+                placeholder={t('wiki.ungrouped')}
+                value={newGroup()}
+                onInput={(event) => setNewGroup(event.currentTarget.value)}
+              />
+            </div>
+            <label class="field checkbox-row">
+              <input
+                type="checkbox"
+                checked={newPublic()}
+                onChange={(event) => setNewPublic(event.currentTarget.checked)}
+              />
+              <span>{t('wiki.createPublic')}</span>
+            </label>
           </div>
         </Modal>
       </Show>
 
       <Show when={pendingRename()}>
-        {(workspace) => (
+        {(base) => (
           <TextPromptDialog
             title={t('wiki.renameTitle')}
             subtitle={t('wiki.renameSubtitle')}
             label={t('wiki.name')}
-            initialValue={workspace().name || workspace().rootPath}
+            initialValue={base().name}
             confirmText={t('common.save')}
             onClose={() => setPendingRename(null)}
             onConfirm={(value) => {
-              const target = workspace();
+              const target = base();
               setPendingRename(null);
               void rename(target, value);
             }}
@@ -569,14 +900,65 @@ export function LlmWikiPage() {
         )}
       </Show>
 
+      <Show when={pendingMove()}>
+        {(base) => (
+          <TextPromptDialog
+            title={t('wiki.moveGroup')}
+            subtitle={t('wiki.group.renameHint')}
+            label={t('wiki.createGroup')}
+            initialValue={base().groupName}
+            confirmText={t('common.save')}
+            onClose={() => setPendingMove(null)}
+            onConfirm={(value) => {
+              const target = base();
+              setPendingMove(null);
+              void moveGroup(target, value);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={pendingGroupRename()}>
+        {(group) => (
+          <TextPromptDialog
+            title={t('wiki.group.rename')}
+            subtitle={t('wiki.group.renameHint')}
+            label={t('wiki.createGroup')}
+            initialValue={group().name}
+            confirmText={t('common.save')}
+            onClose={() => setPendingGroupRename(null)}
+            onConfirm={(value) => {
+              const target = group();
+              setPendingGroupRename(null);
+              void renameGroup(target.name, value.trim());
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={pendingGroupDelete()}>
+        {(group) => (
+          <ConfirmActionDialog
+            title={t('wiki.group.delete')}
+            message={t('wiki.group.deleteMessage', { name: group().name, count: group().count })}
+            onClose={() => setPendingGroupDelete(null)}
+            onConfirm={() => {
+              const target = group();
+              setPendingGroupDelete(null);
+              void renameGroup(target.name, '');
+            }}
+          />
+        )}
+      </Show>
+
       <Show when={pendingDelete()}>
-        {(workspace) => (
+        {(base) => (
           <ConfirmActionDialog
             title={t('wiki.deleteTitle')}
-            message={t('wiki.deleteMessage', { name: workspace().name || workspace().rootPath })}
+            message={t('wiki.deleteMessage', { name: base().name })}
             onClose={() => setPendingDelete(null)}
             onConfirm={() => {
-              const target = workspace();
+              const target = base();
               setPendingDelete(null);
               void remove(target);
             }}
