@@ -18,6 +18,7 @@ import type {
   WikiStatus,
 } from '../lib/types';
 import { indexSummary, wikiApi } from '../lib/wiki';
+import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import {
   createSessionInWorkspace,
   refreshSessions,
@@ -406,7 +407,9 @@ export function LlmWikiPage() {
         }
       }}
     >
-      <span class="ws-badge">📚</span>
+      <span class="ws-badge" style={{ background: workspaceColor(base.workspaceId) }}>
+        {workspaceInitial(base.name)}
+      </span>
       <span class="side-name">{base.name}</span>
       <Show when={base.visibility === 'public'}>
         <span class="tag wiki-row-tag">{t('wiki.publicTag')}</span>

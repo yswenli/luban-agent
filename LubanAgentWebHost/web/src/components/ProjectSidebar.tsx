@@ -543,7 +543,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
             <Show when={!collapsed()}>{t('agents.manage')}</Show>
           </button>
           <button class="side-link" title={t('sidebar.wiki')} onClick={() => guarded(() => openWiki())}>
-            <Icon name="file" size={16} />
+            <Icon name="landmark" size={16} />
             <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>
           </button>
           <button class="side-link" title={t('sidebar.settings')} onClick={() => openSettings()}>
