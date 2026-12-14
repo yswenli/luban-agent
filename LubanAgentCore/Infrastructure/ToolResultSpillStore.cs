@@ -12,6 +12,7 @@
 
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 
 namespace LubanAgentCore.Infrastructure;
@@ -45,7 +46,15 @@ public sealed class ToolResultSpillStore
     /// <summary>文件名中 callId 前缀的最大长度。</summary>
     private const int MaxCallIdLength = 64;
 
-    private static readonly JsonSerializerOptions IndentedJsonOptions = new() { WriteIndented = true };
+    /// <summary>
+    /// 展示正文的 JSON 缩进选项：中文保持原样，不转成 <c>\uXXXX</c>。
+    /// 默认编码器会把一个汉字写成 6 个字符，落盘文件的主要用途（Read 补读）会被放大数倍。
+    /// </summary>
+    private static readonly JsonSerializerOptions IndentedJsonOptions = new()
+    {
+        WriteIndented = true,
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     private static readonly UTF8Encoding Utf8NoBom = new(encoderShouldEmitUTF8Identifier: false);
 
@@ -89,7 +98,7 @@ public sealed class ToolResultSpillStore
             Directory.CreateDirectory(_outputRoot);
             // 先写 raw：txt 折行后行号与原文不一致，精确检索以 raw 为准。
             File.WriteAllText(rawPath, content, Utf8NoBom);
-            File.WriteAllText(textPath, Wrap(FormatDisplay(content)), Utf8NoBom);
+            File.WriteAllText(textPath, FormatDisplay(content), Utf8NoBom);
             return new ToolResultSpillResult(textPath, rawPath, content.Length, Reused: false);
         }
         catch (IOException)

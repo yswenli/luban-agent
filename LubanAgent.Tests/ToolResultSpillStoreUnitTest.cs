@@ -105,6 +105,39 @@ public class ToolResultSpillStoreUnitTest
     }
 
     [TestMethod]
+    public void 落盘_展示文件保留中文不转义()
+    {
+        using var ws = new TempWorkspace();
+        var store = new ToolResultSpillStore(ws.Root);
+        // .txt 是模型 Read 的主要补读路径：中文若转成 \uXXXX，一个汉字要占 6 个字符。
+        // 非 BMP 字符（emoji）仍被内置 JavaScriptEncoder 转义，属已知限制，这里只锁中文。
+        var content = "{\"isSuccess\":true,\"data\":\"中文内容😀\"}";
+
+        var result = store.TrySpill("call_zh", content);
+
+        Assert.IsNotNull(result);
+        var text = File.ReadAllText(result!.TextPath);
+        StringAssert.Contains(text, "中文内容");
+        Assert.IsFalse(text.Contains("\\u4e2d", StringComparison.OrdinalIgnoreCase),
+            "展示文件不应把中文转成 \\uXXXX");
+        Assert.IsFalse(text.Contains("\\u6587", StringComparison.OrdinalIgnoreCase),
+            "展示文件不应把中文转成 \\uXXXX");
+    }
+
+    [TestMethod]
+    public void 落盘_raw逐字节保留CRLF()
+    {
+        using var ws = new TempWorkspace();
+        var store = new ToolResultSpillStore(ws.Root);
+        var content = "line1\r\nline2\r\n";
+
+        var result = store.TrySpill("call_crlf", content);
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(content, File.ReadAllText(result!.RawPath), "raw 必须保留原始换行，供精确检索");
+    }
+
+    [TestMethod]
     public void 落盘_无根目录或空内容返回null()
     {
         Assert.IsNull(new ToolResultSpillStore(null!).TrySpill("c1", "content"));

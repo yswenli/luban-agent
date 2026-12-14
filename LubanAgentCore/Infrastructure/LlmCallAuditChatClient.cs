@@ -123,6 +123,9 @@ public sealed class LlmCallAuditChatClient : IChatClient
         var toolChars = 0;
         // 供应商不返回 usage 时用同一文本估算兜底：与上下文压缩的估算口径一致
         var estimatedTokens = 0;
+        // 已落盘的工具结果：看到落盘标记就计数，用来区分“落盘没接上”和“优化不生效”
+        var spilled = 0;
+        var spilledChars = 0;
 
         foreach (var message in messages)
         {
@@ -140,6 +143,11 @@ public sealed class LlmCallAuditChatClient : IChatClient
                     var text = ToolResultBudgetChatClient.GetDisplayText(result.Result);
                     toolChars += text.Length;
                     estimatedTokens += ContextCompactor.EstimateTokens(text);
+                    if (IsSpilledText(text))
+                    {
+                        spilled++;
+                        spilledChars += text.Length;
+                    }
                 }
             }
             else
@@ -194,9 +202,16 @@ public sealed class LlmCallAuditChatClient : IChatClient
             estimatedTokens,
             options?.Instructions?.Length ?? 0,
             toolNames,
+            spilled,
+            spilledChars,
             PrefixHash(messages),
             Hash(string.Join("|", toolNames)));
     }
+
+    /// <summary>是否为已落盘的工具结果：内联文本带落盘标记或落盘目录名。</summary>
+    private static bool IsSpilledText(string text)
+        => text.Contains("全文已落盘", StringComparison.Ordinal)
+           || text.Contains("tool-output", StringComparison.Ordinal);
 
     /// <summary>前缀哈希：排除最后一条 user（本轮提问/召回），只覆盖稳定前缀。</summary>
     private static string PrefixHash(IReadOnlyList<ChatMessage> messages)
@@ -273,6 +288,9 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 systemChars = snapshot.SystemChars,
                 historyChars = snapshot.HistoryChars,
                 toolResultChars = snapshot.ToolResultChars,
+                // 已落盘的结果条数与占位字符量：>0 说明落盘真的接上了
+                spilled = snapshot.Spilled,
+                spilledChars = snapshot.SpilledChars,
                 prefix = snapshot.PrefixHash,
                 toolsHash = snapshot.ToolsHash,
                 ms = elapsedMs,
@@ -326,6 +344,8 @@ public sealed class LlmCallAuditChatClient : IChatClient
         int EstimatedInputTokens,
         int InstructionsChars,
         IReadOnlyList<string> ToolNames,
+        int Spilled,
+        int SpilledChars,
         string PrefixHash,
         string ToolsHash);
 }

@@ -7340,12 +7340,13 @@ a.nav-item {
 
 .ws-usage-summary {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  /* 列数随可用宽度自适应：会话汇总 6 格、全部会话 5 格都排成一行，窄屏自动折行 */
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
   gap: 6px;
 }
 
 .ws-usage-summary.has-total {
-  grid-template-columns: repeat(5, minmax(0, 1fr));
+  grid-template-columns: repeat(auto-fit, minmax(78px, 1fr));
 }
 
 .ws-usage-summary .box {
@@ -7510,7 +7511,8 @@ a.nav-item {
 .ws-usage-turn-metrics {
   margin-top: 5px;
   display: grid;
-  grid-template-columns: repeat(6, minmax(0, 1fr));
+  /* 7 格指标自适应：一行放不下才折行，避免固定列数把新增的成本列挤到下一行 */
+  grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
   gap: 4px;
 }
 
@@ -7658,22 +7660,8 @@ a.nav-item {
 }
 
 @media (max-width: 900px) {
-  .ws-usage-summary {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .ws-usage-summary.has-total {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-
   .ws-usage-turn-metrics {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-  }
-}
-
-@media (max-width: 600px) {
-  .ws-usage-summary.has-total {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
+    grid-template-columns: repeat(auto-fit, minmax(56px, 1fr));
   }
 }
 

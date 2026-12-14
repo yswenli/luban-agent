@@ -212,10 +212,10 @@ export function UsagePanel(props: {
             <span class="k">{t('usage.cachedOutput')}</span>
             <span class="v muted">{metric(turn().cachedOutputTokens)}</span>
           </div>
-          <div class="ws-usage-cell" title={t('usage.effectiveCostHint')}>
+          <div class="ws-usage-cell">
             <span class="k">{t('usage.effectiveCost')}</span>
             <span class="v">
-              {formatEffectiveCost(effectiveCost(turn().inputTokens, turn().cachedInputTokens, turn().outputTokens))}
+              {costValue(effectiveCost(turn().inputTokens, turn().cachedInputTokens, turn().outputTokens))}
             </span>
           </div>
           <div class="ws-usage-cell">
@@ -271,7 +271,7 @@ export function UsagePanel(props: {
             <span class="k">{t('usage.output')}</span>
             <span class="v">{summaryValue(summary().output)}</span>
           </div>
-          <div class="box" title={t('usage.effectiveCostHint')}>
+          <div class="box">
             <span class="k">{t('usage.effectiveCost')}</span>
             <span class="v">{costValue(summary().cost)}</span>
           </div>
@@ -345,7 +345,7 @@ export function UsagePanel(props: {
             <span class="k">{t('usage.output')}</span>
             <span class="v">{summaryValue(summary().output)}</span>
           </div>
-          <div class="box" title={t('usage.effectiveCostHint')}>
+          <div class="box">
             <span class="k">{t('usage.effectiveCost')}</span>
             <span class="v">{costValue(summary().cost)}</span>
           </div>

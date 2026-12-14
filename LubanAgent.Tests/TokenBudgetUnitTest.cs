@@ -473,6 +473,33 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 审计_记录落盘工具结果条数与字符数()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-audit-spill-" + Guid.NewGuid().ToString("N"));
+        try
+        {
+            var options = new TokenBudgetOptions { AuditDirectory = dir, AuditEnabled = true };
+            var client = new LlmCallAuditChatClient(new CapturingChatClient(), options, () => "s-spill");
+            var spilled = "[... 全文已落盘：D:/ws/.luban-agent/temp/tool-output/c1_ab12cd34.txt（精确内容见 .raw）；原始 9,000 字符 ...]";
+
+            await client.GetResponseAsync(
+            [
+                new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", spilled)]),
+                new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", "普通结果")])
+            ]);
+
+            var line = File.ReadAllText(Directory.GetFiles(dir, "llm-audit-*.jsonl").Single());
+            // 落盘真的接上时审计里能看到 spilled>0；为 0 说明只剩截断在起作用
+            StringAssert.Contains(line, "\"spilled\":1", line);
+            StringAssert.Contains(line, "\"spilledChars\":" + spilled.Length, line);
+        }
+        finally
+        {
+            if (Directory.Exists(dir)) Directory.Delete(dir, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public async Task 审计_无usage时标记估算输入()
     {
         var dir = Path.Combine(Path.GetTempPath(), "luban-audit-estimate-" + Guid.NewGuid().ToString("N"));
@@ -904,6 +931,54 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 工具结果预算_生产配置四条一万一千五结果压进上限()
+    {
+        // 与 WebHost appsettings 一致：单条 12k（头 6k / 尾 2k），本轮上限 32k、保护最近 4 条。
+        // 4 × 11,500 = 46,000 全部落在保护区间内，且单条都未超 12k、总量未到 60k 触发线，
+        // 只有受保护结果降级为小头尾才能压下来。
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxChars = 12_000,
+            ToolResultHeadChars = 6_000,
+            ToolResultTailChars = 2_000,
+            ToolResultTriggerChars = 60_000,
+            ToolResultCurrentTurnMaxChars = 32_000,
+            ToolResultKeepCurrentTurn = 4,
+            ToolResultKeepSmallChars = 2_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "并发读 4 个文件") };
+        for (var i = 0; i < 4; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 11_500))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        var total = ToolChars(sent);
+        Assert.IsTrue(total < 34_000, $"受保护结果降级后本轮总量应低于约 34k，实际 {total}");
+
+        var results = sent.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.AreEqual(4, results.Count);
+        Assert.IsFalse(results.Any(r => r.Contains("已省略", StringComparison.Ordinal)),
+            "受保护结果不能被整条省略");
+        Assert.IsTrue(results.Any(r => r.Contains("已截断", StringComparison.Ordinal)),
+            "超出上限时应至少降级一条受保护结果");
+        foreach (var text in results)
+        {
+            Assert.IsTrue(text.Length <= 11_500, $"任何结果都不应比原文更长，实际 {text.Length}");
+            Assert.IsTrue(text.StartsWith(new string('x', 100), StringComparison.Ordinal), "头部证据应保留");
+            Assert.IsTrue(text.EndsWith(new string('x', 100), StringComparison.Ordinal), "尾部证据应保留");
+        }
+    }
+
+    [TestMethod]
     public async Task 工具结果预算_受保护短结果截断不越界()
     {
         var options = new TokenBudgetOptions
@@ -935,7 +1010,8 @@ public class TokenBudgetUnitTest
         foreach (var text in results)
         {
             Assert.IsFalse(text.Contains("已省略", StringComparison.Ordinal), "受保护结果不能被整条省略");
-            Assert.IsTrue(text.Length >= 8_000, $"应保留可读头尾，实际 {text.Length}");
+            Assert.IsTrue(text.Length <= 8_000, $"结果不应比原文更长，实际 {text.Length}");
+            Assert.IsTrue(text.Length >= 1_400, $"应保留可读头尾，实际 {text.Length}");
             Assert.IsTrue(text.StartsWith(new string('x', 100), StringComparison.Ordinal), "头部证据应保留");
             Assert.IsTrue(text.EndsWith(new string('x', 100), StringComparison.Ordinal), "尾部证据应保留");
         }

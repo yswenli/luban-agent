@@ -6,6 +6,11 @@
     逐行读取审计 JSONL，累计 input/cached/output/reasoning，统计 usageEstimated=true 的请求数，
     并按 purpose 分组输出。缺失字段按 0 处理；purpose 缺失或为空时归入 turn；空白行与无法解析的行跳过。
 
+    默认跳过两类行，避免 A/B 对比失真：finish 以 error: 开头的失败请求，以及 usageEstimated=true
+    的估算行（失败请求的 input 是估算值，改动前的基线里没有这类行）。它们不进入 input/cached/output/
+    reasoning/Requests/成本，只记在 SkippedEstimated / SkippedError 列。需要纳入时加 -IncludeEstimated
+    或 -IncludeErrors。
+
     折算成本口径与 LubanAgentWebHost/web/src/lib/tokenCost.ts 一致：
         max(0, input - cached) + cached * 0.1 + output * 4
     其中 input 已含 cached，output 已含 reasoning，不另加 reasoning。结果只是按输入单价折算的等效 Token 量，
@@ -18,16 +23,27 @@
     相对路径先按当前目录解析，未命中再按仓库根目录（脚本所在目录的上一级）解析。
     默认：LubanAgentWebHost/bin/Debug/net10.0/logs/llm-audit-*.jsonl
 
+.PARAMETER IncludeEstimated
+    把 usageEstimated=true 的估算行也计入合计与成本（默认跳过）。
+
+.PARAMETER IncludeErrors
+    把 finish 以 error: 开头的失败行也计入合计与成本（默认跳过）。
+
 .EXAMPLE
     pwsh scripts/token-bill-audit.ps1
 
 .EXAMPLE
     pwsh scripts/token-bill-audit.ps1 -Path "LubanAgentWebHost/bin/Debug/net10.0/logs/llm-audit-20261210.jsonl"
+
+.EXAMPLE
+    pwsh scripts/token-bill-audit.ps1 -IncludeEstimated -IncludeErrors
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
 param(
-    [string]$Path = 'LubanAgentWebHost/bin/Debug/net10.0/logs/llm-audit-*.jsonl'
+    [string]$Path = 'LubanAgentWebHost/bin/Debug/net10.0/logs/llm-audit-*.jsonl',
+    [switch]$IncludeEstimated,
+    [switch]$IncludeErrors
 )
 
 $ErrorActionPreference = 'Stop'
@@ -88,27 +104,38 @@ function ConvertTo-TokenCount {
 
 function New-Bucket {
     return [pscustomobject]@{
-        Requests  = 0
-        Input     = [double]0
-        Cached    = [double]0
-        Output    = [double]0
-        Reasoning = [double]0
-        Estimated = 0
+        Requests         = 0
+        Input            = [double]0
+        Cached           = [double]0
+        Output           = [double]0
+        Reasoning        = [double]0
+        Estimated        = 0
+        SkippedEstimated = 0
+        SkippedError     = 0
     }
 }
 
 function Add-ToBucket {
     param(
         [pscustomobject]$Bucket,
-        $Record
+        $Record,
+        [bool]$IsEstimated,
+        [bool]$IsError
     )
+
+    # 估算行与失败行默认不计入合计/成本：它们的 input 是推断值，混进来会让 A/B 不可比
+    if (($IsError -and -not $IncludeErrors) -or ($IsEstimated -and -not $IncludeEstimated)) {
+        if ($IsEstimated) { $Bucket.SkippedEstimated++ }
+        if ($IsError) { $Bucket.SkippedError++ }
+        return
+    }
 
     $Bucket.Requests++
     $Bucket.Input += ConvertTo-TokenCount $Record.input
     $Bucket.Cached += ConvertTo-TokenCount $Record.cached
     $Bucket.Output += ConvertTo-TokenCount $Record.output
     $Bucket.Reasoning += ConvertTo-TokenCount $Record.reasoning
-    if ($Record.usageEstimated -eq $true) {
+    if ($IsEstimated) {
         $Bucket.Estimated++
     }
 }
@@ -138,6 +165,8 @@ function New-ReportRow {
     $row['Output'] = $Bucket.Output.ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture)
     $row['Reasoning'] = $Bucket.Reasoning.ToString('N0', [System.Globalization.CultureInfo]::InvariantCulture)
     $row['EstReqs'] = $Bucket.Estimated
+    $row['SkippedEstimated'] = $Bucket.SkippedEstimated
+    $row['SkippedError'] = $Bucket.SkippedError
     $row['Cost'] = (Get-EffectiveCost $Bucket.Input $Bucket.Cached $Bucket.Output).ToString(
         'N1', [System.Globalization.CultureInfo]::InvariantCulture)
 
@@ -182,8 +211,17 @@ foreach ($file in $files) {
             $byPurpose[$purpose] = New-Bucket
         }
 
-        Add-ToBucket -Bucket $total -Record $record
-        Add-ToBucket -Bucket $byPurpose[$purpose] -Record $record
+        $isEstimated = $record.usageEstimated -eq $true
+        $finish = if ($record.PSObject.Properties['finish'] -and $null -ne $record.finish) {
+            [string]$record.finish
+        }
+        else {
+            ''
+        }
+        $isError = $finish.StartsWith('error:', [System.StringComparison]::OrdinalIgnoreCase)
+
+        Add-ToBucket -Bucket $total -Record $record -IsEstimated $isEstimated -IsError $isError
+        Add-ToBucket -Bucket $byPurpose[$purpose] -Record $record -IsEstimated $isEstimated -IsError $isError
         $recordCount++
     }
 }
@@ -215,3 +253,6 @@ $groupRows |
     Format-Table -AutoSize
 
 Write-Host '成本公式：max(0, input - cached) + cached * 0.1 + output * 4（等效输入 Token，估算值，非供应商账单）' -ForegroundColor DarkGray
+Write-Host ('口径：默认跳过 finish=error:* 与 usageEstimated=true 的行（只计入 SkippedEstimated / SkippedError）；' +
+    '当前 -IncludeEstimated={0} -IncludeErrors={1}。EstReqs 是计入合计的估算行数。' -f
+    [bool]$IncludeEstimated, [bool]$IncludeErrors) -ForegroundColor DarkGray

@@ -45,6 +45,15 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     private const int CurrentTurnSpillPreviewChars = 1_000;
 
     /// <summary>
+    /// 当前轮受保护结果在硬上限仍被突破时降级为头尾截断，保留的头/尾字符数。
+    /// 必须远小于单条上限，否则替换文本比原文还长，压缩不生效。
+    /// </summary>
+    private const int ProtectedResultHeadChars = 1_000;
+
+    /// <summary>当前轮受保护结果降级时保留的尾部字符数（常含错误收尾）。</summary>
+    private const int ProtectedResultTailChars = 500;
+
+    /// <summary>
     /// 文本结果的失败标记兜底匹配：容忍字段名大小写与冒号两侧空格。
     /// </summary>
     private static readonly Regex FailureFlagPattern = new(
@@ -54,6 +63,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     private readonly IChatClient _inner;
     private readonly TokenBudgetOptions _options;
     private readonly Func<string?>? _workspaceRoot;
+
+    /// <summary>落盘根目录解析失败只提示一次，避免每个请求刷日志。</summary>
+    private static int _spillRootWarned;
 
     /// <summary>
     /// 创建工具结果预算装饰器。
@@ -237,6 +249,10 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
             if (turnTotal > currentTurnMax)
             {
+                // 只压到刚好不超限会让下一步又立刻超限，每次都重写本轮尾部、前缀缓存反复失效；
+                // 因此设水位线（上限的 80%），批量压到位再停手。
+                var turnTarget = currentTurnMax - currentTurnMax / 5;
+
                 // 最近 KeepCurrentTurn 条仍受保护；但硬上限优先，保护条数 ≥ 本轮条数时也不整条丢弃，
                 // 而是在压完其他结果后降级为头尾截断，模型至少还能看到本轮证据。
                 var protect = Math.Min(keepCurrentTurn, turnResults.Count);
@@ -244,44 +260,55 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                 var protectedResults = turnResults.Skip(turnResults.Count - protect).ToList();
                 var protectedKeys = protectedResults.Select(r => r.Key).ToHashSet();
 
-                // 先成功候选、再失败候选（错误上下文尽量留到后面），最后才是受保护的最近结果；
-                // 受保护结果只截断、不换占位符；唯一例外是已落盘的结果——它在第一分支改写成
+                // 从最新朝最旧压：改动尽量贴近本轮末尾，稳定前缀保持不变，缓存命中最大。
+                // 成功候选先压到水位线；失败结果（错误上下文）与受保护的最近结果只在硬上限仍被突破时才动，
+                // 受保护结果只降级为小头尾、不整条省略；唯一例外是已落盘结果——它在本轮改写成
                 // 更短的预览 + 路径（路径可补读全文），同样保留证据。
-                var compressionOrder = new List<BudgetedToolResult>(turnResults.Count);
-                compressionOrder.AddRange(candidates.Where(r => !r.Failed));
-                compressionOrder.AddRange(candidates.Where(r => r.Failed));
-                compressionOrder.AddRange(protectedResults.Where(r => !r.Failed));
-                compressionOrder.AddRange(protectedResults.Where(r => r.Failed));
+                var successCandidates = candidates.Where(r => !r.Failed).Reverse().ToList();
+                var lastResort = candidates.Where(r => r.Failed).Reverse()
+                    .Concat(protectedResults.Where(r => !r.Failed).Reverse())
+                    .Concat(protectedResults.Where(r => r.Failed).Reverse())
+                    .ToList();
 
-                foreach (var result in compressionOrder)
+                void Compress(BudgetedToolResult result, bool isProtected)
                 {
-                    if (turnTotal <= currentTurnMax) break;
-
                     var current = CurrentText(result, replacements);
                     string replacement;
                     if (spilledResults.TryGetValue(result.Key, out var spill))
                     {
-                        // 已落盘：改写为更短的预览 + 路径，证据仍可按路径补读。
                         replacement = BuildSpilledReplacement(result.RawText, spill, CurrentTurnSpillPreviewChars, 0);
                     }
-                    else if (protectedKeys.Contains(result.Key))
+                    else if (isProtected)
                     {
-                        // 受保护的最近结果：只压成头尾截断，不整条省略。
-                        replacement = BuildTruncatedReplacement(result.Text, headChars, tailChars);
+                        // 受保护的最近结果：只压成小头尾截断，不整条省略。
+                        replacement = BuildTruncatedReplacement(
+                            result.Text, ProtectedResultHeadChars, ProtectedResultTailChars);
                     }
                     else
                     {
                         replacement = BuildCurrentTurnPlaceholder(result, keepSmall);
                     }
 
-                    // 替换没有净收益（例如小结果本身就更短、已被截断过）时保持原样。
-                    if (replacement.Length >= current.Length) continue;
+                    // 替换没有净收益（例如小结果本身就更短、头尾长度接近正文）时保持原样。
+                    if (replacement.Length >= current.Length) return;
 
                     var freedChars = current.Length - replacement.Length;
                     turnTotal -= freedChars;
                     total -= freedChars;
                     replacements[result.Key] = replacement;
                     touchedMessages.Add(result.MessageIndex);
+                }
+
+                foreach (var result in successCandidates)
+                {
+                    if (turnTotal <= turnTarget) break;
+                    Compress(result, isProtected: false);
+                }
+
+                foreach (var result in lastResort)
+                {
+                    if (turnTotal <= currentTurnMax) break;
+                    Compress(result, isProtected: protectedKeys.Contains(result.Key));
                 }
             }
         }
@@ -348,18 +375,19 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
     /// <summary>
     /// 当前轮超限时的占位符：失败结果保留失败语义；小结果给无路径提示，重读成本低于占位提示。
+    /// 带上工具名，模型才知道该重新调用哪个工具。
     /// </summary>
     private static string BuildCurrentTurnPlaceholder(BudgetedToolResult result, int keepSmallChars)
     {
         var chars = result.Text.Length.ToString("N0");
         if (result.Failed)
         {
-            return $"[上下文预算：本轮失败的工具结果已省略，原始 {chars} 字符；如需错误详情，请重新调用该工具。]";
+            return $"[上下文预算：本轮失败的工具结果已省略（{result.ToolName}，原始 {chars} 字符）；如需错误详情，请重新调用该工具。]";
         }
 
         return result.Text.Length < keepSmallChars
-            ? $"[上下文预算：本轮工具结果内容较小、已省略（原始 {chars} 字符）。]"
-            : $"[上下文预算：本轮工具结果已省略，原始 {chars} 字符；如需内容，请重新调用该工具。]";
+            ? $"[上下文预算：本轮工具结果内容较小、已省略（{result.ToolName}，原始 {chars} 字符）。]"
+            : $"[上下文预算：本轮工具结果已省略（{result.ToolName}，原始 {chars} 字符）；如需内容，请重新调用该工具。]";
     }
 
     /// <summary>
@@ -420,9 +448,13 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             var root = _workspaceRoot?.Invoke();
             return string.IsNullOrWhiteSpace(root) ? null : new ToolResultSpillStore(root);
         }
-        catch (Exception)
+        catch (Exception ex)
         {
-            // 工作区提供器异常不能影响模型请求；退化为不落盘
+            // 工作区提供器异常不能影响模型请求；只提示一次（不记正文/路径），退化为不落盘
+            if (Interlocked.Exchange(ref _spillRootWarned, 1) == 0)
+            {
+                Logger.Debug("工具结果落盘根目录解析失败，本次退化为头尾截断", ex);
+            }
             return null;
         }
     }
