@@ -512,6 +512,156 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 工具结果预算_超限落盘并保留JSON壳()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillHeadChars = 200,
+            ToolResultSpillTailChars = 100,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+        var payload = new string('a', 5_000);
+        var raw = "{\"isSuccess\":false,\"message\":\"boom\",\"data\":\"" + payload + "\"}";
+
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "Read", null)]),
+             new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", raw)])]);
+
+        var sent = (string)inner.LastMessages![1].Contents.OfType<FunctionResultContent>().Single().Result!;
+        StringAssert.Contains(sent, "\"isSuccess\":false");
+        StringAssert.Contains(sent, "\"message\":\"boom\"");
+        StringAssert.Contains(sent, "tool-output");
+        StringAssert.Contains(sent, "可能已被清理");
+        Assert.IsTrue(sent.Length < 1_000);
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_无工作区根时退化为头尾截断()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillHeadChars = 200,
+            ToolResultSpillTailChars = 100,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => null);
+
+        var big = new string('a', 100_000);
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "Read", null)]),
+             new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", big)])]);
+
+        var sent = (string)inner.LastMessages![1].Contents.OfType<FunctionResultContent>().Single().Result!;
+        StringAssert.Contains(sent, "已截断");
+        Assert.IsTrue(sent.Length < 24_000);
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_落盘后保留失败与取消标记()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillHeadChars = 200,
+            ToolResultSpillTailChars = 100,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+
+        var failed = "{\"isSuccess\":false,\"message\":\"boom\",\"data\":\"" + new string('y', 5_000) + "\"}";
+        var cancelled = "{\"userCancelled\":true,\"message\":\"stopped\",\"data\":\"" + new string('z', 5_000) + "\"}";
+        await client.GetResponseAsync(
+            [
+                new ChatMessage(ChatRole.Assistant,
+                [
+                    new FunctionCallContent("c1", "Bash", null),
+                    new FunctionCallContent("c2", "Bash", null)
+                ]),
+                new ChatMessage(ChatRole.Tool,
+                [
+                    new FunctionResultContent("c1", failed),
+                    new FunctionResultContent("c2", cancelled)
+                ])
+            ]);
+
+        var results = inner.LastMessages![1].Contents.OfType<FunctionResultContent>()
+            .Select(r => (string)r.Result!)
+            .ToList();
+        StringAssert.Contains(results[0], "\"isSuccess\":false");
+        StringAssert.Contains(results[0], "\"message\":\"boom\"");
+        StringAssert.Contains(results[1], "\"userCancelled\":true");
+        StringAssert.Contains(results[1], "\"message\":\"stopped\"");
+        foreach (var text in results)
+        {
+            StringAssert.Contains(text, "tool-output");
+            StringAssert.Contains(text, "可能已被清理");
+            Assert.IsTrue(text.Length < 1_000);
+        }
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_低于落盘阈值原样透传()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 1_000,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+
+        var tiny = new FunctionResultContent("c1", "ok");
+        await client.GetResponseAsync([new ChatMessage(ChatRole.Tool, [tiny])]);
+
+        Assert.AreSame(tiny, inner.LastMessages![0].Contents.OfType<FunctionResultContent>().Single(),
+            "未超阈值时应原样透传，避免无谓写盘");
+        Assert.IsFalse(
+            Directory.Exists(Path.Combine(ws.Root, ".luban-agent", "temp", "tool-output")),
+            "未超阈值不应创建落盘目录");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_非JSON结果落盘后保留头尾与路径()
+    {
+        using var ws = new TempWorkspace();
+        var options = new TokenBudgetOptions
+        {
+            ToolResultSpillEnabled = true,
+            ToolResultSpillThresholdChars = 500,
+            ToolResultSpillHeadChars = 100,
+            ToolResultSpillTailChars = 50,
+            ToolResultMaxChars = 24_000
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
+
+        var text = new string('a', 1_950) + new string('z', 50);
+        await client.GetResponseAsync(
+            [new ChatMessage(ChatRole.Assistant, [new FunctionCallContent("c1", "Bash", null)]),
+             new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", text)])]);
+
+        var sent = (string)inner.LastMessages![1].Contents.OfType<FunctionResultContent>().Single().Result!;
+        Assert.IsTrue(sent.StartsWith(new string('a', 100), StringComparison.Ordinal), "头部应按落盘头长保留");
+        Assert.IsTrue(sent.EndsWith(new string('z', 50), StringComparison.Ordinal), "尾部应按落盘尾长保留");
+        StringAssert.Contains(sent, "tool-output");
+        StringAssert.Contains(sent, "可能已被清理");
+        Assert.IsFalse(sent.Contains("已截断", StringComparison.Ordinal), "落盘成功时不应再走截断提示");
+    }
+
+    [TestMethod]
     public async Task 离线收益_长任务字符下降过半且短任务零改动()
     {
         // A 组：20 步、每步 15K 字符

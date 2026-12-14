@@ -5,11 +5,13 @@
 *文件名： ToolResultBudgetChatClient
 *版本号： V1.0.0.0
 *创建时间：2026/12/8
-*描述：请求侧工具结果预算。单条超长按头尾截断，旧的大结果按阈值清理为占位符；
-*      保留最近结果、失败结果与小结果，保证模型仍能定位问题、必要时重新读取。
+*描述：请求侧工具结果预算。单条超长优先全文落盘、上下文只留头尾与路径，落盘不可用时按头尾截断；
+*      旧的大结果按阈值清理为占位符；保留最近结果、失败结果与小结果，保证模型仍能定位问题、必要时重新读取。
 *
 *****************************************************************************/
 
+using System.Text;
+using System.Text.Encodings.Web;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using System.Text.RegularExpressions;
@@ -22,7 +24,7 @@ namespace LubanAgentCore.Infrastructure;
 /// <remarks>
 /// <para>
 /// 工具结果会随每一步工具调用不断累积，而每次往返都要重发全部历史结果，成本近似按步数平方增长。
-/// 这里在请求发出前做两件事：单条超限截断、旧结果清理。它不减少工具实际产出，只减少后续往返的重发量。
+/// 这里在请求发出前做两件事：单条超限落盘（不可用时截断）、旧结果清理。它不减少工具实际产出，只减少后续往返的重发量。
 /// </para>
 /// <para>
 /// 清理只发生在阈值处，且每次至少释放一段可观字符数，避免频繁改动前缀导致缓存反复失效。
@@ -31,6 +33,12 @@ namespace LubanAgentCore.Infrastructure;
 public sealed class ToolResultBudgetChatClient : IChatClient
 {
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>落盘壳回写时的序列化选项：中文保持原样，不转成 <c>\uXXXX</c>。</summary>
+    private static readonly JsonSerializerOptions SpillJsonOptions = new(JsonSerializerDefaults.Web)
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
 
     /// <summary>
     /// 文本结果的失败标记兜底匹配：容忍字段名大小写与冒号两侧空格。
@@ -41,16 +49,19 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
     private readonly IChatClient _inner;
     private readonly TokenBudgetOptions _options;
+    private readonly Func<string?>? _workspaceRoot;
 
     /// <summary>
     /// 创建工具结果预算装饰器。
     /// </summary>
     /// <param name="inner">被包装的聊天客户端。</param>
     /// <param name="options">预算配置。</param>
-    public ToolResultBudgetChatClient(IChatClient inner, TokenBudgetOptions options)
+    /// <param name="workspaceRoot">会话工作区根目录提供器；返回空表示不落盘，超限结果退回头尾截断。</param>
+    public ToolResultBudgetChatClient(IChatClient inner, TokenBudgetOptions options, Func<string?>? workspaceRoot = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _options = options ?? throw new ArgumentNullException(nameof(options));
+        _workspaceRoot = workspaceRoot;
     }
 
     /// <inheritdoc />
@@ -97,11 +108,14 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                 // 会让长度虚增（极端文件可达 1.5 倍），按原文计量会把正常结果误判成超长。
                 // 失败判定仍用原文，因为 isSuccess/userCancelled 在 JSON 壳上。
                 var text = GetDisplayText(functionResult.Result);
+                var rawText = GetRawText(functionResult.Result);
                 results.Add(new BudgetedToolResult(
                     i,
                     contentIndex,
+                    functionResult.CallId,
                     text,
-                    IsFailure(functionResult, GetRawText(functionResult.Result)),
+                    rawText,
+                    IsFailure(functionResult, rawText),
                     NameOf(functionResult, callNames)));
                 total += text.Length;
             }
@@ -114,13 +128,31 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         var replacements = new Dictionary<(int MessageIndex, int ContentIndex), string>();
         var touchedMessages = new HashSet<int>();
 
-        // 1) 单条结果超限：头尾保留。失败结果同样截断——工具层已把完整输出落盘，
-        //    头尾 + 日志路径足以保留错误上下文；此前失败结果永不截断，长任务反复失败会无限累积。
+        // 1) 单条结果超限：优先落盘，只留头尾 + 路径；落盘不可用时退回头尾截断。
+        //    失败结果同样处理——全文已落盘，头尾 + 路径足以保留错误上下文；此前失败结果永不截断，
+        //    长任务反复失败会无限累积。
         var maxChars = Math.Max(2_000, _options.ToolResultMaxChars);
         var headChars = Math.Clamp(_options.ToolResultHeadChars, 500, maxChars - 500);
         var tailChars = Math.Clamp(_options.ToolResultTailChars, 0, maxChars - headChars);
+        var spillStore = CreateSpillStore();
+        var spillThreshold = Math.Max(0, _options.ToolResultSpillThresholdChars);
         foreach (var result in results)
         {
+            // 落盘触发线只看 ToolResultSpillThresholdChars（通常小于单条上限），
+            // 不能挂在 ToolResultMaxChars 上，否则阈值更小的配置永远不会落盘。
+            if (spillStore is not null && result.Text.Length > spillThreshold)
+            {
+                var spilled = spillStore.TrySpill(result.CallId, result.Text);
+                if (spilled is not null)
+                {
+                    var spilledText = BuildSpilledReplacement(result.RawText, spilled);
+                    total += spilledText.Length - result.Text.Length;
+                    replacements[result.Key] = spilledText;
+                    touchedMessages.Add(result.MessageIndex);
+                    continue;
+                }
+            }
+
             if (result.Text.Length <= maxChars) continue;
 
             var omitted = result.Text.Length - headChars - tailChars;
@@ -226,13 +258,17 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     /// <summary>单个工具结果的预算条目。</summary>
     /// <param name="MessageIndex">所在消息下标。</param>
     /// <param name="ContentIndex">在消息内容中的下标。</param>
+    /// <param name="CallId">工具调用标识（落盘文件名前缀）。</param>
     /// <param name="Text">结果正文（用于计量与截断）。</param>
+    /// <param name="RawText">结果原始文本（识别 JSON 壳）。</param>
     /// <param name="Failed">是否失败/取消（失败结果不参与旧结果清理）。</param>
     /// <param name="ToolName">工具名（清理占位符展示用）。</param>
     private readonly record struct BudgetedToolResult(
         int MessageIndex,
         int ContentIndex,
+        string? CallId,
         string Text,
+        string RawText,
         bool Failed,
         string ToolName)
     {
@@ -263,6 +299,105 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
     /// <summary>工具结果 JSON 壳里承载正文的字段名（Web 序列化默认 camelCase）。</summary>
     private static readonly string[] PayloadNames = ["data", "Data"];
+
+    /// <summary>按当前工作区根创建落盘存储；未开启或拿不到根目录时返回 <c>null</c>。</summary>
+    private ToolResultSpillStore? CreateSpillStore()
+    {
+        if (!_options.ToolResultSpillEnabled) return null;
+
+        try
+        {
+            var root = _workspaceRoot?.Invoke();
+            return string.IsNullOrWhiteSpace(root) ? null : new ToolResultSpillStore(root);
+        }
+        catch (Exception)
+        {
+            // 工作区提供器异常不能影响模型请求；退化为不落盘
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 生成落盘后的内联替换文本：JSON 对象壳只替换 <c>data</c>，其余字段原样保留。
+    /// </summary>
+    /// <param name="rawText">结果原始文本（用于识别 JSON 壳）。</param>
+    /// <param name="spill">落盘结果。</param>
+    private string BuildSpilledReplacement(string rawText, ToolResultSpillResult spill)
+    {
+        var shell = TryParseShell(rawText, out var payload, out var payloadName);
+        var inline = BuildSpilledInline(payload, spill);
+        if (shell is null || payloadName is null) return inline;
+
+        try
+        {
+            shell[payloadName] = JsonValue.Create(inline);
+            return shell.ToJsonString(SpillJsonOptions);
+        }
+        catch (InvalidOperationException)
+        {
+            return inline;
+        }
+    }
+
+    /// <summary>构造「头 + 落盘路径提示 + 尾」的内联文本。</summary>
+    /// <remarks>落盘文件位于临时目录，随时可能被清理，提示里必须说明并给出重新调用工具的办法。</remarks>
+    private string BuildSpilledInline(string text, ToolResultSpillResult spill)
+    {
+        var headChars = Math.Clamp(_options.ToolResultSpillHeadChars, 0, text.Length);
+        var tailChars = Math.Clamp(_options.ToolResultSpillTailChars, 0, text.Length - headChars);
+        var builder = new StringBuilder(headChars + tailChars + 512);
+        builder.Append(text.AsSpan(0, headChars));
+        builder.Append("\n\n[... 全文已落盘：")
+            .Append(spill.TextPath)
+            .Append("（精确内容见 ")
+            .Append(spill.RawPath)
+            .Append("）；原始 ")
+            .Append(spill.OriginalChars.ToString("N0"))
+            .Append(" 字符；如需后续内容，请用 Read 的 offset/limit 读取 .txt。该文件属于临时目录，可能已被清理；如不存在请重新调用工具 ...]\n\n");
+        if (tailChars > 0) builder.Append(text.AsSpan(text.Length - tailChars));
+        return builder.ToString();
+    }
+
+    /// <summary>
+    /// 识别工具结果的 JSON 对象壳；成功时返回可改写的数据节点、正文与正文所在字段名。
+    /// </summary>
+    /// <remarks>
+    /// 壳是 <c>ToolResult&lt;T&gt;</c> 序列化后的 <c>{isSuccess,message,data}</c>。只替换 data，
+    /// 失败/取消标记才能保留；不是对象壳或没有 data 时按纯文本处理。
+    /// </remarks>
+    private static JsonObject? TryParseShell(string rawText, out string payload, out string? payloadName)
+    {
+        payload = rawText;
+        payloadName = null;
+
+        var trimmed = rawText.AsSpan().TrimStart();
+        if (trimmed.Length == 0 || trimmed[0] != '{') return null;
+
+        JsonObject shell;
+        try
+        {
+            if (JsonNode.Parse(rawText) is not JsonObject parsed) return null;
+            shell = parsed;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+
+        foreach (var name in PayloadNames)
+        {
+            if (!shell.TryGetPropertyValue(name, out var data) || data is null) continue;
+
+            // data 是字符串时按字符串处理，对象/数组时按其 JSON 文本处理
+            payload = data is JsonValue value && value.TryGetValue<string>(out var text)
+                ? text
+                : data.ToJsonString(SpillJsonOptions);
+            payloadName = name;
+            break;
+        }
+
+        return payloadName is null ? null : shell;
+    }
 
     /// <summary>
     /// 取工具结果的正文（用于计量与截断）。
