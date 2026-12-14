@@ -77,25 +77,6 @@ public class LlmWikiMetaRepository : AgentRepository<DbLlmWikiMeta>
         await UpdateAsync(existing).ConfigureAwait(false);
     }
 
-    /// <summary>更新分组名。</summary>
-    /// <param name="workspaceId">知识库工作区标识。</param>
-    /// <param name="groupName">分组名；空串表示未分组。</param>
-    /// <returns>受影响行数。</returns>
-    public Task<bool> UpdateGroupAsync(string workspaceId, string groupName)
-        => UpdateAsync(
-            m => new DbLlmWikiMeta { GroupName = groupName, UpdateTime = DateTime.Now },
-            m => m.WorkspaceId == workspaceId && !m.IsDelete);
-
-    /// <summary>更新可见性与发布时间。</summary>
-    /// <param name="workspaceId">知识库工作区标识。</param>
-    /// <param name="visibility">可见性。</param>
-    /// <param name="publishedAt">发布时间；取消公共时为 null。</param>
-    /// <returns>受影响行数。</returns>
-    public Task<bool> UpdateVisibilityAsync(string workspaceId, string visibility, DateTime? publishedAt)
-        => UpdateAsync(
-            m => new DbLlmWikiMeta { Visibility = visibility, PublishedAt = publishedAt, UpdateTime = DateTime.Now },
-            m => m.WorkspaceId == workspaceId && !m.IsDelete);
-
     /// <summary>批量重命名分组。</summary>
     /// <param name="workspaceIds">要改的工作区标识集合。</param>
     /// <param name="toGroup">目标分组名；空串表示未分组。</param>

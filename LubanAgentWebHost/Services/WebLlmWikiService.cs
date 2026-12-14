@@ -102,113 +102,113 @@ public static class WebLlmWikiService
     });
 
     /// <summary>知识库列表：本人全部 + 他人公共。</summary>
-/// <returns>知识库列表。</returns>
-public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
-{
-    await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-    var workspaces = await scope.GetRequiredService<IWorkspaceManager>()
-        .GetVisibleLlmWikisAsync()
-        .ConfigureAwait(false);
-
-    var ownerIds = workspaces
-        .Where(ws => !string.Equals(ws.UserId, WebApi.UserId, StringComparison.Ordinal))
-        .Select(ws => ws.UserId ?? "")
-        .Where(id => id.Length > 0)
-        .Distinct(StringComparer.Ordinal)
-        .ToList();
-    var names = ownerIds.Count == 0
-        ? new Dictionary<string, string>(StringComparer.Ordinal)
-        : (await new AgentUserRepository().GetDisplayNamesAsync(ownerIds).ConfigureAwait(false))
-            .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
-
-    return WebApi.OkJson(workspaces.Select(ws => ToBaseDto(ws, names)).ToList());
-});
-
-/// <summary>设置知识库可见性。</summary>
-/// <param name="payload">包装后的 <see cref="LlmWikiPublishRequest"/> JSON。</param>
-/// <returns>更新后的知识库。</returns>
-public static Task<ActionResult> PublishAsync(string payload) => WebApi.RunGuardedAsync(async () =>
-{
-    if (!WebApi.TryReadPayload<LlmWikiPublishRequest>(payload, out var input)
-        || string.IsNullOrWhiteSpace(input?.WorkspaceId))
+    /// <returns>知识库列表。</returns>
+    public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
     {
-        return WebApi.FailJson(400, "workspaceId 不能为空");
-    }
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var workspaces = await scope.GetRequiredService<IWorkspaceManager>()
+            .GetVisibleLlmWikisAsync()
+            .ConfigureAwait(false);
 
-    var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
-    await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-    var workspace = await scope.GetRequiredService<IWorkspaceManager>()
-        .SetLlmWikiVisibilityAsync(input!.WorkspaceId.Trim(), input.Public, isAdmin)
-        .ConfigureAwait(false);
-    if (workspace is null)
+        var ownerIds = workspaces
+            .Where(ws => !string.Equals(ws.UserId, WebApi.UserId, StringComparison.Ordinal))
+            .Select(ws => ws.UserId ?? "")
+            .Where(id => id.Length > 0)
+            .Distinct(StringComparer.Ordinal)
+            .ToList();
+        var names = ownerIds.Count == 0
+            ? new Dictionary<string, string>(StringComparer.Ordinal)
+            : (await new AgentUserRepository().GetDisplayNamesAsync(ownerIds).ConfigureAwait(false))
+                .ToDictionary(pair => pair.Key, pair => pair.Value, StringComparer.Ordinal);
+
+        return WebApi.OkJson(workspaces.Select(ws => ToBaseDto(ws, names)).ToList());
+    });
+
+    /// <summary>设置知识库可见性。</summary>
+    /// <param name="payload">包装后的 <see cref="LlmWikiPublishRequest"/> JSON。</param>
+    /// <returns>更新后的知识库。</returns>
+    public static Task<ActionResult> PublishAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
-        return WebApi.FailJson(404, "知识库不存在或无权设置");
-    }
+        if (!WebApi.TryReadPayload<LlmWikiPublishRequest>(payload, out var input)
+            || string.IsNullOrWhiteSpace(input?.WorkspaceId))
+        {
+            return WebApi.FailJson(400, "workspaceId 不能为空");
+        }
 
-    return WebApi.OkJson(await ToBaseDtoAsync(workspace).ConfigureAwait(false));
-});
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
+            .SetLlmWikiVisibilityAsync(input!.WorkspaceId.Trim(), input.Public, isAdmin)
+            .ConfigureAwait(false);
+        if (workspace is null)
+        {
+            return WebApi.FailJson(404, "知识库不存在或无权设置");
+        }
 
-/// <summary>修改知识库显示名/分组。</summary>
-/// <param name="payload">包装后的 <see cref="LlmWikiPatchMetaRequest"/> JSON。</param>
-/// <returns>更新后的知识库。</returns>
-public static Task<ActionResult> PatchMetaAsync(string payload) => WebApi.RunGuardedAsync(async () =>
-{
-    if (!WebApi.TryReadPayload<LlmWikiPatchMetaRequest>(payload, out var input)
-        || string.IsNullOrWhiteSpace(input?.WorkspaceId))
+        return WebApi.OkJson(await ToBaseDtoAsync(workspace).ConfigureAwait(false));
+    });
+
+    /// <summary>修改知识库显示名/分组。</summary>
+    /// <param name="payload">包装后的 <see cref="LlmWikiPatchMetaRequest"/> JSON。</param>
+    /// <returns>更新后的知识库。</returns>
+    public static Task<ActionResult> PatchMetaAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
-        return WebApi.FailJson(400, "workspaceId 不能为空");
-    }
+        if (!WebApi.TryReadPayload<LlmWikiPatchMetaRequest>(payload, out var input)
+            || string.IsNullOrWhiteSpace(input?.WorkspaceId))
+        {
+            return WebApi.FailJson(400, "workspaceId 不能为空");
+        }
 
-    var workspaceId = input!.WorkspaceId.Trim();
-    if (input.GroupName?.Trim().Length > 64)
+        var workspaceId = input!.WorkspaceId.Trim();
+        if (input.GroupName?.Trim().Length > 64)
+        {
+            return WebApi.FailJson(400, "分组名不能超过 64 字");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var manager = scope.GetRequiredService<IWorkspaceManager>();
+        var current = await manager.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
+        if (current is null || !string.Equals(current.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal))
+        {
+            return WebApi.FailJson(404, "知识库不存在");
+        }
+
+        if (!string.IsNullOrWhiteSpace(input.Name))
+        {
+            await manager.RenameWorkspaceAsync(workspaceId, input.Name.Trim()).ConfigureAwait(false);
+        }
+
+        if (input.GroupName is not null)
+        {
+            await manager.UpdateLlmWikiGroupAsync(workspaceId, input.GroupName).ConfigureAwait(false);
+        }
+
+        var updated = await manager.GetVisibleWorkspaceAsync(workspaceId).ConfigureAwait(false);
+        if (updated is null)
+        {
+            return WebApi.FailJson(404, "知识库不存在");
+        }
+
+        return WebApi.OkJson(await ToBaseDtoAsync(updated).ConfigureAwait(false));
+    });
+
+    /// <summary>重命名本人知识库分组。</summary>
+    /// <param name="payload">包装后的 <see cref="LlmWikiRenameGroupRequest"/> JSON。</param>
+    /// <returns>受影响行数。</returns>
+    public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
-        return WebApi.FailJson(400, "分组名不能超过 64 字");
-    }
+        if (!WebApi.TryReadPayload<LlmWikiRenameGroupRequest>(payload, out var input)
+            || string.IsNullOrWhiteSpace(input?.From))
+        {
+            return WebApi.FailJson(400, "from 不能为空");
+        }
 
-    await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-    var manager = scope.GetRequiredService<IWorkspaceManager>();
-    var current = await manager.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
-    if (current is null || !string.Equals(current.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal))
-    {
-        return WebApi.FailJson(404, "知识库不存在");
-    }
-
-    if (!string.IsNullOrWhiteSpace(input.Name))
-    {
-        await manager.RenameWorkspaceAsync(workspaceId, input.Name.Trim()).ConfigureAwait(false);
-    }
-
-    if (input.GroupName is not null)
-    {
-        await manager.UpdateLlmWikiGroupAsync(workspaceId, input.GroupName).ConfigureAwait(false);
-    }
-
-    var updated = await manager.GetVisibleWorkspaceAsync(workspaceId).ConfigureAwait(false);
-    if (updated is null)
-    {
-        return WebApi.FailJson(404, "知识库不存在");
-    }
-
-    return WebApi.OkJson(await ToBaseDtoAsync(updated).ConfigureAwait(false));
-});
-
-/// <summary>重命名本人知识库分组。</summary>
-/// <param name="payload">包装后的 <see cref="LlmWikiRenameGroupRequest"/> JSON。</param>
-/// <returns>受影响行数。</returns>
-public static Task<ActionResult> RenameGroupAsync(string payload) => WebApi.RunGuardedAsync(async () =>
-{
-    if (!WebApi.TryReadPayload<LlmWikiRenameGroupRequest>(payload, out var input)
-        || string.IsNullOrWhiteSpace(input?.From))
-    {
-        return WebApi.FailJson(400, "from 不能为空");
-    }
-
-    await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-    var renamed = await scope.GetRequiredService<IWorkspaceManager>()
-        .RenameLlmWikiGroupAsync(input!.From, input.To ?? "")
-        .ConfigureAwait(false);
-    return WebApi.OkJson(new LlmWikiGroupRenamedDto(renamed));
-});
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var renamed = await scope.GetRequiredService<IWorkspaceManager>()
+            .RenameLlmWikiGroupAsync(input!.From, input.To ?? "")
+            .ConfigureAwait(false);
+        return WebApi.OkJson(new LlmWikiGroupRenamedDto(renamed));
+    });
 
 /// <summary>删除知识库工作区并清理会话、索引与 .luban-agent 配置目录。</summary>
     /// <param name="payload">包装后的 <see cref="LlmWikiWorkspaceRequest"/> JSON。</param>
