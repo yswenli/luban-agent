@@ -127,6 +127,9 @@ public static class AgentApiRoutes
 
         /// <summary>会话摘要列表（含工作区与模型，浏览器端首屏用）。</summary>
         public const string ListDetailed = "/session/listDetailed";
+
+        /// <summary>导出会话（Markdown 文件流下载）。</summary>
+        public const string Export = "/session/export";
     }
 
     /// <summary>工作区相关接口。</summary>

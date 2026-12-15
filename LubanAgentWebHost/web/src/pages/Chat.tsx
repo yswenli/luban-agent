@@ -1,7 +1,7 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 
 import { ComposerEditor, type ComposerEditorHandle, type MentionToken } from '../components/ComposerEditor';
-import { ConfirmActionDialog, Modal, TextPromptDialog } from '../components/Dialog';
+import { ConfirmActionDialog, Modal } from '../components/Dialog';
 import { Icon } from '../components/Icons';
 import { Markdown } from '../components/Markdown';
 import { PopMenu, menuAt } from '../components/PopMenu';
@@ -9,6 +9,7 @@ import { ProjectSidebar } from '../components/ProjectSidebar';
 import { SideResizer, type ResizeTarget } from '../components/SideResizer';
 import { ScreenshotOverlay } from '../components/screenshot/ScreenshotOverlay';
 import { isCaptureSupported } from '../components/screenshot/capture';
+import { buildClearWarning, createSessionActions } from '../components/SessionActions';
 import { WorkspacePanel } from '../components/WorkspacePanel';
 import { post } from '../lib/api';
 import { attachSessionAgent, getSessionAgent, listAgents } from '../lib/agents';
@@ -53,14 +54,14 @@ import {
   workspaceWidth,
 } from '../lib/workspacePanel';
 import type { AssistantBlock, ChatItem, PendingQuestionRequest, ToolCard, UserQuestionAnswer } from '../stores/chat';
-import { dropChat, getChat } from '../stores/chats';
+import { getChat } from '../stores/chats';
 import { openFilePreview } from '../stores/filePreview';
 import {
   UNASSIGNED_PROJECT,
   bootstrap,
+  clearSessionMessages,
   commands,
   cyclePermissionMode,
-  deleteSession,
   loadCommands,
   permissionModeKey,
   permissionModeLabel,
@@ -70,7 +71,6 @@ import {
   readonlyWikiWorkspaceIds,
   refreshSessions,
   reloadSessionGenerations,
-  renameSession,
   revealProjectSessions,
   saveSessionGeneration,
   selectProject,
@@ -227,7 +227,8 @@ export function ChatPage(props: { sessionId: string }) {
   let ctxMenuAnchor: DOMRect | null = null;
   const [modelMenu, setModelMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [modelsLoading, setModelsLoading] = createSignal(false);
-  const [moreMenu, setMoreMenu] = createSignal<{ x: number; y: number } | null>(null);
+  /** 会话「···」菜单：与列表侧共用同一套五项菜单（重命名 / 导出会话 / ─ / 清空消息 / 删除会话）。 */
+  const sessionActions = createSessionActions({ onAfterDelete: () => openSessions() });
   const [dragging, setDragging] = createSignal(false);
   const [focused, setFocused] = createSignal(false);
   const [commandIndex, setCommandIndex] = createSignal(0);
@@ -252,7 +253,6 @@ export function ChatPage(props: { sessionId: string }) {
   /** 待确认的他人共享 Agent；非空即弹确认框。 */
   const [pendingSharedAgent, setPendingSharedAgent] = createSignal<AgentSummary | null>(null);
   const [helpOpen, setHelpOpen] = createSignal(false);
-  const [dialog, setDialog] = createSignal<'rename' | 'delete' | null>(null);
   /** 等待二次确认的危险命令；非空即弹确认框，确认后才真正执行。 */
   const [pendingCommand, setPendingCommand] = createSignal<WebCommand | null>(null);
   const [screenshotOpen, setScreenshotOpen] = createSignal(false);
@@ -1596,7 +1596,7 @@ export function ChatPage(props: { sessionId: string }) {
 
     switch (action) {
       case 'action:clearMessages':
-        void clearMessages();
+        void clearSessionMessages(props.sessionId);
         return;
       case 'action:cyclePermissionMode':
         cyclePermissionMode();
@@ -1626,27 +1626,12 @@ export function ChatPage(props: { sessionId: string }) {
     }
   }
 
-  /** 危险命令的确认文案：条数与「是否正在生成」都会影响后果，必须写清。 */
+  /** 危险命令的确认文案：与菜单清空同一套组合（buildClearWarning），单点维护。 */
   function commandWarning(command: WebCommand): string {
     if (command.action === 'action:clearMessages') {
-      const count = session()?.messageCount ?? 0;
-      const head =
-        count > 0 ? t('chat.clearWarningCount', { count }) : t('chat.clearWarning');
-      return chat.streaming() ? t('chat.clearWarningStreaming', { head }) : head;
+      return buildClearWarning(session()?.messageCount ?? 0, chat.streaming());
     }
     return t('chat.commandIrreversible');
-  }
-
-  async function clearMessages() {
-    try {
-      await post('/session/clearMessages', { sessionId: props.sessionId });
-      await chat.loadHistory(true);
-      chat.resetTodos();
-      await refreshSessions();
-      showToast(t('chat.cleared'), 'success');
-    } catch (error) {
-      showToast((error as Error).message, 'error');
-    }
   }
 
   async function addFiles(files: File[]) {
@@ -2003,11 +1988,13 @@ export function ChatPage(props: { sessionId: string }) {
         <button
           class="icon-btn"
           title={t('chat.more')}
-          onClick={(event) => {
-            const rect = event.currentTarget.getBoundingClientRect();
-            const position = menuAt(rect, { width: 172, height: 124, align: 'end' });
-            setMoreMenu(position);
-          }}
+          onClick={(event) =>
+            sessionActions.openMenu(event, {
+              sessionId: props.sessionId,
+              title: session()?.title ?? '',
+              messageCount: session()?.messageCount ?? null,
+            })
+          }
         >
           <Icon name="more" size={18} />
         </button>
@@ -3044,42 +3031,7 @@ export function ChatPage(props: { sessionId: string }) {
         )}
       </Show>
 
-      <Show when={moreMenu()}>
-        {(menu) => (
-          <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '172px' }} onClose={() => setMoreMenu(null)}>
-            <button
-              class="menu-item"
-              onClick={() => {
-                setMoreMenu(null);
-                setDialog('rename');
-              }}
-            >
-              <Icon name="pencil" size={15} />
-              {t('common.rename')}
-            </button>
-            <button
-              class="menu-item"
-              onClick={() => {
-                setMoreMenu(null);
-                void clearMessages();
-              }}
-            >
-              <Icon name="refresh" size={15} />
-              {t('chat.clearMessages')}
-            </button>
-            <button
-              class="menu-item"
-              onClick={() => {
-                setMoreMenu(null);
-                setDialog('delete');
-              }}
-            >
-              <Icon name="trash" size={15} />
-              {t('chat.deleteSession')}
-            </button>
-          </PopMenu>
-        )}
-      </Show>
+      {sessionActions.render()}
 
       <Show when={chat.confirmation()}>
         {(request) => (
@@ -3113,35 +3065,6 @@ export function ChatPage(props: { sessionId: string }) {
             <img class="zoomed-image" src={target().url} alt={target().name} />
           </Modal>
         )}
-      </Show>
-
-      <Show when={dialog() === 'rename'}>
-        <TextPromptDialog
-          title={t('chat.renameSessionTitle')}
-          label={t('chat.titleLabel')}
-          initialValue={title()}
-          onClose={() => setDialog(null)}
-          onConfirm={(value) => {
-            setDialog(null);
-            void renameSession(props.sessionId, value);
-          }}
-        />
-      </Show>
-
-      <Show when={dialog() === 'delete'}>
-        <ConfirmActionDialog
-          title={t('chat.deleteSession')}
-          message={t('chat.deleteSessionConfirm', { name: truncate(title(), 40) })}
-          onClose={() => setDialog(null)}
-          onConfirm={() => {
-            setDialog(null);
-            void deleteSession(props.sessionId).then((ok) => {
-              if (!ok) return;
-              dropChat(props.sessionId);
-              openSessions();
-            });
-          }}
-        />
       </Show>
 
       <Show when={pendingCommand()}>

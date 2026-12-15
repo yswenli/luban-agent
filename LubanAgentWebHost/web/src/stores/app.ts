@@ -9,6 +9,7 @@ import {
 } from '../lib/sidebar';
 import type { Bootstrap, LlmWikiBase, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
 import { wikiApi } from '../lib/wiki';
+import { peekChat } from './chats';
 import { forgetSession, pruneSessions } from './tabs';
 import { t } from '../i18n';
 
@@ -403,6 +404,29 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
     forgetSession(sessionId);
     await refreshSessions();
     showToast(t('app.toast.sessionDeleted'), 'success');
+    return true;
+  } catch (error) {
+    showToast((error as Error).message, 'error');
+    return false;
+  }
+}
+
+/**
+ * 清空会话消息（菜单、/clear 命令共用）。
+ *
+ * 会话若有存活的聊天实例（含后台流式），先重拉时间线再刷新列表，
+ * 顺序对齐对话页历史上的 clearMessages 实现。
+ */
+export async function clearSessionMessages(sessionId: string): Promise<boolean> {
+  try {
+    await post('/session/clearMessages', { sessionId });
+    const chat = peekChat(sessionId);
+    if (chat) {
+      await chat.loadHistory(true);
+      chat.resetTodos();
+    }
+    await refreshSessions();
+    showToast(t('chat.cleared'), 'success');
     return true;
   } catch (error) {
     showToast((error as Error).message, 'error');

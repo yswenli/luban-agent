@@ -96,6 +96,62 @@ const paths: Record<string, () => JSX.Element> = {
   stop: () => <rect x="7" y="7" width="10" height="10" rx="2" fill="currentColor" stroke="none" />,
   'chevron-down': () => <path d="m6 9 6 6 6-6" />,
   'chevron-right': () => <path d="m9 6 6 6-6 6" />,
+  'chevron-left': () => <path d="m15 6-6 6 6 6" />,
+  // 图片查看器工具条：缩放 / 旋转 / 镜像 / 适应窗口 / 原尺寸
+  'zoom-in': () => (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.5 15.5 5 5" />
+      <path d="M10.5 7.5v6M7.5 10.5h6" />
+    </>
+  ),
+  'zoom-out': () => (
+    <>
+      <circle cx="10.5" cy="10.5" r="6.5" />
+      <path d="m15.5 15.5 5 5" />
+      <path d="M7.5 10.5h6" />
+    </>
+  ),
+  'rotate-left': () => (
+    <>
+      <path d="M4 10a8 8 0 1 1 2.3 6.3" />
+      <path d="M4 5.5V10H8.5" />
+    </>
+  ),
+  'rotate-right': () => (
+    <>
+      <path d="M20 10a8 8 0 1 0-2.3 6.3" />
+      <path d="M20 5.5V10h-4.5" />
+    </>
+  ),
+  'flip-h': () => (
+    <>
+      <path d="M12 3v18" stroke-dasharray="3 3" />
+      <path d="M9 7 4 12l5 5V7Z" />
+      <path d="M15 7l5 5-5 5V7Z" />
+    </>
+  ),
+  'flip-v': () => (
+    <>
+      <path d="M3 12h18" stroke-dasharray="3 3" />
+      <path d="M7 9 12 4l5 5H7Z" />
+      <path d="M7 15l5 5 5-5H7Z" />
+    </>
+  ),
+  fit: () => (
+    <>
+      <path d="M4 9V4h5" />
+      <path d="M20 9V4h-5" />
+      <path d="M4 15v5h5" />
+      <path d="M20 15v5h-5" />
+    </>
+  ),
+  'actual-size': () => (
+    <>
+      <rect x="4" y="4" width="16" height="16" rx="2" />
+      <path d="M9 12h6" />
+    </>
+  ),
   // 折叠指示用的实心三角形：收起朝下、展开朝上；填充而非描边，缩到 12px 也看得清
   'triangle-down': () => <path d="M7 9.5h10l-5 7Z" fill="currentColor" stroke="none" />,
   'triangle-up': () => <path d="M7 14.5h10l-5-7Z" fill="currentColor" stroke="none" />,

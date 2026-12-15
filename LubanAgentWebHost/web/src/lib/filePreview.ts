@@ -11,7 +11,8 @@ export interface FilePreviewTarget {
 export type FilePreviewContent =
   | { kind: 'markdown'; text: string }
   | { kind: 'text'; text: string }
-  | { kind: 'image'; url: string }
+  /** `bytes` 是图片字节数，供查看器信息栏展示体积。 */
+  | { kind: 'image'; url: string; bytes: number }
   | { kind: 'video'; url: string }
   | { kind: 'audio'; url: string }
   /** `text` 保留 HTML 原文：预览用沙箱 iframe，切「查看源码」时直接展示，不再二次请求。 */
@@ -47,6 +48,14 @@ const VIDEO_EXTENSIONS = new Set(['.mp4', '.m4v', '.webm', '.ogv', '.mov']);
 
 /** 音频扩展名：与后端 `WebFileKinds` 的白名单保持一致。 */
 const AUDIO_EXTENSIONS = new Set(['.mp3', '.wav', '.ogg', '.oga', '.opus', '.m4a', '.aac', '.flac']);
+
+/** 图片扩展名：与后端 `WebFileKinds` 的图片白名单保持一致（`.svg` 后端按文本回传，不算）。 */
+const IMAGE_EXTENSIONS = new Set(['.png', '.jpg', '.jpeg', '.gif', '.webp', '.bmp', '.ico']);
+
+/** 扩展名是否属于图片：图片查看器多图导航按它筛选项卡。 */
+export function isImagePath(path: string): boolean {
+  return IMAGE_EXTENSIONS.has(extensionOf(path));
+}
 
 /** 扩展名对应的音视频类型；不是音视频时返回 null。 */
 export function mediaKindOf(path: string): 'video' | 'audio' | null {
@@ -88,7 +97,8 @@ export async function loadFilePreview(target: FilePreviewTarget): Promise<FilePr
 
   const contentType = response.headers.get('content-type') ?? '';
   if (contentType.startsWith('image/')) {
-    return { kind: 'image', url: URL.createObjectURL(await response.blob()) };
+    const blob = await response.blob();
+    return { kind: 'image', url: URL.createObjectURL(blob), bytes: blob.size };
   }
 
   const text = await response.text();

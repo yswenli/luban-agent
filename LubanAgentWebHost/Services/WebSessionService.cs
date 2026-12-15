@@ -14,6 +14,8 @@
 *
 *****************************************************************************/
 
+using System.Net;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
@@ -305,6 +307,45 @@ public static class WebSessionService
         return IsWebView(view)
             ? WebApi.OkJson(SessionHistoryProjector.Project(messages, webView: true))
             : WebApi.OkJson(messages);
+    });
+
+    /// <summary>导出会话（Markdown 文件流下载）。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>Markdown 文件流；失败为 JSON 错误壳。</returns>
+    /// <remarks>
+    /// 取全量原始消息（不走 Web 投影，投影会砍思考与工具调用），由
+    /// <see cref="SessionExportMarkdown"/> 拼 Markdown；文件名由框架按 fileName 写 Content-Disposition。
+    /// </remarks>
+    public static Task<ActionResult> ExportAsync(string? sessionId) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var session = await scope.GetRequiredService<ISessionManager>()
+            .GetSessionAsync(sessionId.Trim())
+            .ConfigureAwait(false);
+        if (session is null)
+        {
+            return WebApi.FailJson(404, WebSessionResolver.SessionNotFound);
+        }
+
+        if (await CheckOwnerAsync(scope, sessionId).ConfigureAwait(false) is { } failure)
+        {
+            return failure;
+        }
+
+        var messages = (await scope.GetRequiredService<ISessionManager>()
+            .GetMessagesAsync(sessionId.Trim(), null)
+            .ConfigureAwait(false)).ToList();
+
+        var markdown = SessionExportMarkdown.Build(session.Title, sessionId.Trim(), messages);
+        var fileName = SessionExportMarkdown.BuildFileName(session.Title);
+        // 流由 BigDataResult 负责关闭
+        var stream = new MemoryStream(Encoding.UTF8.GetBytes(markdown));
+        return new BigDataResult(stream, "text/markdown; charset=utf-8", HttpStatusCode.OK, false, fileName);
     });
 
     /// <summary>会话历史分页（Web 首屏 30 条，向上翻页 30 条）。</summary>

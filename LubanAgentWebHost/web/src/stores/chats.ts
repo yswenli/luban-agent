@@ -36,6 +36,11 @@ export function getChat(sessionId: string): ChatStore {
   return chat;
 }
 
+/** 只查不建：清空消息等场景要刷新已存活的实例，没有时不该为此创建一个。 */
+export function peekChat(sessionId: string): ChatStore | undefined {
+  return pool.get(sessionId);
+}
+
 /**
  * 从最久未访问的一端淘汰直到回到上限，被淘汰实例统一走 `dispose()`
  * （中止在途 SSE、回收预览 URL）。

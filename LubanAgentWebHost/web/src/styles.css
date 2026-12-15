@@ -893,7 +893,7 @@ body.is-sorting .side-item {
   color: var(--text);
 }
 
-/* 会话子树：项目行展开后挂在它下面；拖动排序时临时隐藏，插入槽位只按项目行算。
+/* 会话子树：项目行展开后挂在它下面，拖动排序时保持显示。
    竖线 + 每个会话一个节点，把「一个项目下按时间排下来的会话」画成时间轴。 */
 .side-sessions {
   position: relative;
@@ -919,10 +919,6 @@ body.is-sorting .side-item {
 /* 末尾有「查看全部」时把竖线收在按钮上方，不让它穿过入口文字 */
 .side-sessions:has(.side-session-more)::before {
   bottom: 34px;
-}
-
-body.is-sorting .side-sessions {
-  display: none;
 }
 
 .side-session {
@@ -4410,11 +4406,132 @@ button.attachment-chip:focus-visible {
   cursor: zoom-in;
 }
 
-/* 原尺寸：让图片自身尺寸溢出，交给 .dialog-body 滚动查看细节 */
-.file-preview-image.is-original {
+/* ── 全屏图片查看器（components/ImageViewer.tsx） ──────────────────────
+   点击预览图弹出；标题条 + 舞台（缩放/拖动/旋转/镜像）+ 工具条（含信息栏）。
+   高于弹窗层（.overlay z-index 100），Esc 只关本层。 */
+
+.image-viewer {
+  position: fixed;
+  inset: 0;
+  z-index: 200;
+  display: flex;
+  flex-direction: column;
+  background: var(--overlay);
+  backdrop-filter: blur(2px);
+  user-select: none;
+}
+
+.image-viewer-head {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 10px 14px;
+  color: var(--text);
+}
+
+.image-viewer-title {
+  font-size: 13.5px;
+  font-weight: 600;
+  max-width: 46vw;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.image-viewer-counter {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+}
+
+.image-viewer-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+  cursor: grab;
+  touch-action: none;
+}
+
+.image-viewer-stage.is-dragging {
+  cursor: grabbing;
+}
+
+.image-viewer-img {
+  position: absolute;
+  left: 50%;
+  top: 50%;
   max-width: none;
-  max-height: none;
-  cursor: zoom-out;
+  border-radius: var(--radius-sm);
+  box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
+  will-change: transform;
+  -webkit-user-drag: none;
+}
+
+.image-viewer-state {
+  position: absolute;
+  inset: 0;
+  display: grid;
+  place-items: center;
+  color: var(--text-dim);
+  font-size: 13.5px;
+}
+
+/* 舞台两侧的悬浮翻页钮（多图时显示） */
+.image-viewer-nav {
+  position: absolute;
+  top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 42px;
+  height: 42px;
+  border: 1px solid var(--border);
+  border-radius: 50%;
+  background: var(--surface);
+  color: var(--text);
+  cursor: pointer;
+  opacity: 0.85;
+}
+
+.image-viewer-nav:hover {
+  opacity: 1;
+  border-color: var(--border-strong);
+}
+
+.image-viewer-nav.is-prev {
+  left: 14px;
+}
+
+.image-viewer-nav.is-next {
+  right: 14px;
+}
+
+.image-viewer-toolbar {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 10px 14px;
+}
+
+.image-viewer-sep {
+  width: 1px;
+  height: 18px;
+  margin: 0 3px;
+  background: var(--border);
+}
+
+/* 工具条右侧信息栏：分辨率 · 体积 · 缩放比例 */
+.image-viewer-info {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 .file-preview-html {
@@ -8077,6 +8194,7 @@ a.nav-item {
   margin: 0 auto 12px;
   border-radius: var(--radius-sm);
   object-fit: contain;
+  cursor: zoom-in;
 }
 
 .ws-preview-media {

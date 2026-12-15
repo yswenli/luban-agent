@@ -3,7 +3,7 @@ import { Dynamic } from 'solid-js/web';
 
 import { ApiError } from '../lib/api';
 import { beginDragSort } from '../lib/dragSort';
-import { filePreviewName, loadFilePreview, type FilePreviewContent } from '../lib/filePreview';
+import { filePreviewName, fileReadUrl, isImagePath, loadFilePreview, type FilePreviewContent } from '../lib/filePreview';
 import { formatServerDateTime } from '../lib/format';
 import { listGitRepos } from '../lib/gitPanel';
 import {
@@ -55,6 +55,7 @@ import {
 import { writeWorkspaceDrag } from '../lib/workspaceDrag';
 import { showToast, workspaceName } from '../stores/app';
 import type { TodoEntry } from '../stores/chat';
+import { openImageViewer, type ImageViewerItem } from '../stores/imageViewer';
 
 import { Icon } from './Icons';
 import { CodePreview } from './CodePreview';
@@ -1304,6 +1305,31 @@ export function WorkspacePanel(props: {
     return value && 'url' in value ? value.url : '';
   };
 
+  /**
+   * 点击预览图打开全屏查看器：图集取当前打开的图片选项卡（含未激活的），
+   * 从当前张开始；已有预览内容的选项卡直接复用其 blob 与体积。
+   */
+  function openImageViewerFromPanel(): void {
+    const workspaceId = props.workspaceId ?? undefined;
+    const current = selected();
+    const items: ImageViewerItem[] = [];
+    let index = 0;
+    for (const path of tabs()) {
+      const value = views()[path]?.content;
+      const isImage = value ? value.kind === 'image' : isImagePath(path);
+      if (!isImage) continue;
+      if (path === current) index = items.length;
+      items.push({
+        name: filePreviewName(path),
+        path,
+        url: value && value.kind === 'image' ? value.url : fileReadUrl({ path, workspaceId }),
+        workspaceId,
+        bytes: value && value.kind === 'image' ? value.bytes : undefined,
+      });
+    }
+    openImageViewer(items, index);
+  }
+
   return (
     <aside
       class="workspace-panel"
@@ -2009,6 +2035,8 @@ export function WorkspacePanel(props: {
                         class="ws-preview-image"
                         src={previewUrl()}
                         alt={filePreviewName(path())}
+                        title={t('imageViewer.openHint')}
+                        onClick={() => openImageViewerFromPanel()}
                       />
                     </Show>
 

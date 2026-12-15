@@ -131,6 +131,12 @@ public sealed class SessionController : Controller
     [HttpGet]
     public Task<ActionResult> ActiveMessages(string? sessionId) => WebSessionService.ActiveMessagesAsync(sessionId);
 
+    /// <summary>导出会话（Markdown 文件流下载）。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>Markdown 文件流（Content-Disposition 附件）；失败为 JSON 错误壳。</returns>
+    [HttpGet]
+    public Task<ActionResult> Export(string? sessionId) => WebSessionService.ExportAsync(sessionId);
+
     /// <summary>追加一条消息。</summary>
     /// <param name="payload">包装后的 <see cref="SessionAddMessageRequest"/> JSON。</param>
     /// <returns>新消息。</returns>

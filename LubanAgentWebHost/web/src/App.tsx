@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, Match, onCleanup, onMount, Show
 
 import { Icon } from './components/Icons';
 import { FilePreviewDialog } from './components/FilePreviewDialog';
+import { ImageViewer } from './components/ImageViewer';
 import { AboutDialog, ConnectionHelpDialog } from './components/InfoDialogs';
 import { LoginPage } from './components/LoginPage';
 import { CopyFallbackDialog } from './components/CopyFallbackDialog';
@@ -147,6 +148,7 @@ export function App() {
                         <PluginsOverlay onClose={closePlugins} />
                       </Show>
                       <FilePreviewDialog />
+                      <ImageViewer />
                       <CopyFallbackDialog />
                       <PetMount sessionId={activeSessionId()} />
                     </div>

@@ -3,6 +3,7 @@ import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
 import { ApiError } from '../lib/api';
 import { filePreviewName, loadFilePreview, type FilePreviewContent } from '../lib/filePreview';
 import { closeFilePreview, filePreview } from '../stores/filePreview';
+import { openImageViewer } from '../stores/imageViewer';
 import { Modal } from './Dialog';
 import { FilePreviewActions, previewPlainText } from './FilePreviewActions';
 import { Markdown } from './Markdown';
@@ -11,14 +12,14 @@ import { t } from '../i18n';
 /**
  * 会话内文件链接的页内预览弹层。
  *
- * 内容只从宿主文件接口取：文本原样展示、Markdown 排版、图片可点击放大、
- * HTML 放进无脚本无同源权限的沙箱 iframe，避免工作区里被注入的页面读到本页凭据。
+ * 内容只从宿主文件接口取：文本原样展示、Markdown 排版、图片点击进全屏查看器
+ * （缩放/拖动/翻转），HTML 放进无脚本无同源权限的沙箱 iframe，避免工作区里
+ * 被注入的页面读到本页凭据。
  */
 export function FilePreviewDialog() {
   const [content, setContent] = createSignal<FilePreviewContent | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
-  const [zoomed, setZoomed] = createSignal(false);
   // Markdown / HTML 的「渲染态 ↔ 源码」切换；换文件时回到渲染态
   const [showingSource, setShowingSource] = createSignal(false);
 
@@ -45,7 +46,6 @@ export function FilePreviewDialog() {
     releaseObjectUrl();
     setContent(null);
     setError(null);
-    setZoomed(false);
     setShowingSource(false);
     if (!target) {
       setLoading(false);
@@ -118,11 +118,22 @@ export function FilePreviewDialog() {
           <Show when={kind() === 'image'}>
             <img
               class="file-preview-image"
-              classList={{ 'is-original': zoomed() }}
               src={url()}
               alt={filePreviewName(target().path)}
-              title={zoomed() ? t('filePreview.fitWindow') : t('filePreview.actualSize')}
-              onClick={() => setZoomed(!zoomed())}
+              title={t('imageViewer.openHint')}
+              onClick={() => {
+                const value = content();
+                if (!value || value.kind !== 'image') return;
+                openImageViewer([
+                  {
+                    name: filePreviewName(target().path),
+                    path: target().path,
+                    url: value.url,
+                    workspaceId: target().workspaceId,
+                    bytes: value.bytes,
+                  },
+                ]);
+              }}
             />
           </Show>
 

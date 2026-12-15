@@ -427,7 +427,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
             }}
           </For>
 
-          {/* 未归属：旧会话没有 workspaceId，单列一个虚拟节点；不可拖拽、不可重命名。 */}
+          {/* 未归属：旧会话没有 workspaceId，单列一个虚拟节点；不可拖拽。 */}
           <Show when={unassigned().visible}>
             <div
               class="side-item unassigned"
@@ -501,7 +501,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                             class="icon-btn"
                             title={t('common.more')}
                             aria-label={t('common.more')}
-                            onClick={(event) => sessionActions.openMenu(event, session, { deleteOnly: true })}
+                            onClick={(event) => sessionActions.openMenu(event, session)}
                           >
                             <Icon name="more" size={15} />
                           </button>

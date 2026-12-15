@@ -697,7 +697,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                               group.key,
                               now,
                               (event, item) =>
-                                sessionActions.openMenu(event, item, { deleteOnly: unassigned() }),
+                                sessionActions.openMenu(event, item),
                               browsing(),
                             )
                           }
