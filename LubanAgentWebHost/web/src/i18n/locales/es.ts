@@ -983,6 +983,8 @@ const es = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'Se admiten varios niveles, p. ej. team/project; consulta la ruta completa en la vista previa',
+  'wiki.noRoots': 'Aún no hay directorios raíz configurados; no se puede crear una base de conocimiento',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

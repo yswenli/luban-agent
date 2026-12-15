@@ -927,6 +927,8 @@ const zhCN = {
   'wiki.publicNoAttach': '公共知识库对话不支持附件',
   'wiki.createGroup': '分组（可选）',
   'wiki.createPublic': '设为公共',
+  'wiki.subPathHint': '支持多级，如 team/project；完整路径见下方预览',
+  'wiki.noRoots': '管理员还没有配置工作区根目录，无法新建知识库',
   'wiki.publish': '发布为公共',
   'wiki.unpublish': '取消公共',
   'wiki.published': '已设为公共',

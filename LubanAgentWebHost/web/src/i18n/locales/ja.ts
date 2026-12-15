@@ -921,6 +921,8 @@ const ja = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'team/project のように多階層を指定できます。完全なパスは下のプレビューを参照してください',
+  'wiki.noRoots': 'ワークスペースのルートが未設定のため、ナレッジベースを作成できません',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

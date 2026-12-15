@@ -969,6 +969,8 @@ const az = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'Çoxsəviyyəli dəstəklənir, məs. team/project; tam yolu aşağıdakı önizləmədə görün',
+  'wiki.noRoots': 'İş sahəsi kök qovluqları hələ təyin edilməyib; bilik bazası yaradıla bilməz',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

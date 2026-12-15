@@ -922,6 +922,8 @@ const pl = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'Obsługiwane są wielopoziomowe ścieżki, np. team/project; pełna ścieżka jest w podglądzie poniżej',
+  'wiki.noRoots': 'Nie skonfigurowano katalogów głównych; nie można utworzyć bazy wiedzy',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

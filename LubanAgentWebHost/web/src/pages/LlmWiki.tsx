@@ -5,6 +5,7 @@ import { Icon } from '../components/Icons';
 import { PopMenu, menuAt } from '../components/PopMenu';
 import { ProjectSidebar } from '../components/ProjectSidebar';
 import { SideResizer } from '../components/SideResizer';
+import { joinWorkspacePath, WorkspaceDirPicker } from '../components/WorkspaceDirPicker';
 import { formatRelative } from '../lib/format';
 import { openSession } from '../lib/router';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
@@ -69,7 +70,9 @@ export function LlmWikiPage() {
   const [glob, setGlob] = createSignal('');
 
   const [creating, setCreating] = createSignal(false);
-  const [newPath, setNewPath] = createSignal('');
+  const [roots, setRoots] = createSignal<string[]>([]);
+  const [newRoot, setNewRoot] = createSignal('');
+  const [newSubPath, setNewSubPath] = createSignal('');
   const [newName, setNewName] = createSignal('');
   const [newGroup, setNewGroup] = createSignal('');
   const [newPublic, setNewPublic] = createSignal(false);
@@ -212,14 +215,27 @@ export function LlmWikiPage() {
       await loadStatus(id);
     });
 
+  const openCreate = () => {
+    setCreating(true);
+    void settingsApi
+      .listWorkspaceRoots()
+      .then((list) => {
+        setRoots(list);
+        setNewRoot((prev) => (prev && list.includes(prev) ? prev : list[0] ?? ''));
+      })
+      .catch((error) => showToast((error as Error).message, 'error'));
+  };
+
   const create = async () => {
-    const rootPath = newPath().trim();
-    if (!rootPath || saving()) return;
+    const root = newRoot().trim();
+    const subPath = newSubPath().trim();
+    if (!root || !subPath || saving()) return;
     setSaving(true);
     try {
-      const workspace = await wikiApi.create(rootPath, newName(), newGroup(), newPublic());
+      const workspace = await wikiApi.create(joinWorkspacePath(root, subPath), newName(), newGroup(), newPublic());
       setCreating(false);
-      setNewPath('');
+      setNewRoot('');
+      setNewSubPath('');
       setNewName('');
       setNewGroup('');
       setNewPublic(false);
@@ -567,7 +583,7 @@ export function LlmWikiPage() {
               <span class="section-label">{t('wiki.sectionTitle')}</span>
             </Show>
             <div class="side-actions">
-              <button class="icon-btn" title={t('wiki.new')} onClick={() => setCreating(true)}>
+              <button class="icon-btn" title={t('wiki.new')} onClick={openCreate}>
                 <Icon name="plus" size={17} />
               </button>
             </div>
@@ -613,7 +629,7 @@ export function LlmWikiPage() {
                 <Icon name="brain" size={30} />
                 <h2>{t('wiki.emptyTitle')}</h2>
                 <p>{t('wiki.emptyHint')}</p>
-                <button class="btn primary" onClick={() => setCreating(true)}>
+                <button class="btn primary" onClick={openCreate}>
                   <Icon name="plus" size={16} />
                   {t('wiki.new')}
                 </button>
@@ -925,7 +941,11 @@ export function LlmWikiPage() {
               <button class="btn ghost" onClick={() => setCreating(false)}>
                 {t('common.cancel')}
               </button>
-              <button class="btn primary" disabled={saving() || !newPath().trim()} onClick={() => void create()}>
+              <button
+                class="btn primary"
+                disabled={saving() || !newRoot() || !newSubPath().trim()}
+                onClick={() => void create()}
+              >
                 {saving() ? t('wiki.creating') : t('wiki.create')}
               </button>
             </>
@@ -941,18 +961,18 @@ export function LlmWikiPage() {
                 onInput={(event) => setNewName(event.currentTarget.value)}
               />
             </div>
-            <div class="field">
-              <div class="section-label">{t('common.rootPath')}</div>
-              <input
-                class="text-input mono"
-                placeholder="D:\WorkBench\Walle\my-wiki"
-                value={newPath()}
-                onInput={(event) => setNewPath(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Enter') void create();
-                }}
-              />
-            </div>
+            <WorkspaceDirPicker
+              roots={roots()}
+              root={newRoot()}
+              subPath={newSubPath()}
+              disabled={saving()}
+              rootLabel={t('workspace.rootPath')}
+              subPathHint={t('wiki.subPathHint')}
+              emptyRootsText={t('wiki.noRoots')}
+              onRootChange={(value) => setNewRoot(value)}
+              onSubPathChange={(value) => setNewSubPath(value)}
+              onEnter={() => void create()}
+            />
             <div class="field">
               <div class="section-label">{t('wiki.createGroup')}</div>
               <input

@@ -971,6 +971,8 @@ const ru = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'Поддерживаются несколько уровней, например team/project; полный путь показан в предпросмотре ниже',
+  'wiki.noRoots': 'Корневые каталоги рабочего пространства не настроены; нельзя создать базу знаний',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

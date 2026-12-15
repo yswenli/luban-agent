@@ -914,6 +914,8 @@ const ko = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'team/project처럼 여러 단계를 지원합니다. 전체 경로는 아래 미리보기를 참고하세요',
+  'wiki.noRoots': '워크스페이스 루트가 아직 구성되지 않아 지식 베이스를 만들 수 없습니다',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

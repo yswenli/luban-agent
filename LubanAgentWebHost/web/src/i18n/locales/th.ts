@@ -902,6 +902,8 @@ const th = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'รองรับหลายระดับ เช่น team/project ดูพรีวิวพาธแบบเต็มด้านล่าง',
+  'wiki.noRoots': 'ยังไม่ได้กำหนดไดเรกทอรีรากของเวิร์กสเปซ ไม่สามารถสร้างคลังความรู้ได้',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

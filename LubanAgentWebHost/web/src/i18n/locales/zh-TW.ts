@@ -920,6 +920,8 @@ const zhTW = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': '支援多層，如 team/project；完整路徑見下方預覽',
+  'wiki.noRoots': '管理員尚未設定工作區根目錄，無法新增知識庫',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

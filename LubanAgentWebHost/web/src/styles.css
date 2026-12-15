@@ -8660,6 +8660,12 @@ a.nav-item {
   border-top: 1px solid var(--border);
 }
 
+.browse-foot-tip {
+  margin-right: auto;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
 .summary-list {
   display: flex;
   flex-direction: column;
@@ -9570,6 +9576,8 @@ a.nav-item {
 .wiki-main-scroll { min-height: 0; }
 .wiki-page .wiki-main { min-width: 0; }
 .checkbox-row { display: flex; align-items: center; gap: 8px; cursor: pointer; }
+/* 与 .field 叠加时保持横排，避免被 .field 的 column 方向压成上下居中对齐 */
+.field.checkbox-row { flex-direction: row; align-items: center; }
 @media (max-width: 760px) {
   .wiki-page .wiki-side { flex: 1 1 auto; min-height: 0; }
   .wiki-page .wiki-main { padding: 0 14px; }

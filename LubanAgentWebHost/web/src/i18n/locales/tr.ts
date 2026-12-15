@@ -921,6 +921,8 @@ const tr = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'team/project gibi çok düzey desteklenir; tam yolu aşağıdaki önizlemede görün',
+  'wiki.noRoots': 'Çalışma alanı kök dizinleri yapılandırılmadı; bilgi tabanı oluşturulamıyor',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

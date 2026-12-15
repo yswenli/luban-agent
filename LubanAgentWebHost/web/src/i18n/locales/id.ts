@@ -922,6 +922,8 @@ const id = {
   'wiki.publicNoAttach': "Attachments are not supported in public knowledge base chats",
   'wiki.createGroup': "Group (optional)",
   'wiki.createPublic': "Make public",
+  'wiki.subPathHint': 'Mendukung beberapa tingkat, mis. team/project; lihat pratinjau jalur lengkap di bawah',
+  'wiki.noRoots': 'Belum ada direktori akar ruang kerja; basis pengetahuan tidak dapat dibuat',
   'wiki.publish': "Publish as public",
   'wiki.unpublish': "Make private",
   'wiki.published': "Published as public",

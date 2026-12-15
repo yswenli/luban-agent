@@ -2,14 +2,13 @@ import { createSignal, For, onMount, Show } from 'solid-js';
 
 import { Modal } from './Dialog';
 import { Icon } from './Icons';
+import { WorkspaceDirPicker } from './WorkspaceDirPicker';
 import { t } from '../i18n';
 import { settingsApi } from '../lib/settings';
 import {
-  browseWorkspace,
   getGitCredentialStatus,
   verifyGitRepository,
   type GitVerifyResult,
-  type WorkspaceBrowse,
 } from '../lib/workspaceGit';
 import type { CreateWorkspaceInput, CreateWorkspaceResult } from '../stores/app';
 
@@ -52,10 +51,6 @@ export function NewProjectWizard(props: {
   /** 上次由系统自动带出的用户名；地址换成没有凭据的域名时据此撤回，避免串到别的仓库。 */
   const [autoFilledUser, setAutoFilledUser] = createSignal<string | null>(null);
 
-  const [browse, setBrowse] = createSignal<WorkspaceBrowse | null>(null);
-  const [browseOpen, setBrowseOpen] = createSignal(false);
-  const [browseBusy, setBrowseBusy] = createSignal(false);
-
   const [verifying, setVerifying] = createSignal(false);
   const [verifiedKey, setVerifiedKey] = createSignal<string | null>(null);
   const [gitResult, setGitResult] = createSignal<GitVerifyResult | null>(null);
@@ -96,7 +91,7 @@ export function NewProjectWizard(props: {
   const targetPath = () => joinPath(root(), effectiveSubPath());
 
   const canGoNext = () => {
-    if (saving() || verifying() || browseBusy()) return false;
+    if (saving() || verifying()) return false;
     if (step() === 1) return true;
     if (step() === 2) {
       // 目录来源必须选一个子目录；git 来源留空时按仓库名落一层
@@ -111,7 +106,6 @@ export function NewProjectWizard(props: {
       setRoots(list);
       if (list.length > 0 && !root()) {
         setRoot(list[0]);
-        void openBrowse('');
       }
     } catch (err) {
       setError((err as Error).message);
@@ -120,45 +114,9 @@ export function NewProjectWizard(props: {
 
   onMount(() => void loadRoots());
 
-  const openBrowse = async (path: string) => {
-    const currentRoot = root();
-    if (!currentRoot) {
-      setError(t('wizard.noRoots'));
-      return;
-    }
-
-    setBrowseOpen(true);
-    setBrowseBusy(true);
-    setError(null);
-    try {
-      setBrowse(await browseWorkspace(currentRoot, path));
-    } catch (err) {
-      setError((err as Error).message);
-      setBrowse(null);
-    } finally {
-      setBrowseBusy(false);
-    }
-  };
-
   const changeRoot = (value: string) => {
     setRoot(value);
     setSubPath('');
-    setBrowse(null);
-    setBrowseOpen(false);
-    setError(null);
-    if (value) void openBrowse('');
-  };
-
-  const pickDirectory = (path: string) => {
-    if (!path) {
-      // 根目录本身不能当项目目录（目录来源）；git 来源留空即落到仓库名子目录
-      if (source() === 'directory') setError(t('wizard.subPathRequired'));
-      setBrowseOpen(false);
-      return;
-    }
-
-    setSubPath(path);
-    setBrowseOpen(false);
     setError(null);
   };
 
@@ -271,7 +229,6 @@ export function NewProjectWizard(props: {
     if (step() === 1) {
       setStep(2);
       if (source() === 'git') void checkSavedCredential();
-      else void openBrowse('');
       return;
     }
 
@@ -470,99 +427,21 @@ export function NewProjectWizard(props: {
         </Show>
 
         <Show when={step() === 2}>
-          <div class="field">
-            <div class="section-label">{t('common.rootPath')}</div>
-            <select
-              class="text-input"
-              value={root()}
-              disabled={saving() || roots().length === 0}
-              onChange={(event) => changeRoot(event.currentTarget.value)}
-            >
-              <Show when={roots().length === 0}>
-                <option value="">{t('wizard.noRoots')}</option>
-              </Show>
-              <For each={roots()}>{(item) => <option value={item}>{item}</option>}</For>
-            </select>
-            <div class="field-hint">{t('wizard.rootReadOnly')}</div>
-          </div>
-
-          <div class="field">
-            <div class="section-label">{t('wizard.subPath')}</div>
-            <div class="inline-actions">
-              <input
-                class="text-input mono"
-                placeholder="team/project"
-                value={subPath()}
-                disabled={saving()}
-                onInput={(event) => {
-                  setSubPath(event.currentTarget.value);
-                  setConflict(null);
-                  setError(null);
-                }}
-              />
-              <button
-                type="button"
-                class="btn ghost"
-                disabled={saving() || !root() || browseBusy()}
-                onClick={() => void openBrowse(browse()?.path ?? '')}
-              >
-                <Icon name="folder" size={14} />
-                {t('wizard.browse')}
-              </button>
-            </div>
-            <div class="field-hint">
-              {t('wizard.subPathHint')}
-              <Show when={root()}>
-                <span class="mono"> → {targetPath()}</span>
-              </Show>
-            </div>
-          </div>
-
-          <Show when={browseOpen()}>
-            <div class="browse-box">
-              <div class="browse-head">
-                <span class="mono">{browse() ? `${browse()!.root}${browse()!.path ? '/' + browse()!.path : ''}` : root()}</span>
-                <div class="spacer" />
-                <button class="btn ghost sm" onClick={() => setBrowseOpen(false)}>
-                  {t('common.close')}
-                </button>
-              </div>
-              <Show when={browseBusy()}>
-                <div class="browse-empty">{t('common.loading')}</div>
-              </Show>
-              <Show when={!browseBusy() && browse()}>
-                <div class="browse-list">
-                  <Show when={browse()!.parent != null}>
-                    <button class="browse-item" onClick={() => void openBrowse(browse()!.parent ?? '')}>
-                      <Icon name="arrow-up" size={14} />
-                      <span>{t('wizard.up')}</span>
-                    </button>
-                  </Show>
-                  <For each={browse()!.entries}>
-                    {(entry) => (
-                      <div class="browse-item">
-                        <button class="browse-name" onClick={() => void openBrowse(entry.path)}>
-                          <Icon name={entry.hasGit ? 'git' : 'folder'} size={14} />
-                          <span>{entry.name}</span>
-                        </button>
-                        <button class="btn ghost sm" onClick={() => pickDirectory(entry.path)}>
-                          {t('wizard.selectThisDir')}
-                        </button>
-                      </div>
-                    )}
-                  </For>
-                  <Show when={browse()!.entries.length === 0}>
-                    <div class="browse-empty">{t('wizard.browseEmpty')}</div>
-                  </Show>
-                </div>
-                <div class="browse-foot">
-                  <button class="btn ghost sm" onClick={() => pickDirectory(browse()?.path ?? '')}>
-                    {t('wizard.selectThisDir')}
-                  </button>
-                </div>
-              </Show>
-            </div>
-          </Show>
+          <WorkspaceDirPicker
+            roots={roots()}
+            root={root()}
+            subPath={subPath()}
+            disabled={saving()}
+            allowEmpty={source() === 'git'}
+            openOnMount
+            subPathHint={t('wizard.subPathHint')}
+            onRootChange={changeRoot}
+            onSubPathChange={(value) => {
+              setSubPath(value);
+              setConflict(null);
+              setError(null);
+            }}
+          />
 
           <Show when={source() === 'git'}>
             <div class="field">
