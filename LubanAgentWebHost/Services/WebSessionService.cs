@@ -22,6 +22,8 @@ using System.Text.Json.Nodes;
 
 using LuBan.AIAgent.Tools.Todo;
 
+using System.Globalization;
+
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -660,6 +662,41 @@ public static class WebSessionService
 
         return WebApi.OkJson(new SessionUsageOverviewDto(
             usages.Count, turns, input, cached, reasoning, output, total, usages));
+    });
+
+    /// <summary>按天聚合的 Token 用量趋势。</summary>
+    /// <param name="days">统计天数，1-365，缺省 30。</param>
+    /// <returns>逐日用量点与按模型汇总。</returns>
+    public static Task<ActionResult> UsageDailyAsync(string? days) => WebApi.RunGuardedAsync(async () =>
+    {
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var span = DailyUsageAggregator.NormalizeDays(days);
+
+        var sessionRepo = scope.GetRequiredService<SessionRepository>();
+        var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
+        var sessions = await sessionRepo.GetUserSessionsAsync(WebApi.UserId).ConfigureAwait(false);
+
+        var messages = new List<UsageMessage>();
+        foreach (var session in sessions)
+        {
+            var rows = await messageRepo.GetSessionMessagesAsync(session.SessionId).ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                if (row.Role != "assistant")
+                {
+                    continue;
+                }
+
+                var when = row.CreateTime == default ? session.CreateTime : row.CreateTime;
+                var model = string.IsNullOrWhiteSpace(row.ModelName) ? session.ModelName : row.ModelName;
+                messages.Add(new UsageMessage(when, row.Tokens ?? 0, model));
+            }
+        }
+
+        var points = DailyUsageAggregator.BuildPoints(messages, span, DateTime.Now);
+        var models = DailyUsageAggregator.BuildModelSlices(messages);
+
+        return WebApi.OkJson(new UsageDailyDto(span, points, models));
     });
 
     /// <summary>手动压缩会话上下文（摘要 + 归档）。</summary>

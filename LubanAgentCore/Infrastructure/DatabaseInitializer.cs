@@ -505,6 +505,15 @@ public static class DatabaseInitializer
 
             var names = ResolveColumnNames(context, typeof(DbAgent), table);
             EnsureColumn(context, table, existing, names, nameof(DbAgent.RuleKeys), "TEXT NULL");
+
+            var msgTable = "ai_session_message";
+            var msgColumns = context.Ado.SqlQuery<string>($"SELECT name FROM pragma_table_info('{msgTable}')");
+            if (msgColumns.Count > 0)
+            {
+                var msgNames = ResolveColumnNames(context, typeof(DbSessionMessage), msgTable);
+                EnsureColumn(context, msgTable, msgColumns, msgNames, nameof(DbSessionMessage.Provider), "TEXT NULL");
+                EnsureColumn(context, msgTable, msgColumns, msgNames, nameof(DbSessionMessage.ModelName), "TEXT NULL");
+            }
         }
         catch (Exception ex)
         {

@@ -210,7 +210,9 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
     {
         // 越权防护：拒绝向非本用户会话写入。计数更新虽已按 userId 过滤，但消息行本身无用户列，
         // 若不前置拦截会向他人会话落库孤儿消息。命中时返回未持久化的消息（Id=0），不抛异常以保持框架运行链路稳定。
-        if (!await _sessionRepo.ExistsForUserAsync(sessionId, _userId))
+        // 一次查询同时完成越权校验与取用 provider/model，避免为回填这两列再打一次库。
+        var ownerSession = await _sessionRepo.GetBySessionIdAsync(sessionId, _userId);
+        if (ownerSession is null)
         {
             Logger.Warn($"写入会话消息被拒：会话不属于当前用户或不存在。sessionId={sessionId}, userId={_userId}, role={role}");
             return new SessionMessage
@@ -250,6 +252,8 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             CachedOutputTokens = usage?.CachedOutputTokens,
             LastInputTokens = usage?.LastInputTokens,
             RequestCount = usage?.RequestCount,
+            Provider = ownerSession.Provider,
+            ModelName = ownerSession.ModelName,
             SubAgentUsage = SerializeSubAgents(usage?.SubAgents),
             DurationMs = durationMs,
             Attachments = attachments,

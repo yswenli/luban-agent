@@ -192,6 +192,14 @@ public class DbSessionMessage : EntityBase
     [SugarColumn(ColumnDescription = "子代理用量明细", ColumnDataType = "text", IsNullable = true)]
     public string? SubAgentUsage { get; set; }
 
+    /// <summary>本轮使用的供应商名称（写入时按会话回查补齐）。</summary>
+    [SugarColumn(ColumnDescription = "供应商", Length = 64, IsNullable = true)]
+    public string? Provider { get; set; }
+
+    /// <summary>本轮使用的模型名称（写入时按会话回查补齐）。</summary>
+    [SugarColumn(ColumnDescription = "模型名称", Length = 128, IsNullable = true)]
+    public string? ModelName { get; set; }
+
     /// <summary>
     /// 本轮回复耗时（毫秒，仅 assistant 消息可能有）
     /// </summary>

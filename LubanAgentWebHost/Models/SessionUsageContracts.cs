@@ -95,3 +95,32 @@ public sealed record SessionUsageOverviewDto(
     long OutputTokens,
     long TotalTokens,
     IReadOnlyList<SessionUsageDto> Sessions);
+
+/// <summary>单日 Token 用量点。</summary>
+/// <param name="Date">日期，格式 yyyy-MM-dd。</param>
+/// <param name="InputTokens">输入合计。</param>
+/// <param name="CachedInputTokens">输入命中缓存。</param>
+/// <param name="ReasoningTokens">思考 Token。</param>
+/// <param name="OutputTokens">输出合计。</param>
+/// <param name="TotalTokens">当日合计。</param>
+public sealed record DailyUsagePoint(
+    string Date,
+    int InputTokens,
+    int CachedInputTokens,
+    int ReasoningTokens,
+    int OutputTokens,
+    int TotalTokens);
+
+/// <summary>按模型汇总的用量切片，用于分布图。</summary>
+/// <param name="Model">模型名称。</param>
+/// <param name="TotalTokens">该模型合计用量。</param>
+public sealed record ModelUsageSlice(string Model, long TotalTokens);
+
+/// <summary>按天聚合的用量趋势。</summary>
+/// <param name="Days">统计天数。</param>
+/// <param name="Points">逐日用量点，日期升序、无缺口。</param>
+/// <param name="Models">按模型汇总，用量降序。</param>
+public sealed record UsageDailyDto(
+    int Days,
+    List<DailyUsagePoint> Points,
+    List<ModelUsageSlice> Models);

@@ -1,0 +1,114 @@
+﻿/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本：.net10.0
+*机器名称：WALLE
+*命名空间：LubanAgent.Tests
+*文件名：UsageDailyAggregationTests
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/16
+*描述：用量按天聚合的纯计算逻辑测试
+*
+*****************************************************************************/
+
+namespace LubanAgent.Tests;
+
+using LubanAgentWebHost.Services;
+
+/// <summary>
+/// 按天聚合的纯函数：补零、按模型汇总、窗口裁剪。
+/// 抽成可测静态方法，避免必须起数据库才能验证趋势图数据口径。
+/// </summary>
+[TestClass]
+public class UsageDailyAggregationTests
+{
+    private static readonly DateTime Today = new(2026, 12, 16, 10, 0, 0, DateTimeKind.Local);
+
+    /// <summary>
+    /// 无数据时窗口内每天都要有点，保证折线连续不塌陷。
+    /// </summary>
+    [TestMethod]
+    public void 无数据时按天补零()
+    {
+        var points = DailyUsageAggregator.BuildPoints([], 7, Today);
+
+        Assert.AreEqual(7, points.Count);
+        Assert.IsTrue(points.All(x => x.TotalTokens == 0));
+        Assert.AreEqual("2026-12-10", points[0].Date);
+        Assert.AreEqual("2026-12-16", points[^1].Date);
+    }
+
+    /// <summary>
+    /// 窗口外的数据必须被裁掉。
+    /// </summary>
+    [TestMethod]
+    public void 窗口外数据被裁掉()
+    {
+        var messages = new[]
+        {
+            new UsageMessage(Today.AddDays(-30), 9999, "m1"),
+            new UsageMessage(Today.AddDays(-1), 100, "m1")
+        };
+
+        var points = DailyUsageAggregator.BuildPoints(messages, 7, Today);
+        var total = points.Sum(x => x.TotalTokens);
+
+        Assert.AreEqual(100L, total);
+    }
+
+    /// <summary>
+    /// 同日多条消息要累加，不能覆盖。
+    /// </summary>
+    [TestMethod]
+    public void 同日多条消息累加()
+    {
+        var messages = new[]
+        {
+            new UsageMessage(Today.AddDays(-1), 100, "m1"),
+            new UsageMessage(Today.AddDays(-1), 250, "m1")
+        };
+
+        var points = DailyUsageAggregator.BuildPoints(messages, 7, Today);
+        var day = points.Single(x => x.Date == "2026-12-15");
+
+        Assert.AreEqual(350L, day.TotalTokens);
+    }
+
+    /// <summary>
+    /// 按模型汇总时同名模型合并，缺模型名的落到「未知」。
+    /// </summary>
+    [TestMethod]
+    public void 模型汇总合并且缺名为未知()
+    {
+        var messages = new[]
+        {
+            new UsageMessage(Today, 100, "gpt-5", "openai"),
+            new UsageMessage(Today, 50, null, "deepseek-chat"),
+            new UsageMessage(Today, 25, "gpt-5", "openai")
+        };
+
+        var slices = DailyUsageAggregator.BuildModelSlices(messages);
+
+        Assert.AreEqual(2, slices.Count);
+        Assert.AreEqual("gpt-5", slices[0].Model);
+        Assert.AreEqual(125L, slices[0].TotalTokens);
+        Assert.AreEqual("未知", slices[1].Model);
+    }
+
+    /// <summary>
+    /// 天数参数要有上下界，防越界扫描。
+    /// </summary>
+    [TestMethod]
+    public void 天数参数被限制在边界内()
+    {
+        Assert.AreEqual(30, DailyUsageAggregator.NormalizeDays(null));
+        Assert.AreEqual(30, DailyUsageAggregator.NormalizeDays("abc"));
+        Assert.AreEqual(30, DailyUsageAggregator.NormalizeDays("0"));
+        Assert.AreEqual(30, DailyUsageAggregator.NormalizeDays("-5"));
+        Assert.AreEqual(365, DailyUsageAggregator.NormalizeDays("99999"));
+        Assert.AreEqual(7, DailyUsageAggregator.NormalizeDays("7"));
+    }
+}

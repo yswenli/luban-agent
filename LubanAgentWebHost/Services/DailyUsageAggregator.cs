@@ -1,0 +1,106 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本：.net10.0
+*机器名称：WALLE
+*命名空间：LubanAgentWebHost.Services
+*文件名：DailyUsageAggregator
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/16
+*描述：用量按天聚合的纯计算逻辑
+*
+*****************************************************************************/
+
+using System.Globalization;
+
+namespace LubanAgentWebHost.Services;
+
+/// <summary>
+/// 单条用量消息的聚合输入。仅保留聚合需要的字段，便于脱离数据库测试。
+/// </summary>
+/// <param name="When">消息时间。</param>
+/// <param name="Tokens">合计 Token。</param>
+/// <param name="ModelName">消息上的模型名，可空。</param>
+/// <param name="Provider">消息上的供应商，可空。</param>
+public sealed record UsageMessage(DateTime When, int Tokens, string? ModelName, string? Provider = null);
+
+/// <summary>
+/// 用量按天聚合。纯函数，不接触数据库，便于验证趋势图数据口径。
+/// </summary>
+public static class DailyUsageAggregator
+{
+    /// <summary>
+    /// 把天数参数限制在 1-365，缺省 30。
+    /// </summary>
+    /// <param name="days">原始参数。</param>
+    public static int NormalizeDays(string? days)
+    {
+        if (!int.TryParse(days, out var parsed) || parsed <= 0)
+        {
+            return 30;
+        }
+
+        return parsed > 365 ? 365 : parsed;
+    }
+
+    /// <summary>
+    /// 生成逐日用量点：窗口内每天都有点，无数据补零，保证折线连续。
+    /// </summary>
+    /// <param name="messages">用量消息。</param>
+    /// <param name="days">统计天数。</param>
+    /// <param name="today">当天零点，用于确定窗口。</param>
+    public static List<DailyUsagePoint> BuildPoints(IEnumerable<UsageMessage> messages, int days, DateTime today)
+    {
+        var span = days <= 0 ? 30 : days;
+        var since = today.Date.AddDays(-(span - 1));
+
+        var buckets = new Dictionary<string, long>(StringComparer.Ordinal);
+        for (var i = 0; i < span; i++)
+        {
+            buckets[since.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)] = 0;
+        }
+
+        foreach (var message in messages)
+        {
+            var when = message.When.Date;
+            if (when < since)
+            {
+                continue;
+            }
+
+            var key = when.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            if (buckets.ContainsKey(key))
+            {
+                buckets[key] += message.Tokens;
+            }
+        }
+
+        return buckets
+            .OrderBy(x => x.Key, StringComparer.Ordinal)
+            .Select(x => new DailyUsagePoint(x.Key, 0, 0, 0, 0, (int)Math.Min(x.Value, int.MaxValue)))
+            .ToList();
+    }
+
+    /// <summary>
+    /// 按模型汇总用量，消息模型名为空时回落到会话模型名。
+    /// </summary>
+    /// <param name="messages">用量消息。</param>
+    public static List<ModelUsageSlice> BuildModelSlices(IEnumerable<UsageMessage> messages)
+    {
+        var byModel = new Dictionary<string, long>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            var model = string.IsNullOrWhiteSpace(message.ModelName) ? "未知" : message.ModelName;
+            byModel[model] = byModel.GetValueOrDefault(model) + message.Tokens;
+        }
+
+        return byModel
+            .OrderByDescending(x => x.Value)
+            .ThenBy(x => x.Key, StringComparer.Ordinal)
+            .Select(x => new ModelUsageSlice(x.Key, x.Value))
+            .ToList();
+    }
+}
