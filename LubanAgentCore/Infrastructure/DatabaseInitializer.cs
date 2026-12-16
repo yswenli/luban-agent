@@ -71,6 +71,7 @@ public static class DatabaseInitializer
         EnsurePetTable(messages);
         EnsureSettingTables();
         EnsureAgentTables();
+        EnsureCapabilityTables();
 
         return messages;
     }
@@ -454,6 +455,22 @@ public static class DatabaseInitializer
     }
 
     /// <summary>
+    /// 确保能力资产（规则/技能/MCP）表存在。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
+    /// </summary>
+    private static void EnsureCapabilityTables()
+    {
+        try
+        {
+            new ManagedAgentRepository().Context.CodeFirst.InitTables<DbCapabilityRule, DbCapabilitySkill, DbCapabilitySkillFile, DbCapabilityMcp>();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("创建能力资产表失败", ex);
+        }
+    }
+
+    /// <summary>
     /// 确保 Agent 与草稿对话表存在。
     /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
     /// </summary>
@@ -466,6 +483,32 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("创建 Agent 表失败", ex);
+        }
+
+        EnsureAgentColumns();
+    }
+
+    /// <summary>
+    /// 为既有 ai_agent 表补充新增列（CodeFirst 在超过阈值的库上会跳过）。
+    /// </summary>
+    private static void EnsureAgentColumns()
+    {
+        const string table = "ai_agent";
+        try
+        {
+            var context = new ManagedAgentRepository().Context;
+            var existing = context.Ado.SqlQuery<string>($"SELECT name FROM pragma_table_info('{table}')");
+            if (existing.Count == 0)
+            {
+                return;
+            }
+
+            var names = ResolveColumnNames(context, typeof(DbAgent), table);
+            EnsureColumn(context, table, existing, names, nameof(DbAgent.RuleKeys), "TEXT NULL");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"为 {table} 补充 Agent 列失败", ex);
         }
     }
 

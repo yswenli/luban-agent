@@ -56,6 +56,10 @@ public class DbAgent : EntityBase
     [SugarColumn(ColumnDescription = "技能引用", ColumnDataType = "text", IsNullable = true)]
     public string? SkillKeys { get; set; }
 
+    /// <summary>已引用的规则 key（JSON 字符串数组）。</summary>
+    [SugarColumn(ColumnDescription = "规则引用", ColumnDataType = "text", IsNullable = true)]
+    public string? RuleKeys { get; set; }
+
     /// <summary>已引用的 MCP key（JSON 字符串数组）。</summary>
     [SugarColumn(ColumnDescription = "MCP引用", ColumnDataType = "text", IsNullable = true)]
     public string? McpKeys { get; set; }
