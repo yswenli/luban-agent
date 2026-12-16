@@ -109,6 +109,8 @@ export interface ToolConfirmOrigin {
   role?: string | null;
   /** 节点描述。 */
   description?: string | null;
+  /** 来源类型：`subagent` 表示 Task 派发的子代理；为空表示编排节点。 */
+  kind?: string | null;
 }
 
 export interface ToolConfirmRequest {
@@ -1252,6 +1254,17 @@ export function createChat(sessionId: string) {
           });
         }
         notify('question');
+        return false;
+      }
+
+      case 'tool.confirm.cancelled': {
+        // 子代理超时/回合取消后服务端主动撤回授权请求：关闭对应弹窗并恢复计时
+        const cancelledId = String(payload.confirmationId ?? '');
+        const current = confirmation();
+        if (current && (cancelledId.length === 0 || current.confirmationId === cancelledId)) {
+          setConfirmation(null);
+          resumeTool(current.callId);
+        }
         return false;
       }
 

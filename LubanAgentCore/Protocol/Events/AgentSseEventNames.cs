@@ -43,6 +43,9 @@ public static class AgentSseEventNames
     /// <summary>待确认；载荷 <c>{ confirmationId, toolName, arguments, timeoutSeconds }</c>。</summary>
     public const string ToolConfirm = "tool.confirm";
 
+    /// <summary>确认请求被取消（如子代理超时/回合取消）；载荷 <c>{ confirmationId }</c>。</summary>
+    public const string ToolConfirmCancelled = "tool.confirm.cancelled";
+
     /// <summary>待用户作答；载荷 <c>{ questionId, questions, timeoutSeconds, origin }</c>。</summary>
     public const string ToolQuestion = "tool.question";
 

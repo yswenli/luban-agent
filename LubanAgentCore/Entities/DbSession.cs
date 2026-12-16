@@ -188,6 +188,10 @@ public class DbSessionMessage : EntityBase
     [SugarColumn(ColumnDescription = "请求次数", IsNullable = true)]
     public int? RequestCount { get; set; }
 
+    /// <summary>本轮子代理用量明细 JSON（每个子代理一条）；无子代理时为 null。</summary>
+    [SugarColumn(ColumnDescription = "子代理用量明细", ColumnDataType = "text", IsNullable = true)]
+    public string? SubAgentUsage { get; set; }
+
     /// <summary>
     /// 本轮回复耗时（毫秒，仅 assistant 消息可能有）
     /// </summary>

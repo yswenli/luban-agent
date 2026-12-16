@@ -15,6 +15,7 @@
 *****************************************************************************/
 
 using LuBan.AIAgent.Hosting;
+using LuBan.AIAgent.Sessions;
 using LuBan.DI;
 using Microsoft.Extensions.AI;
 
@@ -259,5 +260,62 @@ public class TurnMetricsUnitTest
 
         Assert.AreEqual(0, metrics.ThinkingDurationsMs.Count);
         Assert.IsNull(metrics.GetToolDurationMs("call-1"));
+    }
+
+    [TestMethod]
+    public void 子代理用量应并入本轮合计且不改最近输入()
+    {
+        var metrics = new TurnMetrics();
+        metrics.BeginTurn();
+        metrics.RecordUsage(new UsageDetails { InputTokenCount = 100, OutputTokenCount = 20 });
+        var version = metrics.TurnVersion;
+
+        metrics.RecordSubAgentUsage(version, "run-1", new SubAgentUsageDetails(
+            "call-1", "子代理任务", 400, 300, 5, 40, 440, 3));
+
+        // 合计与请求数并入本轮；当前上下文仍取主代理最近一次请求的输入
+        Assert.AreEqual(500L, metrics.InputTokens);
+        Assert.AreEqual(300L, metrics.CachedInputTokens);
+        Assert.AreEqual(5L, metrics.ReasoningTokens);
+        Assert.AreEqual(60L, metrics.OutputTokens);
+        Assert.AreEqual(560L, metrics.TotalTokens);
+        Assert.AreEqual(4, metrics.RequestCount);
+        Assert.AreEqual(100L, metrics.LastInputTokens);
+        Assert.AreEqual(1, metrics.SubAgentUsages.Count);
+        Assert.AreEqual("call-1", metrics.SubAgentUsages[0].CallId);
+    }
+
+    [TestMethod]
+    public void 子代理同一运行重复上报应按增量合并()
+    {
+        var metrics = new TurnMetrics();
+        metrics.BeginTurn();
+        var version = metrics.TurnVersion;
+
+        metrics.RecordSubAgentUsage(version, "run-1", new SubAgentUsageDetails(
+            "call-1", "子代理任务", 100, 0, 0, 10, 110, 1));
+        metrics.RecordSubAgentUsage(version, "run-1", new SubAgentUsageDetails(
+            "call-1", "子代理任务", 250, 0, 0, 30, 280, 2));
+
+        Assert.AreEqual(250L, metrics.InputTokens);
+        Assert.AreEqual(280L, metrics.TotalTokens);
+        Assert.AreEqual(2, metrics.RequestCount);
+        Assert.AreEqual(1, metrics.SubAgentUsages.Count);
+        Assert.AreEqual(280, metrics.SubAgentUsages[0].TotalTokens);
+    }
+
+    [TestMethod]
+    public void 上一回合子代理迟到上报应被丢弃()
+    {
+        var metrics = new TurnMetrics();
+        metrics.BeginTurn();
+        var oldVersion = metrics.TurnVersion;
+        metrics.BeginTurn();
+
+        metrics.RecordSubAgentUsage(oldVersion, "run-1", new SubAgentUsageDetails(
+            "call-1", "迟到任务", 100, 0, 0, 10, 110, 1));
+
+        Assert.AreEqual(0L, metrics.TotalTokens);
+        Assert.AreEqual(0, metrics.SubAgentUsages.Count);
     }
 }

@@ -106,6 +106,13 @@ public static class AgentEventTranslator
                 };
                 return true;
 
+            case AgentSseEventNames.ToolConfirmCancelled:
+                evt = new ToolConfirmationCancelledEvent(ReadString(root, "confirmationId") ?? "")
+                {
+                    LlmRound = ReadInt32(root, "llmRound")
+                };
+                return true;
+
             case AgentSseEventNames.ToolQuestion:
                 evt = new UserQuestionRequestedEvent(
                     ReadString(root, "questionId") ?? "",
@@ -334,7 +341,8 @@ public static class AgentEventTranslator
         return new ToolConfirmationOrigin(
             ReadString(origin, "nodeId"),
             ReadString(origin, "role"),
-            ReadString(origin, "description"));
+            ReadString(origin, "description"),
+            ReadString(origin, "kind"));
     }
 
     private static int ReadInt32(JsonElement root, string propertyName)

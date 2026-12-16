@@ -2,10 +2,14 @@ import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js'
 
 import { t } from '../i18n';
 import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
+import { collectRunningSubAgents, type RunningSubAgent } from '../lib/subAgent';
 import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
 import type { SessionTurnUsage, SessionUsage, SessionUsageOverview } from '../lib/types';
 import { loadSessionUsage, loadUsageOverview } from '../lib/usage';
 import { workspaceName } from '../stores/app';
+import { peekChat } from '../stores/chats';
+import { Icon } from './Icons';
+import { SubAgentActivityDialog } from './SubAgentActivityDialog';
 
 /** 面板内的「当前会话 / 全部会话」Token 用量视图。 */
 export function UsagePanel(props: {
@@ -111,6 +115,28 @@ export function UsagePanel(props: {
 
   const sessionTurns = createMemo(() => displayTurns(single()?.turns));
 
+  /** 正在查看处理内容的子代理；仅运行中的子代理可打开。 */
+  const [viewingSubAgent, setViewingSubAgent] = createSignal<RunningSubAgent | null>(null);
+
+  // 切换会话或视图范围时关闭弹窗，避免旧会话的子代理快照被套用到新会话上
+  createEffect(
+    on(
+      () => [props.scope, props.sessionId] as const,
+      () => setViewingSubAgent(null),
+      { defer: true },
+    ),
+  );
+
+  /**
+   * 当前会话仍在运行的子代理（取会话池时间线里的 running Task，不依赖数据库落库的轮次）。
+   * 只对对话页的当前会话生效；历史轮次的子代理活动不持久化，因此不提供查看入口。
+   */
+  const runningSubAgents = createMemo<RunningSubAgent[]>(() => {
+    if (props.scope !== 'session' || !props.sessionId) return [];
+    const chat = peekChat(props.sessionId);
+    return chat ? collectRunningSubAgents(chat.items()) : [];
+  });
+
   /** 是否采集到明细列：旧数据只有合计，输入/缓存/思考/输出应显示「—」而不是 0。 */
   const hasBreakdown = createMemo(() => {
     const sessions = props.scope === 'all' ? (overview()?.sessions ?? []) : single() ? [single()!] : [];
@@ -188,6 +214,8 @@ export function UsagePanel(props: {
 
   function TurnRow(row: { turn: SessionTurnUsage; index: number }) {
     const turn = () => row.turn;
+    const [subAgentsOpen, setSubAgentsOpen] = createSignal(false);
+    const subAgents = () => turn().subAgents ?? [];
     const rate = () =>
       turn().inputTokens && turn().cachedInputTokens
         ? ((turn().cachedInputTokens! / turn().inputTokens!) * 100).toFixed(0)
@@ -252,6 +280,62 @@ export function UsagePanel(props: {
             </span>
           </Show>
         </div>
+        <Show when={subAgents().length > 0}>
+          <div class="ws-usage-turn-meta">
+            <button
+              class="link ws-usage-subagents-toggle"
+              aria-expanded={subAgentsOpen()}
+              onClick={() => setSubAgentsOpen(!subAgentsOpen())}
+            >
+              {subAgentsOpen() ? '▾' : '▸'} {t('usage.subAgents', { count: subAgents().length })}
+            </button>
+          </div>
+          <Show when={subAgentsOpen()}>
+            <div class="ws-usage-subagents">
+              <For each={subAgents()}>
+                {(sub, subIndex) => (
+                  <div class="ws-usage-subagent">
+                    <div class="ws-usage-turn-line">
+                      <span class="ws-usage-turn-index">#{subIndex() + 1}</span>
+                      <span class="ws-usage-subagent-name" title={sub.name ?? sub.callId ?? ''}>
+                        {sub.name || sub.callId || '—'}
+                      </span>
+                      <span class="ws-usage-subagent-requests">
+                        <Show when={sub.requestCount != null}>
+                          {t('usage.requestCount', { count: sub.requestCount! })}
+                        </Show>
+                      </span>
+                    </div>
+                    <div class="ws-usage-turn-metrics">
+                      <div class="ws-usage-cell">
+                        <span class="k">{t('usage.input')}</span>
+                        <span class="v" title={metricTitle(sub.inputTokens)}>{metric(sub.inputTokens)}</span>
+                      </div>
+                      <div class="ws-usage-cell">
+                        <span class="k">{t('usage.cachedInput')}</span>
+                        <span class="v ok" title={metricTitle(sub.cachedInputTokens)}>{metric(sub.cachedInputTokens)}</span>
+                      </div>
+                      <div class="ws-usage-cell">
+                        <span class="k">{t('usage.reasoning')}</span>
+                        <span class="v" title={metricTitle(sub.reasoningTokens)}>{metric(sub.reasoningTokens)}</span>
+                      </div>
+                      <div class="ws-usage-cell">
+                        <span class="k">{t('usage.output')}</span>
+                        <span class="v" title={metricTitle(sub.outputTokens)}>{metric(sub.outputTokens)}</span>
+                      </div>
+                      <div class="ws-usage-cell">
+                        <span class="k">{t('usage.total')}</span>
+                        <span class="v total" title={sub.totalTokens != null ? formatNumber(sub.totalTokens) : undefined}>
+                          {metric(sub.totalTokens)}
+                        </span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </For>
+            </div>
+          </Show>
+        </Show>
       </div>
     );
   }
@@ -381,6 +465,37 @@ export function UsagePanel(props: {
         <div class="ws-usage-note">{t('common.loading')}</div>
       </Show>
 
+      <Show when={props.scope === 'session' && runningSubAgents().length > 0}>
+        <div class="ws-usage-section">
+          <b>{t('usage.runningSubAgents')}</b>
+          <span class="count">{runningSubAgents().length}</span>
+        </div>
+        <div class="ws-usage-running-list">
+          <For each={runningSubAgents()}>
+            {(sub) => (
+              <div class="ws-usage-running-item">
+                <span class="ws-usage-running-dot" aria-hidden="true" />
+                <span class="ws-usage-running-name" title={sub.title}>
+                  {sub.title}
+                </span>
+                <Show when={sub.agentType}>
+                  <span class="ws-usage-running-type">{sub.agentType}</span>
+                </Show>
+                <button
+                  type="button"
+                  class="ws-usage-view-btn"
+                  title={t('usage.viewSubAgentHint')}
+                  onClick={() => setViewingSubAgent(sub)}
+                >
+                  <Icon name="eye" size={13} />
+                  <span>{t('usage.viewSubAgent')}</span>
+                </button>
+              </div>
+            )}
+          </For>
+        </div>
+      </Show>
+
       <Show when={props.scope === 'session'}>
         <div class="ws-usage-section">
           <b>{t('usage.turns')}</b>
@@ -452,6 +567,16 @@ export function UsagePanel(props: {
         <Show when={!loading() && groups().length === 0}>
           <div class="ws-usage-note">{t('usage.noData')}</div>
         </Show>
+      </Show>
+
+      <Show when={viewingSubAgent()}>
+        {(sub) => (
+          <SubAgentActivityDialog
+            sessionId={props.sessionId}
+            subAgent={sub()}
+            onClose={() => setViewingSubAgent(null)}
+          />
+        )}
       </Show>
     </div>
   );

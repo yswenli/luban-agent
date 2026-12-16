@@ -250,6 +250,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             CachedOutputTokens = usage?.CachedOutputTokens,
             LastInputTokens = usage?.LastInputTokens,
             RequestCount = usage?.RequestCount,
+            SubAgentUsage = SerializeSubAgents(usage?.SubAgents),
             DurationMs = durationMs,
             Attachments = attachments,
             ToolCalls = toolCalls,
@@ -522,4 +523,13 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
 
     /// <summary>按正文估算 token 数，与框架落库口径一致。</summary>
     private static int EstimateTokens(string text) => Math.Max(1, text.Length / 4);
+
+    /// <summary>子代理用量明细的 JSON 序列化选项（camelCase，与 Web 端解析一致）。</summary>
+    private static readonly JsonSerializerOptions SubAgentUsageJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>把子代理用量明细序列化为 JSON 列内容；无明细时返回 null。</summary>
+    private static string? SerializeSubAgents(IReadOnlyList<SubAgentUsageDetails>? subAgents)
+        => subAgents is { Count: > 0 }
+            ? JsonSerializer.Serialize(subAgents, SubAgentUsageJsonOptions)
+            : null;
 }

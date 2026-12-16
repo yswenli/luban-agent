@@ -207,6 +207,7 @@ public static class DatabaseInitializer
             EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.CachedOutputTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.LastInputTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.RequestCount), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.SubAgentUsage), "TEXT NULL");
         }
         catch (Exception ex)
         {

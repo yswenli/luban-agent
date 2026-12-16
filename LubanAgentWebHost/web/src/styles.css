@@ -4593,6 +4593,131 @@ button.attachment-chip:focus-visible {
   padding: 16px 20px 18px;
 }
 
+/* 子代理正在处理的内容弹窗：内容排版复用会话页回复的 thinking / tool-group / assistant-text 样式 */
+.sa-dialog {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.sa-prompt {
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  font-size: 12.5px;
+}
+
+.sa-prompt summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  cursor: pointer;
+  user-select: none;
+  list-style: none;
+}
+
+.sa-prompt summary::-webkit-details-marker {
+  display: none;
+}
+
+.sa-prompt-label {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.sa-prompt-preview {
+  min-width: 0;
+  flex: 1;
+  color: var(--text-faint);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.sa-prompt-text {
+  padding: 8px 12px 10px;
+  border-top: 1px dashed var(--border);
+  color: var(--text-dim);
+  line-height: 1.65;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.sa-reply {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.sa-reply .assistant-text {
+  padding: 2px 2px 4px;
+}
+
+.sa-empty {
+  padding: 10px 2px;
+  color: var(--text-faint);
+  font-size: 12.5px;
+}
+
+.sa-live-step {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 12px;
+  border: 1px dashed var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  font-size: 12.5px;
+}
+
+.sa-live-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.sa-live-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.sa-live-detail {
+  color: var(--text-faint);
+}
+
+.sa-footer {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+}
+
+.sa-footer-spacer {
+  flex: 1;
+}
+
+.sa-follow {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--text-dim);
+  font-size: 12px;
+  cursor: pointer;
+  user-select: none;
+}
+
+.sa-follow input {
+  accent-color: var(--accent);
+}
+
 /* 文件预览弹层：文本原样、Markdown 排版、图片按原尺寸查看、HTML 关在沙箱 iframe 里 */
 
 .file-preview-state {
@@ -7768,6 +7893,129 @@ a.nav-item {
   gap: 10px;
   color: var(--text-faint);
   font-size: 10px;
+}
+
+.ws-usage-turn-meta .link {
+  border: 0;
+  background: transparent;
+  color: var(--accent);
+  font-size: 10px;
+  padding: 0;
+  cursor: pointer;
+}
+
+.ws-usage-turn-meta .link:hover {
+  color: var(--accent-hover);
+  text-decoration: underline;
+}
+
+.ws-usage-subagents {
+  margin-top: 5px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding-left: 8px;
+  border-left: 2px solid var(--border);
+}
+
+.ws-usage-subagent {
+  padding: 5px 7px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+
+.ws-usage-subagent .ws-usage-turn-metrics {
+  margin-top: 3px;
+}
+
+.ws-usage-subagent-name {
+  min-width: 0;
+  flex: 1;
+  color: var(--text-dim);
+  font-size: 11px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-usage-subagent-requests {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 10px;
+}
+
+/* 用量面板 · 运行中的子代理（仅运行中的子代理提供查看入口） */
+.ws-usage-running-list {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.ws-usage-running-item {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.ws-usage-running-item:hover {
+  border-color: var(--border-strong);
+}
+
+.ws-usage-running-dot {
+  flex: none;
+  width: 6px;
+  height: 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
+.ws-usage-running-name {
+  min-width: 0;
+  flex: 1;
+  color: var(--text);
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ws-usage-running-type {
+  flex: none;
+  color: var(--text-faint);
+  font-size: 10px;
+  white-space: nowrap;
+}
+
+.ws-usage-view-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 10.5px;
+  line-height: 1;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ws-usage-view-btn:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ws-usage-view-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .ws-usage-section {

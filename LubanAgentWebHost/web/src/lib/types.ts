@@ -182,28 +182,44 @@ export interface SessionMessage {
   createdAt: string;
 }
 
+/** 单个子代理任务在本轮内的 Token 用量。 */
+export interface SessionTurnSubAgentUsage {
+  /** 派发该子代理的 Task 调用标识（编排子代理为节点标识）。 */
+  callId?: string | null;
+  /** 子代理任务名称（Task 的 description）。 */
+  name?: string | null;
+  inputTokens?: number | null;
+  cachedInputTokens?: number | null;
+  reasoningTokens?: number | null;
+  outputTokens?: number | null;
+  totalTokens?: number | null;
+  requestCount?: number | null;
+}
+
 /** 单轮（一次用户输入到最终回复）的 Token 用量。 */
 export interface SessionTurnUsage {
   /** 用户输入前 20 字。 */
   name: string;
-  /** 输入合计；未采集到明细时为空。 */
+  /** 输入合计（含子代理）；未采集到明细时为空。 */
   inputTokens?: number | null;
-  /** 输入命中缓存；未采集到时为空。 */
+  /** 输入命中缓存（含子代理）；未采集到时为空。 */
   cachedInputTokens?: number | null;
-  /** 思考 Token；未采集到时为空。 */
+  /** 思考 Token（含子代理）；未采集到时为空。 */
   reasoningTokens?: number | null;
-  /** 输出合计；未采集到时为空。 */
+  /** 输出合计（含子代理）；未采集到时为空。 */
   outputTokens?: number | null;
   /** 输出命中缓存；供应商不提供时为空。 */
   cachedOutputTokens?: number | null;
-  /** 本轮合计用量。 */
+  /** 本轮合计用量（含子代理）。 */
   totalTokens: number;
-  /** 本轮最近一次请求的输入（当前上下文占用）；未采集到时为空。 */
+  /** 本轮最近一次主代理请求的输入（当前上下文占用）；未采集到时为空。 */
   lastInputTokens?: number | null;
-  /** 本轮 LLM 请求次数；未采集到时为空。 */
+  /** 本轮 LLM 请求次数（主代理与子代理合计）；未采集到时为空。 */
   requestCount?: number | null;
   /** 轮次开始时间（ISO）。 */
   startedAt: string;
+  /** 本轮各子代理的用量明细（已并入上方合计）；无子代理或旧数据时为空。 */
+  subAgents?: SessionTurnSubAgentUsage[] | null;
 }
 
 /** 单个会话的用量（/session/usage）。 */

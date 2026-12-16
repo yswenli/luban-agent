@@ -717,7 +717,8 @@ public static class WebSessionService
                 message.Tokens.Value,
                 message.LastInputTokens,
                 message.RequestCount,
-                userAt ?? message.CreateTime));
+                userAt ?? message.CreateTime,
+                ParseSubAgents(message.SubAgentUsage)));
 
             // 一条助手消息对应一轮；中断后半截不会复用上一条用户输入
             userName = null;
@@ -725,6 +726,28 @@ public static class WebSessionService
         }
 
         return turns.Count > maxTurns ? turns[^maxTurns..] : turns;
+    }
+
+    /// <summary>子代理用量 JSON 的序列化选项：与落库时一致（Web 默认 camelCase）。</summary>
+    private static readonly JsonSerializerOptions SubAgentUsageJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>
+    /// 解析助手消息上的子代理用量明细 JSON。
+    /// </summary>
+    /// <param name="json">数据库中的明细 JSON；旧数据为 null。</param>
+    /// <returns>子代理明细；无明细或解析失败时返回 null。</returns>
+    private static IReadOnlyList<SessionTurnSubAgentUsageDto>? ParseSubAgents(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json)) return null;
+        try
+        {
+            var items = JsonSerializer.Deserialize<List<SessionTurnSubAgentUsageDto>>(json, SubAgentUsageJsonOptions);
+            return items is { Count: > 0 } ? items : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
     }
 
     /// <summary>轮次名称：压空白后取前 20 字。</summary>

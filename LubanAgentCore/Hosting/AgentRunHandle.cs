@@ -779,6 +779,18 @@ public sealed class AgentRunHandle
                     break;
                 }
 
+                case AgentSseEventNames.ToolConfirmCancelled:
+                {
+                    var cancelledId = ReadString(frame.Data, "confirmationId") ?? "";
+                    if (_pendingConfirmation is not null
+                        && (cancelledId.Length == 0
+                            || string.Equals(_pendingConfirmation.ConfirmationId, cancelledId, StringComparison.Ordinal)))
+                    {
+                        _pendingConfirmation = null;
+                    }
+                    break;
+                }
+
                 case AgentSseEventNames.ToolQuestion:
                 {
                     var timeout = ReadInt(frame.Data, "timeoutSeconds") ?? 0;
@@ -1222,7 +1234,8 @@ public sealed class AgentRunHandle
         return new ToolConfirmationOrigin(
             ReadString(origin, "nodeId"),
             ReadString(origin, "role"),
-            ReadString(origin, "description"));
+            ReadString(origin, "description"),
+            ReadString(origin, "kind"));
     }
 
     private static int? ReadInt(string data, string name)

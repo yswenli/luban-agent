@@ -16,17 +16,37 @@
 
 namespace LubanAgentWebHost.Models;
 
+/// <summary>单个子代理任务在本轮内的用量。</summary>
+/// <param name="CallId">派发该子代理的 Task 调用标识（编排子代理为节点标识）。</param>
+/// <param name="Name">子代理任务名称（Task 的 description）。</param>
+/// <param name="InputTokens">输入合计。</param>
+/// <param name="CachedInputTokens">输入命中缓存。</param>
+/// <param name="ReasoningTokens">思考 Token。</param>
+/// <param name="OutputTokens">输出合计。</param>
+/// <param name="TotalTokens">子代理合计用量。</param>
+/// <param name="RequestCount">子代理的 LLM 请求次数。</param>
+public sealed record SessionTurnSubAgentUsageDto(
+    string? CallId,
+    string? Name,
+    int? InputTokens,
+    int? CachedInputTokens,
+    int? ReasoningTokens,
+    int? OutputTokens,
+    int? TotalTokens,
+    int? RequestCount);
+
 /// <summary>单轮（一次用户输入到最终回复）的用量。</summary>
 /// <param name="Name">轮次名称：用户输入前 20 字。</param>
-/// <param name="InputTokens">输入合计；未采集到明细时为 null。</param>
-/// <param name="CachedInputTokens">输入命中缓存；未采集到时为 null。</param>
-/// <param name="ReasoningTokens">思考 Token；未采集到时为 null。</param>
-/// <param name="OutputTokens">输出合计；未采集到时为 null。</param>
+/// <param name="InputTokens">输入合计（含子代理）；未采集到明细时为 null。</param>
+/// <param name="CachedInputTokens">输入命中缓存（含子代理）；未采集到时为 null。</param>
+/// <param name="ReasoningTokens">思考 Token（含子代理）；未采集到时为 null。</param>
+/// <param name="OutputTokens">输出合计（含子代理）；未采集到时为 null。</param>
 /// <param name="CachedOutputTokens">输出命中缓存；供应商不提供时为 null。</param>
-/// <param name="TotalTokens">本轮合计用量。</param>
-/// <param name="LastInputTokens">本轮最近一次请求的输入 Token（当前上下文占用）；未采集到时为 null。</param>
-/// <param name="RequestCount">本轮 LLM 请求次数；未采集到时为 null。</param>
+/// <param name="TotalTokens">本轮合计用量（含子代理）。</param>
+/// <param name="LastInputTokens">本轮最近一次主代理请求的输入 Token（当前上下文占用）；未采集到时为 null。</param>
+/// <param name="RequestCount">本轮 LLM 请求次数（主代理与子代理合计）；未采集到时为 null。</param>
 /// <param name="StartedAt">轮次开始时间（用户消息落库时间）。</param>
+/// <param name="SubAgents">本轮各子代理的用量明细；无子代理或旧数据时为 null。</param>
 public sealed record SessionTurnUsageDto(
     string Name,
     int? InputTokens,
@@ -37,7 +57,8 @@ public sealed record SessionTurnUsageDto(
     int TotalTokens,
     int? LastInputTokens,
     int? RequestCount,
-    DateTime StartedAt);
+    DateTime StartedAt,
+    IReadOnlyList<SessionTurnSubAgentUsageDto>? SubAgents = null);
 
 /// <summary>单个会话的用量统计。</summary>
 /// <param name="SessionId">会话标识。</param>

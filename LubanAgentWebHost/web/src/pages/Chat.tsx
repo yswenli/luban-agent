@@ -3683,14 +3683,31 @@ function ToolCardView(props: { tool: () => ToolCard }) {
   );
 }
 
+/** 格式化确认/提问来源：Task 子代理用专用模板，编排节点复用原有模板；主代理为空。 */
+function formatOrigin(
+  origin?: { nodeId?: string | null; role?: string | null; description?: string | null; kind?: string | null } | null,
+): string | null {
+  if (!origin) return null;
+  const node = origin.nodeId?.trim();
+  const role = origin.role?.trim() ?? '';
+  const desc = origin.description?.trim() ?? '';
+  if (!node && !role && !desc) return null;
+  const roleText = role ? t('chat.roleSuffix', { role }) : '';
+  const descText = desc ? t('chat.descSuffix', { desc }) : '';
+  if (origin.kind === 'subagent') {
+    return t('chat.subAgentOrigin', { role: roleText, desc: descText });
+  }
+  return t('chat.origin', { name: node || t('chat.unnamed'), role: roleText, desc: descText });
+}
+
 function ToolConfirmDialog(props: {
   request: {
     confirmationId: string;
     toolName: string;
     arguments: unknown;
     timeoutSeconds: number;
-    /** 确认来源（编排子代理节点）；主代理发起时为空。 */
-    origin?: { nodeId?: string | null; role?: string | null; description?: string | null } | null;
+    /** 确认来源（编排子代理节点或 Task 子代理）；主代理发起时为空。 */
+    origin?: { nodeId?: string | null; role?: string | null; description?: string | null; kind?: string | null } | null;
   };
   onResolve: (result: 'allow' | 'deny' | 'allowAll' | 'allowSession') => void;
   onTimeout: () => void;
@@ -3721,19 +3738,8 @@ function ToolConfirmDialog(props: {
     }
   });
 
-  // 来源标注：编排子代理发起时显示节点/角色/描述，主代理发起时为空（不占行）
-  const originText = createMemo(() => {
-    const origin = props.request.origin;
-    if (!origin) return null;
-    const node = origin.nodeId?.trim();
-    const role = origin.role?.trim() ?? '';
-    const desc = origin.description?.trim() ?? '';
-    // 三字段全空与框架一致：视为无来源，不占行
-    if (!node && !role && !desc) return null;
-    const roleText = role ? t('chat.roleSuffix', { role }) : '';
-    const descText = desc ? t('chat.descSuffix', { desc }) : '';
-    return t('chat.origin', { name: node || t('chat.unnamed'), role: roleText, desc: descText });
-  });
+  // 来源标注：编排子代理/Task 子代理发起时显示来源，主代理发起时为空（不占行）
+  const originText = createMemo(() => formatOrigin(props.request.origin));
 
   return (
     <div class="overlay">
@@ -3835,18 +3841,8 @@ function QuestionDialog(props: {
     onCleanup(() => window.clearInterval(timer));
   });
 
-  // 来源标注：编排子代理发起时显示节点/角色/描述，主代理发起时为空（不占行）
-  const originText = createMemo(() => {
-    const origin = props.request.origin;
-    if (!origin) return null;
-    const node = origin.nodeId?.trim();
-    const role = origin.role?.trim() ?? '';
-    const desc = origin.description?.trim() ?? '';
-    if (!node && !role && !desc) return null;
-    const roleText = role ? t('chat.roleSuffix', { role }) : '';
-    const descText = desc ? t('chat.descSuffix', { desc }) : '';
-    return t('chat.origin', { name: node || t('chat.unnamed'), role: roleText, desc: descText });
-  });
+  // 来源标注：编排子代理/Task 子代理发起时显示来源，主代理发起时为空（不占行）
+  const originText = createMemo(() => formatOrigin(props.request.origin));
 
   const current = createMemo(() => questions[step()]);
   const isLast = createMemo(() => step() === total - 1);
