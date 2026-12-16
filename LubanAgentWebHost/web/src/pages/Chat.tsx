@@ -8,6 +8,7 @@ import { Icon } from '../components/Icons';
 import { Markdown } from '../components/Markdown';
 import { PopMenu, menuAt } from '../components/PopMenu';
 import { ProjectSidebar } from '../components/ProjectSidebar';
+import { RollingDigits } from '../components/RollingDigits';
 import { SideResizer, type ResizeTarget } from '../components/SideResizer';
 import { ScreenshotOverlay } from '../components/screenshot/ScreenshotOverlay';
 import { isCaptureSupported } from '../components/screenshot/capture';
@@ -86,7 +87,7 @@ import {
   wikiWorkspaceIds,
   workspaceName,
 } from '../stores/app';
-import { t } from '../i18n';
+import { t, type MessageKey } from '../i18n';
 import { parsePetCommand, parsePetIntentRemote, splitPetCommand } from '../pet/command';
 import type { PetIntent } from '../pet/petIntent';
 import { ensurePetName, petName } from '../pet/petProfile';
@@ -3449,6 +3450,24 @@ function AttachmentChip(props: { attachment: StoredAttachment; workspaceId?: str
   );
 }
 
+/** 语言包里的 `{count}` 占位符替换成哨兵，用来把「前缀 {count} 后缀」拆成三段渲染，不必新增词条。 */
+const COUNT_MARKER = '\u0001';
+
+/** 计数文案：数字交给 RollingDigits，前缀与单位按当前语言包原样输出。 */
+function CountWithRoll(props: { labelKey: MessageKey; count: number }) {
+  const parts = createMemo(() => {
+    const [before, after = ''] = t(props.labelKey, { count: COUNT_MARKER }).split(COUNT_MARKER);
+    return { before, after };
+  });
+  return (
+    <>
+      {parts().before}
+      <RollingDigits value={props.count} />
+      {parts().after}
+    </>
+  );
+}
+
 /**
  * 活动汇总：一段连续的思考与工具调用压成一行，只显示次数与累计用时，默认收起。
  *
@@ -3475,13 +3494,6 @@ function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: bool
     }, 0),
   );
 
-  const countsText = createMemo(() => {
-    const parts: string[] = [];
-    if (thinkingCount() > 0) parts.push(t('chat.activityThinking', { count: thinkingCount() }));
-    if (toolCount() > 0) parts.push(t('chat.activityTools', { count: toolCount() }));
-    return parts.join(' · ');
-  });
-
   return (
     <div class="activity" classList={{ 'is-live': props.live }}>
       <button
@@ -3491,7 +3503,21 @@ function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: bool
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        <span class="fold-label">{countsText()}</span>
+        <span class="fold-label activity-label">
+          <Show when={thinkingCount() > 0}>
+            <span class="count-label">
+              <CountWithRoll labelKey="chat.activityThinking" count={thinkingCount()} />
+            </span>
+          </Show>
+          <Show when={thinkingCount() > 0 && toolCount() > 0}>
+            <span class="activity-sep">·</span>
+          </Show>
+          <Show when={toolCount() > 0}>
+            <span class="count-label">
+              <CountWithRoll labelKey="chat.activityTools" count={toolCount()} />
+            </span>
+          </Show>
+        </span>
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.activityDuration')}>
             {formatCompactDuration(durationMs())}
@@ -3579,7 +3605,9 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
         <span class="fold-label">{t('chat.toolCalls')}</span>
-        <span class="faint">{t('chat.toolCount', { count: props.tools().length })}</span>
+        <span class="faint count-label">
+          <CountWithRoll labelKey="chat.toolCount" count={props.tools().length} />
+        </span>
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.toolDuration')}>
             {formatCompactDuration(durationMs())}
