@@ -7,11 +7,11 @@ import {
   readExpandedProjects,
   readSelectedProject,
 } from '../lib/sidebar';
-import type { Bootstrap, LlmWikiBase, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
+import type { Bootstrap, LlmWikiBase, PermissionMode, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
 import { wikiApi } from '../lib/wiki';
 import { peekChat } from './chats';
 import { forgetSession, pruneSessions } from './tabs';
-import { t } from '../i18n';
+import { t, type MessageKey } from '../i18n';
 
 export interface ToastItem {
   id: number;
@@ -419,11 +419,14 @@ export async function deleteSession(sessionId: string): Promise<boolean> {
  */
 export async function clearSessionMessages(sessionId: string): Promise<boolean> {
   try {
-    await post('/session/clearMessages', { sessionId });
+    const result = await post<{ cleared?: boolean; todoRevision?: number | null }>(
+      '/session/clearMessages',
+      { sessionId },
+    );
     const chat = peekChat(sessionId);
     if (chat) {
       await chat.loadHistory(true);
-      chat.resetTodos();
+      chat.resetTodos(result?.todoRevision ?? null);
     }
     await refreshSessions();
     showToast(t('chat.cleared'), 'success');
@@ -577,9 +580,34 @@ export function cyclePermissionMode(): void {
   setPermissionModeKey(next.key);
 }
 
+/** 权限模式文案按 key 走界面语言，不再使用后端返回的中文 displayName。 */
+function permissionModeMessageKey(key: string): MessageKey | null {
+  switch (key.trim().toLowerCase()) {
+    case 'default':
+      return 'permission.defaultMode';
+    case 'plan':
+      return 'permission.planMode';
+    case 'accept-edits':
+    case 'acceptedits':
+      return 'permission.acceptEditsMode';
+    case 'bypass':
+    case 'bypasspermissions':
+      return 'permission.bypassMode';
+    default:
+      return null;
+  }
+}
+
+/** 已知模式按当前界面语言显示；未知模式回退到后端 displayName。 */
+export function permissionModeLabelFor(mode: PermissionMode): string {
+  const key = permissionModeMessageKey(mode.key);
+  return key ? t(key) : mode.displayName;
+}
+
 export function permissionModeLabel(): string {
   const modes = bootstrap()?.permissionModes ?? [];
-  return modes.find((mode) => mode.key === permissionModeKey())?.displayName ?? t('permission.defaultMode');
+  const current = modes.find((mode) => mode.key === permissionModeKey());
+  return current ? permissionModeLabelFor(current) : t('permission.defaultMode');
 }
 
 /** 会话当前使用的模型：会话单独选过就用会话的，否则跟随全局默认。 */

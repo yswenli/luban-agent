@@ -271,6 +271,10 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
                 _currentSession.TotalTokens += tokens ?? 0;
             }
         }
+        else if (role == "skill")
+        {
+            // Skill 记录：会话级上下文元数据，不计入消息数与 token 累计
+        }
         else
         {
             // 用户消息的估算 token 已包含在助手请求的 input 里；再计入会话累计会重复计数。

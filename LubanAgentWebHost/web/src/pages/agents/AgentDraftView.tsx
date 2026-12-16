@@ -1,5 +1,6 @@
 import { createEffect, createSignal, For, onMount, Show } from 'solid-js';
 
+import { ComposerEditor, type ComposerEditorHandle } from '../../components/ComposerEditor';
 import { Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { chatAgentDraft, finishAgentDraft, startAgentDraft } from '../../lib/agents';
@@ -70,7 +71,9 @@ export function AgentDraftView(props: {
   const [saving, setSaving] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
   const [showErrors, setShowErrors] = createSignal(false);
+  const [focused, setFocused] = createSignal(false);
   let scrollEl: HTMLDivElement | undefined;
+  let composerApi: ComposerEditorHandle | undefined;
 
   const start = async () => {
     setStarting(true);
@@ -117,6 +120,7 @@ export function AgentDraftView(props: {
     const id = draftId();
     if (!text || !id || busy()) return;
     setInput('');
+    composerApi?.clear();
     setMessages((list) => [...list, { role: 'user', text }]);
     setWaiting(true);
     try {
@@ -136,6 +140,7 @@ export function AgentDraftView(props: {
       });
       // 请求失败把输入还回去，用户不必重打
       setInput(text);
+      composerApi?.setText(text);
     } finally {
       setWaiting(false);
     }
@@ -283,26 +288,49 @@ export function AgentDraftView(props: {
       </div>
 
       <div class="agents-composer">
-        <textarea
-          class="text-area agents-composer-input"
-          rows={2}
-          value={input()}
-          disabled={busy() || !draftId()}
-          placeholder={t('agents.draft.placeholder')}
-          onInput={(event) => setInput(event.currentTarget.value)}
-          onKeyDown={(event) => {
-            // 中文输入法组词期间的回车只用于选词，不能当发送提交
-            if (event.isComposing || event.keyCode === 229) return;
-            if (event.key === 'Enter' && !event.shiftKey) {
+        <div
+          class="composer"
+          classList={{ focused: focused() }}
+          onDragOver={(event) => {
+            if (event.dataTransfer && Array.from(event.dataTransfer.types).includes('Files')) {
               event.preventDefault();
-              void send();
             }
           }}
-        />
-        <button class="btn primary agents-send" disabled={busy() || !draftId() || !input().trim()} onClick={() => void send()}>
-          <Icon name="arrow-up" size={16} />
-          {t('agents.draft.send')}
-        </button>
+          onDrop={(event) => {
+            if (event.dataTransfer?.files.length) event.preventDefault();
+          }}
+        >
+          <ComposerEditor
+            api={(handle) => (composerApi = handle)}
+            placeholder={t('agents.draft.placeholder')}
+            disabled={busy() || !draftId()}
+            onInput={(text) => setInput(text)}
+            onFocus={() => setFocused(true)}
+            onBlur={() => setFocused(false)}
+            // 草稿对话不收附件：粘贴文件时不做任何插入（纯文本粘贴仍由编辑器自己处理）
+            onPaste={(event) => event.preventDefault()}
+            onKeyDown={(event) => {
+              // 中文输入法组词期间的回车只用于选词，不能当发送提交
+              if (event.isComposing || event.keyCode === 229) return;
+              if (event.key === 'Enter' && !event.shiftKey) {
+                event.preventDefault();
+                void send();
+              }
+            }}
+          />
+          <div class="composer-bar">
+            <div class="spacer" />
+            <button
+              class="send-btn"
+              title={t('agents.draft.send')}
+              aria-label={t('agents.draft.send')}
+              disabled={busy() || !draftId() || !input().trim()}
+              onClick={() => void send()}
+            >
+              <Icon name="arrow-up" size={17} />
+            </button>
+          </div>
+        </div>
       </div>
 
       <Show when={pendingSend()}>

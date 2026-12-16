@@ -205,6 +205,9 @@ const tr = {
   'app.toast.modelsFailed': 'Model listesi alınamadı: {message}',
   'app.modelUnselected': 'Model seçilmedi',
   'permission.defaultMode': 'Varsayılan (Default)',
+  'permission.planMode': 'Plan',
+  'permission.acceptEditsMode': 'Düzenlemeleri kabul et',
+  'permission.bypassMode': 'İzinleri atla',
 
   // ── Çalışma alanı paneli (components/WorkspacePanel.tsx) ────────────────
   'workspacePanel.readFailed': 'Okuma başarısız: dosya taşınmış veya silinmiş olabilir ya da mevcut hesabın izni yok.',
@@ -1281,6 +1284,9 @@ const tr = {
   'imageViewer.next': 'Sonraki görüntü',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Vektör {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Vektör · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Görsel görüntülenemiyor',
   'filePreview.videoUnsupported': 'Tarayıcı bu videoyu oynatamıyor (kapsayıcı veya kodlama desteklenmiyor); lütfen indirip yerel olarak oynatın.',
   'filePreview.audioUnsupported': 'Tarayıcı bu sesi oynatamıyor; lütfen indirip yerel olarak oynatın.',
 

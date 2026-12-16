@@ -205,6 +205,9 @@ const th = {
   'app.toast.modelsFailed': 'ดึงรายการโมเดลไม่สำเร็จ: {message}',
   'app.modelUnselected': 'ยังไม่ได้เลือกโมเดล',
   'permission.defaultMode': 'ค่าเริ่มต้น (Default)',
+  'permission.planMode': 'แผน (Plan)',
+  'permission.acceptEditsMode': 'ยอมรับการแก้ไข (AcceptEdits)',
+  'permission.bypassMode': 'ข้ามสิทธิ์ (Bypass)',
 
   // ── แผงเวิร์กสเปซ (components/WorkspacePanel.tsx) ──────────────────────────────
   'workspacePanel.readFailed': 'อ่านไม่สำเร็จ: ไฟล์อาจถูกย้าย ลบ หรือบัญชีปัจจุบันไม่มีสิทธิ์',
@@ -1260,6 +1263,9 @@ const th = {
   'imageViewer.next': 'รูปถัดไป',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'เวกเตอร์ {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'เวกเตอร์ · {size} · {zoom}%',
+  'imageViewer.unsupported': 'ไม่สามารถแสดงภาพได้',
   'filePreview.videoUnsupported': 'เบราว์เซอร์เล่นวิดีโอนี้ไม่ได้ (ไม่รองรับคอนเทนเนอร์หรือโคเดก) โปรดดาวน์โหลดไปเล่นในเครื่อง',
   'filePreview.audioUnsupported': 'เบราว์เซอร์เล่นเสียงนี้ไม่ได้ โปรดดาวน์โหลดไปเล่นในเครื่อง',
 

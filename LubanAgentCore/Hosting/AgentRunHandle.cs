@@ -14,6 +14,7 @@
 *
 *****************************************************************************/
 
+using LuBan.AIAgent.Tools.Todo;
 namespace LubanAgentCore.Hosting;
 
 /// <summary>轮次阶段。</summary>
@@ -148,17 +149,11 @@ public sealed class AgentRunHandle
     /// <summary>提问工具的注册名（工具组以该名暴露给模型，见 InteractionToolPlugin）。</summary>
     private const string AskUserQuestionToolName = "AskUserQuestion";
 
-    /// <summary>待办工具的注册名（框架以该名暴露给模型，见 TodoToolGroup）。</summary>
-    private const string TodoWriteToolName = "TodoWrite";
-
     /// <summary>
-    /// 服务端权威待办清单：<c>null</c> 表示本轮未写过 TodoWrite，空列表表示模型明确清空。
-    /// 仅在 <see cref="_gate"/> 内读写。
+    /// 会话级待办权威快照（当前会话完整清单）；<c>null</c> 表示从未建立过待办。
+    /// 仅接受更高 revision 的更新；在 <see cref="_gate"/> 内读写。
     /// </summary>
-    private List<AgentRunTodoSnapshot>? _todos;
-
-    /// <summary>权威待办的更新时间（Unix 毫秒），取最后一次 TodoWrite 帧时刻。</summary>
-    private long _todoUpdatedAt;
+    private TodoSnapshot? _todoSnapshot;
 
     /// <summary>当前思考区间起点（Unix 毫秒）；0 表示没有进行中的思考区间。</summary>
     private long _thinkingStartedAtMs;
@@ -217,19 +212,48 @@ public sealed class AgentRunHandle
     public AgentRunStage Stage => _stage;
 
     /// <summary>
-    /// 服务端权威待办真值快照；<c>null</c> 表示本轮未写过 TodoWrite。
-    /// 供 done 帧在收尾时下发，让未刷新页面也能收敛到最新清单。
+    /// 服务端权威待办快照（当前会话完整清单）；<c>null</c> 表示从未建立过待办。
+    /// 供 done 兜底下发，让未刷新页面也能收敛到最新清单。
     /// </summary>
-    public (List<AgentRunTodoSnapshot>? Todos, long UpdatedAt) TodoTruth
+    public TodoSnapshot? TodoTruth
     {
         get
         {
             lock (_gate)
             {
-                return (_todos is { } todos ? [.. todos] : null, _todoUpdatedAt);
+                return _todoSnapshot?.Clone();
             }
         }
     }
+
+    /// <summary>
+    /// 设置本轮启动时加载的会话权威待办快照（只接受比当前更高的 revision）。
+    /// </summary>
+    /// <param name="snapshot">从权威存储读取的快照；null 忽略。</param>
+    public void SetInitialTodoSnapshot(TodoSnapshot? snapshot)
+    {
+        if (snapshot is null) return;
+        lock (_gate)
+        {
+            if (_todoSnapshot is { } current && snapshot.Revision <= current.Revision)
+            {
+                return;
+            }
+            _todoSnapshot = snapshot.Clone();
+        }
+    }
+
+    /// <summary>把框架待办快照投影为客户端快照条目（字段与前端 TodoEntry 对齐）。</summary>
+    /// <param name="todos">待办项集合。</param>
+    /// <returns>客户端快照条目列表。</returns>
+    public static List<AgentRunTodoSnapshot> ToRunTodos(IEnumerable<LuBan.AIAgent.Tools.Todo.TodoItem> todos)
+        => todos.Select(item => new AgentRunTodoSnapshot
+        {
+            Id = item.Id ?? "",
+            Content = item.Content,
+            Status = NormalizeTodoStatus(item.Status),
+            ActiveForm = item.ActiveForm
+        }).ToList();
 
     /// <summary>
     /// 本轮后台收尾任务：完成即表示作用域已释放、登记已移除。
@@ -595,9 +619,10 @@ public sealed class AgentRunHandle
             PendingQuestion = _pendingQuestion is { } question && question.ExpiresAt > DateTimeOffset.UtcNow
                 ? question
                 : null,
-            // 待办真值随快照下发：页面刷新/续流后无需从工具卡反解，直接采用服务端权威清单
-            Todos = _todos is { } todos ? [.. todos] : null,
-            TodoUpdatedAt = _todoUpdatedAt
+            // 待办真值随快照下发：当前会话完整权威清单（可为空数组），新旧判定用 Revision
+            Todos = _todoSnapshot is { } todo ? ToRunTodos(todo.Todos) : null,
+            TodoUpdatedAt = _todoSnapshot?.UpdatedAt ?? 0,
+            TodoRevision = _todoSnapshot?.Revision ?? 0
         };
 
         // 快照里的 Seq 就是缓冲末尾的序号，正文/工具/提示也都是同一把锁内取的最新值，
@@ -662,15 +687,6 @@ public sealed class AgentRunHandle
                         Kind = AgentRunSegmentSnapshot.ToolKind,
                         Tool = tool
                     });
-                    // 待办以最后一次 TodoWrite 的入参为服务端真值；解析失败保留上一份，不让脏参数清空面板
-                    if (string.Equals(tool.Name, TodoWriteToolName, StringComparison.Ordinal))
-                    {
-                        if (ParseTodoArguments(tool.Arguments) is { } todos)
-                        {
-                            _todos = todos;
-                            _todoUpdatedAt = at;
-                        }
-                    }
 
                     _pendingConfirmation = null;
                     break;
@@ -708,6 +724,17 @@ public sealed class AgentRunHandle
                         DurationMs = durationMs
                     });
                     ClearQuestionOnToolEnd(callId);
+                    break;
+                }
+
+                case AgentSseEventNames.TodoUpdated:
+                {
+                    // 只接受更高 revision 的完整快照：旧帧/重复帧一律忽略
+                    if (ReadTodoSnapshot(frame.Data) is { } snapshot
+                        && (_todoSnapshot is null || snapshot.Revision > _todoSnapshot.Revision))
+                    {
+                        _todoSnapshot = snapshot;
+                    }
                     break;
                 }
 
@@ -1235,48 +1262,41 @@ public sealed class AgentRunHandle
             : value.GetRawText();
     }
 
+    /// <summary>待办清单帧/存储的 JSON 反序列化口径：camelCase、属性名大小写不敏感。</summary>
+    private static readonly JsonSerializerOptions TodoJsonOptions = new(JsonSerializerDefaults.Web);
+
     /// <summary>
-    /// 解析 TodoWrite 入参为服务端权威清单；参数形态兼容裸数组与 <c>{ todos: [...] }</c> 两种。
-    /// 结构不符或 JSON 非法返回 <c>null</c>（保留上一份真值）；空数组返回空列表（明确清空）。
+    /// 解析 todo.updated 帧载荷为待办快照；结构不符或 JSON 非法返回 <c>null</c>。
     /// </summary>
-    internal static List<AgentRunTodoSnapshot>? ParseTodoArguments(string arguments)
+    /// <param name="data">帧载荷 JSON 文本（<c>{ revision, updatedAt, todos }</c>）。</param>
+    /// <returns>待办快照；解析失败返回 null。</returns>
+    internal static TodoSnapshot? ReadTodoSnapshot(string? data)
     {
-        if (string.IsNullOrWhiteSpace(arguments)) return null;
+        if (string.IsNullOrWhiteSpace(data)) return null;
         try
         {
-            using var doc = JsonDocument.Parse(arguments);
-            var root = doc.RootElement;
-            var list = root.ValueKind == JsonValueKind.Array
-                ? root
-                : root.ValueKind == JsonValueKind.Object && root.TryGetProperty("todos", out var todos)
-                    && todos.ValueKind == JsonValueKind.Array
-                        ? todos
-                        : default;
-            if (list.ValueKind != JsonValueKind.Array) return null;
+            var snapshot = JsonSerializer.Deserialize<TodoSnapshot>(data, TodoJsonOptions);
+            if (snapshot is null) return null;
 
-            var result = new List<AgentRunTodoSnapshot>();
-            foreach (var item in list.EnumerateArray())
+            snapshot.Todos ??= [];
+            foreach (var item in snapshot.Todos)
             {
-                if (item.ValueKind != JsonValueKind.Object) continue;
-                var content = ReadString(item, "content")?.Trim();
-                if (string.IsNullOrWhiteSpace(content)) continue;
-                result.Add(new AgentRunTodoSnapshot
-                {
-                    Content = content,
-                    Status = NormalizeTodoStatus(ReadString(item, "status")),
-                    ActiveForm = ReadString(item, "activeForm")?.Trim()
-                });
+                item.Id = item.Id?.Trim() ?? "";
+                item.Content = item.Content?.Trim() ?? "";
+                item.Status = NormalizeTodoStatus(item.Status);
+                item.ActiveForm = string.IsNullOrWhiteSpace(item.ActiveForm) ? null : item.ActiveForm.Trim();
             }
-            return result;
+            snapshot.Todos.RemoveAll(item => string.IsNullOrEmpty(item.Content));
+            return snapshot;
         }
-        catch (System.Text.Json.JsonException)
+        catch (JsonException)
         {
             return null;
         }
     }
 
     /// <summary>待办状态归一化，与框架 TodoToolGroup 及前端口径一致。</summary>
-    private static string NormalizeTodoStatus(string? status)
+    internal static string NormalizeTodoStatus(string? status)
         => status?.Trim().ToLowerInvariant() switch
         {
             "completed" or "done" or "complete" => "completed",

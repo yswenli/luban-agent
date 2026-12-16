@@ -38,6 +38,10 @@ internal static class SessionHistoryProjector
         var result = new List<SessionHistoryMessageDto>(messages.Count);
         foreach (var message in messages)
         {
+            // Skill 记录（role=skill）是喂模型的上下文元数据，不进入会话历史展示
+            if (string.Equals(message.Role, "skill", StringComparison.Ordinal))
+                continue;
+
             result.Add(Project(message, webView));
         }
 

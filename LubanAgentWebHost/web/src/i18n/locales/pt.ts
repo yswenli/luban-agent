@@ -205,6 +205,9 @@ const pt = {
   'app.toast.modelsFailed': 'Falha ao obter a lista de modelos: {message}',
   'app.modelUnselected': 'Nenhum modelo selecionado',
   'permission.defaultMode': 'Predefinido (Default)',
+  'permission.planMode': 'Plano',
+  'permission.acceptEditsMode': 'Aceitar edições',
+  'permission.bypassMode': 'Ignorar permissões',
 
   // ── Painel da área de trabalho（components/WorkspacePanel.tsx） ─────────
   'workspacePanel.readFailed': 'Falha na leitura: o ficheiro pode ter sido movido ou eliminado, ou a conta atual não tem permissões.',
@@ -1281,6 +1284,9 @@ const pt = {
   'imageViewer.next': 'Imagem seguinte',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Vetorial {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Vetorial · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Não é possível exibir a imagem',
   'filePreview.videoUnsupported': 'O navegador não consegue reproduzir este vídeo (contentor ou codificação não suportados); transfira-o e reproduza-o localmente.',
   'filePreview.audioUnsupported': 'O navegador não consegue reproduzir este áudio; transfira-o e reproduza-o localmente.',
 

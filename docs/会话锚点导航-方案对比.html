@@ -1,0 +1,731 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>会话右侧锚点导航 · 方案对比（待决策）</title>
+<style>
+  :root {
+    --page-bg: #0f1216;
+    --surface: #161c24;
+    --surface-2: #1b222b;
+    --border: #2a3441;
+    --border-strong: #3a4756;
+    --text: #e8edf3;
+    --text-dim: #9aa7b5;
+    --text-faint: #6b7784;
+    --green: #7fbf8f;
+    --green-deep: #5da772;
+    --green-soft: rgba(127, 191, 143, .12);
+    --green-line: rgba(127, 191, 143, .35);
+    --amber: #f5b84d;
+    --amber-soft: rgba(245, 184, 77, .12);
+    --blue: #5ab0ff;
+    --blue-soft: rgba(90, 176, 255, .12);
+    --radius: 12px;
+    --radius-sm: 8px;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+
+    /* 真实 Web 会话页深色主题令牌（取自 styles.css） */
+    --app-bg: #16181c;
+    --app-surface: #1c1f24;
+    --app-surface-2: #21252b;
+    --app-surface-3: #272c33;
+    --app-border: #31363f;
+    --app-border-strong: #3f4652;
+    --app-text: #e7e9ec;
+    --app-text-dim: #a2a8b3;
+    --app-text-faint: #727a86;
+    --app-green: #7fbf8f;
+    --app-green-soft: #1e3325;
+    --app-green-fill: #2f6b3c;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { height: 100%; }
+  body {
+    background: var(--page-bg);
+    color: var(--text);
+    font: 15px/1.7 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    padding: 32px 20px 80px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+
+  /* ---------- 头部 ---------- */
+  header { margin-bottom: 26px; }
+  .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--green); text-transform: uppercase; }
+  h1 { font-size: 28px; line-height: 1.35; margin: 8px 0 12px; font-weight: 650; }
+  .lead {
+    margin-top: 14px; padding: 15px 18px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--green);
+    font-size: 14px; color: var(--text-dim);
+  }
+  .lead b { color: var(--text); font-weight: 600; }
+  .reqs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip {
+    font-size: 12.5px; padding: 4px 11px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-dim);
+  }
+  .chip.ok { border-color: var(--green-line); background: var(--green-soft); color: var(--green); }
+
+  /* ---------- 方案卡片 ---------- */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(280px, 1fr)); gap: 14px; margin-top: 18px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px; position: relative;
+  }
+  .card.rec { border-color: var(--green-line); box-shadow: 0 0 0 1px rgba(127, 191, 143, .12); }
+  .card .tag {
+    position: absolute; top: -11px; left: 16px; font-size: 11.5px; font-weight: 650;
+    padding: 1px 10px; border-radius: 999px; background: var(--green); color: #10251a;
+  }
+  .card h3 { font-size: 15.5px; margin: 2px 0 4px; font-weight: 640; }
+  .card .sub { color: var(--text-dim); font-size: 12.5px; margin-bottom: 10px; }
+  .card ul { list-style: none; font-size: 12.8px; color: var(--text-dim); }
+  .card li { padding: 3px 0 3px 18px; position: relative; }
+  .card li::before { content: ""; position: absolute; left: 3px; top: 11px; width: 6px; height: 6px; border-radius: 2px; background: var(--border-strong); }
+  .card li.pro::before { background: var(--green); }
+  .card li.con::before { background: #ff7b72; }
+  .card .best { margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--text-faint); }
+  .card .best b { color: var(--text-dim); font-weight: 600; }
+
+  /* ---------- 演示区 ---------- */
+  section.demo-sec { margin-top: 34px; }
+  .demo-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+  .demo-title .letter {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 7px;
+    background: var(--green-soft); border: 1px solid var(--green-line); color: var(--green);
+    font-size: 13px; font-weight: 700; align-self: center;
+  }
+  .demo-title h2 { font-size: 17.5px; font-weight: 640; }
+  .demo-title .badge {
+    font-size: 11px; padding: 1px 8px; border-radius: 999px;
+    background: var(--green); color: #10251a; font-weight: 650; align-self: center;
+  }
+  .hint { color: var(--text-dim); font-size: 13px; margin-bottom: 12px; }
+
+  .demo-window {
+    position: relative; display: flex; flex-direction: column;
+    height: 600px; border-radius: 14px; overflow: hidden;
+    background: var(--app-bg); border: 1px solid var(--border);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+    font-size: 13.5px;
+  }
+  .demo-topbar {
+    flex: 0 0 auto; height: 44px; display: flex; align-items: center; gap: 10px;
+    padding: 0 16px; background: var(--app-surface); border-bottom: 1px solid var(--app-border);
+    color: var(--app-text-dim); font-size: 12.5px;
+  }
+  .demo-topbar .tmark {
+    width: 20px; height: 20px; border-radius: 6px; background: var(--app-green-fill);
+    display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 11px; font-weight: 700;
+  }
+  .demo-topbar .ttl { color: var(--app-text); font-weight: 600; }
+  .demo-topbar .path { color: var(--app-text-faint); font-size: 11.5px; }
+  .demo-topbar .spacer { flex: 1; }
+  .demo-topbar .ctx { font-family: var(--mono); font-size: 11px; color: var(--app-text-faint); border: 1px solid var(--app-border); border-radius: 6px; padding: 1px 7px; }
+
+  .demo-body { position: relative; flex: 1; min-height: 0; display: flex; background: var(--app-bg); }
+  .demo-chat {
+    flex: 1; overflow-y: auto; padding: 22px 26px 34px;
+    scrollbar-width: thin; scrollbar-color: #3a3f48 transparent;
+  }
+  .demo-chat::-webkit-scrollbar { width: 8px; }
+  .demo-chat::-webkit-scrollbar-thumb { background: #3a3f48; border-radius: 8px; }
+  .demo-thread {
+    position: relative; max-width: 620px; margin: 0 auto;
+    display: flex; flex-direction: column; gap: 20px;
+  }
+
+  /* ---------- 模拟消息 ---------- */
+  .msg-user { align-self: flex-end; max-width: 82%; display: flex; flex-direction: column; align-items: flex-end; gap: 4px; border-radius: 10px; }
+  .msg-user .bubble {
+    background: var(--app-surface-2); border: 1px solid var(--app-border);
+    border-radius: 14px 14px 4px 14px; padding: 9px 13px;
+    color: var(--app-text); line-height: 1.62; white-space: pre-wrap; word-break: break-word;
+  }
+  .msg-user .meta { font-size: 11px; color: var(--app-text-faint); }
+
+  .msg-assistant { display: flex; flex-direction: column; gap: 7px; max-width: 94%; }
+  .msg-assistant .activity {
+    align-self: flex-start; display: inline-flex; align-items: center; gap: 6px;
+    font-size: 11.5px; color: var(--app-text-faint);
+    padding: 3px 9px; border-radius: 7px; background: var(--app-surface-2);
+    border: 1px solid var(--app-border);
+  }
+  .msg-assistant .activity .tri { font-size: 8px; color: var(--app-text-faint); }
+  .msg-assistant .activity .sum { margin-left: 6px; font-family: var(--mono); font-size: 10.5px; }
+  .msg-assistant .text { color: var(--app-text); line-height: 1.72; }
+  .msg-assistant .text p + p { margin-top: 8px; }
+  .msg-assistant .text ul { margin: 6px 0 0 17px; }
+  .msg-assistant .text li { margin: 3px 0; }
+  .msg-assistant .text code {
+    font-family: var(--mono); font-size: 11.5px; background: var(--app-surface-3);
+    border-radius: 4px; padding: 1px 5px; color: #b7e0c2;
+  }
+  .msg-assistant .msg-meta { display: flex; align-items: center; gap: 8px; font-size: 11px; color: var(--app-text-faint); }
+  .msg-assistant .msg-meta .metric { font-variant-numeric: tabular-nums; white-space: nowrap; }
+
+  @keyframes anchorFlash {
+    0% { box-shadow: 0 0 0 0 rgba(127, 191, 143, 0); background: transparent; }
+    22% { box-shadow: 0 0 0 3px rgba(127, 191, 143, .30); background: rgba(127, 191, 143, .07); }
+    100% { box-shadow: 0 0 0 0 rgba(127, 191, 143, 0); background: transparent; }
+  }
+  .anchor-target-flash { animation: anchorFlash 1.5s ease; }
+
+  .demo-composer { flex: 0 0 auto; border-top: 1px solid var(--app-border); background: var(--app-surface); padding: 9px 16px; }
+  .demo-composer-box {
+    max-width: 620px; margin: 0 auto; display: flex; align-items: center; gap: 10px;
+    border: 1px solid var(--app-border); background: var(--app-surface-2);
+    border-radius: 10px; padding: 7px 10px 7px 13px; color: var(--app-text-faint); font-size: 12px;
+  }
+  .demo-composer-box .grow { flex: 1; }
+  .demo-composer-box .send {
+    width: 22px; height: 22px; border-radius: 7px; background: var(--app-green-fill);
+    display: inline-flex; align-items: center; justify-content: center; color: #fff; font-size: 11px;
+  }
+
+  /* ---------- 锚点面板公共样式 ---------- */
+  .anchor-root { position: absolute; right: 14px; top: 50%; transform: translateY(-50%); z-index: 20; }
+  .anchor-panel {
+    position: absolute; right: 0; top: 50%; width: 320px;
+    max-height: min(74%, 420px); display: flex; flex-direction: column; overflow: hidden;
+    background: rgba(28, 31, 36, .90);
+    -webkit-backdrop-filter: blur(16px) saturate(1.25);
+    backdrop-filter: blur(16px) saturate(1.25);
+    border: 1px solid var(--app-border-strong); border-radius: 12px;
+    box-shadow: 0 18px 48px rgba(0, 0, 0, .55);
+    opacity: 0; visibility: hidden; pointer-events: none;
+    transition: opacity .16s ease, transform .18s ease, visibility .16s;
+  }
+  .anchor-panel .head {
+    flex: 0 0 auto; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+    padding: 9px 12px 8px; font-size: 11.5px; color: var(--app-text-dim);
+    border-bottom: 1px solid var(--app-border);
+    letter-spacing: .02em;
+  }
+  .anchor-panel .head .cur { color: var(--app-green); font-family: var(--mono); font-size: 10.5px; }
+  .anchor-list { flex: 1; min-height: 0; overflow-y: auto; padding: 5px; display: flex; flex-direction: column; gap: 2px; scrollbar-width: thin; scrollbar-color: #3a3f48 transparent; }
+  .anchor-list::-webkit-scrollbar { width: 6px; }
+  .anchor-list::-webkit-scrollbar-thumb { background: #3a3f48; border-radius: 6px; }
+  .anchor-row {
+    position: relative; display: flex; align-items: center; gap: 8px; width: 100%;
+    border: 0; background: transparent; cursor: pointer; text-align: left;
+    padding: 7px 8px 7px 9px; border-radius: 8px;
+    font: inherit; font-size: 12.5px; line-height: 1.45; color: var(--app-text-dim);
+    transition: background .12s ease, color .12s ease;
+  }
+  .anchor-row .idx {
+    flex: 0 0 auto; width: 16px; text-align: right;
+    font-family: var(--mono); font-size: 10px; color: var(--app-text-faint);
+  }
+  .anchor-row .txt {
+    flex: 1; min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .anchor-row .side {
+    flex: 0 0 auto; font-family: var(--mono); font-size: 9.5px; color: var(--app-text-faint); opacity: .8;
+  }
+  .anchor-row:hover { background: rgba(255, 255, 255, .06); color: var(--app-text); }
+  .anchor-row.active { background: var(--app-green-soft); color: var(--app-text); }
+  .anchor-row.active::before {
+    content: ""; position: absolute; left: 1px; top: 6px; bottom: 6px; width: 2.5px;
+    border-radius: 2px; background: var(--app-green);
+  }
+  .anchor-row.active .idx { color: var(--app-green); }
+  .anchor-row.active .side { color: var(--app-green); opacity: .9; }
+
+  /* ---------- 方案 A：细刻度轨道 ---------- */
+  .anchor-a .a-rail {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 7px;
+    padding: 9px 5px 9px 18px; border-radius: 10px;
+    opacity: .42; transition: opacity .16s ease, transform .16s ease;
+  }
+  .anchor-a .a-tick {
+    width: 9px; height: 3px; border-radius: 2px; background: var(--app-text-faint);
+    transition: width .16s ease, background .16s ease, box-shadow .16s ease;
+  }
+  .anchor-a .a-tick.active {
+    width: 16px; background: var(--app-green);
+    box-shadow: 0 0 0 3px rgba(127, 191, 143, .13);
+  }
+  .anchor-a:hover .a-rail { opacity: 0; transform: translateX(4px); }
+  .anchor-a .anchor-panel {
+    transform: translate(10px, -50%) scale(.985);
+    transform-origin: right center;
+  }
+  .anchor-a:hover .anchor-panel {
+    opacity: 1; visibility: visible; pointer-events: auto;
+    transform: translate(0, -50%) scale(1);
+  }
+  .anchor-a .a-panel { width: 322px; }
+
+  /* ---------- 方案 B：胶囊计数索引 ---------- */
+  .anchor-b .b-pill {
+    width: 34px; padding: 10px 0 9px; border-radius: 17px;
+    display: flex; flex-direction: column; align-items: center; gap: 4px;
+    background: rgba(28, 31, 36, .58);
+    -webkit-backdrop-filter: blur(10px); backdrop-filter: blur(10px);
+    border: 1px solid var(--app-border-strong);
+    box-shadow: 0 6px 18px rgba(0, 0, 0, .35);
+    opacity: .55; cursor: pointer;
+    transition: opacity .16s ease, transform .18s ease;
+  }
+  .anchor-b .b-pill .cur { font-family: var(--mono); font-size: 11px; font-weight: 600; color: var(--app-green); line-height: 1.2; }
+  .anchor-b .b-pill .tot { font-family: var(--mono); font-size: 9px; color: var(--app-text-faint); line-height: 1; }
+  .anchor-b .b-pill .track {
+    width: 2px; height: 30px; border-radius: 2px; background: #3a3f48; overflow: hidden; position: relative; margin-top: 3px;
+  }
+  .anchor-b .b-pill .fill {
+    position: absolute; left: 0; right: 0; bottom: 0; height: 0%;
+    background: var(--app-green); border-radius: 2px; transition: height .16s ease;
+  }
+  .anchor-b:hover .b-pill { opacity: 0; transform: translateX(8px); pointer-events: none; }
+  .anchor-b .anchor-panel {
+    width: 318px; transform: translate(12px, -50%) scale(.985); transform-origin: right center;
+  }
+  .anchor-b:hover .anchor-panel {
+    opacity: 1; visibility: visible; pointer-events: auto;
+    transform: translate(0, -50%) scale(1);
+  }
+
+  /* ---------- 方案 C：迷你地图式锚点条 ---------- */
+  .anchor-c .c-rail {
+    display: flex; flex-direction: column; align-items: flex-end; gap: 4px;
+    padding: 8px 0 8px 16px; opacity: .42; transition: opacity .16s ease;
+  }
+  .anchor-c .c-seg {
+    width: 5px; border-radius: 3px; background: var(--app-border-strong);
+    transition: background .15s ease, width .15s ease;
+  }
+  .anchor-c .c-seg.active { background: var(--app-green); width: 9px; }
+  .anchor-c:hover .c-rail { opacity: 0; }
+  .anchor-c .anchor-panel {
+    width: 330px; transform: translate(10px, -50%) scale(.985); transform-origin: right center;
+  }
+  .anchor-c:hover .anchor-panel {
+    opacity: 1; visibility: visible; pointer-events: auto;
+    transform: translate(0, -50%) scale(1);
+  }
+
+  /* ---------- 页脚决策区 ---------- */
+  .decide {
+    margin-top: 36px; padding: 18px 20px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border);
+    font-size: 13.5px; color: var(--text-dim);
+  }
+  .decide h2 { font-size: 16px; color: var(--text); margin-bottom: 8px; font-weight: 640; }
+  .decide b { color: var(--green); font-weight: 600; }
+  .decide p + p { margin-top: 6px; }
+  .decide .opt {
+    display: inline-block; margin: 6px 6px 0 0; padding: 3px 10px; border-radius: 8px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text);
+    font-size: 12.5px;
+  }
+
+  @media (max-width: 720px) {
+    body { padding: 20px 12px 60px; }
+    .demo-window { height: 540px; }
+    .demo-chat { padding: 18px 14px 28px; }
+    .demo-topbar .path { display: none; }
+    .anchor-panel, .anchor-a .a-panel, .anchor-b .anchor-panel, .anchor-c .anchor-panel { width: 280px; }
+    .demo-topbar { padding: 0 12px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">WEB · 会话页交互原型</div>
+    <h1>会话右侧锚点导航 · 3 套方案对比</h1>
+    <div class="lead">
+      目标：在会话页右侧放一个<b>半透明的锚点导航</b>；光标悬浮时<b>清晰显示整个导航</b>，每行用<b>单行</b>展示用户输入内容（过长省略号截断），<b>点击某一行</b>，对话平滑滚动到对应位置。下方 3 个演示窗口均可直接操作（滚动对话、悬浮右侧导航、点击任意导航项）。
+    </div>
+    <div class="reqs">
+      <span class="chip ok">半透明 / 悬浮清晰展开</span>
+      <span class="chip ok">单行展示用户输入 · 过长截断</span>
+      <span class="chip ok">点击滚动定位 + 目标高亮</span>
+      <span class="chip">默认不挤压正文</span>
+      <span class="chip">滚动时当前项高亮（scrollspy）</span>
+    </div>
+  </header>
+
+  <div class="cards">
+    <div class="card rec">
+      <div class="tag">推荐</div>
+      <h3>方案 A · 细刻度轨道 + 浮层列表</h3>
+      <div class="sub">收起态 = 一条很细的刻度轨道；悬浮 = 毛玻璃列表</div>
+      <ul>
+        <li class="pro">默认仅占右侧约 22px 热区，视觉干扰最小</li>
+        <li class="pro">每个刻度对应一条用户提问，当前项绿色加长；存在感克制</li>
+        <li class="pro">悬浮后左滑展开 320px 毛玻璃面板，完整显示单行输入</li>
+        <li class="con">展开时面板是浮层，会覆盖右侧少量内容（不挤压正文）</li>
+      </ul>
+      <div class="best"><b>适合：</b>桌面端会话页主推方案</div>
+    </div>
+    <div class="card">
+      <h3>方案 B · 胶囊计数索引</h3>
+      <div class="sub">收起态 = 竖向小胶囊（当前序号 / 总数 + 进度条）</div>
+      <ul>
+        <li class="pro">默认占地最小（约 34px），窄屏/右侧还有工作区面板时更友好</li>
+        <li class="pro">胶囊内直接看到当前第几轮、总轮数与滚动进度</li>
+        <li class="pro">悬浮后同样展开完整单行列表，交互与 A 一致</li>
+        <li class="con">收起态看不到提问分布，只能看当前进度</li>
+      </ul>
+      <div class="best"><b>适合：</b>小屏或极简风格偏好</div>
+    </div>
+    <div class="card">
+      <h3>方案 C · 迷你地图式锚点条</h3>
+      <div class="sub">收起态 = 极窄的“迷你地图”，段高反映内容长度</div>
+      <ul>
+        <li class="pro">一眼看出对话总长度、各轮长短与当前位置（类似编辑器 minimap）</li>
+        <li class="pro">悬浮后展开带标题与时间标记的完整单行列表</li>
+        <li class="con">收起态较抽象，需要一次学习成本</li>
+        <li class="con">每段高度需要做上限收敛，否则超长回复会拉开比例</li>
+      </ul>
+      <div class="best"><b>适合：</b>超长会话、需要感知整体分布</div>
+    </div>
+  </div>
+
+  <!-- 方案 A -->
+  <section class="demo-sec">
+    <div class="demo-title">
+      <span class="letter">A</span>
+      <h2>细刻度轨道 + 浮层列表</h2>
+      <span class="badge">推荐</span>
+    </div>
+    <div class="hint">鼠标移到右侧那条半透明刻度轨道上 → 展开清晰的完整导航；点击任意一行 → 对话滚动到对应用户提问并闪烁高亮；滚动对话可看到当前刻度/列表项同步高亮。</div>
+    <div class="demo-window" id="demo-a"></div>
+  </section>
+
+  <!-- 方案 B -->
+  <section class="demo-sec">
+    <div class="demo-title">
+      <span class="letter">B</span>
+      <h2>胶囊计数索引</h2>
+    </div>
+    <div class="hint">收起态是贴近右缘的半透明小胶囊，显示当前序号/总数与进度；悬浮时向左展开完整单行列表，点击即可定位。</div>
+    <div class="demo-window" id="demo-b"></div>
+  </section>
+
+  <!-- 方案 C -->
+  <section class="demo-sec">
+    <div class="demo-title">
+      <span class="letter">C</span>
+      <h2>迷你地图式锚点条</h2>
+    </div>
+    <div class="hint">收起态是一条极窄的半透明“迷你地图”（段高 ≈ 该轮内容长度）；悬浮后展开带标题、时间与单行输入的列表。</div>
+    <div class="demo-window" id="demo-c"></div>
+  </section>
+
+  <div class="decide">
+    <h2>请你来定：</h2>
+    <p>回复方案字母即可，也可以组合。例如：</p>
+    <p>
+      <span class="opt">A</span>
+      <span class="opt">B</span>
+      <span class="opt">C</span>
+      <span class="opt">A 的轨道 + C 的段高比例</span>
+      <span class="opt">B 的胶囊 + A 的浮层列表</span>
+    </p>
+    <p>确定后，我会按所选方案实现到会话页右侧，并同步适配深色 / 浅色主题与 i18n。</p>
+  </div>
+</div>
+
+<script>
+  /* 模拟对话数据（与真实会话页口径一致：每轮 = 一条用户提问 + 助手回复） */
+  const TURNS = [
+    {
+      time: '13:08',
+      q: '帮我梳理一下当前会话页的布局结构，右侧面板和滚动区是怎么划分的？',
+      activity: '思考 2 次 · 工具 3 个',
+      sum: '12s',
+      metrics: ['耗时 12 秒', '26.4K 词元'],
+      a: [
+        { p: '会话页主体分为三栏：左侧项目 / 会话栏，中间对话区（顶部标题栏 + 可滚动消息流 + 底部输入区），右侧按需挂载工作区面板。' },
+        { ul: [
+          '滚动容器是 <code>.chat-scroll</code>，正文列 <code>.thread</code> 最大宽度 1120px 并居中；',
+          '滚动区外层 <code>.chat-scroll-wrap</code> 是定位上下文，悬浮跳转按钮 <code>.chat-fab</code> 就挂在这里；',
+          '因此锚点导航也可以直接绝对定位在滚动区外层，不随内容滚走，也不会挤压正文宽度。'
+        ] }
+      ]
+    },
+    {
+      time: '13:12',
+      q: '继续',
+      activity: '思考 1 次 · 工具 1 个',
+      sum: '4s',
+      metrics: ['耗时 4 秒', '8.2K 词元'],
+      a: [
+        { p: '锚点数据直接取 <code>chat.items()</code> 里的 user 气泡即可，不需要后端改动：每条用户消息已有稳定 id 与文本，DOM 上也可以用 <code>data-msg-role="user"</code> 定位。' }
+      ]
+    },
+    {
+      time: '13:18',
+      q: '会话下方那行耗时和词元用量怎么不见了？之前都有的，先找出根因，别急着改代码。',
+      activity: '思考 4 次 · 工具 7 个',
+      sum: '46s',
+      metrics: ['耗时 46 秒', '212.6K 词元'],
+      a: [
+        { p: '根因在实时流的收尾分支：<code>syncRoundMetrics()</code> 只在 <code>resume()</code>（断线续流 / 刷新后 attach）的 done 分支被调用，正常发送走 <code>/agent/chat</code>，<code>runMessage()</code> 收到 done 后只调用 <code>finishStream()</code>，没有回填 tokens / durationMs。' },
+        { ul: [
+          '历史气泡由 <code>/session/history</code> 加载，字段完整，所以刷新页面后又能看到；',
+          '当前页面里新产生的气泡是本地实时气泡，done 帧不带用量，因此一直缺这两项；',
+          '修复方向：在 runMessage 的 done 收尾与 resume 对齐，回填一次服务端落库用量。'
+        ] }
+      ]
+    },
+    {
+      time: '13:24',
+      q: '在会话页右边加一个半透明的锚点导航：光标悬浮上去时要清晰显示整个导航，每一行显示用户输入内容（太长就截断），点击某一行对话能滚动到对应位置。仔细理解并合理设计几套方案，写成一个 HTML 页面让我决定。',
+      activity: '思考 5 次 · 工具 9 个',
+      sum: '1m 18s',
+      metrics: ['耗时 1 分 18 秒', '228.4K 词元'],
+      a: [
+        { p: '已整理 3 套可交互方案：A 细刻度轨道 + 浮层列表、B 胶囊计数索引、C 迷你地图式锚点条。三者都满足半透明收起、悬浮展开、单行截断与点击滚动定位。' },
+        { ul: [
+          '收起态都保持在右缘且不挤压正文（浮层覆盖式展开）；',
+          '悬浮展开后列表每行：序号 + 单行用户输入（省略号截断）+ 当前项高亮；',
+          '滚动时按用户消息位置做 scrollspy，点击平滑滚动并短暂高亮目标气泡。'
+        ] },
+        { p: '请打开对比页体验后回复方案字母。' }
+      ]
+    },
+    {
+      time: '13:31',
+      q: '收起态别太抢眼，最好默认只占很窄的一条；另外滚到哪也要能看出当前是第几条。',
+      activity: '思考 2 次 · 工具 2 个',
+      sum: '9s',
+      metrics: ['耗时 9 秒', '31.5K 词元'],
+      a: [
+        { p: '明白。默认态透明度控制在 0.4 左右，仅保留极窄轨道 / 小胶囊；当前项用主题绿标记，并在悬浮面板头部显示「当前 3 / 7」这样的位置信息。' },
+        { p: '如果希望收起态也能直接看出“第几条”，方案 B 的胶囊计数会更直观；方案 A 则用刻度长度区分当前项。' }
+      ]
+    },
+    {
+      time: '13:35',
+      q: '继续',
+      activity: '思考 1 次 · 工具 1 个',
+      sum: '4s',
+      metrics: ['耗时 4 秒', '9.1K 词元'],
+      a: [
+        { p: '补充交互细节：悬浮面板展开后，如果当前项在列表可视区域之外，会自动把当前项滚动到面板中间，避免长会话里打开看不到当前位置。' }
+      ]
+    },
+    {
+      time: '13:41',
+      q: '好，按方案 A 实现，注意深色和浅色主题都要适配，长会话下性能也要考虑。',
+      activity: '思考 3 次 · 工具 5 个',
+      sum: '52s',
+      metrics: ['耗时 52 秒', '241.8K 词元'],
+      a: [
+        { p: '可以按方案 A 落地。实现时建议：' },
+        { ul: [
+          '锚点列表用 <code>createMemo</code> 从 items 里筛出 user 消息，避免每帧全量重算；',
+          '滚动监听用 rAF 节流，只更新当前索引，不给每个导航项单独挂监听；',
+          '颜色全部走现有主题变量（<code>--accent</code> / <code>--surface</code> / <code>--border</code>），深色浅色自动适配；',
+          '锚点文本用 <code>text-overflow: ellipsis</code> 单行截断，完整内容放 <code>title</code> 提示。'
+        ] }
+      ]
+    }
+  ];
+
+  function turnBody(turn) {
+    return turn.a.map(block => {
+      if (block.p) return `<p>${block.p}</p>`;
+      if (block.ul) return `<ul>${block.ul.map(li => `<li>${li}</li>`).join('')}</ul>`;
+      return '';
+    }).join('');
+  }
+
+  function threadHtml() {
+    return TURNS.map((t, i) => `
+      <div class="msg-user" data-anchor="${i}">
+        <div class="bubble">${t.q}</div>
+        <div class="meta">${t.time}</div>
+      </div>
+      <div class="msg-assistant">
+        <div class="activity"><span class="tri">▸</span><span>${t.activity}</span><span class="sum">${t.sum}</span></div>
+        <div class="text">${turnBody(t)}</div>
+        <div class="msg-meta"><span>${t.time}</span><span class="metric">${t.metrics[0]}</span><span class="metric">${t.metrics[1]}</span></div>
+      </div>
+    `).join('');
+  }
+
+  function headHtml(title, rightText) {
+    return `<div class="head"><span>${title}</span><span class="cur" data-cur>${rightText || ''}</span></div>`;
+  }
+
+  function rowsHtml(extra) {
+    return TURNS.map((t, i) => `
+      <button type="button" class="anchor-row" data-row="${i}" title="${t.q.replace(/"/g, '&quot;')}">
+        <span class="idx">${String(i + 1).padStart(2, '0')}</span>
+        <span class="txt">${t.q}</span>
+        ${extra ? `<span class="side">${t.time}</span>` : ''}
+      </button>
+    `).join('');
+  }
+
+  function topbarHtml() {
+    return `
+      <div class="demo-topbar">
+        <span class="tmark">L</span>
+        <span class="path">lubanagent工作目录 / </span>
+        <span class="ttl">个人信息管理页设计方案</span>
+        <span class="spacer"></span>
+        <span class="ctx">27.49K</span>
+      </div>
+    `;
+  }
+
+  function composerHtml() {
+    return `
+      <div class="demo-composer">
+        <div class="demo-composer-box">
+          <span class="grow">给 Luban Agent 发送消息…（原型演示，不响应输入）</span>
+          <span class="send">↑</span>
+        </div>
+      </div>
+    `;
+  }
+
+  /* 各方案收起态 HTML */
+  function collapsedHtml(scheme) {
+    if (scheme === 'a') {
+      return `<div class="a-rail">${TURNS.map((_, i) => `<span class="a-tick" data-tick="${i}"></span>`).join('')}</div>`;
+    }
+    if (scheme === 'b') {
+      return `
+        <div class="b-pill" data-pill>
+          <span class="cur" data-pill-cur>01</span>
+          <span class="tot" data-pill-tot>/ ${String(TURNS.length).padStart(2, '0')}</span>
+          <span class="track"><span class="fill" data-pill-fill></span></span>
+        </div>
+      `;
+    }
+    // scheme c：迷你地图段高按内容长度估算（并设上下限）
+    const segs = TURNS.map((t, i) => {
+      const len = t.q.length + t.a.reduce((n, b) => n + (b.p ? b.p.length : b.ul ? b.ul.join('').length : 0), 0);
+      const h = Math.max(10, Math.min(34, 10 + Math.round(len / 95)));
+      return `<span class="c-seg" data-seg="${i}" style="height:${h}px"></span>`;
+    }).join('');
+    return `<div class="c-rail">${segs}</div>`;
+  }
+
+  function panelHtml(scheme) {
+    const title = scheme === 'c' ? '对话导航' : '对话锚点';
+    return `
+      <div class="anchor-panel ${scheme}-panel">
+        ${headHtml(title, '')}
+        <div class="anchor-list">${rowsHtml(scheme === 'c')}</div>
+      </div>
+    `;
+  }
+
+  function mountDemo(mountId, scheme) {
+    const mount = document.getElementById(mountId);
+    mount.innerHTML = `
+      ${topbarHtml()}
+      <div class="demo-body">
+        <div class="demo-chat" data-scroll>
+          <div class="demo-thread">${threadHtml()}</div>
+        </div>
+        <div class="anchor-root anchor-${scheme}" data-anchor-root tabindex="-1" aria-label="对话锚点导航">
+          ${collapsedHtml(scheme)}
+          ${panelHtml(scheme)}
+        </div>
+      </div>
+      ${composerHtml()}
+    `;
+
+    const scroller = mount.querySelector('[data-scroll]');
+    const root = mount.querySelector('[data-anchor-root]');
+    const rows = Array.from(root.querySelectorAll('[data-row]'));
+    const targets = Array.from(mount.querySelectorAll('.msg-user[data-anchor]'));
+    const curEl = root.querySelector('[data-cur]');
+    const ticks = Array.from(root.querySelectorAll('[data-tick]'));
+    const segs = Array.from(root.querySelectorAll('[data-seg]'));
+    const pillCur = root.querySelector('[data-pill-cur]');
+    const pillFill = root.querySelector('[data-pill-fill]');
+    const list = root.querySelector('.anchor-list');
+    let active = -1;
+
+    function applyActive(index) {
+      if (index === active) return;
+      active = index;
+      rows.forEach((row, i) => {
+        const on = i === index;
+        row.classList.toggle('active', on);
+        row.setAttribute('aria-current', on ? 'true' : 'false');
+      });
+      ticks.forEach((tick, i) => tick.classList.toggle('active', i === index));
+      segs.forEach((seg, i) => seg.classList.toggle('active', i === index));
+      if (pillCur) pillCur.textContent = String(index + 1).padStart(2, '0');
+      if (curEl) curEl.textContent = `当前 ${index + 1} / ${TURNS.length}`;
+    }
+
+    function computeActive() {
+      const threshold = scroller.scrollTop + Math.min(140, scroller.clientHeight * 0.32);
+      let idx = 0;
+      for (let i = 0; i < targets.length; i += 1) {
+        if (targets[i].offsetTop <= threshold) idx = i;
+      }
+      // 滚到最底时确保最后一项高亮
+      if (scroller.scrollTop + scroller.clientHeight >= scroller.scrollHeight - 4) {
+        idx = targets.length - 1;
+      }
+      return idx;
+    }
+
+    let rafId = 0;
+    function onScroll() {
+      if (rafId) return;
+      rafId = requestAnimationFrame(() => {
+        rafId = 0;
+        applyActive(computeActive());
+        if (pillFill) {
+          const max = Math.max(1, scroller.scrollHeight - scroller.clientHeight);
+          const pct = Math.max(6, Math.min(100, Math.round((scroller.scrollTop / max) * 100)));
+          pillFill.style.height = pct + '%';
+        }
+      });
+    }
+    scroller.addEventListener('scroll', onScroll, { passive: true });
+
+    function jumpTo(index) {
+      const el = targets[index];
+      if (!el) return;
+      const top = Math.max(0, el.offsetTop - 16);
+      scroller.scrollTo({ top, behavior: 'smooth' });
+      applyActive(index);
+      rows.forEach((row, i) => row.classList.toggle('active', i === index));
+      el.classList.remove('anchor-target-flash');
+      // 强制重排保障连续点击也能触发动画
+      void el.offsetWidth;
+      el.classList.add('anchor-target-flash');
+      window.setTimeout(() => el.classList.remove('anchor-target-flash'), 1600);
+    }
+
+    rows.forEach(row => {
+      row.addEventListener('click', () => jumpTo(Number(row.dataset.row)));
+    });
+
+    // 悬浮展开时，把当前项滚到列表可视区中间
+    root.addEventListener('mouseenter', () => {
+      applyActive(computeActive());
+      const activeRow = rows[active];
+      if (activeRow && list) {
+        const targetTop = activeRow.offsetTop - list.clientHeight / 2 + activeRow.clientHeight / 2;
+        list.scrollTo({ top: Math.max(0, targetTop), behavior: 'auto' });
+      }
+    });
+
+    applyActive(0);
+    onScroll();
+  }
+
+  mountDemo('demo-a', 'a');
+  mountDemo('demo-b', 'b');
+  mountDemo('demo-c', 'c');
+</script>
+</body>
+</html>

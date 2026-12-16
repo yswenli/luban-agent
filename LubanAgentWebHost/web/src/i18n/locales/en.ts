@@ -216,6 +216,9 @@ const en = {
   'app.toast.modelsFailed': 'Failed to fetch models: {message}',
   'app.modelUnselected': 'No model selected',
   'permission.defaultMode': 'Default',
+  'permission.planMode': 'Plan',
+  'permission.acceptEditsMode': 'Accept edits',
+  'permission.bypassMode': 'Bypass permissions',
 
   // ── Workspace panel (components/WorkspacePanel.tsx) ─────────────────────
   'workspacePanel.readFailed':
@@ -1335,6 +1338,9 @@ const en = {
   'imageViewer.next': 'Next image',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Vector {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Vector · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Unable to display this image',
   'filePreview.videoUnsupported':
     'The browser cannot play this video (unsupported container or codec); download it and play it locally.',
   'filePreview.audioUnsupported':

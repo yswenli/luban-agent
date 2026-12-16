@@ -73,18 +73,24 @@ public sealed record AgentRunSnapshot
     /// <summary>当前等待用户作答的问题；无则为 null。</summary>
     public AgentRunQuestionSnapshot? PendingQuestion { get; init; }
 
-    /// <summary>服务端权威待办清单（最近一次 TodoWrite 的整体覆盖结果）；本轮没有写过则为 null。</summary>
+    /// <summary>服务端权威待办清单（当前会话完整清单，不再限本轮写过）；从未建立待办时为 null。</summary>
     public List<AgentRunTodoSnapshot>? Todos { get; init; }
 
-    /// <summary>权威待办的更新时间（Unix 毫秒，取最后一次 TodoWrite 帧时刻）；前端据此拒绝旧值回写。</summary>
+    /// <summary>权威待办的更新时间（Unix 毫秒）；仅展示/兼容用，新旧判定用 <see cref="TodoRevision"/>。</summary>
     public long TodoUpdatedAt { get; init; }
+
+    /// <summary>权威待办的单调版本号；从未建立待办时为 0。</summary>
+    public int TodoRevision { get; init; }
 }
 
 /// <summary>
-/// 服务端权威待办项，字段口径与框架 TodoItem 对齐（content / status / activeForm）。
+/// 服务端权威待办项，字段口径与框架 TodoItem 对齐（id / content / status / activeForm）。
 /// </summary>
 public sealed record AgentRunTodoSnapshot
 {
+    /// <summary>条目标识（会话内稳定，永不复用）。</summary>
+    public string Id { get; init; } = "";
+
     /// <summary>待办内容。</summary>
     public string Content { get; init; } = "";
 

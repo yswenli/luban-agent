@@ -1,7 +1,7 @@
 import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
 
 import { ApiError } from '../lib/api';
-import { filePreviewName, loadFilePreview, type FilePreviewContent } from '../lib/filePreview';
+import { filePreviewName, loadFilePreview, parseSvgViewBox, type FilePreviewContent } from '../lib/filePreview';
 import { closeFilePreview, filePreview } from '../stores/filePreview';
 import { openImageViewer } from '../stores/imageViewer';
 import { Modal } from './Dialog';
@@ -115,26 +115,35 @@ export function FilePreviewDialog() {
             <pre class="file-preview-text">{text()}</pre>
           </Show>
 
-          <Show when={kind() === 'image'}>
-            <img
-              class="file-preview-image"
-              src={url()}
-              alt={filePreviewName(target().path)}
-              title={t('imageViewer.openHint')}
-              onClick={() => {
-                const value = content();
-                if (!value || value.kind !== 'image') return;
-                openImageViewer([
-                  {
-                    name: filePreviewName(target().path),
-                    path: target().path,
-                    url: value.url,
-                    workspaceId: target().workspaceId,
-                    bytes: value.bytes,
-                  },
-                ]);
-              }}
-            />
+          <Show when={kind() === 'image' || kind() === 'svg'}>
+            <Show
+              when={kind() === 'svg' && showingSource()}
+              fallback={
+                <img
+                  class="file-preview-image"
+                  src={url()}
+                  alt={filePreviewName(target().path)}
+                  title={t('imageViewer.openHint')}
+                  onClick={() => {
+                    const value = content();
+                    if (!value || (value.kind !== 'image' && value.kind !== 'svg')) return;
+                    openImageViewer([
+                      {
+                        name: filePreviewName(target().path),
+                        path: target().path,
+                        url: value.url,
+                        workspaceId: target().workspaceId,
+                        bytes: value.bytes,
+                        vector: value.kind === 'svg' ? true : undefined,
+                        viewBox: value.kind === 'svg' ? parseSvgViewBox(value.text) ?? undefined : undefined,
+                      },
+                    ]);
+                  }}
+                />
+              }
+            >
+              <pre class="file-preview-text">{text()}</pre>
+            </Show>
           </Show>
 
           <Show when={kind() === 'video'}>

@@ -14,9 +14,11 @@
 *
 *****************************************************************************/
 
+using System.Text;
 using System.Text.Json;
 
 using LuBan.AIAgent.Orchestration.Models;
+using LuBan.AIAgent.Tools.Todo;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
 
@@ -32,16 +34,56 @@ public static class WebAgentService
 
     private const string CancelledMessage = "本轮对话已取消";
 
-    private const string TodoToolName = "TodoWrite";
+    /// <summary>会话待办的权威快照是否还有未完成项。</summary>
+    internal static bool HasIncompleteTodos(TodoSnapshot? snapshot)
+        => snapshot is { Todos.Count: > 0 }
+            && snapshot.Todos.Any(item =>
+                !string.Equals(item.Status?.Trim(), "completed", StringComparison.OrdinalIgnoreCase));
 
-    /// <summary>最多回溯多少条历史消息去找最近一次 TodoWrite。</summary>
-    private const int TodoHistoryScanDepth = 20;
+    /// <summary>收尾门禁：权威快照存在未完成项且用户没要求停止时才注入收尾指令。</summary>
+    internal static bool ShouldInjectTodoDirective(TodoSnapshot? snapshot, bool userAskedToStop)
+        => !userAskedToStop && HasIncompleteTodos(snapshot);
 
-    /// <summary>上一份待办未完时注入本轮的收尾指令；只走系统提示词，不产生额外回合。</summary>
-    internal const string TodoEnforcementDirective =
-        "## 待办收尾（本轮强制）\n" +
-        "会话历史里上一份待办清单还有未完成项。本轮先用 TodoWrite 整体重发完整清单：已完成的标 completed，正在执行的标 in_progress（没有就全标 pending），再开始工作。" +
-        "本轮多步执行（至少两次工具调用）时，收尾前最后一次工具调用必须是 TodoWrite；用户要求停止工具调用的轮次除外。";
+    /// <summary>生成待办收尾指令（附带服务端权威清单，先声明用户本轮指令优先）。</summary>
+    internal static string BuildTodoEnforcementDirective(TodoSnapshot snapshot)
+    {
+        var builder = new StringBuilder();
+        builder.AppendLine("## 待办收尾（本轮强制）");
+        builder.AppendLine("会话当前待办清单（服务端权威）：");
+        foreach (var item in snapshot.Todos)
+        {
+            var id = string.IsNullOrWhiteSpace(item.Id) ? "?" : item.Id;
+            builder.Append("- [").Append(id).Append("] ").Append(item.Content)
+                .Append(" (").Append(item.Status).Append(')').AppendLine();
+        }
+        builder.AppendLine();
+        builder.AppendLine("- 用户本轮指令优先：若用户本轮改变方向、取消或改做新任务，立即用 TodoWrite(mode=replace) 提交符合新方向的完整新清单（旧项不保留的省略，保留项带原文 content 或 id），或用户明确放弃时传空数组清空旧清单；不要按上述旧清单继续收尾。");
+        builder.AppendLine("- 否则继续当前清单：进度更新用 TodoWrite(mode=merge)，按 id 或原文 content 只改 status/activeForm（同一时刻最多一项 in_progress）；不要重发完整清单，不要用 merge 新增/改名/重排。");
+        builder.AppendLine("- 若用户本轮只是追问/讨论同一内容、没有推进清单中的工作：不要改动清单状态；为满足收尾调用可传空数组 + mode=merge（清单不变）。");
+        builder.AppendLine("- 本轮多步执行时，收尾前最后一次工具调用为 TodoWrite（通常 merge；重定计划或清空可用 replace）；用户要求停止工具调用的轮次除外。");
+        builder.AppendLine("- 一次只发一个 TodoWrite，拿到结果再发下一个。");
+        return builder.ToString();
+    }
+
+    /// <summary>从权威存储读取会话待办快照；失败返回 null 并记日志（不阻断对话）。</summary>
+    internal static async Task<TodoSnapshot?> LoadTodoSnapshotAsync(
+        IServiceProvider services, string sessionId, CancellationToken ct)
+    {
+        try
+        {
+            if (services.GetService(typeof(ITodoStateStore)) is not ITodoStateStore store)
+            {
+                return null;
+            }
+            var state = await store.GetAsync(sessionId, ct).ConfigureAwait(false);
+            return state?.ToSnapshot();
+        }
+        catch (Exception ex)
+        {
+            AgentWebRuntime.Log($"读取会话待办状态失败：sessionId={sessionId} {ex.Message}");
+            return null;
+        }
+    }
 
     /// <summary>用户明确要求停止本轮工具调用的措辞；这类轮次不注入收尾指令。</summary>
     private static readonly string[] StopRequestPhrases =
@@ -58,90 +100,6 @@ public static class WebAgentService
         foreach (var phrase in StopRequestPhrases)
         {
             if (input.Contains(phrase, StringComparison.OrdinalIgnoreCase)) return true;
-        }
-        return false;
-    }
-
-    /// <summary>
-    /// 从助手落库的工具调用 JSON 里取最近一次 TodoWrite 的参数文本。
-    /// 参数形态与框架 SerializeToolCalls 一致：数组元素含 name 与字符串形式的 arguments。
-    /// </summary>
-    private static string? LatestTodoArguments(string? toolCallsJson)
-    {
-        if (string.IsNullOrWhiteSpace(toolCallsJson)) return null;
-        try
-        {
-            using var calls = JsonDocument.Parse(toolCallsJson);
-            if (calls.RootElement.ValueKind != JsonValueKind.Array) return null;
-
-            string? latest = null;
-            foreach (var call in calls.RootElement.EnumerateArray())
-            {
-                if (call.ValueKind != JsonValueKind.Object) continue;
-                if (!call.TryGetProperty("name", out var name)
-                    || name.ValueKind != JsonValueKind.String
-                    || !string.Equals(name.GetString(), TodoToolName, StringComparison.Ordinal))
-                    continue;
-                if (call.TryGetProperty("arguments", out var arguments)
-                    && arguments.ValueKind == JsonValueKind.String)
-                {
-                    latest = arguments.GetString();
-                }
-            }
-            return latest;
-        }
-        catch (JsonException)
-        {
-            return null;
-        }
-    }
-
-    internal static bool ContainsTodoWrite(string? toolCallsJson)
-        => LatestTodoArguments(toolCallsJson) is not null;
-
-    /// <summary>最近一次 TodoWrite 的参数里是否还有未完成项。</summary>
-    internal static bool HasIncompleteTodos(string? toolCallsJson)
-    {
-        var arguments = LatestTodoArguments(toolCallsJson);
-        if (arguments is null) return false;
-        try
-        {
-            using var args = JsonDocument.Parse(arguments);
-            if (args.RootElement.ValueKind != JsonValueKind.Object
-                || !args.RootElement.TryGetProperty("todos", out var todos)
-                || todos.ValueKind != JsonValueKind.Array)
-                return false;
-
-            foreach (var item in todos.EnumerateArray())
-            {
-                if (item.ValueKind != JsonValueKind.Object
-                    || !item.TryGetProperty("status", out var status)
-                    || status.ValueKind != JsonValueKind.String)
-                    continue;
-                var value = status.GetString()?.Trim().ToLowerInvariant();
-                if (value is not ("completed" or "done" or "complete")) return true;
-            }
-            return false;
-        }
-        catch (JsonException)
-        {
-            return false;
-        }
-    }
-
-    /// <summary>
-    /// 从最近的历史往前找最后一份 TodoWrite；只有它仍未完成、且用户没要求停止时才注入收尾指令。
-    /// 后面的普通工具调用消息不算清单被清空，必须继续往前找。
-    /// </summary>
-    internal static bool ShouldInjectTodoDirective(
-        IEnumerable<SessionMessage> recent, bool userAskedToStop)
-    {
-        if (userAskedToStop) return false;
-        foreach (var message in recent.Reverse())
-        {
-            if (!string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase)) continue;
-            if (!ContainsTodoWrite(message.ToolCalls)) continue;
-            return HasIncompleteTodos(message.ToolCalls);
         }
         return false;
     }
@@ -436,6 +394,11 @@ public static class WebAgentService
                 // 否则刷新后用户消息会随未落库的助手气泡一起消失
                 handle.SetPendingUserInput(preparedPrompt);
 
+                // 轮次体内读取会话权威待办快照：此时抢占等待已完成，上一轮的写入已落库
+                var initialTodo = await LoadTodoSnapshotAsync(handle.Host.Services, resolution.SessionId, ct)
+                    .ConfigureAwait(false);
+                handle.SetInitialTodoSnapshot(initialTodo);
+
                 using var linkScope = WebFileLinkScope.Begin(baseAddress);
                 var sideFrames = new ConcurrentQueue<AgentSseFrame>();
 
@@ -491,18 +454,13 @@ public static class WebAgentService
 
                 // 上一份待办未完时并入强制收尾指令：只跑一次 agent，不产生额外回合，
                 // 也不会让 token/耗时统计被第二次运行重置。LlmWiki 不启用 todo 工具组。
-                var shouldInjectTodo = false;
-                if (!workspace.ReadOnly
+                var shouldInjectTodo = !workspace.ReadOnly
                     && workspace.Type != WorkspaceTypes.LlmWiki
-                    && handle.Host.Services.GetService<ISessionManager>() is { } todoSessionManager)
-                {
-                    var recent = await todoSessionManager
-                        .GetLatestMessagesAsync(resolution.SessionId, TodoHistoryScanDepth)
-                        .ConfigureAwait(false);
-                    shouldInjectTodo = ShouldInjectTodoDirective(recent, UserAskedToStop(prompt));
-                }
+                    && ShouldInjectTodoDirective(initialTodo, UserAskedToStop(prompt));
 
-                var todoDirective = shouldInjectTodo ? TodoEnforcementDirective : null;
+                var todoDirective = shouldInjectTodo && initialTodo is not null
+                    ? BuildTodoEnforcementDirective(initialTodo)
+                    : null;
 
                 // Agent 只对普通工作区生效：知识库人设带检索硬约束，注入角色块会把它顶掉
                 var systemPrompt = AgentPromptComposer.Compose(
@@ -541,12 +499,20 @@ public static class WebAgentService
                         // 否则解引用 outgoing.Name 会抛 NRE，整条 SSE 流被中断，前端表现为对话静默结束。
                         if (frame is null) continue;
 
-                        // done 帧带上服务端权威待办：未刷新的页面据此收敛到最新清单，不必依赖中途的 tool.started 帧送达
+                        // done 帧带上服务端权威待办：以持久化存储当前快照为准（读取失败降级 handle 内存快照），
+                        // 未刷新的页面据此收敛到最新清单
                         var outgoing = frame;
                         if (string.Equals(outgoing.Name, AgentSseEventNames.Done, StringComparison.Ordinal))
                         {
-                            var (todos, updatedAt) = handle.TodoTruth;
-                            outgoing = AgentSseFrame.ForDone(resolution.SessionId, todos, updatedAt);
+                            var doneSnapshot = await LoadTodoSnapshotAsync(handle.Host.Services, resolution.SessionId, ct)
+                                .ConfigureAwait(false) ?? handle.TodoTruth;
+                            outgoing = doneSnapshot is not null
+                                ? AgentSseFrame.ForDone(
+                                    resolution.SessionId,
+                                    AgentRunHandle.ToRunTodos(doneSnapshot.Todos),
+                                    doneSnapshot.UpdatedAt,
+                                    doneSnapshot.Revision)
+                                : AgentSseFrame.ForDone(resolution.SessionId);
                         }
 
                         // null（心跳占位）由轮次中心丢弃：心跳改由每个订阅者的写出泵自己发
@@ -599,7 +565,27 @@ public static class WebAgentService
                 // 轮次在「起轮次」与「订阅」之间就已收尾，帧随通道关闭一起消失：
                 // 给出明确信号，否则界面会静默停在半截
                 SsePump.TryWrite(response, connection, AgentSseFrame.ForError("本轮已结束，请重新加载该会话查看结果"));
-                SsePump.TryWrite(response, connection, AgentSseFrame.ForDone(resolution.SessionId));
+
+                // 兜底 done 同样携带会话当前权威待办快照（优先持久化存储，失败降级 handle 内存快照）
+                TodoSnapshot? fallbackSnapshot = run.TodoTruth;
+                try
+                {
+                    await using var fallbackScope = WebApi.Runtime.CreateRequestScope(userId);
+                    fallbackSnapshot = await LoadTodoSnapshotAsync(fallbackScope, resolution.SessionId, CancellationToken.None)
+                        .ConfigureAwait(false) ?? fallbackSnapshot;
+                }
+                catch (Exception ex)
+                {
+                    AgentWebRuntime.Log($"兜底 done 读取待办快照失败：sessionId={resolution.SessionId} {ex.Message}");
+                }
+
+                SsePump.TryWrite(response, connection, fallbackSnapshot is not null
+                    ? AgentSseFrame.ForDone(
+                        resolution.SessionId,
+                        AgentRunHandle.ToRunTodos(fallbackSnapshot.Todos),
+                        fallbackSnapshot.UpdatedAt,
+                        fallbackSnapshot.Revision)
+                    : AgentSseFrame.ForDone(resolution.SessionId));
                 return new AgentEventStreamResult();
             }
 

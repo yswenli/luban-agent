@@ -2509,6 +2509,146 @@ html[data-theme='dark'] .chat-search-result-snippet b {
   background: var(--accent);
 }
 
+/* ── 会话右侧锚点导航：半透明细刻度轨道 + 光标驱动的动态毛玻璃单行面板 ─────
+   面板最多同时渲染 7 条（由 AnchorDock 轮换维护），绝对定位不挤压正文；
+   颜色全部走主题令牌，深色主题只在下方覆盖毛玻璃底色与阴影。 */
+.anchor-dock {
+  position: absolute;
+  right: 14px;
+  top: 50%;
+  transform: translateY(-50%);
+  z-index: 6;
+  width: 44px;
+  pointer-events: none;
+  --dock-item-bg: rgba(255, 255, 255, 0.66);
+  --dock-item-bg-active: rgba(255, 255, 255, 0.94);
+  --dock-item-border: rgba(16, 24, 40, 0.10);
+  --dock-item-text: var(--text-dim);
+  --dock-item-shadow: 0 6px 18px rgba(16, 24, 40, 0.12);
+  --dock-item-shadow-active: 0 10px 28px rgba(16, 24, 40, 0.20);
+}
+
+html[data-theme='dark'] .anchor-dock {
+  --dock-item-bg: rgba(28, 32, 38, 0.66);
+  --dock-item-bg-active: rgba(34, 40, 47, 0.92);
+  --dock-item-border: rgba(255, 255, 255, 0.10);
+  --dock-item-text: #c7ced7;
+  --dock-item-shadow: 0 6px 20px rgba(0, 0, 0, 0.32);
+  --dock-item-shadow-active: 0 10px 30px rgba(0, 0, 0, 0.50);
+}
+
+.anchor-rail {
+  position: absolute;
+  inset: 0;
+  pointer-events: auto;
+  opacity: 0.42;
+  transition: opacity 0.18s ease;
+}
+
+.anchor-dock.open .anchor-rail {
+  opacity: 0.92;
+}
+
+.anchor-tick {
+  position: absolute;
+  right: 5px;
+  width: 9px;
+  height: 4px;
+  border-radius: 2px;
+  background: var(--text-faint);
+  transition: width 0.16s ease, background 0.16s ease, box-shadow 0.16s ease;
+}
+
+.anchor-tick.active {
+  width: 17px;
+  z-index: 1;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px rgba(var(--green-deep-rgb), 0.14);
+}
+
+.anchor-panels {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+}
+
+.anchor-item {
+  position: absolute;
+  right: 32px;
+  display: flex;
+  align-items: center;
+  padding: 0 13px;
+  border-radius: 10px;
+  border: 1px solid var(--dock-item-border);
+  background: var(--dock-item-bg);
+  color: var(--dock-item-text);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 1;
+  text-align: left;
+  -webkit-backdrop-filter: blur(14px) saturate(1.25);
+  backdrop-filter: blur(14px) saturate(1.25);
+  box-shadow: var(--dock-item-shadow);
+  cursor: pointer;
+  overflow: hidden;
+  opacity: 0;
+  pointer-events: none;
+  transform: translateX(12px);
+  will-change: top, width, height, opacity, transform;
+  transition:
+    top 0.24s cubic-bezier(0.2, 0.8, 0.25, 1),
+    width 0.24s cubic-bezier(0.2, 0.8, 0.25, 1),
+    height 0.24s cubic-bezier(0.2, 0.8, 0.25, 1),
+    opacity 0.18s ease,
+    transform 0.22s ease,
+    background-color 0.18s ease,
+    border-color 0.18s ease,
+    color 0.18s ease,
+    box-shadow 0.18s ease;
+}
+
+.anchor-item .txt {
+  display: block;
+  width: 100%;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.anchor-item.active {
+  background: var(--dock-item-bg-active);
+  border-color: rgba(var(--green-deep-rgb), 0.50);
+  color: var(--text);
+  box-shadow: var(--dock-item-shadow-active), 0 0 0 1px rgba(var(--green-deep-rgb), 0.16);
+}
+
+.anchor-item.active::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 8px;
+  bottom: 8px;
+  width: 2.5px;
+  border-radius: 2px;
+  background: var(--accent);
+}
+
+.anchor-item:hover {
+  color: var(--text);
+}
+
+/* 锚点点击定位后的目标用户气泡闪烁高亮 */
+@keyframes anchorTargetFlash {
+  0% { box-shadow: 0 0 0 0 rgba(var(--green-deep-rgb), 0); background: transparent; }
+  22% { box-shadow: 0 0 0 3px rgba(var(--green-deep-rgb), 0.30); background: rgba(var(--green-deep-rgb), 0.07); }
+  100% { box-shadow: 0 0 0 0 rgba(var(--green-deep-rgb), 0); background: transparent; }
+}
+
+.msg-user.anchor-target-flash {
+  border-radius: 12px;
+  animation: anchorTargetFlash 1.5s ease;
+}
+
 /* 正文与输入区保持原有的可读宽度（外壳改成满宽后不再跟着无限拉长），在右侧区域居中 */
 .thread {
   width: 100%;
@@ -3823,12 +3963,18 @@ button.attachment-chip:focus-visible {
    宽度大于同长度文本，textarea 无法保证光标与换行位置，只能用真实节点。 */
 /* 右上角留出改写按钮的位置，正文与附件行不压到星形图标 */
 .composer-editor {
+  /* 内边距集中成变量：占位伪元素用同一组值定位，避免两处漂移 */
+  --composer-pad-top: 14px;
+  --composer-pad-right: 46px;
+  --composer-pad-left: 16px;
+  /* 作为占位伪元素的绝对定位包含块 */
+  position: relative;
   display: block;
   width: 100%;
   min-height: 54px;
   max-height: 220px;
   overflow-y: auto;
-  padding: 14px 46px 6px 16px;
+  padding: var(--composer-pad-top) var(--composer-pad-right) 6px var(--composer-pad-left);
   outline: none;
   line-height: 1.6;
   white-space: pre-wrap;
@@ -3837,9 +3983,14 @@ button.attachment-chip:focus-visible {
   caret-color: var(--text);
 }
 
-/* contenteditable 没有原生 placeholder：内容为空时用伪元素顶上 */
+/* contenteditable 没有原生 placeholder：内容为空时用伪元素顶上。
+   必须绝对定位脱离行内流：若留在流内，清空后的光标（内容起点）会画在占位文案末尾。 */
 .composer-editor.is-empty::before {
   content: attr(data-placeholder);
+  position: absolute;
+  top: var(--composer-pad-top);
+  left: var(--composer-pad-left);
+  right: var(--composer-pad-right);
   color: var(--text-faint);
   pointer-events: none;
 }
@@ -3906,6 +4057,12 @@ button.attachment-chip:focus-visible {
 
 .mention-chip .chip-x:hover {
   background: rgba(var(--chip-rgb), 0.3);
+}
+
+/* 用户气泡里复用的技能胶囊只读展示：可选中复制，不参与编辑器的悬停删除 */
+.msg-user .bubble .mention-chip {
+  cursor: text;
+  user-select: text;
 }
 
 .composer-bar {
@@ -4467,6 +4624,11 @@ button.attachment-chip:focus-visible {
   box-shadow: 0 18px 60px rgba(0, 0, 0, 0.5);
   will-change: transform;
   -webkit-user-drag: none;
+}
+
+/* 解码/渲染失败（如损坏的 SVG）：隐藏破图图标，改由状态层给出提示 */
+.image-viewer-img.is-hidden {
+  display: none;
 }
 
 .image-viewer-state {
@@ -9535,26 +9697,15 @@ a.nav-item {
   border-top: 1px solid var(--border);
 }
 
+/* 草稿输入坞：复用聊天页的 .composer 卡片（圆角、聚焦光晕、圆形发送按钮） */
 .agents-composer {
   flex: 0 0 auto;
-  display: flex;
-  align-items: flex-end;
-  gap: 10px;
-  padding: 12px 4px 14px 0;
-  border-top: 1px solid var(--border);
-  background: var(--surface);
+  padding: 8px 4px 14px 0;
 }
 
-.agents-composer-input {
-  flex: 1 1 auto;
-  min-height: 56px;
-  max-height: 140px;
-  resize: none;
-}
-
-.agents-send {
-  flex: 0 0 auto;
-  height: 40px;
+/* 草稿页没有「改写」星形按钮，不预留聊天页编辑器右侧的 46px */
+.agents-composer .composer-editor {
+  --composer-pad-right: 16px;
 }
 
 /* 开聊前的项目单选 */

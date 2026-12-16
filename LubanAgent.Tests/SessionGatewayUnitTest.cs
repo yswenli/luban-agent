@@ -20,6 +20,7 @@
 *****************************************************************************/
 
 using LubanAgentWebHost.Services.Init;
+using LuBan.AIAgent.Tools.Todo;
 
 namespace LubanAgent.Tests;
 
@@ -272,5 +273,55 @@ public class SessionGatewayUnitTest
         Assert.IsFalse(receipt.Ok);
         Assert.IsNull(receipt.Summary);
         Assert.IsNotNull(receipt.Error);
+    }
+
+    // ── 收尾 done 帧携带权威待办快照 ─────────────────────────────────────────
+
+    [TestMethod]
+    public void BuildDoneFrame_有权威快照_附带完整清单与版本号()
+    {
+        var snapshot = new TodoSnapshot
+        {
+            Revision = 3,
+            UpdatedAt = 1_750_000_000_000,
+            Todos =
+            [
+                new TodoItem { Id = "t1", Content = "补单元测试", Status = "completed" },
+                new TodoItem { Id = "t2", Content = "跑集成测试", Status = "in_progress", ActiveForm = "正在跑集成测试" }
+            ]
+        };
+
+        var frame = SessionGateway.BuildDoneFrame("sess-t", snapshot);
+
+        Assert.AreEqual(AgentSseEventNames.Done, frame.Name);
+        StringAssert.Contains(frame.Data, "\"sessionId\":\"sess-t\"");
+        StringAssert.Contains(frame.Data, "\"todoRevision\":3");
+        StringAssert.Contains(frame.Data, "\"todoUpdatedAt\":1750000000000");
+        StringAssert.Contains(frame.Data, "\"id\":\"t1\"");
+        StringAssert.Contains(frame.Data, "\"id\":\"t2\"");
+        StringAssert.Contains(frame.Data, "\"activeForm\":\"正在跑集成测试\"");
+    }
+
+    [TestMethod]
+    public void BuildDoneFrame_空清单快照_仍携带版本号()
+    {
+        var snapshot = new TodoSnapshot { Revision = 4, UpdatedAt = 1_750_000_000_001, Todos = [] };
+
+        var frame = SessionGateway.BuildDoneFrame("sess-e", snapshot);
+
+        Assert.AreEqual(AgentSseEventNames.Done, frame.Name);
+        StringAssert.Contains(frame.Data, "\"todos\":[]");
+        StringAssert.Contains(frame.Data, "\"todoRevision\":4");
+    }
+
+    [TestMethod]
+    public void BuildDoneFrame_无快照_保持原载荷()
+    {
+        var frame = SessionGateway.BuildDoneFrame("sess-n", null);
+
+        Assert.AreEqual(AgentSseEventNames.Done, frame.Name);
+        StringAssert.Contains(frame.Data, "\"sessionId\":\"sess-n\"");
+        Assert.IsFalse(frame.Data.Contains("todos", StringComparison.Ordinal));
+        Assert.IsFalse(frame.Data.Contains("todoRevision", StringComparison.Ordinal));
     }
 }

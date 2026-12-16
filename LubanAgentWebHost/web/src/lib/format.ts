@@ -227,14 +227,26 @@ export function formatBytes(bytes: number | null | undefined): string {
 }
 
 /**
- * 紧凑 token 数：按语言选用万 / K / M 等量级（250571 → 25.1万 / 251K）。
+ * 词元数量紧凑格式：全语言统一按十进制 K/M/B/T/Q，固定两位小数（32120 → 32.12K）。
+ * 不足 1000 显示原整数；四舍五入进位到下一单位时同步升档（999999 → 1.00M）。
  */
 export function formatTokenCompact(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return '0';
-  return new Intl.NumberFormat(localeTag(), {
-    notation: 'compact',
-    maximumFractionDigits: 1,
-  }).format(tokens);
+  if (tokens < 1000) return String(Math.round(tokens));
+  const units = ['K', 'M', 'B', 'T', 'Q'];
+  let unit = 0;
+  let scaled = tokens / 1000;
+  while (scaled >= 1000 && unit < units.length - 1) {
+    scaled /= 1000;
+    unit += 1;
+  }
+  let text = scaled.toFixed(2);
+  if (Number(text) >= 1000 && unit < units.length - 1) {
+    scaled /= 1000;
+    unit += 1;
+    text = scaled.toFixed(2);
+  }
+  return `${text}${units[unit]}`;
 }
 
 /** 普通整数分组显示，随当前界面语言变化。 */

@@ -205,6 +205,9 @@ const pl = {
   'app.toast.modelsFailed': 'Nie udało się pobrać listy modeli: {message}',
   'app.modelUnselected': 'Nie wybrano modelu',
   'permission.defaultMode': 'Domyślny (Default)',
+  'permission.planMode': 'Plan',
+  'permission.acceptEditsMode': 'Akceptuj edycje',
+  'permission.bypassMode': 'Pomiń uprawnienia',
 
   // ── Panel obszaru roboczego (components/WorkspacePanel.tsx) ─────────────
   'workspacePanel.readFailed': 'Odczyt nie powiódł się: plik mógł zostać przeniesiony, usunięty lub bieżące konto nie ma uprawnień.',
@@ -1281,6 +1284,9 @@ const pl = {
   'imageViewer.next': 'Następny obraz',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Wektor {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Wektor · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Nie można wyświetlić obrazu',
   'filePreview.videoUnsupported': 'Przeglądarka nie może odtworzyć tego wideo (nieobsługiwany kontener lub kodek); pobierz je i odtwórz lokalnie.',
   'filePreview.audioUnsupported': 'Przeglądarka nie może odtworzyć tego dźwięku; pobierz go i odtwórz lokalnie.',
 

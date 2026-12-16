@@ -1,6 +1,8 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 
+import { AnchorDock } from '../components/AnchorDock';
 import { ComposerEditor, type ComposerEditorHandle, type MentionToken } from '../components/ComposerEditor';
+import { SkillChip, splitSkillMentions, type SkillChipInfo, type SkillTextSegment } from '../components/SkillChip';
 import { ConfirmActionDialog, Modal } from '../components/Dialog';
 import { Icon } from '../components/Icons';
 import { Markdown } from '../components/Markdown';
@@ -65,6 +67,7 @@ import {
   loadCommands,
   permissionModeKey,
   permissionModeLabel,
+  permissionModeLabelFor,
   setPermissionModeKey,
   loadSessionGeneration,
   refreshProviderModels,
@@ -201,7 +204,7 @@ function parseToolArguments(text: string): Record<string, unknown> {
 /**
  * 档位刻度：预算档位按 K/M 展示（300K、600K、1M），与设计口径一致；
  * 1M 固定按 1024K 展示，其余窗口最多两位小数（1.05M），避免 1,050,000 被四舍五入成 1.1M；
- * 实际用量仍用「万」（`formatTokenCompact`），两者语义不同不要混用。
+ * 实际用量统一用 K/M/B/T/Q（`formatTokenCompact`），两者语义不同不要混用。
  */
 function formatTier(tokens: number): string {
   if (!Number.isFinite(tokens) || tokens <= 0) return '0';
@@ -857,8 +860,18 @@ export function ChatPage(props: { sessionId: string }) {
   let skillsLoading = false;
   let skillsLoaded = false;
   let skillsFailed = false;
+  let skillsFailureNotified = false;
+  /** 在途 / 已完成的技能请求：草稿回填等需要等技能表就位。 */
+  let skillsPromise: Promise<void> | null = null;
   /** 技能请求代次：会话切换时自增，用于丢弃上一个会话的迟到响应。 */
   let skillsEpoch = 0;
+
+  /** 技能加载失败提示只弹一次。 */
+  function notifySkillsFailure(error?: unknown): void {
+    if (skillsFailureNotified) return;
+    skillsFailureNotified = true;
+    showToast(error instanceof Error ? error.message : t('chat.skillsLoadFailed'), 'error');
+  }
 
   // 会话切换：可用技能按会话绑定的工作区解析，需重新拉取（否则会展示上一个工作区的技能）
   createEffect(() => {
@@ -867,8 +880,12 @@ export function ChatPage(props: { sessionId: string }) {
     skillsLoading = false;
     skillsLoaded = false;
     skillsFailed = false;
+    skillsFailureNotified = false;
+    skillsPromise = null;
     setMentionSkills([]);
     closeMention();
+    // 历史消息气泡与草稿回填都要靠技能表把 `@id` 还原成胶囊，不等用户敲 `@` 才拉
+    void ensureSkills(true);
   });
 
   /** 加载更早消息，并在插入后按高度差恢复滚动位置，避免视口跳到顶部。 */
@@ -886,7 +903,13 @@ export function ChatPage(props: { sessionId: string }) {
   onMount(() => {
     // 会话实例常驻：离开对话页或切到别的会话再回来，把未发送草稿回填进编辑器
     const draft = chat.composerDraft();
-    if (draft) composerApi?.setText(draft, false);
+    if (draft) {
+      // 等技能表就位再回填，草稿里的 `@id` 才能还原成胶囊；等待期间用户已开始输入则放弃回填
+      void ensureSkills(true).then(() => {
+        if (!composerApi || composerApi.text() !== '' || input() !== draft) return;
+        composerApi.setText(draft, true);
+      });
+    }
     void loadCommands();
     void ensurePetName();
     void (async () => {
@@ -1162,25 +1185,38 @@ export function ChatPage(props: { sessionId: string }) {
 
   /* ── `@` 技能候选 ─────────────────────────────────────────────────── */
 
-  /** 拉取当前会话可用技能（每次会话切换后一次；失败只提示一次，不打断输入）。 */
-  async function ensureSkills(): Promise<void> {
-    if (skillsLoading || skillsLoaded || skillsFailed) return;
+  /** 拉取当前会话可用技能（每次会话切换后一次；silent 用于后台预取，失败留到用户输入 `@` 时再提示）。 */
+  function ensureSkills(silent = false): Promise<void> {
+    if (skillsPromise) return skillsPromise;
+    if (skillsLoaded || skillsFailed) return Promise.resolve();
     skillsLoading = true;
     const epoch = skillsEpoch;
-    try {
-      const items = await settingsApi.listAvailableSkills(props.sessionId);
-      // 会话已切换：丢弃上一个会话的迟到响应，避免弹层里混入别的工作区的技能
-      if (epoch !== skillsEpoch) return;
-      setMentionSkills(items);
-      skillsLoaded = true;
-    } catch (error) {
-      if (epoch !== skillsEpoch) return;
-      skillsFailed = true;
-      showToast(error instanceof Error ? error.message : t('chat.skillsLoadFailed'), 'error');
-    } finally {
-      if (epoch === skillsEpoch) skillsLoading = false;
-    }
+    skillsPromise = (async () => {
+      try {
+        const items = await settingsApi.listAvailableSkills(props.sessionId);
+        // 会话已切换：丢弃上一个会话的迟到响应，避免弹层里混入别的工作区的技能
+        if (epoch !== skillsEpoch) return;
+        setMentionSkills(items);
+        skillsLoaded = true;
+      } catch (error) {
+        if (epoch !== skillsEpoch) return;
+        skillsFailed = true;
+        if (!silent) notifySkillsFailure(error);
+      } finally {
+        if (epoch === skillsEpoch) skillsLoading = false;
+      }
+    })();
+    return skillsPromise;
   }
+
+  /** 历史消息气泡用的技能索引：把文本里的 `@id` 映射回显示名。 */
+  const skillChipMap = createMemo(() => {
+    const map = new Map<string, SkillChipInfo>();
+    for (const skill of mentionSkills()) {
+      map.set(skill.id, { id: skill.id, label: skill.name || skill.id });
+    }
+    return map;
+  });
 
   /** 关闭 `@` 候选（不清空输入，也不影响斜杠菜单）。 */
   function closeMention(): void {
@@ -1202,7 +1238,9 @@ export function ChatPage(props: { sessionId: string }) {
     setMentionQuery(token.query);
     setMentionIndex(0);
     setMentionOpen(true);
-    void ensureSkills();
+    void ensureSkills().then(() => {
+      if (skillsFailed) notifySkillsFailure();
+    });
   }
 
   /** 把选中的技能按 token 位置原地替换成胶囊（序列化仍是 `@id `）。 */
@@ -1608,7 +1646,7 @@ export function ChatPage(props: { sessionId: string }) {
       case 'action:showSessionStats':
         showToast(
           t('chat.sessionStats', {
-            tokens: formatNumber(totalTokens()),
+            tokens: formatTokenCompact(totalTokens()),
             count: session()?.messageCount ?? 0,
           }),
           'info',
@@ -2034,6 +2072,7 @@ export function ChatPage(props: { sessionId: string }) {
               {/* 会话没绑工作区时传 undefined（不改写相对链接）：文件接口要求 workspaceId，链接会按「缺少工作区」提示，不会读到别的项目的同名文件 */}
               <Index each={chat.items()}>{(item) => <ChatRow
                 item={item}
+                skills={skillChipMap()}
                 workspaceId={session()?.workspaceId ?? undefined}
                 onRetry={(id) => {
                   // 重试会把失败的那条重新发出去，未归属会话同样要拦住
@@ -2086,6 +2125,8 @@ export function ChatPage(props: { sessionId: string }) {
             </Show>
           </button>
         </Show>
+
+        <AnchorDock items={() => chat.items()} scroller={() => scrollEl} />
       </div>
 
       <div class="composer-wrap">
@@ -2838,7 +2879,7 @@ export function ChatPage(props: { sessionId: string }) {
                     setPermissionModeKey(mode.key);
                   }}
                 >
-                  {mode.displayName}
+                  {permissionModeLabelFor(mode)}
                   <div class="spacer" />
                   <Show when={permissionModeKey() === mode.key}>
                     <Icon name="check" size={15} />
@@ -3167,6 +3208,8 @@ function CompactionDivider(props: { state: 'running' | 'done' | 'failed' }) {
 
 function ChatRow(props: {
   item: () => ChatItem;
+  /** 技能 id → 展示信息，用于把用户消息里的 `@id` 渲染成胶囊。 */
+  skills: Map<string, SkillChipInfo>;
   workspaceId?: string;
   /** 重试一条发送失败的消息。 */
   onRetry: (id: string) => void;
@@ -3189,6 +3232,13 @@ function ChatRow(props: {
     const value = props.item();
     return value.kind === 'divider' ? value : null;
   };
+
+  /** 用户消息文本 → 文本 / 技能胶囊片段；技能表异步到位后会重新切分。 */
+  const userSegments = createMemo<SkillTextSegment[]>(() => {
+    const value = user();
+    if (!value) return [];
+    return splitSkillMentions(value.text, (id) => props.skills.get(id) ?? null);
+  });
 
   /** 相邻连续的工具调用合成一组，其余段落各自成块：保持发生顺序。 */
   const assistantGroups = createMemo<AssistantGroup[]>(() => {
@@ -3248,7 +3298,7 @@ function ChatRow(props: {
 
       <Show when={user()}>
         {(item) => (
-          <div class="msg msg-user" data-msg-role="user" data-msg-time={item().time}>
+          <div class="msg msg-user" data-msg-role="user" data-msg-id={item().id} data-msg-time={item().time}>
             <Show when={item().attachments.length > 0}>
               <div class="attachments">
                 <Index each={item().attachments}>
@@ -3258,7 +3308,15 @@ function ChatRow(props: {
                 </Index>
               </div>
             </Show>
-            <div class="bubble">{item().text}</div>
+            <div class="bubble">
+              <Index each={userSegments()}>
+                {(segment) => (
+                  <Show when={segment().skill} fallback={segment().text}>
+                    {(skill) => <SkillChip skill={skill()} />}
+                  </Show>
+                )}
+              </Index>
+            </div>
             <Show when={item().state}>
               {(state) => (
                 <div class={`msg-state ${state()}`}>
@@ -3329,8 +3387,13 @@ function ChatRow(props: {
                   </span>
                 </Show>
                 <Show when={item().tokens}>
-                  <span class="metric" title={t('chat.tokenUsage')}>
-                    {t('chat.messageTokens', { tokens: formatNumber(item().tokens!) })}
+                  <span
+                    class="metric"
+                    title={`${t('chat.tokenUsage')} · ${t('chat.messageTokens', {
+                      tokens: formatNumber(item().tokens!),
+                    })}`}
+                  >
+                    {t('chat.messageTokens', { tokens: formatTokenCompact(item().tokens!) })}
                   </span>
                 </Show>
               </div>

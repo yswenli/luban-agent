@@ -21,6 +21,7 @@
 *
 *****************************************************************************/
 
+using LuBan.AIAgent.Tools.Todo;
 namespace LubanAgentCore.Hosting;
 
 /// <summary>
@@ -113,6 +114,9 @@ public static class AgentHostBuilder
             var opts = sp.GetRequiredService<IOptions<LocalMemoryOptions>>().Value;
             return new SqliteLocalMemoryStore(ResolveMemoryDbPath(opts));
         });
+
+        // 会话待办权威状态：持久化实现（覆盖框架 TryAdd 的进程内存兜底），先于 AddLuBanAgentDefaults 注册
+        services.AddSingleton<ITodoStateStore, DbTodoStateStore>();
 
         services.AddLuBanAgentDefaults(configuration);
         services.AddLuBanAgentHost();

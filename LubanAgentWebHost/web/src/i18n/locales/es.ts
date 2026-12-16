@@ -217,6 +217,9 @@ const es = {
   'app.toast.modelsFailed': 'Error al obtener la lista de modelos: {message}',
   'app.modelUnselected': 'Ningún modelo seleccionado',
   'permission.defaultMode': 'Predeterminado (Default)',
+  'permission.planMode': 'Plan',
+  'permission.acceptEditsMode': 'Aceptar ediciones',
+  'permission.bypassMode': 'Omitir permisos',
 
   // ── Panel del espacio de trabajo (components/WorkspacePanel.tsx) ─────────
   'workspacePanel.readFailed':
@@ -1360,6 +1363,9 @@ const es = {
   'imageViewer.next': 'Imagen siguiente',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Vectorial {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Vectorial · {size} · {zoom}%',
+  'imageViewer.unsupported': 'No se puede mostrar la imagen',
   'filePreview.videoUnsupported':
     'El navegador no puede reproducir este vídeo (contenedor o códec no admitidos); descárguelo y reprodúzcalo localmente.',
   'filePreview.audioUnsupported':

@@ -215,6 +215,9 @@ const az = {
   'app.toast.modelsFailed': 'Model siyahısı alınmadı: {message}',
   'app.modelUnselected': 'Model seçilməyib',
   'permission.defaultMode': 'Defolt (Default)',
+  'permission.planMode': 'Plan',
+  'permission.acceptEditsMode': 'Redaktələri qəbul et',
+  'permission.bypassMode': 'İcazələri keç',
 
   // ── İş sahəsi paneli (components/WorkspacePanel.tsx) ─────────────────────
   'workspacePanel.readFailed':
@@ -1337,6 +1340,9 @@ const az = {
   'imageViewer.next': 'Növbəti şəkil',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Vektor {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Vektor · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Təsviri göstərmək mümkün deyil',
   'filePreview.videoUnsupported':
     'Brauzer bu videonu oynada bilmir (konteyner və ya kodek dəstəklənmir); yükləyib lokal oynadın.',
   'filePreview.audioUnsupported': 'Brauzer bu audionu oynada bilmir; yükləyib lokal oynadın.',

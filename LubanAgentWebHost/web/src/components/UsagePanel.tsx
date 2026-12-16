@@ -157,7 +157,11 @@ export function UsagePanel(props: {
   }
 
   function metric(value: number | null | undefined): string {
-    return value == null ? '—' : formatNumber(value);
+    return value == null ? '—' : formatTokenCompact(value);
+  }
+
+  function metricTitle(value: number | null | undefined): string | undefined {
+    return value == null ? undefined : formatNumber(value);
   }
 
   function summaryValue(value: number): string {
@@ -191,26 +195,30 @@ export function UsagePanel(props: {
         <div class="ws-usage-turn-metrics">
           <div class="ws-usage-cell">
             <span class="k">{t('usage.input')}</span>
-            <span class="v">{metric(turn().inputTokens)}</span>
+            <span class="v" title={metricTitle(turn().inputTokens)}>{metric(turn().inputTokens)}</span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">
               {t('usage.cachedInput')}
               {rate() ? ` ${rate()}%` : ''}
             </span>
-            <span class="v ok">{metric(turn().cachedInputTokens)}</span>
+            <span class="v ok" title={metricTitle(turn().cachedInputTokens)}>
+              {metric(turn().cachedInputTokens)}
+            </span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.reasoning')}</span>
-            <span class="v">{metric(turn().reasoningTokens)}</span>
+            <span class="v" title={metricTitle(turn().reasoningTokens)}>{metric(turn().reasoningTokens)}</span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.output')}</span>
-            <span class="v">{metric(turn().outputTokens)}</span>
+            <span class="v" title={metricTitle(turn().outputTokens)}>{metric(turn().outputTokens)}</span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.cachedOutput')}</span>
-            <span class="v muted">{metric(turn().cachedOutputTokens)}</span>
+            <span class="v muted" title={metricTitle(turn().cachedOutputTokens)}>
+              {metric(turn().cachedOutputTokens)}
+            </span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.effectiveCost')}</span>
@@ -220,7 +228,9 @@ export function UsagePanel(props: {
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.total')}</span>
-            <span class="v total">{formatNumber(turn().totalTokens)}</span>
+            <span class="v total" title={formatNumber(turn().totalTokens)}>
+              {formatTokenCompact(turn().totalTokens)}
+            </span>
           </div>
         </div>
         <div class="ws-usage-turn-meta">
@@ -228,7 +238,9 @@ export function UsagePanel(props: {
             <span>{t('usage.requestCount', { count: turn().requestCount! })}</span>
           </Show>
           <Show when={turn().lastInputTokens != null}>
-            <span>{t('usage.lastInput', { tokens: formatNumber(turn().lastInputTokens!) })}</span>
+            <span title={formatNumber(turn().lastInputTokens!)}>
+              {t('usage.lastInput', { tokens: formatTokenCompact(turn().lastInputTokens!) })}
+            </span>
           </Show>
         </div>
       </div>
@@ -304,12 +316,12 @@ export function UsagePanel(props: {
             <div class="title">{single()?.title ?? t('usage.currentSession')}</div>
             <div class="sub">
               {t('usage.sessionSummary', {
-                total: formatNumber(single()?.totalTokens ?? 0),
+                total: formatTokenCompact(single()?.totalTokens ?? 0),
                 turns: summary().turns,
               })}
               <Show when={latestContextTokens() != null}>
                 {' · '}
-                {t('usage.contextNow', { tokens: formatNumber(latestContextTokens()!) })}
+                {t('usage.contextNow', { tokens: formatTokenCompact(latestContextTokens()!) })}
               </Show>
             </div>
           </div>
@@ -401,7 +413,7 @@ export function UsagePanel(props: {
                       <div class="s-body">
                         <div class="s-sub">
                           <span>{t('usage.sessionSummary', {
-                            total: formatNumber(session.totalTokens),
+                            total: formatTokenCompact(session.totalTokens),
                             turns: session.turns.length,
                           })}</span>
                           <Show when={session.titleTokens ? session.titleTokens! > 0 : false}>
