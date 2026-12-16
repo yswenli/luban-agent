@@ -1,220 +1,398 @@
-import { createEffect, createSignal, Show } from 'solid-js';
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
+import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
-import { resetAgent, settingsApi } from '../../lib/settings';
-import type { McpFile } from '../../lib/types';
-import { showToast } from '../../stores/app';
-import { AreaField, CheckField, FormActions, SelectField, SettingsPane, TextField } from './Shared';
+import { capabilityApi } from '../../lib/capability';
+import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
+import { VisibilityBadge } from './VisibilityBadge';
 
-const empty = (): McpFile => ({
+/** MCP 编辑表单的可编辑字段。 */
+interface McpDraft {
+  name: string;
+  description: string;
+  transport: string;
+  command: string;
+  url: string;
+  args: string;
+  headers: string;
+  environment: string;
+  visibility: CapabilityVisibilityValue;
+  enabled: boolean;
+  ownerUserId: string;
+}
+
+const emptyDraft = (): McpDraft => ({
   name: '',
   description: '',
   transport: 'stdio',
-  target: '',
-  args: [],
+  command: '',
+  url: '',
+  args: '[]',
+  headers: '{}',
+  environment: '{}',
+  visibility: 'private',
   enabled: true,
-  headers: {},
-  environment: {},
+  ownerUserId: '',
 });
 
-/** KEY=VALUE 逐行解析；忽略空行与无 = 的行。 */
-const parseEntries = (text: string): Record<string, string> => {
-  const result: Record<string, string> = {};
-  for (const line of text.split(/\r?\n/)) {
-    const trimmed = line.trim();
-    if (!trimmed) continue;
-    const eq = trimmed.indexOf('=');
-    if (eq <= 0) continue;
-    result[trimmed.slice(0, eq).trim()] = trimmed.slice(eq + 1).trim();
-  }
-  return result;
-};
+/**
+ * MCP 页。
+ *
+ * 列：传输 / 目标 / 归属 / 可见性 / 启用。与规则、技能分开成表：
+ * MCP 的核心字段是传输方式与启动目标，规则与技能都没有这组概念。
+ *
+ * 敏感值：请求头与环境变量含令牌，服务端返回的是逐键脱敏后的 JSON（值为 ******）。
+ * 提交时值为占位符的键由服务端沿用库中原值，界面不需要（也不应）缓存明文。
+ */
+export function McpTab() {
+  const [ownerFilter, setOwnerFilter] = createSignal<string | null>(null);
+  const [draft, setDraft] = createSignal<McpDraft | null>(null);
+  const [editingId, setEditingId] = createSignal<number>(0);
+  const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
+  const [error, setError] = createSignal('');
+  const [reloadKey, setReloadKey] = createSignal(0);
 
-/** 反向序列化，供 AreaField 回显。 */
-const formatEntries = (entries: Record<string, string> | undefined): string =>
-  Object.entries(entries ?? {}).map(([k, v]) => `${k}=${v}`).join('\n');
+  const [list, { refetch }] = createResource(
+    () => ({ key: reloadKey(), owner: ownerFilter() }),
+    (input) => capabilityApi.list('mcp', input.owner),
+  );
 
-/** MCP 页：文件型条目（`mcps/<name>.json`）；不提供连接测试与工具列举。 */
-export function McpTab(props: { scope: string; readOnly?: boolean }) {
-  /** 非管理员在全局作用域下只读：不提供新建/保存/删除。 */
-  const readOnly = () => props.readOnly === true;
-  const [items, setItems] = createSignal<string[]>([]);
-  const [active, setActive] = createSignal<string | null>(null);
-  const [form, setForm] = createSignal<McpFile>(empty());
-  const [busy, setBusy] = createSignal(false);
-  /* 作用域切换或快速点选时，只让最后一次请求的结果落地。 */
-  let loadSeq = 0;
+  const [owners] = createResource(async () => (list()?.isAdmin ? capabilityApi.owners() : []));
 
-  const open = async (key: string) => {
-    const seq = ++loadSeq;
-    try {
-      const data = await settingsApi.readMcp(props.scope, key);
-      if (seq !== loadSeq) return;
-      setActive(key);
-      setForm({ ...empty(), ...data, args: data.args ?? [] });
-    } catch (error) {
-      if (seq !== loadSeq) return;
-      showToast((error as Error).message, 'error');
-    }
+  const isAdmin = () => list()?.isAdmin ?? false;
+
+  const items = createMemo(() => list()?.items ?? []);
+
+  const reload = async () => {
+    setReloadKey((value) => value + 1);
+    await refetch();
   };
 
-  const reload = async (keep?: string | null) => {
-    const seq = ++loadSeq;
-    try {
-      const list = await settingsApi.listMcps(props.scope);
-      if (seq !== loadSeq) return;
-      setItems(list);
-      const next = keep ?? active();
-      if (next && list.includes(next)) {
-        await open(next);
-      } else if (list.length > 0) {
-        await open(list[0]);
-      } else {
-        setActive(null);
-        setForm(empty());
+  const openCreate = () => {
+    setEditingId(0);
+    setDraft({ ...emptyDraft(), ownerUserId: ownerFilter() ?? '' });
+    setError('');
+  };
+
+  const openEdit = (item: CapabilityItem) => {
+    setEditingId(item.id);
+    setDraft({
+      name: item.name,
+      description: item.description ?? '',
+      transport: String(item.extra.transport ?? 'stdio'),
+      command: String(item.extra.command ?? ''),
+      url: String(item.extra.url ?? ''),
+      args: prettyJson(item.extra.args),
+      headers: prettyJson(item.extra.headers),
+      environment: prettyJson(item.extra.environment),
+      visibility: item.visibility,
+      enabled: item.enabled,
+      ownerUserId: item.ownerUserId,
+    });
+    setError('');
+  };
+
+  const closeDraft = () => {
+    setDraft(null);
+    setEditingId(0);
+  };
+
+  const submit = async () => {
+    const current = draft();
+    if (!current) return;
+
+    for (const [label, raw] of [
+      [t('capability.mcp.col.args'), current.args],
+      [t('capability.mcp.col.headers'), current.headers],
+      [t('capability.mcp.col.environment'), current.environment],
+    ] as const) {
+      if (raw.trim() && !isJson(raw)) {
+        setError(t('capability.mcp.invalidJson', { field: label }));
+        return;
       }
-    } catch (error) {
-      if (seq !== loadSeq) return;
-      showToast((error as Error).message, 'error');
-    }
-  };
-
-  createEffect(() => {
-    props.scope;
-    setActive(null);
-    setForm(empty());
-    void reload(null);
-  });
-
-  const patch = <K extends keyof McpFile>(key: K, value: McpFile[K]) =>
-    setForm((current) => ({ ...current, [key]: value }));
-
-  const patchHeaders = (text: string) => patch('headers', parseEntries(text));
-  const patchEnvironment = (text: string) => patch('environment', parseEntries(text));
-
-  const save = async () => {
-    if (!form().name.trim()) {
-      showToast(t('mcp.nameRequired'), 'error');
-      return;
     }
 
-    setBusy(true);
+    setError('');
     try {
-      const result = await settingsApi.saveMcp({ scope: props.scope, originalId: active(), ...form() });
-      await resetAgent();
-      showToast(t('mcp.saved'), 'success');
-      await reload(result?.key ?? form().name.trim());
-    } catch (error) {
-      showToast((error as Error).message, 'error');
-    } finally {
-      setBusy(false);
+      await capabilityApi.save('mcp', {
+        id: editingId(),
+        name: current.name.trim(),
+        description: current.description.trim() || null,
+        visibility: current.visibility,
+        enabled: current.enabled,
+        ownerUserId: current.ownerUserId.trim() || null,
+        extra: {
+          transport: current.transport.trim() || null,
+          command: current.command.trim() || null,
+          url: current.url.trim() || null,
+          args: current.args.trim() || null,
+          headers: current.headers.trim() || null,
+          environment: current.environment.trim() || null,
+        },
+      });
+      closeDraft();
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const remove = async () => {
-    const key = active();
-    if (!key) return;
-    if (!window.confirm(t('mcp.deleteConfirm', { name: key }))) return;
+    const target = pendingDelete();
+    if (!target) return;
 
-    setBusy(true);
+    setPendingDelete(null);
     try {
-      await settingsApi.deleteMcp(props.scope, key);
-      await resetAgent();
-      showToast(t('mcp.deleted'), 'success');
-      setActive(null);
-      setForm(empty());
-      await reload(null);
-    } catch (error) {
-      showToast((error as Error).message, 'error');
-    } finally {
-      setBusy(false);
+      await capabilityApi.remove('mcp', target.id);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
+  /** 目标列：stdio 显示命令，http/sse 显示地址。 */
+  const target = (item: CapabilityItem): string => {
+    const command = String(item.extra.command ?? '');
+    const url = String(item.extra.url ?? '');
+    return command || url || '—';
+  };
+
   return (
-    <SettingsPane
-      title={t('mcp.title')}
-      items={items()}
-      activeKey={active()}
-      emptyText={t('mcp.empty')}
-      createLabel={readOnly() ? undefined : t('common.new')}
-      busy={busy()}
-      onSelect={(key) => void open(key)}
-      onCreate={() => {
-        setActive(null);
-        setForm(empty());
-      }}
-    >
-      <Show when={readOnly()}>
-        <div class="notice warn">
-          <Icon name="alert" size={16} />
-          <span>{t('settings.globalReadOnlyHint')}</span>
+    <div class="settings-section">
+      <div class="section-head">
+        <div>
+          <div class="section-title">{t('capability.mcp.title')}</div>
+          <div class="section-sub">{t('capability.mcp.sub')}</div>
+        </div>
+        <div class="section-actions">
+          <Show when={isAdmin()}>
+            <select
+              class="input"
+              value={ownerFilter() ?? ''}
+              onChange={(event) => setOwnerFilter(event.currentTarget.value || null)}
+            >
+              <option value="">{t('capability.filter.allOwners')}</option>
+              <For each={owners() ?? []}>
+                {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+              </For>
+            </select>
+          </Show>
+          <button class="btn" onClick={openCreate}>
+            <Icon name="plus" size={15} />
+            {t('capability.mcp.new')}
+          </button>
+        </div>
+      </div>
+
+      <Show when={error()}>
+        <div class="notice warn">{error()}</div>
+      </Show>
+
+      <div class="table">
+        <div class="table-head capability-mcp-row">
+          <span>{t('capability.col.name')}</span>
+          <span>{t('capability.mcp.col.transport')}</span>
+          <span>{t('capability.mcp.col.target')}</span>
+          <span>{t('capability.col.owner')}</span>
+          <span>{t('capability.col.visibility')}</span>
+          <span>{t('capability.col.enabled')}</span>
+          <span>{t('capability.col.actions')}</span>
+        </div>
+        <For each={items()} fallback={<div class="empty">{t('capability.mcp.empty')}</div>}>
+          {(item) => (
+            <div class="table-row capability-mcp-row">
+              <span class="cell-strong" title={item.description ?? ''}>
+                {item.name}
+              </span>
+              <span class="cell-mono">{String(item.extra.transport ?? '—')}</span>
+              <span class="cell-mono" title={target(item)}>
+                {target(item)}
+              </span>
+              <span>{item.ownerUserName || item.ownerUserId}</span>
+              <span>
+                <VisibilityBadge value={item.visibility} />
+              </span>
+              <span>
+                <Show when={item.enabled} fallback={<span class="muted">{t('common.off')}</span>}>
+                  <Icon name="check" size={14} />
+                </Show>
+              </span>
+              <span class="cell-actions">
+                <Show
+                  when={item.canWrite}
+                  fallback={<span class="muted">{t('capability.readonly')}</span>}
+                >
+                  <button class="link" onClick={() => openEdit(item)}>
+                    {t('common.edit')}
+                  </button>
+                  <button class="link danger" onClick={() => setPendingDelete(item)}>
+                    {t('common.delete')}
+                  </button>
+                </Show>
+              </span>
+            </div>
+          )}
+        </For>
+      </div>
+
+      <Show when={draft()}>
+        <div class="inline-form">
+          <div class="form-row">
+            <label class="form-label">{t('capability.col.name')}</label>
+            <input
+              class="input"
+              value={draft()!.name}
+              onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.mcp.col.transport')}</label>
+            <select
+              class="input"
+              value={draft()!.transport}
+              onChange={(event) => setDraft({ ...draft()!, transport: event.currentTarget.value })}
+            >
+              <option value="stdio">stdio</option>
+              <option value="http">http</option>
+              <option value="sse">sse</option>
+            </select>
+          </div>
+          <Show when={draft()!.transport === 'stdio'}>
+            <div class="form-row">
+              <label class="form-label">{t('capability.mcp.col.command')}</label>
+              <input
+                class="input cell-mono"
+                value={draft()!.command}
+                onInput={(event) => setDraft({ ...draft()!, command: event.currentTarget.value })}
+              />
+            </div>
+          </Show>
+          <Show when={draft()!.transport !== 'stdio'}>
+            <div class="form-row">
+              <label class="form-label">{t('capability.mcp.col.url')}</label>
+              <input
+                class="input cell-mono"
+                value={draft()!.url}
+                onInput={(event) => setDraft({ ...draft()!, url: event.currentTarget.value })}
+              />
+            </div>
+          </Show>
+          <div class="form-row">
+            <label class="form-label">{t('capability.mcp.col.args')}</label>
+            <textarea
+              class="input cell-mono"
+              rows={3}
+              value={draft()!.args}
+              onInput={(event) => setDraft({ ...draft()!, args: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.mcp.col.headers')}</label>
+            <textarea
+              class="input cell-mono"
+              rows={3}
+              value={draft()!.headers}
+              onInput={(event) => setDraft({ ...draft()!, headers: event.currentTarget.value })}
+            />
+            <div class="form-hint">{t('capability.mcp.maskedHint')}</div>
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.mcp.col.environment')}</label>
+            <textarea
+              class="input cell-mono"
+              rows={3}
+              value={draft()!.environment}
+              onInput={(event) => setDraft({ ...draft()!, environment: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.col.visibility')}</label>
+            <select
+              class="input"
+              value={draft()!.visibility}
+              onChange={(event) =>
+                setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
+              }
+            >
+              <option value="private">{t('capability.visibility.private')}</option>
+              <option value="public">{t('capability.visibility.public')}</option>
+              <Show when={isAdmin()}>
+                <option value="system">{t('capability.visibility.system')}</option>
+              </Show>
+            </select>
+          </div>
+          <Show when={isAdmin()}>
+            <div class="form-row">
+              <label class="form-label">{t('capability.col.owner')}</label>
+              <select
+                class="input"
+                value={draft()!.ownerUserId}
+                onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+              >
+                <option value="">{t('capability.owner.self')}</option>
+                <For each={owners() ?? []}>
+                  {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+                </For>
+              </select>
+            </div>
+          </Show>
+          <div class="form-row">
+            <label class="form-label">{t('capability.col.enabled')}</label>
+            <label class="checkbox">
+              <input
+                type="checkbox"
+                checked={draft()!.enabled}
+                onChange={(event) => setDraft({ ...draft()!, enabled: event.currentTarget.checked })}
+              />
+              <span>{t('capability.col.enabled')}</span>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button class="btn" onClick={submit}>
+              {t('common.save')}
+            </button>
+            <button class="btn ghost" onClick={closeDraft}>
+              {t('common.cancel')}
+            </button>
+          </div>
         </div>
       </Show>
-      <div class="field-grid">
-        <TextField label={t('common.name')} value={form().name} hint={t('mcp.nameHint')} onInput={(v) => patch('name', v)} />
-        <TextField label={t('common.description')} value={form().description} onInput={(v) => patch('description', v)} />
-        <SelectField
-          label={t('mcp.transport')}
-          value={form().transport}
-          options={[
-            { value: 'stdio', label: t('mcp.transportStdio') },
-            { value: 'http', label: t('mcp.transportHttp') },
-            { value: 'sse', label: t('mcp.transportSse') },
-          ]}
-          onChange={(v) => patch('transport', v)}
+
+      <Show when={pendingDelete()}>
+        <ConfirmActionDialog
+          title={t('capability.delete.title')}
+          message={t('capability.delete.message', { name: pendingDelete()!.name })}
+          onConfirm={remove}
+          onClose={() => setPendingDelete(null)}
         />
-        <TextField
-          label={form().transport === 'stdio' ? t('mcp.startCommand') : t('mcp.serverUrl')}
-          value={form().target}
-          wide
-          placeholder={form().transport === 'stdio' ? t('mcp.startPlaceholder') : t('mcp.urlPlaceholder')}
-          onInput={(v) => patch('target', v)}
-        />
-        <Show when={form().transport === 'stdio'}>
-          <AreaField
-            label={t('mcp.args')}
-            value={form().args.join('\n')}
-            rows={4}
-            wide
-            mono
-            hint={t('mcp.argsHint')}
-            onInput={(v) => patch('args', v.split(/\r?\n/).map((line) => line.trim()).filter(Boolean))}
-          />
-        </Show>
-        <AreaField
-          label={t('mcp.headers')}
-          value={formatEntries(form().headers)}
-          rows={3}
-          wide
-          mono
-          hint={t('mcp.headersHint')}
-          onInput={(v) => patchHeaders(v)}
-        />
-        <AreaField
-          label={t('mcp.environment')}
-          value={formatEntries(form().environment)}
-          rows={3}
-          wide
-          mono
-          hint={t('mcp.environmentHint')}
-          onInput={(v) => patchEnvironment(v)}
-        />
-        <CheckField label={t('common.enabled')} checked={form().enabled} onChange={(v) => patch('enabled', v)} />
-      </div>
-      <FormActions>
-        <Show when={!readOnly()}>
-          <button class="btn primary" onClick={() => void save()} disabled={busy()}>
-            {t('common.save')}
-          </button>
-        </Show>
-        <Show when={!readOnly() && active()}>
-          <button class="btn danger" onClick={() => void remove()} disabled={busy()}>
-            {t('common.delete')}
-          </button>
-        </Show>
-      </FormActions>
-    </SettingsPane>
+      </Show>
+    </div>
   );
+}
+
+/**
+ * 把服务端返回的 JSON 字符串格式化成缩进文本，便于在文本框里编辑。
+ * 非 JSON 或空值原样返回，避免把历史脏数据变成解析异常。
+ */
+function prettyJson(raw: unknown): string {
+  if (raw === null || raw === undefined) return '{}';
+  const text = String(raw);
+  if (!text.trim()) return '{}';
+
+  try {
+    return JSON.stringify(JSON.parse(text), null, 2);
+  } catch {
+    return text;
+  }
+}
+
+/** 判断字符串是否为合法 JSON。 */
+function isJson(raw: string): boolean {
+  try {
+    JSON.parse(raw);
+    return true;
+  } catch {
+    return false;
+  }
 }

@@ -246,6 +246,51 @@ export interface SessionUsageOverview {
   sessions: SessionUsage[];
 }
 
+/** 能力类别：规则 / 技能 / MCP。 */
+export type CapabilityKind = 'rule' | 'skill' | 'mcp';
+
+/** 可见性取值；`system` 是系统内置，按公开处理。 */
+export type CapabilityVisibilityValue = 'private' | 'public' | 'system';
+
+/** 归属用户（管理员切换视角用）。 */
+export interface CapabilityOwner {
+  userId: string;
+  displayName: string;
+}
+
+/**
+ * 能力条目。
+ *
+ * `extra` 的键随类别不同（规则是 priority、技能是 category、MCP 是 transport），
+ * 故不展开成联合类型——展开会让三类表格互相污染。
+ * `canWrite` 由服务端判定：公开非本人为 false，界面据此隐藏编辑入口。
+ */
+export interface CapabilityItem {
+  id: number;
+  kind: CapabilityKind;
+  name: string;
+  description?: string | null;
+  ownerUserId: string;
+  ownerUserName?: string | null;
+  visibility: CapabilityVisibilityValue;
+  enabled: boolean;
+  canWrite: boolean;
+  updateTime?: string | null;
+  extra: Record<string, unknown>;
+}
+
+/** 能力条目保存请求。 */
+export interface CapabilitySaveRequest {
+  id: number;
+  name: string;
+  description?: string | null;
+  visibility: CapabilityVisibilityValue;
+  enabled: boolean;
+  /** 管理员代管时指定归属用户；留空表示归属当前用户。 */
+  ownerUserId?: string | null;
+  extra: Record<string, string | null>;
+}
+
 /** 单日 Token 用量点（/session/usageDaily）。 */
 export interface DailyUsagePoint {
   /** 日期，格式 yyyy-MM-dd。 */

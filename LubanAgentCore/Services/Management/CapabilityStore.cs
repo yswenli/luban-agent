@@ -439,6 +439,10 @@ public class CapabilityStore : ICapabilityStore
     /// </summary>
     public const string SecretMask = "******";
 
+    /// <summary>
+    /// 合并敏感字段：界面回显的是逐键脱敏后的 JSON，提交时值为占位符的键必须沿用库中原值，
+    /// 否则每保存一次就把真实凭据覆盖成 ******。
+    /// </summary>
     private static string? RestoreSecret(CapabilitySaveRequest request, string key, string? current)
     {
         var incoming = GetExtra(request, key);
@@ -447,7 +451,37 @@ public class CapabilityStore : ICapabilityStore
             return current;
         }
 
-        return incoming;
+        if (!incoming.Contains(SecretMask, StringComparison.Ordinal))
+        {
+            return incoming;
+        }
+
+        try
+        {
+            if (JsonNode.Parse(incoming) is not JsonObject incomingNode)
+            {
+                return incoming;
+            }
+
+            var storedNode = string.IsNullOrWhiteSpace(current) ? null : JsonNode.Parse(current) as JsonObject;
+            foreach (var name in incomingNode.Select(x => x.Key).ToList())
+            {
+                if (incomingNode[name] is JsonValue value
+                    && value.TryGetValue<string>(out var text)
+                    && text == SecretMask
+                    && storedNode is not null
+                    && storedNode.TryGetPropertyValue(name, out var storedValue))
+                {
+                    incomingNode[name] = storedValue?.DeepClone();
+                }
+            }
+
+            return incomingNode.ToJsonString();
+        }
+        catch (JsonException)
+        {
+            return incoming;
+        }
     }
 
     /// <summary>

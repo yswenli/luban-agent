@@ -1,4 +1,4 @@
-/****************************************************************************
+﻿/****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
 *CLR版本：.net10.0
 *机器名称：WALLE
@@ -50,6 +50,40 @@ public class CapabilityStoreDesensitizeTests
         Assert.IsFalse(masked.Contains("t-1", StringComparison.Ordinal));
         Assert.IsFalse(masked.Contains("a-secret", StringComparison.Ordinal));
         Assert.IsTrue(masked.Contains("outer", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 逐键脱敏后回传时，占位符的键必须沿用原值，未改动的键不得被覆盖成 ******。
+    /// 这是「每保存一次就丢一次凭据」的回归测试。
+    /// </summary>
+    [TestMethod]
+    public void 逐键占位符沿用原值其余键保留()
+    {
+        var request = new CapabilitySaveRequest();
+        request.Extra["headers"] = """{"Authorization":"******","X-New":"v2"}""";
+
+        var restored = CapabilityStore.RestoreSecretForTest(
+            request,
+            "headers",
+            """{"Authorization":"Bearer real","X-New":"v1"}""");
+
+        Assert.IsTrue(restored!.Contains("Bearer real", StringComparison.Ordinal), "真实凭据必须保留");
+        Assert.IsFalse(restored.Contains("\"Authorization\":\"******\"", StringComparison.Ordinal), "占位符不得写回");
+        Assert.IsTrue(restored.Contains("v2", StringComparison.Ordinal), "用户改动的新值要生效");
+    }
+
+    /// <summary>
+    /// 整体回传占位符时原样保留。
+    /// </summary>
+    [TestMethod]
+    public void 整体占位符沿用原值()
+    {
+        var request = new CapabilitySaveRequest();
+        request.Extra["environment"] = CapabilityStore.SecretMask;
+
+        var restored = CapabilityStore.RestoreSecretForTest(request, "environment", """{"E":"1"}""");
+
+        Assert.AreEqual("""{"E":"1"}""", restored);
     }
 
     /// <summary>

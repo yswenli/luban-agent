@@ -150,13 +150,13 @@ export function Profile(props: {
                   <ConnectorTab />
                 </Match>
                 <Match when={activeTab().id === 'rule'}>
-                  <RuleTab scope="" />
+                  <RuleTab />
                 </Match>
                 <Match when={activeTab().id === 'skill'}>
-                  <SkillTab scope="" />
+                  <SkillTab />
                 </Match>
                 <Match when={activeTab().id === 'mcp'}>
-                  <McpTab scope="" />
+                  <McpTab />
                 </Match>
                 <Match when={activeTab().id === 'workspace'}>
                   <WorkspaceTab workspaceId={workspaceScope()} />

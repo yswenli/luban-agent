@@ -1,183 +1,324 @@
-import { createEffect, createSignal, Show } from 'solid-js';
+import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
+import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
-import { resetAgent, settingsApi } from '../../lib/settings';
-import type { RuleFile } from '../../lib/types';
-import { showToast } from '../../stores/app';
-import { AreaField, CheckField, FormActions, SelectField, SettingsPane, TextField } from './Shared';
+import { capabilityApi } from '../../lib/capability';
+import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
+import { VisibilityBadge } from './VisibilityBadge';
 
-const empty = (): RuleFile => ({
-  id: '',
+/** 规则编辑表单的可编辑字段。 */
+interface RuleDraft {
+  name: string;
+  description: string;
+  actionTypePattern: string;
+  targetPattern: string;
+  action: string;
+  priority: string;
+  content: string;
+  visibility: CapabilityVisibilityValue;
+  enabled: boolean;
+  /** 管理员代管时的归属用户；空表示归自己。 */
+  ownerUserId: string;
+}
+
+const emptyDraft = (): RuleDraft => ({
   name: '',
   description: '',
-  actionTypePattern: '*',
-  targetPattern: '*',
-  action: 'allow',
-  priority: 100,
-  enabled: true,
+  actionTypePattern: '',
+  targetPattern: '',
+  action: '',
+  priority: '0',
   content: '',
+  visibility: 'private',
+  enabled: true,
+  ownerUserId: '',
 });
 
-/** 规则页：文件型条目（`rules/<id>.json`）。 */
-export function RuleTab(props: { scope: string; readOnly?: boolean }) {
-  /** 非管理员在全局作用域下只读：不提供新建/保存/删除。 */
-  const readOnly = () => props.readOnly === true;
-  const [items, setItems] = createSignal<string[]>([]);
-  const [active, setActive] = createSignal<string | null>(null);
-  const [form, setForm] = createSignal<RuleFile>(empty());
-  const [busy, setBusy] = createSignal(false);
-  /* 作用域切换或快速点选时，只让最后一次请求的结果落地。 */
-  let loadSeq = 0;
+/**
+ * 规则页。
+ *
+ * 列：触发类型 / 目标 / 动作 / 优先级 / 归属 / 可见性 / 启用。
+ * 与其他两类能力分开成表：规则按 priority 排序、按 pattern 匹配，字段与技能、MCP 不重叠。
+ * 能力条目跟着用户走，没有「全局 / 工作区」作用域下拉。
+ */
+export function RuleTab() {
+  const [ownerFilter, setOwnerFilter] = createSignal<string | null>(null);
+  const [draft, setDraft] = createSignal<RuleDraft | null>(null);
+  const [editingId, setEditingId] = createSignal<number>(0);
+  const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
+  const [error, setError] = createSignal('');
+  const [reloadKey, setReloadKey] = createSignal(0);
 
-  const open = async (key: string) => {
-    const seq = ++loadSeq;
-    try {
-      const data = await settingsApi.readRule(props.scope, key);
-      if (seq !== loadSeq) return;
-      setActive(key);
-      setForm({ ...empty(), ...data });
-    } catch (error) {
-      if (seq !== loadSeq) return;
-      showToast((error as Error).message, 'error');
-    }
+  const [list, { refetch }] = createResource(
+    () => ({ key: reloadKey(), owner: ownerFilter() }),
+    (input) => capabilityApi.list('rule', input.owner),
+  );
+
+  const [owners] = createResource(async () => (list()?.isAdmin ? capabilityApi.owners() : []));
+
+  const isAdmin = () => list()?.isAdmin ?? false;
+
+  const items = createMemo(() => list()?.items ?? []);
+
+  const reload = async () => {
+    setReloadKey((value) => value + 1);
+    await refetch();
   };
 
-  const reload = async (keep?: string | null) => {
-    const seq = ++loadSeq;
-    try {
-      const list = await settingsApi.listRules(props.scope);
-      if (seq !== loadSeq) return;
-      setItems(list);
-      const next = keep ?? active();
-      if (next && list.includes(next)) {
-        await open(next);
-      } else if (list.length > 0) {
-        await open(list[0]);
-      } else {
-        setActive(null);
-        setForm(empty());
-      }
-    } catch (error) {
-      if (seq !== loadSeq) return;
-      showToast((error as Error).message, 'error');
-    }
+  const openCreate = () => {
+    setEditingId(0);
+    setDraft({ ...emptyDraft(), ownerUserId: ownerFilter() ?? '' });
+    setError('');
   };
 
-  createEffect(() => {
-    props.scope;
-    setActive(null);
-    setForm(empty());
-    void reload(null);
-  });
+  const openEdit = (item: CapabilityItem) => {
+    setEditingId(item.id);
+    setDraft({
+      name: item.name,
+      description: item.description ?? '',
+      actionTypePattern: String(item.extra.actionTypePattern ?? ''),
+      targetPattern: String(item.extra.targetPattern ?? ''),
+      action: String(item.extra.action ?? ''),
+      priority: String(item.extra.priority ?? '0'),
+      content: String(item.extra.content ?? ''),
+      visibility: item.visibility,
+      enabled: item.enabled,
+      ownerUserId: item.ownerUserId,
+    });
+    setError('');
+  };
 
-  const patch = <K extends keyof RuleFile>(key: K, value: RuleFile[K]) =>
-    setForm((current) => ({ ...current, [key]: value }));
+  const closeDraft = () => {
+    setDraft(null);
+    setEditingId(0);
+  };
 
-  const save = async () => {
-    if (!form().id.trim()) {
-      showToast(t('rule.idRequired'), 'error');
-      return;
-    }
+  const submit = async () => {
+    const current = draft();
+    if (!current) return;
 
-    setBusy(true);
+    setError('');
     try {
-      const result = await settingsApi.saveRule({ scope: props.scope, originalId: active(), ...form() });
-      await resetAgent();
-      showToast(t('rule.saved'), 'success');
-      await reload(result?.key ?? form().id.trim());
-    } catch (error) {
-      showToast((error as Error).message, 'error');
-    } finally {
-      setBusy(false);
+      await capabilityApi.save('rule', {
+        id: editingId(),
+        name: current.name.trim(),
+        description: current.description.trim() || null,
+        visibility: current.visibility,
+        enabled: current.enabled,
+        ownerUserId: current.ownerUserId.trim() || null,
+        extra: {
+          actionTypePattern: current.actionTypePattern.trim() || null,
+          targetPattern: current.targetPattern.trim() || null,
+          action: current.action.trim() || null,
+          priority: current.priority.trim() || '0',
+          content: current.content || null,
+        },
+      });
+      closeDraft();
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
   const remove = async () => {
-    const key = active();
-    if (!key) return;
-    if (!window.confirm(t('rule.deleteConfirm', { name: key }))) return;
+    const target = pendingDelete();
+    if (!target) return;
 
-    setBusy(true);
+    setPendingDelete(null);
     try {
-      await settingsApi.deleteRule(props.scope, key);
-      await resetAgent();
-      showToast(t('rule.deleted'), 'success');
-      setActive(null);
-      setForm(empty());
-      await reload(null);
-    } catch (error) {
-      showToast((error as Error).message, 'error');
-    } finally {
-      setBusy(false);
+      await capabilityApi.remove('rule', target.id);
+      await reload();
+    } catch (err) {
+      setError(err instanceof Error ? err.message : String(err));
     }
   };
 
   return (
-    <SettingsPane
-      title={t('rule.title')}
-      items={items()}
-      activeKey={active()}
-      emptyText={t('rule.empty')}
-      createLabel={readOnly() ? undefined : t('common.new')}
-      busy={busy()}
-      onSelect={(key) => void open(key)}
-      onCreate={() => {
-        setActive(null);
-        setForm(empty());
-      }}
-    >
-      <Show when={readOnly()}>
-        <div class="notice warn">
-          <Icon name="alert" size={16} />
-          <span>{t('settings.globalReadOnlyHint')}</span>
+    <div class="settings-section">
+      <div class="section-head">
+        <div>
+          <div class="section-title">{t('capability.rule.title')}</div>
+          <div class="section-sub">{t('capability.rule.sub')}</div>
+        </div>
+        <div class="section-actions">
+          <Show when={isAdmin()}>
+            <select
+              class="input"
+              value={ownerFilter() ?? ''}
+              onChange={(event) => setOwnerFilter(event.currentTarget.value || null)}
+            >
+              <option value="">{t('capability.filter.allOwners')}</option>
+              <For each={owners() ?? []}>
+                {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+              </For>
+            </select>
+          </Show>
+          <button class="btn" onClick={openCreate}>
+            <Icon name="plus" size={15} />
+            {t('capability.rule.new')}
+          </button>
+        </div>
+      </div>
+
+      <Show when={error()}>
+        <div class="notice warn">{error()}</div>
+      </Show>
+
+      <div class="table">
+        <div class="table-head capability-rule-row">
+          <span>{t('capability.col.name')}</span>
+          <span>{t('capability.rule.col.trigger')}</span>
+          <span>{t('capability.rule.col.target')}</span>
+          <span>{t('capability.rule.col.priority')}</span>
+          <span>{t('capability.col.owner')}</span>
+          <span>{t('capability.col.visibility')}</span>
+          <span>{t('capability.col.enabled')}</span>
+          <span>{t('capability.col.actions')}</span>
+        </div>
+        <For each={items()} fallback={<div class="empty">{t('capability.rule.empty')}</div>}>
+          {(item) => (
+            <div class="table-row capability-rule-row">
+              <span class="cell-strong" title={item.description ?? ''}>
+                {item.name}
+              </span>
+              <span class="cell-mono">{String(item.extra.actionTypePattern ?? '—')}</span>
+              <span class="cell-mono">{String(item.extra.targetPattern ?? '—')}</span>
+              <span>{String(item.extra.priority ?? 0)}</span>
+              <span>{item.ownerUserName || item.ownerUserId}</span>
+              <span>
+                <VisibilityBadge value={item.visibility} />
+              </span>
+              <span>
+                <Show when={item.enabled} fallback={<span class="muted">{t('common.off')}</span>}>
+                  <Icon name="check" size={14} />
+                </Show>
+              </span>
+              <span class="cell-actions">
+                <Show
+                  when={item.canWrite}
+                  fallback={<span class="muted">{t('capability.readonly')}</span>}
+                >
+                  <button class="link" onClick={() => openEdit(item)}>
+                    {t('common.edit')}
+                  </button>
+                  <button class="link danger" onClick={() => setPendingDelete(item)}>
+                    {t('common.delete')}
+                  </button>
+                </Show>
+              </span>
+            </div>
+          )}
+        </For>
+      </div>
+
+      <Show when={draft()}>
+        <div class="inline-form">
+          <div class="form-row">
+            <label class="form-label">{t('capability.col.name')}</label>
+            <input
+              class="input"
+              value={draft()!.name}
+              onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.rule.col.trigger')}</label>
+            <input
+              class="input cell-mono"
+              placeholder="bash:*"
+              value={draft()!.actionTypePattern}
+              onInput={(event) => setDraft({ ...draft()!, actionTypePattern: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.rule.col.target')}</label>
+            <input
+              class="input cell-mono"
+              placeholder="git push"
+              value={draft()!.targetPattern}
+              onInput={(event) => setDraft({ ...draft()!, targetPattern: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.rule.col.action')}</label>
+            <input
+              class="input"
+              value={draft()!.action}
+              onInput={(event) => setDraft({ ...draft()!, action: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.rule.col.priority')}</label>
+            <input
+              class="input"
+              type="number"
+              value={draft()!.priority}
+              onInput={(event) => setDraft({ ...draft()!, priority: event.currentTarget.value })}
+            />
+          </div>
+          <div class="form-row">
+            <label class="form-label">{t('capability.col.visibility')}</label>
+            <select
+              class="input"
+              value={draft()!.visibility}
+              onChange={(event) =>
+                setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
+              }
+            >
+              <option value="private">{t('capability.visibility.private')}</option>
+              <option value="public">{t('capability.visibility.public')}</option>
+              <Show when={isAdmin()}>
+                <option value="system">{t('capability.visibility.system')}</option>
+              </Show>
+            </select>
+          </div>
+          <Show when={isAdmin()}>
+            <div class="form-row">
+              <label class="form-label">{t('capability.col.owner')}</label>
+              <select
+                class="input"
+                value={draft()!.ownerUserId}
+                onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+              >
+                <option value="">{t('capability.owner.self')}</option>
+                <For each={owners() ?? []}>
+                  {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+                </For>
+              </select>
+            </div>
+          </Show>
+          <div class="form-row">
+            <label class="form-label">{t('capability.col.enabled')}</label>
+            <label class="checkbox">
+              <input
+                type="checkbox"
+                checked={draft()!.enabled}
+                onChange={(event) => setDraft({ ...draft()!, enabled: event.currentTarget.checked })}
+              />
+              <span>{t('capability.col.enabled')}</span>
+            </label>
+          </div>
+          <div class="form-actions">
+            <button class="btn" onClick={submit}>
+              {t('common.save')}
+            </button>
+            <button class="btn ghost" onClick={closeDraft}>
+              {t('common.cancel')}
+            </button>
+          </div>
         </div>
       </Show>
-      <div class="field-grid">
-        <TextField label="Id" value={form().id} hint={t('mcp.nameHint')} onInput={(v) => patch('id', v)} />
-        <TextField label={t('common.name')} value={form().name} onInput={(v) => patch('name', v)} />
-        <TextField label={t('common.description')} value={form().description} wide onInput={(v) => patch('description', v)} />
-        <TextField label={t('rule.actionTypePattern')} value={form().actionTypePattern} onInput={(v) => patch('actionTypePattern', v)} />
-        <TextField label={t('rule.targetPattern')} value={form().targetPattern} onInput={(v) => patch('targetPattern', v)} />
-        <SelectField
-          label={t('rule.action')}
-          value={form().action}
-          options={[
-            { value: 'allow', label: t('rule.actionAllow') },
-            { value: 'deny', label: t('rule.actionDeny') },
-          ]}
-          onChange={(v) => patch('action', v)}
+
+      <Show when={pendingDelete()}>
+        <ConfirmActionDialog
+          title={t('capability.delete.title')}
+          message={t('capability.delete.message', { name: pendingDelete()!.name })}
+          onConfirm={remove}
+          onClose={() => setPendingDelete(null)}
         />
-        <TextField
-          label={t('rule.priority')}
-          type="number"
-          value={String(form().priority)}
-          hint={t('rule.priorityHint')}
-          onInput={(v) => patch('priority', Number.parseInt(v, 10) || 0)}
-        />
-        <CheckField label={t('common.enabled')} checked={form().enabled} onChange={(v) => patch('enabled', v)} />
-        <AreaField
-          label={t('rule.content')}
-          value={form().content}
-          rows={8}
-          wide
-          mono
-          placeholder={t('rule.contentPlaceholder')}
-          onInput={(v) => patch('content', v)}
-        />
-      </div>
-      <FormActions>
-        <Show when={!readOnly()}>
-          <button class="btn primary" onClick={() => void save()} disabled={busy()}>
-            {t('common.save')}
-          </button>
-        </Show>
-        <Show when={!readOnly() && active()}>
-          <button class="btn danger" onClick={() => void remove()} disabled={busy()}>
-            {t('common.delete')}
-          </button>
-        </Show>
-      </FormActions>
-    </SettingsPane>
+      </Show>
+    </div>
   );
 }
