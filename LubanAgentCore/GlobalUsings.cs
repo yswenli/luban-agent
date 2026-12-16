@@ -83,6 +83,7 @@ global using System.Runtime.CompilerServices;
 global using System.Security.Cryptography;
 global using System.Text;
 global using System.Text.Json;
+global using System.Text.Json.Nodes;
 
 // 由代码文件上移的命名空间（2026-10-28 规范化）
 global using LuBan.AIAgent.Abstractions.Models;

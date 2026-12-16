@@ -42,4 +42,36 @@ public static class CapabilityVisibility
     public static bool IsOpen(string? visibility)
         => string.Equals(visibility, Public, StringComparison.OrdinalIgnoreCase)
            || string.Equals(visibility, System, StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 是否可读取：管理员直通；否则本人或非私有条目。
+    /// </summary>
+    public static bool CanRead(string currentUserId, bool isAdmin, string ownerUserId, string visibility)
+    {
+        if (isAdmin)
+        {
+            return true;
+        }
+
+        if (string.Equals(currentUserId, ownerUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        return IsOpen(visibility);
+    }
+
+    /// <summary>
+    /// 是否可写入：管理员直通；否则仅本人。
+    /// 公开条目的非归属人只读。
+    /// </summary>
+    public static bool CanWrite(string currentUserId, bool isAdmin, string ownerUserId)
+    {
+        if (isAdmin)
+        {
+            return true;
+        }
+
+        return string.Equals(currentUserId, ownerUserId, StringComparison.OrdinalIgnoreCase);
+    }
 }

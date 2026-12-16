@@ -1,0 +1,462 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本：.net10.0
+*机器名称：WALLE
+*命名空间：LubanAgentCore.Services.Management
+*文件名：CapabilityStore
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/16
+*描述：能力资产存储实现
+*
+*****************************************************************************/
+
+namespace LubanAgentCore.Services.Management;
+
+/// <summary>
+/// 能力资产存储实现。三类能力共用归属/可见性规则，专有字段各自映射。
+/// </summary>
+public class CapabilityStore : ICapabilityStore
+{
+    private readonly CapabilityRuleRepository _rules = new();
+    private readonly CapabilitySkillRepository _skills = new();
+    private readonly CapabilitySkillFileRepository _skillFiles = new();
+    private readonly CapabilityMcpRepository _mcps = new();
+    private readonly AgentUserRepository _users = new();
+
+    /// <inheritdoc />
+    public async Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default)
+    {
+        var items = kind switch
+        {
+            CapabilityKind.Rule => await ListRulesAsync(currentUserId, isAdmin, ownerFilter, ct).ConfigureAwait(false),
+            CapabilityKind.Skill => await ListSkillsAsync(currentUserId, isAdmin, ownerFilter, ct).ConfigureAwait(false),
+            CapabilityKind.Mcp => await ListMcpsAsync(currentUserId, isAdmin, ownerFilter, ct).ConfigureAwait(false),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的能力类别")
+        };
+
+        var names = await GetOwnerNamesAsync(items.Select(x => x.OwnerUserId), ct).ConfigureAwait(false);
+        foreach (var item in items)
+        {
+            item.OwnerUserName = names.GetValueOrDefault(item.OwnerUserId, item.OwnerUserId);
+            item.CanWrite = CapabilityVisibility.CanWrite(currentUserId, isAdmin, item.OwnerUserId);
+        }
+
+        return items;
+    }
+
+    /// <inheritdoc />
+    public async Task<CapabilityListItem?> GetAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
+    {
+        var all = await ListAsync(kind, currentUserId, isAdmin, null, ct).ConfigureAwait(false);
+        return all.FirstOrDefault(x => x.Id == id);
+    }
+
+    /// <inheritdoc />
+    public async Task<CapabilityListItem> SaveAsync(string kind, CapabilitySaveRequest request, string currentUserId, bool isAdmin, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            throw new ArgumentException("名称不能为空", nameof(request));
+        }
+
+        var visibility = NormalizeVisibility(request.Visibility);
+        var owner = string.IsNullOrWhiteSpace(request.OwnerUserId) ? currentUserId : request.OwnerUserId.Trim();
+
+        if (!isAdmin && !string.Equals(owner, currentUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("只能管理自己的条目");
+        }
+
+        if (visibility == CapabilityVisibility.System && !isAdmin)
+        {
+            throw new UnauthorizedAccessException("只有管理员可以设置系统可见性");
+        }
+
+        return kind switch
+        {
+            CapabilityKind.Rule => await SaveRuleAsync(request, owner, visibility, currentUserId, isAdmin, ct).ConfigureAwait(false),
+            CapabilityKind.Skill => await SaveSkillAsync(request, owner, visibility, currentUserId, isAdmin, ct).ConfigureAwait(false),
+            CapabilityKind.Mcp => await SaveMcpAsync(request, owner, visibility, currentUserId, isAdmin, ct).ConfigureAwait(false),
+            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的能力类别")
+        };
+    }
+
+    /// <inheritdoc />
+    public async Task DeleteAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
+    {
+        var existing = await GetAsync(kind, id, currentUserId, isAdmin, ct).ConfigureAwait(false)
+            ?? throw new KeyNotFoundException($"条目不存在：{id}");
+
+        if (!CapabilityVisibility.CanWrite(currentUserId, isAdmin, existing.OwnerUserId))
+        {
+            throw new UnauthorizedAccessException("无权删除该条目");
+        }
+
+        switch (kind)
+        {
+            case CapabilityKind.Rule:
+                await _rules.Context.Deleteable<DbCapabilityRule>().In(id).IsLogic().ExecuteCommandAsync().ConfigureAwait(false);
+                break;
+            case CapabilityKind.Skill:
+                await _skillFiles.Context.Deleteable<DbCapabilitySkillFile>().Where(x => x.SkillId == id).IsLogic().ExecuteCommandAsync().ConfigureAwait(false);
+                await _skills.Context.Deleteable<DbCapabilitySkill>().In(id).IsLogic().ExecuteCommandAsync().ConfigureAwait(false);
+                break;
+            case CapabilityKind.Mcp:
+                await _mcps.Context.Deleteable<DbCapabilityMcp>().In(id).IsLogic().ExecuteCommandAsync().ConfigureAwait(false);
+                break;
+            default:
+                throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的能力类别");
+        }
+    }
+
+    /// <inheritdoc />
+    public async Task<List<CapabilityOwnerInfo>> ListOwnersAsync(CancellationToken ct = default)
+    {
+        var users = await _users.Context.Queryable<DbAgentUser>()
+            .Select(x => new CapabilityOwnerInfo { UserId = x.UserId, DisplayName = x.DisplayName ?? x.UserName })
+            .ToListAsync().ConfigureAwait(false);
+
+        return users.OrderBy(x => x.UserId, StringComparer.OrdinalIgnoreCase).ToList();
+    }
+
+    private async Task<Dictionary<string, string>> GetOwnerNamesAsync(IEnumerable<string> ownerIds, CancellationToken ct)
+    {
+        var ids = ownerIds.Where(x => !string.IsNullOrWhiteSpace(x)).Distinct(StringComparer.OrdinalIgnoreCase).ToList();
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var users = await _users.Context.Queryable<DbAgentUser>()
+            .Where(x => ids.Contains(x.UserId))
+            .Select(x => new CapabilityOwnerInfo { UserId = x.UserId, DisplayName = x.DisplayName ?? x.UserName })
+            .ToListAsync().ConfigureAwait(false);
+
+        return users.ToDictionary(x => x.UserId, x => x.DisplayName, StringComparer.OrdinalIgnoreCase);
+    }
+
+    private async Task<List<CapabilityListItem>> ListRulesAsync(string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct)
+    {
+        var query = _rules.Context.Queryable<DbCapabilityRule>();
+        if (isAdmin && !string.IsNullOrWhiteSpace(ownerFilter))
+        {
+            query = query.Where(x => x.OwnerUserId == ownerFilter);
+        }
+        else if (!isAdmin)
+        {
+            query = query.Where(x => x.OwnerUserId == currentUserId
+                || x.Visibility == CapabilityVisibility.Public
+                || x.Visibility == CapabilityVisibility.System);
+        }
+
+        var rows = await query.OrderBy(x => x.Id, OrderByType.Desc).ToListAsync().ConfigureAwait(false);
+        return rows.Select(r => new CapabilityListItem
+        {
+            Id = r.Id,
+            Kind = CapabilityKind.Rule,
+            Name = r.Name,
+            Description = r.Description,
+            OwnerUserId = r.OwnerUserId,
+            Visibility = r.Visibility,
+            Enabled = r.Enabled,
+            UpdateTime = r.UpdateTime,
+            Extra = new Dictionary<string, object?>
+            {
+                ["actionTypePattern"] = r.ActionTypePattern,
+                ["targetPattern"] = r.TargetPattern,
+                ["action"] = r.Action,
+                ["priority"] = r.Priority,
+                ["content"] = r.Content
+            }
+        }).ToList();
+    }
+
+    private async Task<List<CapabilityListItem>> ListSkillsAsync(string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct)
+    {
+        var query = _skills.Context.Queryable<DbCapabilitySkill>();
+        if (isAdmin && !string.IsNullOrWhiteSpace(ownerFilter))
+        {
+            query = query.Where(x => x.OwnerUserId == ownerFilter);
+        }
+        else if (!isAdmin)
+        {
+            query = query.Where(x => x.OwnerUserId == currentUserId
+                || x.Visibility == CapabilityVisibility.Public
+                || x.Visibility == CapabilityVisibility.System);
+        }
+
+        var rows = await query.OrderBy(x => x.Id, OrderByType.Desc).ToListAsync().ConfigureAwait(false);
+        var ids = rows.Select(r => r.Id).ToList();
+        var counts = ids.Count == 0
+            ? []
+            : (await _skillFiles.Context.Queryable<DbCapabilitySkillFile>()
+                .Where(x => ids.Contains(x.SkillId))
+                .Select(x => x.SkillId)
+                .ToListAsync().ConfigureAwait(false))
+              .GroupBy(x => x)
+              .ToDictionary(g => g.Key, g => g.Count());
+
+        return rows.Select(r => new CapabilityListItem
+        {
+            Id = r.Id,
+            Kind = CapabilityKind.Skill,
+            Name = r.Name,
+            Description = r.Description ?? r.Category,
+            OwnerUserId = r.OwnerUserId,
+            Visibility = r.Visibility,
+            Enabled = r.Enabled,
+            UpdateTime = r.UpdateTime,
+            Extra = new Dictionary<string, object?>
+            {
+                ["category"] = r.Category,
+                ["triggerKeywords"] = r.TriggerKeywords,
+                ["promptTemplate"] = r.PromptTemplate,
+                ["examples"] = r.Examples,
+                ["content"] = r.Content,
+                ["fileCount"] = counts.GetValueOrDefault(r.Id, 0)
+            }
+        }).ToList();
+    }
+
+    private async Task<List<CapabilityListItem>> ListMcpsAsync(string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct)
+    {
+        var query = _mcps.Context.Queryable<DbCapabilityMcp>();
+        if (isAdmin && !string.IsNullOrWhiteSpace(ownerFilter))
+        {
+            query = query.Where(x => x.OwnerUserId == ownerFilter);
+        }
+        else if (!isAdmin)
+        {
+            query = query.Where(x => x.OwnerUserId == currentUserId
+                || x.Visibility == CapabilityVisibility.Public
+                || x.Visibility == CapabilityVisibility.System);
+        }
+
+        var rows = await query.OrderBy(x => x.Id, OrderByType.Desc).ToListAsync().ConfigureAwait(false);
+        return rows.Select(r => new CapabilityListItem
+        {
+            Id = r.Id,
+            Kind = CapabilityKind.Mcp,
+            Name = r.Name,
+            Description = r.Description,
+            OwnerUserId = r.OwnerUserId,
+            Visibility = r.Visibility,
+            Enabled = r.Enabled,
+            UpdateTime = r.UpdateTime,
+            Extra = new Dictionary<string, object?>
+            {
+                ["transport"] = r.Transport,
+                ["command"] = r.Command,
+                ["url"] = r.Url,
+                ["args"] = Desensitize(r.ArgsJson),
+                ["headers"] = Desensitize(r.HeadersJson),
+                ["environment"] = Desensitize(r.EnvironmentJson)
+            }
+        }).ToList();
+    }
+
+    private async Task<CapabilityListItem> SaveRuleAsync(CapabilitySaveRequest request, string owner, string visibility, string currentUserId, bool isAdmin, CancellationToken ct)
+    {
+        var existing = request.Id > 0
+            ? await _rules.Context.Queryable<DbCapabilityRule>().In(request.Id).FirstAsync().ConfigureAwait(false)
+            : null;
+
+        if (existing is not null && !CapabilityVisibility.CanWrite(currentUserId, isAdmin, existing.OwnerUserId))
+        {
+            throw new UnauthorizedAccessException("无权修改该条目");
+        }
+
+        var entity = existing ?? new DbCapabilityRule { OwnerUserId = owner };
+        entity.Name = request.Name.Trim();
+        entity.Description = request.Description;
+        entity.Visibility = visibility;
+        entity.Enabled = request.Enabled;
+        entity.ActionTypePattern = GetExtra(request, "actionTypePattern");
+        entity.TargetPattern = GetExtra(request, "targetPattern");
+        entity.Action = GetExtra(request, "action");
+        entity.Content = GetExtra(request, "content");
+        entity.Priority = int.TryParse(GetExtra(request, "priority"), out var p) ? p : 0;
+        if (existing is null)
+        {
+            entity.OwnerUserId = owner;
+        }
+
+        await (existing is null
+            ? _rules.Context.Insertable(entity).ExecuteCommandAsync()
+            : _rules.Context.Updateable(entity).ExecuteCommandAsync()).ConfigureAwait(false);
+
+        return (await GetAsync(CapabilityKind.Rule, entity.Id, currentUserId, isAdmin, ct).ConfigureAwait(false))!;
+    }
+
+    private async Task<CapabilityListItem> SaveSkillAsync(CapabilitySaveRequest request, string owner, string visibility, string currentUserId, bool isAdmin, CancellationToken ct)
+    {
+        var existing = request.Id > 0
+            ? await _skills.Context.Queryable<DbCapabilitySkill>().In(request.Id).FirstAsync().ConfigureAwait(false)
+            : null;
+
+        if (existing is not null && !CapabilityVisibility.CanWrite(currentUserId, isAdmin, existing.OwnerUserId))
+        {
+            throw new UnauthorizedAccessException("无权修改该条目");
+        }
+
+        var entity = existing ?? new DbCapabilitySkill { OwnerUserId = owner };
+        entity.Name = request.Name.Trim();
+        entity.Description = request.Description;
+        entity.Visibility = visibility;
+        entity.Enabled = request.Enabled;
+        entity.Category = GetExtra(request, "category");
+        entity.TriggerKeywords = GetExtra(request, "triggerKeywords");
+        entity.PromptTemplate = GetExtra(request, "promptTemplate");
+        entity.Examples = GetExtra(request, "examples");
+        entity.Content = GetExtra(request, "content");
+        if (existing is null)
+        {
+            entity.OwnerUserId = owner;
+        }
+
+        await (existing is null
+            ? _skills.Context.Insertable(entity).ExecuteCommandAsync()
+            : _skills.Context.Updateable(entity).ExecuteCommandAsync()).ConfigureAwait(false);
+
+        return (await GetAsync(CapabilityKind.Skill, entity.Id, currentUserId, isAdmin, ct).ConfigureAwait(false))!;
+    }
+
+    private async Task<CapabilityListItem> SaveMcpAsync(CapabilitySaveRequest request, string owner, string visibility, string currentUserId, bool isAdmin, CancellationToken ct)
+    {
+        var existing = request.Id > 0
+            ? await _mcps.Context.Queryable<DbCapabilityMcp>().In(request.Id).FirstAsync().ConfigureAwait(false)
+            : null;
+
+        if (existing is not null && !CapabilityVisibility.CanWrite(currentUserId, isAdmin, existing.OwnerUserId))
+        {
+            throw new UnauthorizedAccessException("无权修改该条目");
+        }
+
+        var entity = existing ?? new DbCapabilityMcp { OwnerUserId = owner };
+        entity.Name = request.Name.Trim();
+        entity.Description = request.Description;
+        entity.Visibility = visibility;
+        entity.Enabled = request.Enabled;
+        entity.Transport = GetExtra(request, "transport");
+        entity.Command = GetExtra(request, "command");
+        entity.Url = GetExtra(request, "url");
+        // 脱敏值不落库，避免把占位符当真实值写回
+        entity.ArgsJson = RestoreSecret(request, "args", existing?.ArgsJson);
+        entity.HeadersJson = RestoreSecret(request, "headers", existing?.HeadersJson);
+        entity.EnvironmentJson = RestoreSecret(request, "environment", existing?.EnvironmentJson);
+        if (existing is null)
+        {
+            entity.OwnerUserId = owner;
+        }
+
+        await (existing is null
+            ? _mcps.Context.Insertable(entity).ExecuteCommandAsync()
+            : _mcps.Context.Updateable(entity).ExecuteCommandAsync()).ConfigureAwait(false);
+
+        return (await GetAsync(CapabilityKind.Mcp, entity.Id, currentUserId, isAdmin, ct).ConfigureAwait(false))!;
+    }
+
+    private static string NormalizeVisibility(string? visibility)
+    {
+        if (string.IsNullOrWhiteSpace(visibility))
+        {
+            return CapabilityVisibility.Private;
+        }
+
+        return visibility.Trim().ToLowerInvariant() switch
+        {
+            CapabilityVisibility.Public => CapabilityVisibility.Public,
+            CapabilityVisibility.System => CapabilityVisibility.System,
+            _ => CapabilityVisibility.Private
+        };
+    }
+
+    private static string? GetExtra(CapabilitySaveRequest request, string key)
+        => request.Extra.TryGetValue(key, out var value) ? value : null;
+
+    /// <summary>
+    /// 界面回显的脱敏占位符；提交时遇到该值表示用户未修改，沿用库中原值。
+    /// </summary>
+    public const string SecretMask = "******";
+
+    private static string? RestoreSecret(CapabilitySaveRequest request, string key, string? current)
+    {
+        var incoming = GetExtra(request, key);
+        if (string.IsNullOrEmpty(incoming) || incoming == SecretMask)
+        {
+            return current;
+        }
+
+        return incoming;
+    }
+
+    /// <summary>
+    /// 对含敏感值的 JSON（headers/environment/args）做值脱敏，保留键名。
+    /// </summary>
+    public static string? DesensitizeForTest(string? json) => Desensitize(json);
+
+    /// <summary>
+    /// 提交脱敏占位符时沿用库中原值。
+    /// </summary>
+    public static string? RestoreSecretForTest(CapabilitySaveRequest request, string key, string? current)
+        => RestoreSecret(request, key, current);
+
+    /// <summary>
+    /// 对含敏感值的 JSON（headers/environment/args）做值脱敏，保留键名。
+    /// </summary>
+    private static string? Desensitize(string? json)
+    {
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return json;
+        }
+
+        try
+        {
+            var node = JsonNode.Parse(json);
+            MaskNode(node);
+            return node?.ToJsonString();
+        }
+        catch (JsonException)
+        {
+            return SecretMask;
+        }
+    }
+
+    private static void MaskNode(JsonNode? node)
+    {
+        switch (node)
+        {
+            case JsonObject obj:
+                foreach (var key in obj.Select(x => x.Key).ToList())
+                {
+                    if (obj[key] is JsonObject or JsonArray)
+                    {
+                        MaskNode(obj[key]);
+                    }
+                    else
+                    {
+                        obj[key] = SecretMask;
+                    }
+                }
+                break;
+            case JsonArray arr:
+                for (var i = 0; i < arr.Count; i++)
+                {
+                    if (arr[i] is JsonObject or JsonArray)
+                    {
+                        MaskNode(arr[i]);
+                    }
+                    else
+                    {
+                        arr[i] = SecretMask;
+                    }
+                }
+                break;
+        }
+    }
+}

@@ -1,0 +1,92 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本：.net10.0
+*机器名称：WALLE
+*命名空间：LubanAgent.Tests
+*文件名：CapabilityStoreDesensitizeTests
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/16
+*描述：MCP 敏感字段脱敏测试
+*
+*****************************************************************************/
+
+namespace LubanAgent.Tests;
+
+/// <summary>
+/// MCP 输出脱敏：headers/environment 的值必须被遮蔽，键名保留。
+/// </summary>
+[TestClass]
+public class CapabilityStoreDesensitizeTests
+{
+    /// <summary>
+    /// 脱敏后不得出现原始的敏感值。
+    /// </summary>
+    [TestMethod]
+    public void 脱敏遮住敏感值保留键名()
+    {
+        var json = """{"Authorization":"Bearer sk-secret-123","X-Trace":"on"}""";
+
+        var masked = CapabilityStore.DesensitizeForTest(json);
+
+        Assert.IsFalse(masked!.Contains("sk-secret-123", StringComparison.Ordinal));
+        Assert.IsTrue(masked.Contains("Authorization", StringComparison.Ordinal));
+        Assert.IsTrue(masked.Contains("X-Trace", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 嵌套对象与数组中的值同样要被遮蔽。
+    /// </summary>
+    [TestMethod]
+    public void 脱敏覆盖嵌套结构()
+    {
+        var json = """{"outer":{"token":"t-1"},"list":["a-secret","b"]}""";
+
+        var masked = CapabilityStore.DesensitizeForTest(json)!;
+
+        Assert.IsFalse(masked.Contains("t-1", StringComparison.Ordinal));
+        Assert.IsFalse(masked.Contains("a-secret", StringComparison.Ordinal));
+        Assert.IsTrue(masked.Contains("outer", StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 空值与非法 JSON 不抛异常。
+    /// </summary>
+    [TestMethod]
+    public void 空值与非法json不抛异常()
+    {
+        Assert.IsNull(CapabilityStore.DesensitizeForTest(null));
+        Assert.AreEqual(CapabilityStore.SecretMask, CapabilityStore.DesensitizeForTest("not-json"));
+    }
+
+    /// <summary>
+    /// 提交脱敏占位符时沿用库中原值，避免把 ****** 写回。
+    /// </summary>
+    [TestMethod]
+    public void 提交占位符沿用原值()
+    {
+        var request = new CapabilitySaveRequest();
+        request.Extra["headers"] = CapabilityStore.SecretMask;
+
+        var restored = CapabilityStore.RestoreSecretForTest(request, "headers", """{"A":"1"}""");
+
+        Assert.AreEqual("""{"A":"1"}""", restored);
+    }
+
+    /// <summary>
+    /// 提交新值时覆盖原值。
+    /// </summary>
+    [TestMethod]
+    public void 提交新值覆盖原值()
+    {
+        var request = new CapabilitySaveRequest();
+        request.Extra["headers"] = """{"A":"2"}""";
+
+        var restored = CapabilityStore.RestoreSecretForTest(request, "headers", """{"A":"1"}""");
+
+        Assert.AreEqual("""{"A":"2"}""", restored);
+    }
+}
