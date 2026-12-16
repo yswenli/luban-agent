@@ -214,6 +214,9 @@ const ru = {
   'app.toast.modelsFailed': 'Не удалось получить список моделей: {message}',
   'app.modelUnselected': 'Модель не выбрана',
   'permission.defaultMode': 'По умолчанию (Default)',
+  'permission.planMode': 'План',
+  'permission.acceptEditsMode': 'Принимать правки',
+  'permission.bypassMode': 'Обход разрешений',
 
   // ── Панель рабочей области (components/WorkspacePanel.tsx) ───────────────
   'workspacePanel.readFailed':
@@ -1342,6 +1345,9 @@ const ru = {
   'imageViewer.next': 'Следующее изображение',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Вектор {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Вектор · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Не удалось отобразить изображение',
   'filePreview.videoUnsupported':
     'Браузер не может воспроизвести это видео (контейнер или кодек не поддерживается); скачайте и воспроизведите локально.',
   'filePreview.audioUnsupported':

@@ -14,6 +14,7 @@
 *
 *****************************************************************************/
 
+using LuBan.AIAgent.Tools.Todo;
 namespace LubanAgentCore.Protocol.Events;
 
 /// <summary>
@@ -140,6 +141,13 @@ public static class AgentEventTranslator
                 };
                 return true;
 
+            case AgentSseEventNames.TodoUpdated:
+                evt = new TodoUpdatedEvent(ReadTodoSnapshot(root))
+                {
+                    LlmRound = ReadInt32(root, "llmRound")
+                };
+                return true;
+
             case AgentSseEventNames.ContextCompacted:
                 evt = new ContextCompactedEvent(
                     ReadString(root, "phase") ?? ContextCompactionPhases.Done,
@@ -215,6 +223,35 @@ public static class AgentEventTranslator
         }
 
         return result;
+    }
+
+    /// <summary>读取待办快照载荷（<c>{ revision, updatedAt, todos:[{ id, content, status, activeForm }] }</c>）。</summary>
+    private static TodoSnapshot ReadTodoSnapshot(JsonElement root)
+    {
+        var snapshot = new TodoSnapshot
+        {
+            Revision = ReadInt32(root, "revision"),
+            UpdatedAt = ReadInt64(root, "updatedAt")
+        };
+
+        if (root.ValueKind == JsonValueKind.Object
+            && root.TryGetProperty("todos", out var todos)
+            && todos.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in todos.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object) continue;
+                snapshot.Todos.Add(new LuBan.AIAgent.Tools.Todo.TodoItem
+                {
+                    Id = ReadString(item, "id") ?? "",
+                    Content = ReadString(item, "content") ?? "",
+                    Status = ReadString(item, "status") ?? "pending",
+                    ActiveForm = ReadString(item, "activeForm")
+                });
+            }
+        }
+
+        return snapshot;
     }
 
     private static JsonDocument? ParseOrNull(string? json)

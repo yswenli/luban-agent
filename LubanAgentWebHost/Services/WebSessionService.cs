@@ -19,6 +19,8 @@ using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 
+using LuBan.AIAgent.Tools.Todo;
+
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -397,9 +399,36 @@ public static class WebSessionService
         var webView = !string.Equals(view, "legacy", StringComparison.OrdinalIgnoreCase);
         var items = SessionHistoryProjector.Project(messages, webView);
 
-        // 下一页游标 = 本页最早消息 Id；没有更早消息时不下发。
-        long? nextBeforeId = hasMore && items.Count > 0 ? items[0].Id : null;
-        return WebApi.OkJson(new SessionHistoryPageDto(items, hasMore, nextBeforeId));
+        // 下一页游标 = 本页最早原始消息 Id；不能用投影后的 items[0]：
+        // role=skill 等元数据行会被投影过滤，命中页首时会导致游标错位甚至提前结束分页。
+        long? nextBeforeId = hasMore && rows.Count > 0 ? rows[0].Id : null;
+
+        // 首屏附会话权威待办快照（翻页不重复携带）：刷新/重开页面据此恢复待办面板
+        IReadOnlyList<AgentRunTodoSnapshot>? todoTodos = null;
+        int? todoRevision = null;
+        long? todoUpdatedAt = null;
+        if (before is null
+            && scope.GetService(typeof(ITodoStateStore)) is ITodoStateStore todoStore)
+        {
+            try
+            {
+                var state = await todoStore.GetAsync(sessionId.Trim(), CancellationToken.None)
+                    .ConfigureAwait(false);
+                if (state is not null)
+                {
+                    todoTodos = AgentRunHandle.ToRunTodos(state.Todos);
+                    todoRevision = state.Revision;
+                    todoUpdatedAt = state.UpdatedAt;
+                }
+            }
+            catch (Exception ex)
+            {
+                AgentWebRuntime.Log($"读取会话待办状态失败：sessionId={sessionId} {ex.Message}");
+            }
+        }
+
+        return WebApi.OkJson(new SessionHistoryPageDto(
+            items, hasMore, nextBeforeId, todoTodos, todoRevision, todoUpdatedAt));
     });
 
     /// <summary>会话最近 N 条消息。</summary>
@@ -739,8 +768,80 @@ public static class WebSessionService
         await scope.GetRequiredService<ISessionManager>()
             .ClearMessagesAsync(sessionId)
             .ConfigureAwait(false);
-        return WebApi.OkJson(new { cleared = true });
+
+        // 待办状态不删行：写空清单且 revision+1，响应带最新 revision 供前端保持单调基线
+        var todoRevision = await ClearTodoStateAsync(scope, sessionId).ConfigureAwait(false);
+        return WebApi.OkJson(new { cleared = true, todoRevision });
     });
+
+    /// <summary>
+    /// 清空会话待办：写空清单并递增 revision（保留 nextId）；从未建立过待办时保持无行。
+    /// </summary>
+    /// <returns>最新 revision；未建立过待办或写入失败时为 null。</returns>
+    private static async Task<int?> ClearTodoStateAsync(IServiceProvider services, string sessionId)
+    {
+        if (services.GetService(typeof(ITodoStateStore)) is not ITodoStateStore store)
+        {
+            return null;
+        }
+
+        // CAS 冲突（另一标签页/轮次刚写入）时重读一次再写
+        for (var attempt = 0; attempt < 2; attempt++)
+        {
+            TodoState? current;
+            try
+            {
+                current = await store.GetAsync(sessionId, CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                AgentWebRuntime.Log($"读取会话待办状态失败：sessionId={sessionId} {ex.Message}");
+                return null;
+            }
+
+            var next = BuildClearedTodoState(current);
+            if (next is null)
+            {
+                return null;
+            }
+
+            try
+            {
+                if (await store.CommitAsync(sessionId, current!.Revision, next, CancellationToken.None)
+                    .ConfigureAwait(false))
+                {
+                    return next.Revision;
+                }
+            }
+            catch (Exception ex)
+            {
+                AgentWebRuntime.Log($"清空会话待办状态失败：sessionId={sessionId} {ex.Message}");
+                return null;
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 构造清空会话后的待办状态：空清单、revision+1、保留 nextId；
+    /// 从未建立过待办（null 或 revision<=0）返回 null（保持无行）。
+    /// </summary>
+    internal static TodoState? BuildClearedTodoState(TodoState? current)
+    {
+        if (current is null || current.Revision <= 0)
+        {
+            return null;
+        }
+
+        return new TodoState
+        {
+            Revision = current.Revision + 1,
+            UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+            NextId = current.NextId,
+            Todos = []
+        };
+    }
 
     /// <summary>物理删除会话：指定工作区，或多工作区一次清空（可重建一个空会话）。</summary>
     /// <param name="payload">包装后的 <see cref="SessionClearAllRequest"/> JSON；可为空。</param>

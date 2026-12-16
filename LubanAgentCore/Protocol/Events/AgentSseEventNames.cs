@@ -55,6 +55,9 @@ public static class AgentSseEventNames
     /// <summary>错误；载荷 <c>{ message }</c>。</summary>
     public const string Error = "error";
 
+    /// <summary>待办清单变更；载荷为完整快照 <c>{ revision, updatedAt, todos }</c>（仅状态变化成功后下发）。</summary>
+    public const string TodoUpdated = "todo.updated";
+
     /// <summary>结束；载荷 <c>{ sessionId }</c>。</summary>
     public const string Done = "done";
 

@@ -10,11 +10,11 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/7
-*描述：Web 宿主侧待办收尾指令的触发条件与停止豁免
+*描述：Web 宿主侧待办收尾指令的触发条件、指令文案与停止豁免
 *
 *****************************************************************************/
 
-using LuBan.AIAgent.Sessions;
+using LuBan.AIAgent.Tools.Todo;
 
 using LubanAgentWebHost.Services;
 
@@ -23,90 +23,83 @@ namespace LubanAgent.Tests;
 [TestClass]
 public class WebAgentTodoGateUnitTest
 {
-    private static string ToolCalls(params (string Name, string Arguments)[] calls)
-        => System.Text.Json.JsonSerializer.Serialize(calls.Select(call => new
+    private static TodoSnapshot Snapshot(params (string Id, string Content, string Status)[] items)
+        => new()
         {
-            name = call.Name,
-            callId = "call-" + call.Name,
-            arguments = call.Arguments
-        }));
-
-    private static string TodoArgs(params string[] statuses)
-        => System.Text.Json.JsonSerializer.Serialize(new
-        {
-            todos = statuses.Select(status => new { content = "步骤", status })
-        });
+            Revision = 1,
+            UpdatedAt = 100L,
+            Todos = items.Select(item => new TodoItem
+            {
+                Id = item.Id,
+                Content = item.Content,
+                Status = item.Status
+            }).ToList()
+        };
 
     [TestMethod]
-    public void 最近一份待办未完成时触发()
+    public void 快照存在未完成项时触发()
     {
-        var json = ToolCalls(("Read", "{}"), ("TodoWrite", TodoArgs("completed", "in_progress")));
+        var snapshot = Snapshot(
+            ("t1", "步骤一", "completed"),
+            ("t2", "步骤二", "in_progress"));
 
-        Assert.IsTrue(WebAgentService.HasIncompleteTodos(json));
+        Assert.IsTrue(WebAgentService.HasIncompleteTodos(snapshot));
+        Assert.IsTrue(WebAgentService.ShouldInjectTodoDirective(snapshot, userAskedToStop: false));
     }
 
     [TestMethod]
-    public void 最近一份待办已全部完成时不再触发()
+    public void 快照全部完成时不触发()
     {
-        var json = ToolCalls(
-            ("TodoWrite", TodoArgs("pending")),
-            ("TodoWrite", TodoArgs("completed", "completed")));
+        var snapshot = Snapshot(
+            ("t1", "步骤一", "completed"),
+            ("t2", "步骤二", "COMPLETED"));
 
-        Assert.IsFalse(WebAgentService.HasIncompleteTodos(json));
+        Assert.IsFalse(WebAgentService.HasIncompleteTodos(snapshot));
+        Assert.IsFalse(WebAgentService.ShouldInjectTodoDirective(snapshot, userAskedToStop: false));
     }
 
     [TestMethod]
-    public void 没有待办工具调用时不触发()
+    public void 没有待办状态时不触发()
     {
-        var json = ToolCalls(("Read", "{}"), ("Grep", "{}"));
-
-        Assert.IsFalse(WebAgentService.HasIncompleteTodos(json));
         Assert.IsFalse(WebAgentService.HasIncompleteTodos(null));
-        Assert.IsFalse(WebAgentService.HasIncompleteTodos("{坏 JSON"));
+        Assert.IsFalse(WebAgentService.HasIncompleteTodos(new TodoSnapshot()));
+        Assert.IsFalse(WebAgentService.ShouldInjectTodoDirective(null, userAskedToStop: false));
     }
 
     [TestMethod]
-    public void 状态别名按完成口径归一()
+    public void 空merge后清单仍有未完成项时继续触发()
     {
-        Assert.IsFalse(WebAgentService.HasIncompleteTodos(
-            ToolCalls(("TodoWrite", TodoArgs("done", "COMPLETE")))));
-        Assert.IsTrue(WebAgentService.HasIncompleteTodos(
-            ToolCalls(("TodoWrite", TodoArgs("completed", "pending")))));
-    }
+        // 纯追问轮次允许空数组 merge（清单不变）：待办仍为 pending，下一轮仍应注入收尾
+        var snapshot = Snapshot(("t1", "步骤一", "pending"));
 
-    [TestMethod]
-    public void 后面的普通工具调用不算清单完成()
-    {
-        var history = new[]
-        {
-            new SessionMessage { Role = "assistant", ToolCalls = ToolCalls(("TodoWrite", TodoArgs("pending"))) },
-            new SessionMessage { Role = "assistant", ToolCalls = ToolCalls(("Read", "{}")) }
-        };
-
-        Assert.IsTrue(WebAgentService.ShouldInjectTodoDirective(history, userAskedToStop: false));
-    }
-
-    [TestMethod]
-    public void 最近一份清单已完成时不注入()
-    {
-        var history = new[]
-        {
-            new SessionMessage { Role = "assistant", ToolCalls = ToolCalls(("TodoWrite", TodoArgs("pending"))) },
-            new SessionMessage { Role = "assistant", ToolCalls = ToolCalls(("TodoWrite", TodoArgs("completed"))) }
-        };
-
-        Assert.IsFalse(WebAgentService.ShouldInjectTodoDirective(history, userAskedToStop: false));
+        Assert.IsTrue(WebAgentService.ShouldInjectTodoDirective(snapshot, userAskedToStop: false));
     }
 
     [TestMethod]
     public void 用户要求停止时不注入()
     {
-        var history = new[]
-        {
-            new SessionMessage { Role = "assistant", ToolCalls = ToolCalls(("TodoWrite", TodoArgs("pending"))) }
-        };
+        var snapshot = Snapshot(("t1", "步骤一", "pending"));
 
-        Assert.IsFalse(WebAgentService.ShouldInjectTodoDirective(history, userAskedToStop: true));
+        Assert.IsFalse(WebAgentService.ShouldInjectTodoDirective(snapshot, userAskedToStop: true));
+    }
+
+    [TestMethod]
+    public void 收尾指令附带权威清单并声明用户指令优先()
+    {
+        var snapshot = Snapshot(
+            ("t1", "补单元测试", "pending"),
+            ("t2", "补文档", "in_progress"));
+
+        var directive = WebAgentService.BuildTodoEnforcementDirective(snapshot);
+
+        StringAssert.Contains(directive, "## 待办收尾（本轮强制）");
+        StringAssert.Contains(directive, "- [t1] 补单元测试 (pending)");
+        StringAssert.Contains(directive, "- [t2] 补文档 (in_progress)");
+        StringAssert.Contains(directive, "用户本轮指令优先");
+        StringAssert.Contains(directive, "TodoWrite(mode=replace)");
+        StringAssert.Contains(directive, "TodoWrite(mode=merge)");
+        StringAssert.Contains(directive, "空数组");
+        StringAssert.Contains(directive, "一次只发一个 TodoWrite");
     }
 
     [TestMethod]

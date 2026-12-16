@@ -48,16 +48,17 @@ public static class SessionExportMarkdown
     /// <returns>Markdown 全文。</returns>
     public static string Build(string? title, string sessionId, IReadOnlyList<SessionMessage> messages)
     {
+        var visibleCount = messages.Count(m => !string.Equals(m.Role, "skill", StringComparison.Ordinal));
         var builder = new StringBuilder();
         builder.Append("# ").AppendLine(string.IsNullOrWhiteSpace(title) ? Untitled : title.Trim());
         builder.AppendLine();
         builder.Append("- 会话 ID：").AppendLine(sessionId);
         builder.Append("- 导出时间：").AppendLine(DateTime.Now.ToString("yyyy-MM-dd HH:mm:ss"));
-        builder.Append("- 消息数：").Append(messages.Count.ToString()).AppendLine();
+        builder.Append("- 消息数：").Append(visibleCount.ToString()).AppendLine();
         builder.AppendLine();
         builder.AppendLine("---");
 
-        if (messages.Count == 0)
+        if (visibleCount == 0)
         {
             builder.AppendLine();
             builder.AppendLine("（该会话暂无消息）");
@@ -66,6 +67,10 @@ public static class SessionExportMarkdown
 
         foreach (var message in messages)
         {
+            // Skill 记录（role=skill）是喂模型的上下文元数据，不导出到对话正文
+            if (string.Equals(message.Role, "skill", StringComparison.Ordinal))
+                continue;
+
             builder.AppendLine();
             AppendMessage(builder, message);
         }

@@ -3,7 +3,7 @@ import { Dynamic } from 'solid-js/web';
 
 import { ApiError } from '../lib/api';
 import { beginDragSort } from '../lib/dragSort';
-import { filePreviewName, fileReadUrl, isImagePath, loadFilePreview, type FilePreviewContent } from '../lib/filePreview';
+import { filePreviewName, fileReadUrl, isImagePath, loadFilePreview, parseSvgViewBox, type FilePreviewContent } from '../lib/filePreview';
 import { formatServerDateTime } from '../lib/format';
 import { listGitRepos } from '../lib/gitPanel';
 import {
@@ -589,10 +589,13 @@ export function WorkspacePanel(props: {
 
   // ── 就地编辑 ─────────────────────────────────────────────────────────
 
-  /** 当前文件能否在线编辑：后端只对文本类放行（Markdown、HTML 都是文本）。 */
+  /** 当前文件能否在线编辑：后端只对文本类放行（Markdown、HTML、SVG 都走文本通道）。 */
   const canEdit = () => {
     const value = content();
-    return !!value && (value.kind === 'text' || value.kind === 'markdown' || value.kind === 'html');
+    return (
+      !!value &&
+      (value.kind === 'text' || value.kind === 'markdown' || value.kind === 'html' || value.kind === 'svg')
+    );
   };
 
   /** 指定选项卡是否有未保存的修改。 */
@@ -1316,15 +1319,19 @@ export function WorkspacePanel(props: {
     let index = 0;
     for (const path of tabs()) {
       const value = views()[path]?.content;
-      const isImage = value ? value.kind === 'image' : isImagePath(path);
+      const image = value && (value.kind === 'image' || value.kind === 'svg') ? value : null;
+      // 未加载预览的选项卡按扩展名判定，但 SVG 不进（其 /file/read 直链是文本，不能当图片地址用）
+      const isImage = value ? image !== null : isImagePath(path);
       if (!isImage) continue;
       if (path === current) index = items.length;
       items.push({
         name: filePreviewName(path),
         path,
-        url: value && value.kind === 'image' ? value.url : fileReadUrl({ path, workspaceId }),
+        url: image ? image.url : fileReadUrl({ path, workspaceId }),
         workspaceId,
-        bytes: value && value.kind === 'image' ? value.bytes : undefined,
+        bytes: image ? image.bytes : undefined,
+        vector: image?.kind === 'svg' ? true : undefined,
+        viewBox: image?.kind === 'svg' ? parseSvgViewBox(image.text) ?? undefined : undefined,
       });
     }
     openImageViewer(items, index);
@@ -2030,14 +2037,21 @@ export function WorkspacePanel(props: {
                       <CodePreview text={previewText()} path={path()} />
                     </Show>
 
-                    <Show when={content()?.kind === 'image'}>
-                      <img
-                        class="ws-preview-image"
-                        src={previewUrl()}
-                        alt={filePreviewName(path())}
-                        title={t('imageViewer.openHint')}
-                        onClick={() => openImageViewerFromPanel()}
-                      />
+                    <Show when={content()?.kind === 'image' || content()?.kind === 'svg'}>
+                      <Show
+                        when={content()?.kind === 'svg' && showingSource()}
+                        fallback={
+                          <img
+                            class="ws-preview-image"
+                            src={previewUrl()}
+                            alt={filePreviewName(path())}
+                            title={t('imageViewer.openHint')}
+                            onClick={() => openImageViewerFromPanel()}
+                          />
+                        }
+                      >
+                        <CodePreview text={previewText()} path={path()} />
+                      </Show>
                     </Show>
 
                     <Show when={content()?.kind === 'video'}>

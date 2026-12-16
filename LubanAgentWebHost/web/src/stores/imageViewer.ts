@@ -11,6 +11,10 @@ export interface ImageViewerItem {
   workspaceId?: string;
   /** 文件字节数（已知时）；未知则信息区不显示体积。 */
   bytes?: number;
+  /** 矢量图（SVG）：信息栏按矢量展示，而非像素分辨率。 */
+  vector?: boolean;
+  /** SVG 根元素的 viewBox 宽高：缺少固有像素尺寸时作为适配窗口的基准。 */
+  viewBox?: { width: number; height: number };
 }
 
 /** 打开的图集与当前张序号。 */

@@ -205,6 +205,9 @@ const id = {
   'app.toast.modelsFailed': 'Gagal mengambil daftar model: {message}',
   'app.modelUnselected': 'Belum ada model dipilih',
   'permission.defaultMode': 'Default (Default)',
+  'permission.planMode': 'Rencana',
+  'permission.acceptEditsMode': 'Terima edit',
+  'permission.bypassMode': 'Lewati izin',
 
   // ── Panel ruang kerja (components/WorkspacePanel.tsx) ──────────────────
   'workspacePanel.readFailed': 'Gagal membaca: file mungkin dipindahkan, dihapus, atau akun ini tidak punya izin.',
@@ -1281,6 +1284,9 @@ const id = {
   'imageViewer.next': 'Gambar berikutnya',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Vektor {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Vektor · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Tidak dapat menampilkan gambar',
   'filePreview.videoUnsupported': 'Browser tidak bisa memutar video ini (kontainer atau codec tidak didukung); unduh dan putar di perangkat lokal.',
   'filePreview.audioUnsupported': 'Browser tidak bisa memutar audio ini; unduh dan putar di perangkat lokal.',
 

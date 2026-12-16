@@ -6,14 +6,18 @@ import { fileDownloadUrl, filePreviewName, type FilePreviewContent } from '../li
 import { Icon } from './Icons';
 import { t } from '../i18n';
 
-/** 有「渲染态 / 原文」两种呈现的文本类型；纯文本本来即源码，不需要切换。 */
+/** 有「渲染态 / 原文」两种呈现的类型：Markdown、HTML 与 SVG（矢量图）；纯文本本来即源码，不需要切换。 */
 export function hasSourceView(kind: FilePreviewContent['kind'] | null): boolean {
-  return kind === 'markdown' || kind === 'html';
+  return kind === 'markdown' || kind === 'html' || kind === 'svg';
 }
 
-/** 可复制的正文：Markdown、纯文本与 HTML 原文；图片、音视频没有正文。 */
+/** 可复制的正文：Markdown、纯文本、HTML 与 SVG 原文；位图、音视频没有正文。 */
 export function previewPlainText(content: FilePreviewContent | null): string {
-  return content && (content.kind === 'markdown' || content.kind === 'text' || content.kind === 'html')
+  return content &&
+    (content.kind === 'markdown' ||
+      content.kind === 'text' ||
+      content.kind === 'html' ||
+      content.kind === 'svg')
     ? content.text
     : '';
 }

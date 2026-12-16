@@ -714,6 +714,9 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
 
         foreach (var stat in stats)
         {
+            if (stat.Role == "skill")
+                continue;   // Skill 上下文记录不计入消息数与 token 统计
+
             totalTokens += stat.Tokens;
 
             if (stat.Role == "summary")

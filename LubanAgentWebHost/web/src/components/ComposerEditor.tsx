@@ -1,5 +1,6 @@
 import { createEffect } from 'solid-js';
 import { t } from '../i18n';
+import { SKILL_CHIP_ICON, SKILL_TOKEN_INLINE_SOURCE } from './SkillChip';
 
 /**
  * 输入区富文本编辑器：`@技能` 以「图标 + 名称」胶囊形式内嵌。
@@ -66,21 +67,12 @@ export interface ComposerEditorProps {
   onPaste?: (event: ClipboardEvent) => void;
 }
 
-/** 胶囊图标：分层形状，与 Icons.tsx 的线性图标同风格（24 视口、currentColor）。 */
-const CHIP_ICON =
-  '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"' +
-  ' stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' +
-  '<path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z" />' +
-  '<path d="m4 12 8 4.5 8-4.5" />' +
-  '<path d="m4 16.5 8 4.5 8-4.5" />' +
-  '</svg>';
-
 /** 允许出现在 `@token` 里的字符：路径特征（`@D:\a.cs`、`@./src`）不算技能。 */
 const TOKEN_BEFORE = /(^|\s)@([^\s@\\/:~]*)$/;
 /** Agent 选择器的 `#token`：与 `@` 同形，但 `#` 本身不算 token 内容。 */
 const AGENT_TOKEN_BEFORE = /(^|\s)#([^\s#@\\/:~]*)$/;
 /** 行内扫描已键入的技能引用（粘贴 / 改写结果回填时用）。 */
-const TOKEN_INLINE = /(^|\s)@([^\s@\\/:~<>]+)/g;
+const TOKEN_INLINE = new RegExp(SKILL_TOKEN_INLINE_SOURCE, 'g');
 
 export function ComposerEditor(props: ComposerEditorProps) {
   let editorEl!: HTMLDivElement;
@@ -94,7 +86,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
 
     const icon = document.createElement('span');
     icon.className = 'chip-icon';
-    icon.innerHTML = CHIP_ICON;
+    icon.innerHTML = SKILL_CHIP_ICON;
 
     const name = document.createElement('span');
     name.className = 'chip-name';

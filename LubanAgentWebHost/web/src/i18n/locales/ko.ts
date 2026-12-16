@@ -205,6 +205,9 @@ const ko = {
   'app.toast.modelsFailed': '모델 목록을 가져오지 못했습니다: {message}',
   'app.modelUnselected': '모델 미선택',
   'permission.defaultMode': '기본 (Default)',
+  'permission.planMode': '계획 (Plan)',
+  'permission.acceptEditsMode': '편집 허용 (AcceptEdits)',
+  'permission.bypassMode': '권한 건너뛰기 (Bypass)',
 
   // ── 워크스페이스 패널(components/WorkspacePanel.tsx) ─────────────────────
   'workspacePanel.readFailed': '읽기 실패: 파일이 이동·삭제되었거나 현재 계정에 권한이 없을 수 있습니다.',
@@ -1271,6 +1274,9 @@ const ko = {
   'imageViewer.next': '다음 이미지',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': '벡터 {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': '벡터 · {size} · {zoom}%',
+  'imageViewer.unsupported': '이미지를 표시할 수 없습니다',
   'filePreview.videoUnsupported': '브라우저가 이 동영상을 재생할 수 없습니다(컨테이너 또는 코덱 미지원). 다운로드 후 로컬에서 재생하세요.',
   'filePreview.audioUnsupported': '브라우저가 이 오디오를 재생할 수 없습니다. 다운로드 후 로컬에서 재생하세요.',
   // ── 도움말 및 정보(components/InfoDialogs.tsx) ───────────────────────────

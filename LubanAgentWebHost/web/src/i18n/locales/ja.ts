@@ -205,6 +205,9 @@ const ja = {
   'app.toast.modelsFailed': 'モデル一覧の取得に失敗しました：{message}',
   'app.modelUnselected': 'モデル未選択',
   'permission.defaultMode': 'デフォルト (Default)',
+  'permission.planMode': 'プラン (Plan)',
+  'permission.acceptEditsMode': '編集を許可 (AcceptEdits)',
+  'permission.bypassMode': '権限をスキップ (Bypass)',
 
   // ── ワークスペースパネル（components/WorkspacePanel.tsx） ───────────────
   'workspacePanel.readFailed': '読み込みに失敗しました。ファイルが移動・削除されたか、現在のアカウントに権限がない可能性があります。',
@@ -1281,6 +1284,9 @@ const ja = {
   'imageViewer.next': '次の画像',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'ベクター {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'ベクター · {size} · {zoom}%',
+  'imageViewer.unsupported': '画像を表示できません',
   'filePreview.videoUnsupported': 'この動画はブラウザで再生できません（コンテナまたはコーデックが非対応）。ダウンロードしてローカルで再生してください。',
   'filePreview.audioUnsupported': 'この音声はブラウザで再生できません。ダウンロードしてローカルで再生してください。',
 

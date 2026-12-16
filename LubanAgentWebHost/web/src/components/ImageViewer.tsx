@@ -49,6 +49,7 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
   const [view, setView] = createSignal<ViewState>(INITIAL_VIEW);
   const [natural, setNatural] = createSignal<{ width: number; height: number } | null>(null);
   const [dragging, setDragging] = createSignal(false);
+  const [failed, setFailed] = createSignal(false);
 
   let stageEl: HTMLDivElement | undefined;
   let imgEl: HTMLImageElement | undefined;
@@ -87,12 +88,17 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
     const stage = stageEl;
     const size = natural();
     if (!stage || !size) return;
+    // 尺寸非正（损坏的图或零尺寸 viewBox）时不做除法，避免 NaN/Infinity 写进变换
+    if (!(size.width > 0) || !(size.height > 0)) return;
     const rect = stage.getBoundingClientRect();
+    if (!(rect.width > 0) || !(rect.height > 0)) return;
     const current = view();
     const swapped = ((current.rot % 180) + 180) % 180 === 90;
     const width = swapped ? size.height : size.width;
     const height = swapped ? size.width : size.height;
-    const scale = Math.min((rect.width * FIT_PADDING) / width, (rect.height * FIT_PADDING) / height);
+    const raw = Math.min((rect.width * FIT_PADDING) / width, (rect.height * FIT_PADDING) / height);
+    // 超出缩放范围的尺寸（超大或极小 viewBox）夹到边界，避免缩放后滚轮首次缩放跳变
+    const scale = Math.min(MAX_SCALE, Math.max(MIN_SCALE, raw));
     setView({ ...current, scale, x: 0, y: 0 });
   }
 
@@ -259,13 +265,33 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
     void current?.url;
     setView(INITIAL_VIEW);
     setNatural(null);
+    setFailed(false);
     fitPending = true;
   });
 
   function onImageLoad(): void {
     const image = imgEl;
-    if (!image || image.naturalWidth <= 0) return;
-    setNatural({ width: image.naturalWidth, height: image.naturalHeight });
+    if (!image) return;
+    setFailed(false);
+
+    // SVG 可能没有固有像素尺寸（只有 viewBox、width="100%" 或两者皆无），此时 naturalWidth 为 0：
+    // 依次退回 viewBox 宽高、元素已布局的呈现尺寸，避免 fit 永不执行或按除零计算
+    let width = image.naturalWidth;
+    let height = image.naturalHeight;
+    if (!(width > 0) || !(height > 0)) {
+      const box = item()?.viewBox;
+      if (box && box.width > 0 && box.height > 0) {
+        width = box.width;
+        height = box.height;
+      } else {
+        const rect = image.getBoundingClientRect();
+        width = Math.round(rect.width);
+        height = Math.round(rect.height);
+      }
+    }
+    if (!(width > 0) || !(height > 0)) return;
+
+    setNatural({ width, height });
     if (fitPending) {
       fitPending = false;
       fit();
@@ -278,11 +304,25 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
     const size = natural();
     const current = item();
     const missing = '—';
+    const zoom = String(Math.round(view().scale * 100));
+    const bytes = current?.bytes != null ? formatBytes(current.bytes) : missing;
+    if (current?.vector) {
+      // 矢量图没有像素分辨率：显示「矢量」与 viewBox 数值（缺 viewBox 时不带尺寸）
+      const box = current.viewBox;
+      return box
+        ? t('imageViewer.infoVector', {
+            width: String(box.width),
+            height: String(box.height),
+            size: bytes,
+            zoom,
+          })
+        : t('imageViewer.infoVectorNoSize', { size: bytes, zoom });
+    }
     return t('imageViewer.info', {
       width: size ? String(size.width) : missing,
       height: size ? String(size.height) : missing,
-      size: current?.bytes != null ? formatBytes(current.bytes) : missing,
-      zoom: String(Math.round(view().scale * 100)),
+      size: bytes,
+      zoom,
     });
   };
 
@@ -323,15 +363,22 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
             <img
               ref={imgEl}
               class="image-viewer-img"
-              classList={{ 'is-dragging': dragging() }}
+              classList={{ 'is-dragging': dragging(), 'is-hidden': failed() }}
               style={{ transform: transformCss() }}
               src={current().url}
               alt={current().name}
               draggable={false}
               onLoad={onImageLoad}
-              onError={() => setNatural(null)}
+              onError={() => {
+                setNatural(null);
+                setFailed(true);
+              }}
             />
           )}
+        </Show>
+
+        <Show when={failed()}>
+          <div class="image-viewer-state">{t('imageViewer.unsupported')}</div>
         </Show>
 
         <Show when={hasMany()}>

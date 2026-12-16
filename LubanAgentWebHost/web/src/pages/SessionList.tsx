@@ -510,7 +510,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
               <Show when={listedTokens() > 0}>
                 <span
                   class="tag project-usage"
-                  title={`${t('usage.total')} · ${formatNumber(listedTokens())} token`}
+                  title={t('sessionList.totalTokens', { tokens: formatNumber(listedTokens()) })}
                 >
                   {t('sessionList.totalTokens', { tokens: formatTokenCompact(listedTokens()) })}
                 </span>
@@ -833,7 +833,9 @@ function SessionSearchCard(props: {
           {more() > 0
             ? t('sessionList.searchMoreHits', { count: more() })
             : `${t('sessionList.messages', { count: props.hit.messageCount })}${
-                props.hit.totalTokens > 0 ? ` · ${formatTokenCompact(props.hit.totalTokens)} tok` : ''
+                props.hit.totalTokens > 0
+                  ? ` · ${t('sessionList.totalTokens', { tokens: formatTokenCompact(props.hit.totalTokens) })}`
+                  : ''
               }`}
         </span>
         <button
@@ -932,7 +934,7 @@ function sessionRow(
         </Show>
       </span>
       <Show when={tokens() > 0}>
-        <span class="session-tokens" title={`${t('usage.total')} · ${formatNumber(tokens())} token`}>
+        <span class="session-tokens" title={t('sessionList.totalTokens', { tokens: formatNumber(tokens()) })}>
           {t('sessionList.totalTokens', { tokens: formatTokenCompact(tokens()) })}
         </span>
       </Show>

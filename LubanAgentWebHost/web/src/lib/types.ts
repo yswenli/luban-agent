@@ -230,6 +230,14 @@ export interface SessionUsageOverview {
   sessions: SessionUsage[];
 }
 
+/** 会话待办项（`/session/history` 首屏随附的权威快照条目）。 */
+export interface SessionTodoItem {
+  id?: string;
+  content?: string;
+  status?: string;
+  activeForm?: string | null;
+}
+
 /** 会话历史分页（/session/history）。 */
 export interface SessionHistoryPage {
   /** 时间正序。 */
@@ -238,6 +246,12 @@ export interface SessionHistoryPage {
   hasMore: boolean;
   /** 下一页游标（本页最早消息 id）；没有更早消息时为 null。 */
   nextBeforeId?: number | null;
+  /** 会话当前待办清单（仅首屏下发；从未建立待办时为 null/缺省）。 */
+  todos?: SessionTodoItem[] | null;
+  /** 待办清单单调版本号（仅首屏下发；从未建立待办时为 null/缺省）。 */
+  todoRevision?: number | null;
+  /** 待办清单最近更新时间（Unix 毫秒，仅首屏下发）。 */
+  todoUpdatedAt?: number | null;
 }
 
 export interface WebCommand {

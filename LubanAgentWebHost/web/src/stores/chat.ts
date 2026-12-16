@@ -162,8 +162,10 @@ export interface PlanEntry {
   arguments: unknown;
 }
 
-/** 会话待办项：由 TodoWrite 工具参数派生（整体覆盖语义，取最近一次调用）。 */
+/** 会话待办项：服务端权威快照（历史首屏 / `todo.updated` / `run.snapshot` / `done`）的统一结构。 */
 export interface TodoEntry {
+  /** 会话内稳定标识（由服务端分配，永不复用）。 */
+  id: string;
   content: string;
   status: 'pending' | 'in_progress' | 'completed';
   activeForm?: string;
@@ -494,85 +496,10 @@ function historyBlocks(message: SessionMessage): AssistantBlock[] {
   return blocks;
 }
 
-/** 快照里的工具卡（`AgentRunToolSnapshot`）。 */
 /** TodoWrite 的对外工具名（AIFunction 暴露名，与框架 TodoToolGroup.ToolName 一致）。 */
 const TODO_TOOL_NAME = 'TodoWrite';
 
-/** 归一化待办状态：未知值按 pending 处理，与框架 TodoToolGroup 口径一致。 */
-function normalizeTodoStatus(raw: string): TodoEntry['status'] {
-  switch (raw.trim().toLowerCase()) {
-    case 'completed':
-    case 'done':
-    case 'complete':
-      return 'completed';
-    case 'in_progress':
-    case 'in-progress':
-    case 'inprogress':
-    case 'doing':
-      return 'in_progress';
-    default:
-      return 'pending';
-  }
-}
-
-/**
- * 从 TodoWrite 的工具参数派生待办清单。
- * 参数不是合法 JSON 或结构不符时返回 null——此时保留上一次结果，避免一次脏参数就把面板清空。
- * 返回空数组表示模型明确清空清单。
- */
-function parseTodos(argumentsText: string): TodoEntry[] | null {
-  if (!argumentsText) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(argumentsText);
-  } catch {
-    return null;
-  }
-  const container = parsed as { todos?: unknown } | null;
-  const raw = Array.isArray(parsed) ? parsed : container?.todos;
-  if (!Array.isArray(raw)) return null;
-  const list: TodoEntry[] = [];
-  for (const entry of raw as Record<string, unknown>[]) {
-    const content = String(entry?.content ?? '').trim();
-    if (!content) continue;
-    const activeForm = String(entry?.activeForm ?? '').trim();
-    list.push({
-      content,
-      status: normalizeTodoStatus(String(entry?.status ?? '')),
-      activeForm: activeForm || undefined,
-    });
-  }
-  return list;
-}
-
-/** 取一组段落里最后一次成功的 TodoWrite 结果；没有则返回 null。 */
-function todosFromBlocks(blocks: AssistantBlock[]): TodoEntry[] | null {
-  let result: TodoEntry[] | null = null;
-  for (const block of blocks) {
-    if (block.kind !== 'tool' || block.tool.name !== TODO_TOOL_NAME) continue;
-    const parsed = parseTodos(block.tool.argumentsText);
-    if (parsed) result = parsed;
-  }
-  return result;
-}
-
-/** 把服务端下发的待办项（快照 / done 帧）归一化为前端结构；结构不符返回 null。 */
-function todosFromServer(raw: unknown): TodoEntry[] | null {
-  if (!Array.isArray(raw)) return null;
-  const list: TodoEntry[] = [];
-  for (const entry of raw as Record<string, unknown>[]) {
-    const content = String(entry?.content ?? '').trim();
-    if (!content) continue;
-    const activeForm = String(entry?.activeForm ?? '').trim();
-    list.push({
-      content,
-      status: normalizeTodoStatus(String(entry?.status ?? '')),
-      activeForm: activeForm || undefined,
-    });
-  }
-  return list;
-}
-
+/** 快照里的工具卡（`AgentRunToolSnapshot`）。 */
 function snapshotTool(raw: Record<string, unknown>): ToolCard {
   return {
     callId: String(raw.callId ?? nextId()),
@@ -813,20 +740,47 @@ export function createChat(sessionId: string) {
   const [queue, setQueue] = createSignal<QueuedMessage[]>([]);
   const [plans, setPlans] = createSignal<PlanEntry[]>([]);
   const [progress, setProgress] = createSignal<string[]>([]);
-  /** TodoWrite 派生的待办清单（最近一次成功调用）；空数组不渲染面板。 */
+  /** 会话待办清单（服务端权威快照）；空数组不渲染面板。 */
   const [todos, setTodos] = createSignal<TodoEntry[]>([]);
-  /** 待办清单的服务端更新时间（Unix 毫秒）：只接受不早于当前值的更新，防旧快照/迟到帧倒退覆盖。 */
-  let todoUpdatedAt = 0;
+  /** 待办清单的服务端单调版本号：只接受更高 revision，清空会话后也不归零。 */
+  let todoRevision = 0;
 
   /**
-   * 统一写入待办真值：三条送达路径（实时 tool.started / run.snapshot / done / 历史恢复）都走这里。
-   * 时间戳单调递增，早于当前值的更新一律丢弃，避免迟到帧或旧快照把已收敛的清单倒退覆盖。
-   * 历史恢复没有服务端时刻，传当前 todoUpdatedAt 即可（等值不过滤、不回退基线）。
+   * 应用服务端待办快照（历史首屏 / `todo.updated` / `run.snapshot` / `done` 的唯一入口）。
+   * 载荷兼容 `revision`（`todo.updated`）与 `todoRevision`（历史/快照/done）；
+   * 只接受更高版本：等值/更小、结构不符或从未建立待办（revision<=0）一律忽略，
+   * 避免迟到帧或旧快照把已收敛的清单倒退覆盖。
    */
-  function applyTodos(next: TodoEntry[] | null, at: number): void {
-    if (!next) return;
-    if (at < todoUpdatedAt) return;
-    if (at > todoUpdatedAt) todoUpdatedAt = at;
+  function applyTodoSnapshot(raw: unknown): void {
+    if (!raw || typeof raw !== 'object') return;
+    const container = raw as Record<string, unknown>;
+    if (!Array.isArray(container.todos)) return;
+    const revision = Number(container.revision ?? container.todoRevision ?? 0);
+    if (!Number.isFinite(revision) || revision <= todoRevision || revision <= 0) return;
+    const next: TodoEntry[] = [];
+    for (const entry of container.todos as Record<string, unknown>[]) {
+      if (!entry || typeof entry !== 'object') continue;
+      const content = String(entry.content ?? '').trim();
+      if (!content) continue;
+      const activeForm = String(entry.activeForm ?? '').trim();
+      const statusRaw = String(entry.status ?? '').trim().toLowerCase();
+      const status: TodoEntry['status'] =
+        statusRaw === 'completed' || statusRaw === 'done' || statusRaw === 'complete'
+          ? 'completed'
+          : statusRaw === 'in_progress' ||
+              statusRaw === 'in-progress' ||
+              statusRaw === 'inprogress' ||
+              statusRaw === 'doing'
+            ? 'in_progress'
+            : 'pending';
+      next.push({
+        id: String(entry.id ?? '').trim(),
+        content,
+        status,
+        activeForm: activeForm || undefined,
+      });
+    }
+    todoRevision = revision;
     setTodos(next);
   }
   /** Task 子代理活动：按派发它的 Task 工具调用标识归组。 */
@@ -922,15 +876,8 @@ export function createChat(sessionId: string) {
       setHasMoreHistory(page.hasMore === true && nextBeforeId != null);
       setNextHistoryBeforeId(nextBeforeId);
       setHistoryLoaded(true);
-      // 待办清单随历史还原：取最后一条带 TodoWrite 调用的助手消息（历史段不含工具结果，只能靠参数）
-      let restoredTodos: TodoEntry[] | null = null;
-      for (const item of history) {
-        if (item.kind !== 'assistant') continue;
-        const parsed = todosFromBlocks(item.blocks);
-        if (parsed) restoredTodos = parsed;
-      }
-      // 历史回放按当前基线写入：新轮次的实时帧时刻更大，可正常覆盖
-      if (restoredTodos) applyTodos(restoredTodos, todoUpdatedAt);
+      // 首屏附会话权威待办快照（翻页不携带）；按 revision 单调收敛，迟到旧快照不覆盖
+      applyTodoSnapshot(page);
     } catch (error) {
       setHistoryError((error as Error).message);
     } finally {
@@ -1237,10 +1184,7 @@ export function createChat(sessionId: string) {
             },
           });
         });
-        // 实时帧带帧时刻作为版本：与快照/done 的 todoUpdatedAt 同一把尺子，拒绝迟到的旧帧
-        if (name === TODO_TOOL_NAME) {
-          applyTodos(parseTodos(argumentsText), frameAt(payload.at));
-        }
+        // 待办只随服务端权威快照更新（todo.updated / 快照 / done），tool.started 不更新清单
         return false;
       }
 
@@ -1422,11 +1366,14 @@ export function createChat(sessionId: string) {
         if (noticeKey === undefined) notify('error');
         return false;
 
+      case 'todo.updated':
+        // 工具提交成功后的权威快照（revision 单调递增）；乱序/重复帧由 applyTodoSnapshot 丢弃
+        applyTodoSnapshot(payload);
+        return false;
+
       case 'done': {
-        // 收尾帧携带服务端权威待办：即使中途的 tool.started 没送到本页，也能在回合结束时收敛
-        if (noticeKey === undefined) {
-          applyTodos(todosFromServer(payload.todos), Number(payload.todoUpdatedAt ?? 0) || 0);
-        }
+        // 收尾帧携带服务端权威待办：即使中途帧没送到本页，也能在回合结束时收敛
+        applyTodoSnapshot(payload);
         return true;
       }
 
@@ -1489,11 +1436,8 @@ export function createChat(sessionId: string) {
     });
     setPlans(Array.isArray(payload.plans) ? (payload.plans as PlanEntry[]) : []);
     setProgress(Array.isArray(payload.progress) ? (payload.progress as string[]) : []);
-    // 待办优先用服务端权威清单：快照带结构化 todos 与更新时间，页面刷新后无需反解工具参数
-    const serverTodos = todosFromServer(payload.todos);
-    const snapshotAt = Number(payload.todoUpdatedAt ?? 0) || 0;
-    if (serverTodos) applyTodos(serverTodos, snapshotAt);
-    else applyTodos(todosFromBlocks(bubble.blocks), snapshotAt);
+    // 待办快照随 run.snapshot 下发（todos / todoRevision / todoUpdatedAt），不再从段落反解
+    applyTodoSnapshot(payload);
 
     // 子代理活动同样按快照恢复：刷新后仍在跑的子代理要能看到已有明细
     const restoredActivities: Record<string, SubAgentActivityItem[]> = {};
@@ -2064,15 +2008,7 @@ export function createChat(sessionId: string) {
     });
     setPlans([]);
     setProgress([]);
-    // 待办是任务级状态：未完成的清单跨轮保留，接着做；上一任务已全部完成则清掉，
-    // 免得新任务开头还挂着上一份 100% 清单
-    setTodos((list) => {
-      if (list.length > 0 && list.every((item) => item.status === 'completed')) {
-        todoUpdatedAt = 0;
-        return [];
-      }
-      return list;
-    });
+    // 待办清单只随服务端快照/事件变化：新一轮开始不本地清空，避免与权威状态不一致
     setSubAgentActivities({});
     // 新一轮的内部调用标识从零开始，旧的归属不能留到下一轮
     subAgentToolOwner.clear();
@@ -2089,6 +2025,18 @@ export function createChat(sessionId: string) {
     let done = false;
     // 本轮流的控制器：收尾可能把 controller 置空，回调里必须比对这条流自己的控制器
     const streamController = controller;
+    // 正常跑完的本地实时气泡与 resume 一样回填服务端用量，再收尾（队列继续由 finishStream 驱动）
+    const settleDone = () => {
+      void (async () => {
+        // done 帧不带用量：回读刚落库的助手消息，把耗时/token 补回实时气泡，
+        // 与历史回放保持同一结尾。思考段未落定时走整页历史重载，已含用量。
+        if (hasUnsettledThinking(items())) await loadHistory(true);
+        else await syncRoundMetrics(assistantId);
+        // 回读期间可能已被新流接替（切前台重连等）：让新流自己收尾
+        if (controller !== streamController) return;
+        finishStream(assistantId, true, streamController);
+      })();
+    };
 
     for (let attempt = 0; ; attempt += 1) {
       let conflict = false;
@@ -2113,7 +2061,8 @@ export function createChat(sessionId: string) {
             if (controller !== streamController) return;
             // 用户主动停止时不续流，直接收尾
             if (streamController.signal.aborted) {
-              finishStream(assistantId, false, streamController);
+              if (done) settleDone();
+              else finishStream(assistantId, false, streamController);
               return;
             }
             // 409：上一轮刚收尾、登记表还没清。短退避后重发同一条，不把排队消息丢掉
@@ -2132,7 +2081,8 @@ export function createChat(sessionId: string) {
             if (controller !== streamController) return;
             // 主动中止（切前台重连 / 关闭页面）不算断线，由发起方决定后续
             if (streamController.signal.aborted) {
-              finishStream(assistantId, done, streamController);
+              if (done) settleDone();
+              else finishStream(assistantId, false, streamController);
               return;
             }
             if (!done) {
@@ -2141,7 +2091,7 @@ export function createChat(sessionId: string) {
               void recoverAfterDrop(assistantId, new Error(t('chat.connectionInterrupted')));
               return;
             }
-            finishStream(assistantId, true, streamController);
+            settleDone();
           },
         },
         streamController.signal,
@@ -2579,9 +2529,14 @@ export function createChat(sessionId: string) {
     );
   }
 
-  /** 清空会话消息后同步清掉待办：历史为空时 loadHistory 不会覆盖它。 */
-  function resetTodos(): void {
-    todoUpdatedAt = 0;
+  /**
+   * 清空会话消息后同步清掉待办：历史为空时 loadHistory 不会覆盖它。
+   * 版本基线不得归零：取 max(当前, 清空接口返回的新 revision)，
+   * 清空前在途的旧 revision 帧才会被拒绝，不会回灌旧清单。
+   */
+  function resetTodos(serverRevision?: number | null): void {
+    const revision = Number(serverRevision ?? 0) || 0;
+    if (revision > todoRevision) todoRevision = revision;
     setTodos([]);
   }
 

@@ -205,41 +205,41 @@ public class FrameworkBudgetUnitTest
     // ---------------- TodoWrite 增量 ----------------
 
     [TestMethod]
-    public void TodoWrite_merge只传变更项并保留其余项()
+    public async Task TodoWrite_merge只传变更项并保留其余项()
     {
         var scope = "scope-" + Guid.NewGuid().ToString("N");
-        var group = new TodoToolGroup(() => scope);
+        var group = new TodoToolGroup(scopeKeyProvider: () => scope);
 
-        var first = group.TodoWriteAsync(
+        var first = await group.TodoWriteAsync(
         [
             new TodoItem { Content = "补单元测试", Status = "pending" },
             new TodoItem { Content = "补文档", Status = "pending" },
-        ]);
+        ], mode: "replace");
         Assert.IsTrue(first.IsSuccess);
 
-        var merged = group.TodoWriteAsync(
+        var merged = await group.TodoWriteAsync(
             [new TodoItem { Content = "补单元测试", Status = "completed" }],
             mode: "merge");
 
         Assert.IsTrue(merged.IsSuccess);
         StringAssert.Contains(merged.Data!, "1/2 已完成", "merge 应保留未提及的项");
-        StringAssert.Contains(merged.Data!, "补文档", "未提及的项不应被丢弃");
-        StringAssert.Contains(merged.Data!, "增量合并");
+        StringAssert.Contains(merged.Data!, "- [t1] [x] 补单元测试");
+        StringAssert.Contains(merged.Data!, "- [t2] [ ] 补文档", "未提及的项不应被丢弃");
     }
 
     [TestMethod]
-    public void TodoWrite_merge可顺手移除已完成项()
+    public async Task TodoWrite_merge可顺手移除已完成项()
     {
         var scope = "scope-" + Guid.NewGuid().ToString("N");
-        var group = new TodoToolGroup(() => scope);
+        var group = new TodoToolGroup(scopeKeyProvider: () => scope);
 
-        group.TodoWriteAsync(
+        await group.TodoWriteAsync(
         [
             new TodoItem { Content = "补单元测试", Status = "completed" },
             new TodoItem { Content = "补文档", Status = "pending" },
-        ]);
+        ], mode: "replace");
 
-        var merged = group.TodoWriteAsync(
+        var merged = await group.TodoWriteAsync(
             [new TodoItem { Content = "补文档", Status = "in_progress", ActiveForm = "正在补文档" }],
             mode: "merge",
             removeCompleted: true);
@@ -250,32 +250,32 @@ public class FrameworkBudgetUnitTest
     }
 
     [TestMethod]
-    public void TodoWrite_未知mode直接失败()
+    public async Task TodoWrite_未知mode直接失败()
     {
-        var group = new TodoToolGroup(() => "scope-" + Guid.NewGuid().ToString("N"));
+        var group = new TodoToolGroup(scopeKeyProvider: () => "scope-" + Guid.NewGuid().ToString("N"));
 
-        var result = group.TodoWriteAsync([new TodoItem { Content = "补文档" }], mode: "append");
+        var result = await group.TodoWriteAsync([new TodoItem { Content = "补文档" }], mode: "append");
 
         Assert.IsFalse(result.IsSuccess);
         StringAssert.Contains(result.Message!, "replace");
     }
 
     [TestMethod]
-    public void TodoWrite_replace仍为整体覆盖()
+    public async Task TodoWrite_replace仍为整体覆盖()
     {
         var scope = "scope-" + Guid.NewGuid().ToString("N");
-        var group = new TodoToolGroup(() => scope);
+        var group = new TodoToolGroup(scopeKeyProvider: () => scope);
 
-        group.TodoWriteAsync(
+        await group.TodoWriteAsync(
         [
             new TodoItem { Content = "A", Status = "pending" },
             new TodoItem { Content = "B", Status = "pending" },
-        ]);
+        ], mode: "replace");
 
-        var replaced = group.TodoWriteAsync([new TodoItem { Content = "C", Status = "pending" }]);
+        var replaced = await group.TodoWriteAsync([new TodoItem { Content = "C", Status = "pending" }], mode: "replace");
 
         Assert.IsTrue(replaced.IsSuccess);
-        Assert.IsFalse(replaced.Data!.Contains("A"), "默认 replace 不应保留旧项");
+        Assert.IsFalse(replaced.Data!.Contains("A"), "replace 不应保留旧项");
         StringAssert.Contains(replaced.Data!, "C");
     }
 

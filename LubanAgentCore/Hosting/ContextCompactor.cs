@@ -148,9 +148,12 @@ public sealed class ContextCompactor
         // 中断轮次的部分输出只用于回放：不参与摘要归约（半截正文与没有配对的工具调用
         // 混进摘要会污染后续上下文），但随本次归档一并标记已压缩，避免长期留在活跃集合里
         var interrupted = active.Where(IsInterrupted).ToList();
-        var messages = active.Where(m => m.Role != "summary" && !IsInterrupted(m)).ToList();
+        // Skill 记录（role=skill）是会话级上下文元数据，不参与摘要归约与归档
+        var messages = active.Where(m => m.Role != "summary" && m.Role != "skill" && !IsInterrupted(m)).ToList();
 
         var before = EstimateMessagesTokens(active) + EstimateTokens(incoming);
+        // Skill 记录保留活跃并每轮注入，压缩后估算必须继续计入，避免 TokensAfter 低估
+        var skillTokens = EstimateMessagesTokens(active.Where(m => m.Role == "skill"));
 
         // 保留窗口按 token 与条数双上限收敛：token 上限按真实长度算，条数上限避免长会话被条数撑爆，
         // 同时防止保留过多消息后立刻被框架再压缩一次。两个上限同时生效，任一先到即停。
@@ -296,7 +299,7 @@ public sealed class ContextCompactor
             .ToList();
         await _sessions.MarkMessagesCompactedAsync(sessionId, compactedIds).ConfigureAwait(false);
 
-        var after = keptTokens + EstimateTokens(summaryText) + EstimateTokens(incoming);
+        var after = keptTokens + skillTokens + EstimateTokens(summaryText) + EstimateTokens(incoming);
         return new ContextCompactionResult(archived.Count, kept.Count, before, after, budget);
     }
 

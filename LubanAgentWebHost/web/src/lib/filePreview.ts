@@ -13,6 +13,12 @@ export type FilePreviewContent =
   | { kind: 'text'; text: string }
   /** `bytes` 是图片字节数，供查看器信息栏展示体积。 */
   | { kind: 'image'; url: string; bytes: number }
+  /**
+   * 矢量图（SVG）：宿主按文本通道回传，前端重打包成 `image/svg+xml` 的 blob 交给 `<img>`。
+   * `<img>` 按受限模式渲染 SVG（不执行脚本、不加载外链），`/file/read` 直链仍是纯文本。
+   * `text` 保留原文供「查看源码」切换与复制。
+   */
+  | { kind: 'svg'; url: string; text: string; bytes: number }
   | { kind: 'video'; url: string }
   | { kind: 'audio'; url: string }
   /** `text` 保留 HTML 原文：预览用沙箱 iframe，切「查看源码」时直接展示，不再二次请求。 */
@@ -116,8 +122,41 @@ export async function loadFilePreview(target: FilePreviewTarget): Promise<FilePr
       text,
     };
   }
+  if (extension === '.svg') {
+    // 宿主把 `.svg` 按文本回传（同源直出 SVG 会执行其中脚本），这里重打包成图片 blob：
+    // 只交给 `<img>` 渲染（脚本不执行、外链不加载），直链 /file/read 保持纯文本
+    const blob = new Blob([reframeSvg(text)], { type: 'image/svg+xml' });
+    return { kind: 'svg', url: URL.createObjectURL(blob), text, bytes: blob.size };
+  }
 
   return { kind: 'text', text };
+}
+
+/**
+ * 重打包为 UTF-8 字节前整理 SVG 原文：去掉 BOM，并把 XML 声明里的 `encoding` 改成 UTF-8。
+ * 不这样做时，原文件声明（如 ISO-8859-1）与重编码后的字节不一致，非 ASCII 字符会乱码；
+ * 没有 XML 声明的 SVG 按 XML 默认编码 UTF-8 解析，不用补。
+ */
+function reframeSvg(text: string): string {
+  const body = text.replace(/^\uFEFF/, '');
+  return body.replace(
+    /^(<\?xml\b[^>]*?\bencoding\s*=\s*["'])[^"']*(["'][^>]*?\?>)/i,
+    '$1UTF-8$2',
+  );
+}
+
+/** 解析 SVG 根元素的 viewBox 宽高；解析不到或尺寸非正时返回 null。 */
+export function parseSvgViewBox(text: string): { width: number; height: number } | null {
+  const open = /<svg\b[^>]*>/i.exec(text);
+  if (!open) return null;
+  const attribute = /\bviewBox\s*=\s*["']([^"']+)["']/i.exec(open[0]);
+  if (!attribute) return null;
+  const parts = attribute[1].trim().split(/[\s,]+/).map(Number);
+  if (parts.length !== 4 || parts.some((value) => !Number.isFinite(value))) return null;
+  const width = parts[2] ?? 0;
+  const height = parts[3] ?? 0;
+  if (!(width > 0) || !(height > 0)) return null;
+  return { width, height };
 }
 
 /** 链接原值的扩展名（小写，忽略查询串与锚点）。 */

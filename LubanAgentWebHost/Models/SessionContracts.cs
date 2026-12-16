@@ -94,10 +94,16 @@ public sealed record SessionSearchResultDto(
 /// <param name="Items">消息列表（时间正序）。</param>
 /// <param name="HasMore">是否还有更早消息。</param>
 /// <param name="NextBeforeId">下一页游标（本页最早消息 Id）；没有更早消息时为 null。</param>
+/// <param name="Todos">会话当前待办清单（仅首屏下发；从未建立待办时为 null）。</param>
+/// <param name="TodoRevision">待办清单单调版本号（仅首屏下发；从未建立待办时为 null）。</param>
+/// <param name="TodoUpdatedAt">待办清单最近更新时间（Unix 毫秒，仅首屏下发）。</param>
 public sealed record SessionHistoryPageDto(
     IReadOnlyList<SessionHistoryMessageDto> Items,
     bool HasMore,
-    long? NextBeforeId);
+    long? NextBeforeId,
+    IReadOnlyList<AgentRunTodoSnapshot>? Todos = null,
+    int? TodoRevision = null,
+    long? TodoUpdatedAt = null);
 
 /// <summary>会话历史消息（Web 投影口径：assistant 有 segments 时不再下发重复的 content/thinking/toolCalls）。</summary>
 /// <param name="Id">消息标识。</param>

@@ -102,6 +102,20 @@ public class DbSession : EntityBase
     /// </remarks>
     [SugarColumn(ColumnDescription = "Agent标识", Length = 64, IsNullable = true)]
     public string? AgentId { get; set; }
+
+    /// <summary>
+    /// 会话待办权威状态 JSON（TodoState：revision / updatedAt / nextId / todos）；空表示从未建立待办。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "待办状态", ColumnDataType = "text", IsNullable = true)]
+    public string? TodoStateJson { get; set; }
+
+    /// <summary>会话待办单调版本号（与 TodoStateJson 同步维护）。</summary>
+    [SugarColumn(ColumnDescription = "待办版本", IsNullable = true)]
+    public int? TodoRevision { get; set; }
+
+    /// <summary>会话待办最近提交时刻（Unix 毫秒）。</summary>
+    [SugarColumn(ColumnDescription = "待办更新时间", IsNullable = true)]
+    public long? TodoUpdatedAt { get; set; }
 }
 
 /// <summary>

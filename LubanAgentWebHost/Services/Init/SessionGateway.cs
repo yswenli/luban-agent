@@ -21,6 +21,8 @@
 
 using System.Text.Json;
 
+using LuBan.AIAgent.Tools.Todo;
+
 namespace LubanAgentWebHost.Services.Init;
 
 /// <summary>
@@ -38,7 +40,7 @@ namespace LubanAgentWebHost.Services.Init;
 /// <c>tool.confirm</c> 为 <c>{confirmationId, toolName, arguments:{command,…}, timeoutSeconds}</c>
 /// （注意 <c>tool.started.name</c> 是 <c>Bash</c>，confirm 的 <c>toolName</c> 是 <c>RunShellAsync</c>）；
 /// 拒绝后回 <c>tool.denied {toolName, arguments}</c> + <c>tool.failed {callId, error:"工具调用被拒绝或已取消"}</c>；
-/// 终态为 <c>done {sessionId}</c> 或 <c>error {message}</c>。
+/// 终态为 <c>done {sessionId}</c>（有权威待办快照时另附 <c>todos/todoRevision/todoUpdatedAt</c>）或 <c>error {message}</c>。
 /// 确认回传：POST /agent/confirm（<c>AgentConfirmRequest{SessionId,ConfirmationId,Result}</c>）→
 /// <c>{resolved:true}</c>，in-process 等价物即 <see cref="ConfirmAsync"/>（IToolConfirmationBroker.TryResolve）。
 /// </para>
@@ -93,6 +95,7 @@ public sealed class SessionGateway : ISessionGateway
         ArgumentException.ThrowIfNullOrWhiteSpace(sessionId);
         ArgumentException.ThrowIfNullOrWhiteSpace(instruction);
 
+        var sid = sessionId.Trim();
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         if (scope.GetService(typeof(IAgentHost)) is not IAgentHost host)
         {
@@ -101,11 +104,11 @@ public sealed class SessionGateway : ISessionGateway
 
         // 逐帧折叠回执：不再把整轮帧（含所有 text.delta）留在内存里。
         var receipt = new SessionFrameParser.SessionReceiptAccumulator();
-        receipt.Add(AgentSseFrame.ForSession(sessionId.Trim(), false));
+        receipt.Add(AgentSseFrame.ForSession(sid, false));
         var request = new AgentRunRequest
         {
             Input = instruction,
-            SessionId = sessionId.Trim(),
+            SessionId = sid,
             EnableTools = true,
             PermissionMode = ToolPermissionMode.Default
         };
@@ -127,16 +130,22 @@ public sealed class SessionGateway : ISessionGateway
                     && SessionFrameParser.TryReadToolConfirm(frame, out var call))
                 {
                     var decision = SessionFrameParser.DecideConfirmResult(approvedCommands, call);
-                    await ConfirmAsync(sessionId, call.ConfirmationId, decision, ct).ConfigureAwait(false);
+                    await ConfirmAsync(sid, call.ConfirmationId, decision, ct).ConfigureAwait(false);
                 }
             }
 
-            receipt.Add(AgentSseFrame.ForDone(sessionId));
+            // 权威待办快照以库中当前值为准（本轮没写 TodoWrite 时事件流里没有 todo.updated，只有读库才能拿到）；
+            // 流已正常收尾，这里用 CancellationToken.None 完成最后一次读快照，不因迟到取消丢掉清单；
+            // 读库缺失/异常已在 LoadTodoSnapshotAsync 内降级为 null（done 帧退回仅 sessionId）。
+            var todoSnapshot = await WebAgentService
+                .LoadTodoSnapshotAsync(scope, sid, CancellationToken.None)
+                .ConfigureAwait(false);
+            receipt.Add(BuildDoneFrame(sid, todoSnapshot));
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
             receipt.Add(AgentSseFrame.ForError("本轮已取消"));
-            _receipts[sessionId] = receipt.Build();
+            _receipts[sid] = receipt.Build();
             throw;
         }
         catch (Exception ex)
@@ -145,8 +154,23 @@ public sealed class SessionGateway : ISessionGateway
             receipt.Add(AgentSseFrame.ForError(WebApi.SafeErrorMessage(ex)));
         }
 
-        _receipts[sessionId] = receipt.Build();
+        _receipts[sid] = receipt.Build();
     }
+
+    /// <summary>
+    /// 轮次收尾 <c>done</c> 帧：有权威待办快照时附带完整清单与版本号，无待办状态时保持仅 <c>sessionId</c> 载荷。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="snapshot">服务端权威待办快照；无行/未建立待办时为 null。</param>
+    /// <returns>done 帧。</returns>
+    internal static AgentSseFrame BuildDoneFrame(string sessionId, TodoSnapshot? snapshot)
+        => snapshot is null
+            ? AgentSseFrame.ForDone(sessionId)
+            : AgentSseFrame.ForDone(
+                sessionId,
+                AgentRunHandle.ToRunTodos(snapshot.Todos),
+                snapshot.UpdatedAt,
+                snapshot.Revision);
 
     /// <inheritdoc />
     /// <remarks>

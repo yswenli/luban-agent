@@ -205,6 +205,9 @@ const it = {
   'app.toast.modelsFailed': 'Recupero dell\'elenco modelli non riuscito: {message}',
   'app.modelUnselected': 'Nessun modello selezionato',
   'permission.defaultMode': 'Predefinita (Default)',
+  'permission.planMode': 'Piano',
+  'permission.acceptEditsMode': 'Accetta modifiche',
+  'permission.bypassMode': 'Salta permessi',
 
   // ── Pannello area di lavoro (components/WorkspacePanel.tsx) ─────────────
   'workspacePanel.readFailed': 'Lettura non riuscita: il file potrebbe essere stato spostato o eliminato, oppure l\'account non ha i permessi.',
@@ -1281,6 +1284,9 @@ const it = {
   'imageViewer.next': 'Immagine successiva',
   'imageViewer.counter': '{current} / {total}',
   'imageViewer.info': '{width} × {height} px · {size} · {zoom}%',
+  'imageViewer.infoVector': 'Vettoriale {width} × {height} · {size} · {zoom}%',
+  'imageViewer.infoVectorNoSize': 'Vettoriale · {size} · {zoom}%',
+  'imageViewer.unsupported': 'Impossibile mostrare questa immagine',
   'filePreview.videoUnsupported': 'Il browser non riesce a riprodurre questo video (contenitore o codec non supportato); scaricalo e riproducilo in locale.',
   'filePreview.audioUnsupported': 'Il browser non riesce a riprodurre questo audio; scaricalo e riproducilo in locale.',
 

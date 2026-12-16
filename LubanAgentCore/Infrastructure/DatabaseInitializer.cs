@@ -236,6 +236,9 @@ public static class DatabaseInitializer
             EnsureColumn(context, table, existing, names, nameof(DbSession.TitleTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.LastInputTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.AgentId), "TEXT NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSession.TodoStateJson), "TEXT NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSession.TodoRevision), "INTEGER NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSession.TodoUpdatedAt), "INTEGER NULL");
         }
         catch (Exception ex)
         {
