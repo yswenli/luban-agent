@@ -2553,6 +2553,14 @@ export function createChat(sessionId: string) {
     setTodos([]);
   }
 
+  /** 手动压缩成功后追加一条「已压缩」分隔条；刷新历史时由 summary 消息重建。 */
+  function appendCompactionDivider(): void {
+    setItems((list) => [
+      ...list,
+      { kind: 'divider', id: `manual-compaction-${Date.now()}`, state: 'done' },
+    ]);
+  }
+
   function dispose(): void {
     // 销毁前写回最后一批增量，避免残留缓冲随实例一起丢掉
     flushDeltas();
@@ -2607,6 +2615,8 @@ export function createChat(sessionId: string) {
     isBusy,
     /** 清空会话消息后同步清掉待办，避免右侧面板残留上一份清单。 */
     resetTodos,
+    /** 手动压缩成功后向对话流追加「已压缩」分隔条。 */
+    appendCompactionDivider,
     dispose,
   };
 }

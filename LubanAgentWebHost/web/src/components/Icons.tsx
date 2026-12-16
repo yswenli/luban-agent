@@ -190,6 +190,19 @@ const paths: Record<string, () => JSX.Element> = {
       <path d="M20 4v7h-7" />
     </>
   ),
+  // 上下文压缩：四角向内收缩，表示把历史收拢成摘要
+  compress: () => (
+    <>
+      <path d="M9 4v5H4" />
+      <path d="M15 4v5h5" />
+      <path d="M9 20v-5H4" />
+      <path d="M15 20v-5h5" />
+      <path d="m9 9-5-5" />
+      <path d="m15 9 5-5" />
+      <path d="m9 15-5 5" />
+      <path d="m15 15 5 5" />
+    </>
+  ),
   alert: () => (
     <>
       <path d="M10.3 3.6 1.9 18a2 2 0 0 0 1.7 3h16.8a2 2 0 0 0 1.7-3L13.7 3.6a2 2 0 0 0-3.4 0Z" />

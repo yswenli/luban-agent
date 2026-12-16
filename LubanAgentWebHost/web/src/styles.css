@@ -7816,6 +7816,161 @@ a.nav-item {
   white-space: nowrap;
 }
 
+/* 标题行：标题 + 刷新图标 */
+.ws-usage-head .title-row {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+}
+
+.ws-usage-head .title-row .title {
+  flex: 1;
+  min-width: 0;
+}
+
+.ws-usage-head .ws-usage-icon-btn {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 24px;
+  height: 24px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-dim);
+  cursor: pointer;
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.ws-usage-head .ws-usage-icon-btn:hover {
+  background: var(--surface-2);
+  color: var(--text);
+}
+
+.ws-usage-head .ws-usage-icon-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ws-usage-icon-btn.spinning svg {
+  animation: spin 0.8s linear infinite;
+}
+
+/* 当前上下文状态条：百分比 + 用量 / 阈值 + 压缩按钮 + 进度条 */
+.ws-usage-context {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+}
+
+.ws-usage-context-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.ws-usage-context .ctx-label {
+  color: var(--text-faint);
+  font-size: 10.5px;
+  white-space: nowrap;
+}
+
+.ws-usage-context .ctx-pct {
+  color: var(--accent);
+  font-size: 12.5px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.ws-usage-context .ctx-num {
+  color: var(--text-dim);
+  font-family: var(--mono);
+  font-size: 10.5px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.ws-usage-context .grow {
+  flex: 1;
+}
+
+.ws-usage-context.warn .ctx-pct {
+  color: var(--warn);
+}
+
+.ws-usage-context.danger .ctx-pct {
+  color: var(--danger);
+}
+
+.ws-usage-context-bar {
+  height: 4px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.ws-usage-context-bar span {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+  transition: width 0.35s ease, background-color 0.2s ease;
+}
+
+.ws-usage-context.warn .ws-usage-context-bar span {
+  background: var(--warn);
+}
+
+.ws-usage-context.danger .ws-usage-context-bar span {
+  background: var(--danger);
+}
+
+.ws-usage-compress {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 22px;
+  padding: 0 8px 0 6px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 10.5px;
+  line-height: 1;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+
+.ws-usage-compress:hover:not(:disabled):not([aria-disabled='true']) {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+}
+
+.ws-usage-compress:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
+}
+
+.ws-usage-compress[aria-disabled='true'],
+.ws-usage-compress:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.ws-usage-compress .spin {
+  animation: spin 0.8s linear infinite;
+}
+
 .ws-usage-summary {
   display: grid;
   /* 列数随可用宽度自适应：会话汇总 6 格、全部会话 5 格都排成一行，窄屏自动折行 */

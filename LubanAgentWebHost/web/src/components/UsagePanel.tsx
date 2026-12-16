@@ -5,8 +5,8 @@ import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/for
 import { collectRunningSubAgents, type RunningSubAgent } from '../lib/subAgent';
 import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
 import type { SessionTurnUsage, SessionUsage, SessionUsageOverview } from '../lib/types';
-import { loadSessionUsage, loadUsageOverview } from '../lib/usage';
-import { workspaceName } from '../stores/app';
+import { compactSession, loadSessionUsage, loadUsageOverview } from '../lib/usage';
+import { bootstrap, loadSessionGeneration, sessionGeneration, showToast, workspaceName } from '../stores/app';
 import { peekChat } from '../stores/chats';
 import { Icon } from './Icons';
 import { SubAgentActivityDialog } from './SubAgentActivityDialog';
@@ -27,6 +27,10 @@ export function UsagePanel(props: {
   const [error, setError] = createSignal<string | null>(null);
   const [keyword, setKeyword] = createSignal('');
   const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
+  const [compacting, setCompacting] = createSignal(false);
+  const [refreshing, setRefreshing] = createSignal(false);
+  /** 手动压缩后的上下文估算 token；下一次对话回合结束后改用服务端最新一轮的 lastInputTokens。 */
+  const [compactedTokens, setCompactedTokens] = createSignal<number | null>(null);
   let reloadToken = 0;
 
   async function reload(): Promise<void> {
@@ -60,8 +64,36 @@ export function UsagePanel(props: {
     on(
       () => [props.active, props.scope, props.sessionId, props.running] as const,
       () => {
+        if (
+          props.active
+          && props.scope === 'session'
+          && props.sessionId
+          && sessionGeneration(props.sessionId) === null
+        ) {
+          void loadSessionGeneration(props.sessionId);
+        }
         void reload();
       },
+    ),
+  );
+
+  // 切换会话时丢弃上一会话的压缩估算
+  createEffect(
+    on(
+      () => props.sessionId,
+      () => setCompactedTokens(null),
+      { defer: true },
+    ),
+  );
+
+  // 回合结束后用量会重新拉取，以新一轮的 lastInputTokens 为准
+  createEffect(
+    on(
+      () => props.running,
+      (running, previous) => {
+        if (previous && !running) setCompactedTokens(null);
+      },
+      { defer: true },
     ),
   );
 
@@ -100,11 +132,114 @@ export function UsagePanel(props: {
 
   const cacheRate = () => (summary().input > 0 ? (summary().cached / summary().input) * 100 : 0);
 
-  /** 当前上下文 = 最近一轮最近一次请求的输入；旧数据可能为空。 */
-  const latestContextTokens = () => {
+  /** 最近一轮最近一次请求的输入（当前上下文占用）；旧数据可能为空。 */
+  const rawLatestContextTokens = () => {
     const turns = single()?.turns ?? [];
     return turns.length > 0 ? turns[turns.length - 1].lastInputTokens ?? null : null;
   };
+
+  /** 当前上下文 token：手动压缩后先用估算值，直到下一轮给出真实请求输入。 */
+  const latestContextTokens = () => compactedTokens() ?? rawLatestContextTokens();
+
+  /** 触发阈值：与顶栏上下文圆环同口径（contextTier → contextWindow → 最大档位）。 */
+  const contextLimit = createMemo(() => {
+    const generation = sessionGeneration(props.sessionId);
+    const threshold = generation?.contextTier;
+    if (threshold && threshold > 0) return threshold;
+    const windowSize = generation?.contextWindow;
+    if (windowSize && windowSize > 0) return windowSize;
+    const tiers = generation?.contextTiers ?? bootstrap()?.contextTiers ?? [];
+    return tiers.length > 0 ? Math.max(...tiers) : 0;
+  });
+
+  /** 当前上下文百分比；占用或阈值未知时为 null（界面显示 —）。 */
+  const contextPercent = createMemo<number | null>(() => {
+    const used = latestContextTokens();
+    const limit = contextLimit();
+    return used != null && limit > 0 ? Math.min(100, Math.max(0, (used / limit) * 100)) : null;
+  });
+
+  const contextTone = () => {
+    const pct = contextPercent();
+    if (pct == null) return '';
+    return pct >= 85 ? 'danger' : pct >= 60 ? 'warn' : '';
+  };
+
+  const contextTitle = () => {
+    const used = latestContextTokens();
+    const limit = contextLimit();
+    const total = formatNumber(single()?.totalTokens ?? 0);
+    if (used == null) return t('chat.tokenContextUnknown', { total });
+    if (limit <= 0) return t('chat.tokenContextOnly', { used: formatNumber(used), total });
+    const percent = (contextPercent() ?? 0).toFixed(1);
+    const fromWindow = (sessionGeneration(props.sessionId)?.contextWindow ?? 0) > 0;
+    const window = formatNumber(limit);
+    return t('chat.tokenWindowUsage', {
+      used: formatNumber(used),
+      window,
+      percent,
+      total,
+      estimated: fromWindow ? '' : t('chat.windowEstimated'),
+    });
+  };
+
+  const canCompress = () =>
+    !compacting()
+    && props.running !== true
+    && latestContextTokens() != null
+    && contextLimit() > 0
+    && (single()?.turns.length ?? 0) > 0;
+
+  const compressTitle = () => {
+    if (compacting()) return t('usage.compressing');
+    if (props.running === true) return t('usage.compressWhileRunning');
+    if (
+      latestContextTokens() == null
+      || contextLimit() <= 0
+      || (single()?.turns.length ?? 0) === 0
+    ) {
+      return t('usage.compressUnavailable');
+    }
+    return t('usage.compressContext');
+  };
+
+  async function refreshUsage(): Promise<void> {
+    if (refreshing()) return;
+    setRefreshing(true);
+    try {
+      await reload();
+    } finally {
+      setRefreshing(false);
+    }
+  }
+
+  async function compressContext(): Promise<void> {
+    if (!canCompress()) return;
+    const sessionId = props.sessionId;
+    setCompacting(true);
+    try {
+      const result = await compactSession(sessionId);
+      // 压缩是异步的：期间切走会话时不能再把估算值、分隔条和提示落到新会话上
+      if (props.sessionId !== sessionId) return;
+      if (result.compressed) {
+        setCompactedTokens(result.tokensAfter ?? null);
+        peekChat(sessionId)?.appendCompactionDivider();
+        showToast(
+          t('usage.compressDone', { archived: result.archivedCount, kept: result.keptCount }),
+          'success',
+        );
+      } else {
+        showToast(t('usage.compressNothing'), 'info');
+      }
+      await reload();
+    } catch (cause) {
+      if (props.sessionId === sessionId) {
+        showToast((cause as Error).message || t('usage.compressFailed'), 'error');
+      }
+    } finally {
+      setCompacting(false);
+    }
+  }
 
   /** 逐轮用量按开始时间倒序展示（最新在前），轮次序号沿用时间正序的轮次序号。 */
   function displayTurns(turns: readonly SessionTurnUsage[] | undefined) {
@@ -406,16 +541,24 @@ export function UsagePanel(props: {
       <Show when={props.scope === 'session'}>
         <div class="ws-usage-head">
           <div class="meta">
-            <div class="title">{single()?.title ?? t('usage.currentSession')}</div>
+            <div class="title-row">
+              <div class="title">{single()?.title ?? t('usage.currentSession')}</div>
+              <button
+                type="button"
+                class="ws-usage-icon-btn ws-usage-refresh"
+                classList={{ spinning: refreshing() }}
+                title={t('common.refresh')}
+                aria-label={t('common.refresh')}
+                onClick={() => void refreshUsage()}
+              >
+                <Icon name="refresh" size={15} />
+              </button>
+            </div>
             <div class="sub">
               {t('usage.sessionSummary', {
                 total: formatTokenCompact(single()?.totalTokens ?? 0),
                 turns: summary().turns,
               })}
-              <Show when={latestContextTokens() != null}>
-                {' · '}
-                {t('usage.contextNow', { tokens: formatTokenCompact(latestContextTokens()!) })}
-              </Show>
             </div>
           </div>
           <Show when={single()?.titleTokens ? single()!.titleTokens! > 0 : false}>
@@ -457,6 +600,43 @@ export function UsagePanel(props: {
         </div>
         <div class="ws-usage-hint">{t('usage.inputHint')}</div>
         <div class="ws-usage-hint">{t('usage.effectiveCostHint')}</div>
+        <div
+          class="ws-usage-context"
+          classList={{ warn: contextTone() === 'warn', danger: contextTone() === 'danger' }}
+        >
+          <div class="ws-usage-context-top">
+            <span class="ctx-label">{t('usage.currentContext')}</span>
+            <b class="ctx-pct" title={contextTitle()}>
+              {contextPercent() == null ? '—' : `${Math.round(contextPercent()!)}%`}
+            </b>
+            <span class="ctx-num" title={contextTitle()}>
+              {latestContextTokens() == null ? '—' : formatTokenCompact(latestContextTokens()!)}
+              {' / '}
+              {contextLimit() > 0 ? formatTokenCompact(contextLimit()) : '—'}
+            </span>
+            <span class="grow" />
+            <button
+              type="button"
+              class="ws-usage-compress"
+              aria-disabled={!canCompress()}
+              title={compressTitle()}
+              aria-label={t('usage.compressContext')}
+              onClick={() => {
+                if (!canCompress()) {
+                  showToast(compressTitle(), 'info');
+                  return;
+                }
+                void compressContext();
+              }}
+            >
+              <Icon name="compress" size={13} class={compacting() ? 'spin' : undefined} />
+              <span>{compacting() ? t('usage.compressing') : t('usage.compressContext')}</span>
+            </button>
+          </div>
+          <div class="ws-usage-context-bar">
+            <span style={{ width: `${contextPercent() ?? 0}%` }} />
+          </div>
+        </div>
       </Show>
 
       {errorBox()}
@@ -500,10 +680,6 @@ export function UsagePanel(props: {
         <div class="ws-usage-section">
           <b>{t('usage.turns')}</b>
           <span class="count">{summary().turns}</span>
-          <span class="grow" />
-          <button class="link" onClick={() => void reload()} title={t('common.refresh')}>
-            {t('common.refresh')}
-          </button>
         </div>
         <div class="ws-usage-turns">
           <For each={sessionTurns()}>{(item) => <TurnRow turn={item.turn} index={item.ordinal} />}</For>

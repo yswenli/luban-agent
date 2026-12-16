@@ -173,6 +173,12 @@ public sealed class SessionController : Controller
     [HttpGet]
     public Task<ActionResult> UsageOverview(string? limit) => WebSessionService.UsageOverviewAsync(limit);
 
+    /// <summary>手动压缩会话上下文（摘要 + 归档）。</summary>
+    /// <param name="payload">包装后的 <see cref="SessionIdRequest"/> JSON。</param>
+    /// <returns>压缩结果；没有可压缩内容时 compressed=false。</returns>
+    [HttpPost]
+    public Task<ActionResult> Compact(string payload) => WebSessionService.CompactAsync(payload);
+
     /// <summary>清空会话消息。</summary>
     /// <param name="payload">包装后的 <see cref="SessionIdRequest"/> JSON。</param>
     /// <returns>清空结果。</returns>

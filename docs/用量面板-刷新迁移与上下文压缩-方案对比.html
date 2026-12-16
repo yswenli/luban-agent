@@ -1,0 +1,906 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>用量面板 · 刷新迁移与上下文压缩 · 方案对比（待决策）</title>
+<style>
+  :root {
+    --page-bg: #0f1216;
+    --surface: #161c24;
+    --surface-2: #1b222b;
+    --border: #2a3441;
+    --border-strong: #3a4756;
+    --text: #e8edf3;
+    --text-dim: #9aa7b5;
+    --text-faint: #6b7784;
+    --green: #7fbf8f;
+    --green-deep: #5da772;
+    --green-soft: rgba(127, 191, 143, .12);
+    --green-line: rgba(127, 191, 143, .35);
+    --amber: #f5b84d;
+    --amber-soft: rgba(245, 184, 77, .12);
+    --red: #ff7b72;
+    --red-soft: rgba(255, 123, 114, .12);
+    --blue: #5ab0ff;
+    --radius: 12px;
+    --radius-sm: 8px;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+
+    /* 真实 Web 浅色主题令牌（取自 styles.css） */
+    --app-bg: #f3f4f6;
+    --app-surface: #ffffff;
+    --app-surface-2: #f7f8fa;
+    --app-surface-3: #eef0f4;
+    --app-border: #e5e7eb;
+    --app-border-strong: #d5d9e0;
+    --app-text: #17191d;
+    --app-text-dim: #5f6670;
+    --app-text-faint: #9aa1ab;
+    --app-accent: #22512a;
+    --app-accent-soft: #e9f2ea;
+    --app-accent-border: #b3cbb7;
+    --app-ok: #067647;
+    --app-warn: #b54708;
+    --app-danger: #d92d20;
+    --app-warn-soft: #fffaeb;
+    --app-danger-soft: #fef3f2;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; }
+  body {
+    background: var(--page-bg);
+    color: var(--text);
+    font: 15px/1.7 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    padding: 32px 20px 80px;
+  }
+  .wrap { max-width: 1120px; margin: 0 auto; }
+
+  /* ---------- 头部 ---------- */
+  header { margin-bottom: 22px; }
+  .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--green); text-transform: uppercase; }
+  h1 { font-size: 27px; line-height: 1.35; margin: 8px 0 12px; font-weight: 650; }
+  .lead {
+    margin-top: 14px; padding: 15px 18px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--green);
+    font-size: 14px; color: var(--text-dim);
+  }
+  .lead b { color: var(--text); font-weight: 600; }
+  .lead .note { display: block; margin-top: 8px; color: var(--text-faint); font-size: 12.5px; }
+  .reqs { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+  .chip {
+    font-size: 12.5px; padding: 4px 11px; border-radius: 999px;
+    background: var(--surface-2); border: 1px solid var(--border); color: var(--text-dim);
+  }
+  .chip.ok { border-color: var(--green-line); background: var(--green-soft); color: var(--green); }
+
+  /* ---------- 现状与落点 ---------- */
+  .facts { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: 12px; margin-top: 18px; }
+  .fact {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px 16px; font-size: 12.5px; color: var(--text-dim);
+  }
+  .fact h3 { font-size: 13px; color: var(--text); font-weight: 640; margin-bottom: 6px; }
+  .fact code {
+    font-family: var(--mono); font-size: 11.5px; color: var(--green);
+    background: var(--green-soft); border: 1px solid var(--green-line);
+    padding: 0 4px; border-radius: 4px; word-break: break-all;
+  }
+  .fact .ref { display: block; margin-top: 5px; color: var(--text-faint); font-size: 11.5px; }
+
+  /* ---------- 方案卡片 ---------- */
+  .section-label { margin: 34px 0 4px; font-size: 13px; color: var(--text-faint); letter-spacing: .06em; }
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 14px; margin-top: 12px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 16px 18px; position: relative;
+  }
+  .card.rec { border-color: var(--green-line); box-shadow: 0 0 0 1px rgba(127, 191, 143, .12); }
+  .card .tag {
+    position: absolute; top: -11px; left: 16px; font-size: 11.5px; font-weight: 650;
+    padding: 1px 10px; border-radius: 999px; background: var(--green); color: #10251a;
+  }
+  .card h3 { font-size: 15.5px; margin: 2px 0 4px; font-weight: 640; }
+  .card .sub { color: var(--text-dim); font-size: 12.5px; margin-bottom: 10px; }
+  .card ul { list-style: none; font-size: 12.8px; color: var(--text-dim); }
+  .card li { padding: 3px 0 3px 18px; position: relative; }
+  .card li::before { content: ""; position: absolute; left: 3px; top: 11px; width: 6px; height: 6px; border-radius: 2px; background: var(--border-strong); }
+  .card li.pro::before { background: var(--green); }
+  .card li.con::before { background: #ff7b72; }
+  .card .best { margin-top: 10px; padding-top: 9px; border-top: 1px dashed var(--border); font-size: 12px; color: var(--text-faint); }
+  .card .best b { color: var(--text-dim); font-weight: 600; }
+
+  /* ---------- 演示区 ---------- */
+  .demo-bar {
+    display: flex; flex-wrap: wrap; align-items: center; gap: 10px;
+    margin: 16px 0 6px; padding: 10px 14px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); font-size: 12.5px; color: var(--text-dim);
+  }
+  .demo-bar b { color: var(--text); font-weight: 600; }
+  .seg { display: inline-flex; border: 1px solid var(--border-strong); border-radius: 8px; overflow: hidden; }
+  .seg button {
+    border: 0; background: transparent; color: var(--text-dim); font-size: 12px;
+    padding: 4px 11px; cursor: pointer;
+  }
+  .seg button + button { border-left: 1px solid var(--border-strong); }
+  .seg button.on { background: var(--green-soft); color: var(--green); font-weight: 600; }
+  section.demo-sec { margin-top: 28px; }
+  .demo-title { display: flex; align-items: baseline; gap: 10px; margin-bottom: 4px; }
+  .demo-title .letter {
+    display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; border-radius: 7px;
+    background: var(--green-soft); border: 1px solid var(--green-line); color: var(--green);
+    font-size: 13px; font-weight: 700; align-self: center;
+  }
+  .demo-title h2 { font-size: 17.5px; font-weight: 640; }
+  .demo-title .badge {
+    font-size: 11px; padding: 1px 8px; border-radius: 999px;
+    background: var(--green); color: #10251a; font-weight: 650; align-self: center;
+  }
+  .hint { color: var(--text-dim); font-size: 13px; margin-bottom: 12px; }
+
+  /* 演示窗口：左侧模拟对话 + 右侧真实风格面板 */
+  .demo-window {
+    position: relative; display: flex; height: 640px; border-radius: 14px; overflow: hidden;
+    background: var(--app-bg); border: 1px solid var(--border);
+    box-shadow: 0 18px 50px rgba(0, 0, 0, .45);
+    font-size: 13px; color: var(--app-text);
+  }
+  .mock-chat {
+    flex: 1; min-width: 0; padding: 20px 22px; overflow: hidden;
+    border-right: 1px solid var(--app-border);
+    font-size: 12.5px; line-height: 1.75; color: var(--app-text-dim);
+  }
+  .mock-chat .mock-top {
+    display: flex; align-items: center; gap: 8px; margin-bottom: 14px;
+    font-size: 12.5px; color: var(--app-text); font-weight: 600;
+  }
+  .mock-chat .mock-top span.muted { color: var(--app-text-faint); font-weight: 400; }
+  .mock-chat .mock-top .grow { flex: 1; }
+  .mock-chat .mock-token {
+    display: inline-flex; align-items: center; gap: 5px; padding: 1px 6px;
+    border-radius: 6px; color: var(--app-text-dim); font-size: 11.5px; font-weight: 500;
+    font-variant-numeric: tabular-nums;
+  }
+  .mock-chat p { margin: 7px 0; }
+  .mock-chat .md-code {
+    font-family: var(--mono); font-size: 11.5px; color: var(--app-text);
+    background: var(--app-surface-3); border-radius: 4px; padding: 1px 4px;
+  }
+  .mock-chat .bullet { padding-left: 12px; position: relative; }
+  .mock-chat .bullet::before { content: "•"; position: absolute; left: 2px; color: var(--app-text-faint); }
+  .mock-panel {
+    flex: 0 0 392px; width: 392px; display: flex; flex-direction: column;
+    background: var(--app-surface); border-left: 1px solid var(--app-border);
+    overflow-y: auto; scrollbar-width: thin; scrollbar-color: var(--app-border-strong) transparent;
+  }
+  .mock-panel::-webkit-scrollbar { width: 6px; }
+  .mock-panel::-webkit-scrollbar-thumb { background: var(--app-border-strong); border-radius: 6px; }
+
+  /* 面板顶部页签 */
+  .mock-tabs {
+    flex: none; display: flex; align-items: center; gap: 4px; padding: 10px 14px 0;
+    border-bottom: 1px solid var(--app-border); color: var(--app-text-faint);
+  }
+  .mock-tabs .mt {
+    display: inline-flex; align-items: center; gap: 4px; padding: 6px 8px;
+    border-bottom: 2px solid transparent; font-size: 11.5px;
+  }
+  .mock-tabs .mt.on { color: var(--app-accent); border-bottom-color: var(--app-accent); }
+
+  /* 用量面板本体（复刻 UsagePanel 样式） */
+  .ws-usage { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+  .ws-usage-head { display: flex; align-items: flex-start; gap: 8px; }
+  .ws-usage-head .meta { flex: 1; min-width: 0; }
+  .title-row { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ws-usage-head .title {
+    color: var(--app-text); font-size: 13px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ws-usage-head .title.grow { flex: 1; min-width: 0; }
+  .ws-usage-head .sub { margin-top: 3px; color: var(--app-text-faint); font-size: 11px; line-height: 1.6; }
+  .ws-usage-head .chip {
+    flex: none; display: inline-flex; align-items: center; height: 20px;
+    padding: 0 7px; border-radius: 5px;
+    border: 1px solid var(--app-accent-border);
+    background: var(--app-accent-soft); color: var(--app-accent);
+    font-size: 10.5px; white-space: nowrap;
+  }
+
+  /* 图标按钮 */
+  .icon-btn {
+    flex: none; display: inline-flex; align-items: center; justify-content: center;
+    width: 24px; height: 24px; padding: 0; border: 0; border-radius: 6px;
+    background: transparent; color: var(--app-text-faint); cursor: pointer;
+    transition: background-color .15s ease, color .15s ease, border-color .15s ease;
+  }
+  .icon-btn:hover { background: var(--app-surface-2); color: var(--app-text); }
+  .icon-btn:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+  .icon-btn:disabled { opacity: .45; cursor: not-allowed; }
+  .icon-btn.bordered { border: 1px solid var(--app-border-strong); background: var(--app-surface); }
+  .icon-btn.bordered:hover { border-color: var(--app-accent); color: var(--app-accent); background: var(--app-accent-soft); }
+  .icon-btn.compress-inline { width: 20px; height: 20px; margin-left: 2px; vertical-align: middle; }
+
+  /* 上下文百分比 */
+  .ctx-pct { font-weight: 600; font-variant-numeric: tabular-nums; color: var(--app-accent); }
+  .ctx-pct.warn { color: var(--app-warn); }
+  .ctx-pct.danger { color: var(--app-danger); }
+  .ctx-detail { font-variant-numeric: tabular-nums; }
+
+  /* 方案 B：标题行工具簇 + 迷你环 */
+  .tool-cluster { flex: none; display: inline-flex; align-items: center; gap: 3px; }
+  .tool-cluster .sep { width: 1px; height: 14px; background: var(--app-border); margin: 0 2px; }
+  .ctx-pill {
+    display: inline-flex; align-items: center; gap: 4px; height: 22px;
+    padding: 0 6px 0 4px; border-radius: 999px;
+    border: 1px solid var(--app-border); background: var(--app-surface-2);
+    font-size: 10.5px; font-weight: 600; font-variant-numeric: tabular-nums;
+    color: var(--app-accent);
+  }
+  .ctx-pill.warn { color: var(--app-warn); border-color: #f5e0b8; background: var(--app-warn-soft); }
+  .ctx-pill.danger { color: var(--app-danger); border-color: #f2c8c4; background: var(--app-danger-soft); }
+  .mini-ring {
+    position: relative; display: inline-block; flex: none; width: 14px; height: 14px;
+    border-radius: 50%; background: var(--app-border);
+    -webkit-mask: radial-gradient(circle at 50% 50%, transparent 0 4.2px, #000 4.8px);
+    mask: radial-gradient(circle at 50% 50%, transparent 0 4.2px, #000 4.8px);
+  }
+  .mini-ring-value {
+    position: absolute; inset: 0; border-radius: 50%;
+    background: conic-gradient(from 0deg, var(--ring-1) 0deg, var(--ring-2) 72deg, var(--ring-3) 144deg, var(--ring-4) 216deg, var(--ring-5) 288deg, var(--ring-5) 360deg);
+    -webkit-mask: conic-gradient(from 0deg, #000 calc(var(--p, 0) * 360deg), transparent 0);
+    mask: conic-gradient(from 0deg, #000 calc(var(--p, 0) * 360deg), transparent 0);
+  }
+  .mini-ring.warn .mini-ring-value { background: var(--app-warn); }
+  .mini-ring.danger .mini-ring-value { background: var(--app-danger); }
+  :root { --ring-1: #16a34a; --ring-2: #2563eb; --ring-3: #eab308; --ring-4: #f97316; --ring-5: #dc2626; }
+
+  /* 方案 C：独立上下文状态条 */
+  .ctx-card {
+    display: flex; flex-direction: column; gap: 6px;
+    padding: 8px 10px; border: 1px solid var(--app-border);
+    border-radius: var(--radius-sm); background: var(--app-surface-2);
+  }
+  .ctx-card-top { display: flex; align-items: center; gap: 6px; min-width: 0; }
+  .ctx-card-top .ctx-label { color: var(--app-text-faint); font-size: 10.5px; }
+  .ctx-card-top .ctx-pct { font-size: 12.5px; }
+  .ctx-card-top .ctx-num { color: var(--app-text-dim); font-size: 10.5px; }
+  .ctx-card-top .grow { flex: 1; }
+  .compress-text-btn {
+    flex: none; display: inline-flex; align-items: center; gap: 4px;
+    height: 22px; padding: 0 8px 0 6px;
+    border: 1px solid var(--app-border-strong); border-radius: 6px;
+    background: var(--app-surface); color: var(--app-accent);
+    font-size: 10.5px; line-height: 1; cursor: pointer;
+    transition: border-color .15s ease, background-color .15s ease;
+  }
+  .compress-text-btn:hover { border-color: var(--app-accent); background: var(--app-accent-soft); }
+  .compress-text-btn:focus-visible { outline: 2px solid var(--app-accent); outline-offset: 1px; }
+  .compress-text-btn:disabled { opacity: .5; cursor: not-allowed; }
+  .ctx-bar { height: 4px; border-radius: 999px; background: var(--app-border); overflow: hidden; }
+  .ctx-bar span { display: block; height: 100%; border-radius: 999px; background: var(--app-accent); transition: width .35s ease, background-color .2s ease; }
+  .ctx-bar span.warn { background: var(--app-warn); }
+  .ctx-bar span.danger { background: var(--app-danger); }
+
+  /* 汇总卡片 */
+  .ws-usage-summary { display: grid; grid-template-columns: repeat(auto-fit, minmax(78px, 1fr)); gap: 6px; }
+  .ws-usage-summary .box {
+    min-width: 0; padding: 7px 8px; border: 1px solid var(--app-border);
+    border-radius: var(--radius-sm); background: var(--app-surface-2);
+  }
+  .ws-usage-summary .k { display: block; color: var(--app-text-faint); font-size: 10.5px; white-space: nowrap; }
+  .ws-usage-summary .v {
+    display: block; margin-top: 2px; color: var(--app-text);
+    font-family: var(--mono); font-size: 12.5px; font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  .ws-usage-summary .v.ok { color: var(--app-ok); }
+  .ws-usage-summary .v small { margin-left: 3px; font-size: 10px; color: var(--app-ok); }
+  .ws-usage-hint { color: var(--app-text-faint); font-size: 10.5px; line-height: 1.5; }
+
+  /* 逐轮用量 */
+  .ws-usage-section {
+    display: flex; align-items: center; gap: 6px; margin: 2px 0 0;
+    color: var(--app-text-dim); font-size: 11px;
+  }
+  .ws-usage-section b { color: var(--app-text); font-size: 11.5px; font-weight: 600; }
+  .ws-usage-section .count { color: var(--app-text-faint); font-size: 10.5px; }
+  .ws-usage-section .grow { flex: 1; }
+  .ws-usage-section .link { border: 0; background: transparent; color: var(--app-accent); font-size: 10.5px; padding: 0; cursor: pointer; }
+  .ws-usage-section .link:hover { text-decoration: underline; }
+  .ws-usage-turns { display: flex; flex-direction: column; gap: 5px; }
+  .ws-usage-turn {
+    padding: 7px 9px; border: 1px solid var(--app-border);
+    border-radius: var(--radius-sm); background: var(--app-surface-2);
+  }
+  .ws-usage-turn-line { display: flex; align-items: center; gap: 5px; min-width: 0; }
+  .ws-usage-turn-index { color: var(--app-text-faint); font-size: 10px; font-family: var(--mono); flex: none; }
+  .ws-usage-turn-name {
+    flex: 1; min-width: 0; color: var(--app-text); font-size: 11px; font-weight: 600;
+    white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+  }
+  .ws-usage-turn-time { flex: none; color: var(--app-text-faint); font-size: 9.5px; }
+  .ws-usage-turn-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 4px 8px; margin-top: 5px; }
+  .ws-usage-cell { min-width: 0; display: flex; flex-direction: column; }
+  .ws-usage-cell .k { color: var(--app-text-faint); font-size: 9.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .ws-usage-cell .v { color: var(--app-text); font-family: var(--mono); font-size: 11px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  .ws-usage-cell .v.ok { color: var(--app-ok); }
+  .ws-usage-cell .v.muted { color: var(--app-text-faint); }
+  .ws-usage-cell .v.total { font-weight: 600; }
+  .ws-usage-turn-meta { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; color: var(--app-text-faint); font-size: 9.5px; }
+
+  /* 面板内 toast 与旋转 */
+  .panel-toast {
+    margin: 0 12px 10px; padding: 6px 9px; border-radius: 7px;
+    border: 1px solid var(--app-accent-border); background: var(--app-accent-soft);
+    color: var(--app-accent); font-size: 11px; line-height: 1.5;
+  }
+  .spinning svg { animation: spin .7s linear infinite; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .pulse-dot { animation: pulse 1s ease-in-out infinite; }
+  @keyframes pulse { 50% { opacity: .35; } }
+
+  /* 对照：改动前 */
+  .before-window { height: 430px; opacity: .92; }
+  .before-window .mock-panel { flex-basis: 392px; }
+
+  /* 对比表 */
+  table.compare {
+    width: 100%; border-collapse: collapse; margin-top: 14px;
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    overflow: hidden; font-size: 12.8px;
+  }
+  table.compare th, table.compare td { padding: 10px 12px; border-bottom: 1px solid var(--border); text-align: left; vertical-align: top; }
+  table.compare th { color: var(--text); font-weight: 640; background: var(--surface-2); white-space: nowrap; }
+  table.compare td { color: var(--text-dim); }
+  table.compare td:first-child { color: var(--text); font-weight: 560; white-space: nowrap; }
+  table.compare tr:last-child td { border-bottom: 0; }
+  table.compare .good { color: var(--green); }
+  table.compare .bad { color: var(--red); }
+
+  /* 实现要点 */
+  .impl {
+    margin-top: 14px; padding: 16px 18px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); font-size: 13px; color: var(--text-dim);
+  }
+  .impl h2 { font-size: 15px; color: var(--text); margin-bottom: 8px; font-weight: 640; }
+  .impl ul { list-style: none; display: flex; flex-direction: column; gap: 7px; }
+  .impl li { padding-left: 16px; position: relative; }
+  .impl li::before { content: ""; position: absolute; left: 2px; top: 10px; width: 6px; height: 6px; border-radius: 2px; background: var(--green); }
+  .impl code {
+    font-family: var(--mono); font-size: 11.5px; color: var(--green);
+    background: var(--green-soft); border: 1px solid var(--green-line);
+    padding: 0 4px; border-radius: 4px; word-break: break-all;
+  }
+  .impl b { color: var(--text); font-weight: 600; }
+
+  /* 决策区 */
+  .decide {
+    margin-top: 26px; padding: 18px 20px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--green-line); border-left: 3px solid var(--green);
+  }
+  .decide h2 { font-size: 16px; margin-bottom: 8px; color: var(--text); }
+  .decide p { color: var(--text-dim); font-size: 13.5px; margin: 6px 0; }
+  .decide .opt {
+    display: inline-block; margin: 3px 6px 3px 0; padding: 2px 10px;
+    border: 1px solid var(--border-strong); border-radius: 999px;
+    background: var(--surface-2); color: var(--text); font-size: 12.5px;
+  }
+  .decide .opt.rec { border-color: var(--green-line); background: var(--green-soft); color: var(--green); }
+
+  @media (max-width: 860px) {
+    .mock-chat { display: none; }
+    .mock-panel { flex: 1; width: auto; }
+    .demo-window { height: 620px; }
+    .before-window { height: 470px; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="eyebrow">WEB · 用量页签交互原型 · 待决策</div>
+    <h1>用量面板：刷新按钮迁移 + 上下文百分比与压缩按钮 · 3 套方案对比</h1>
+    <div class="lead">
+      目标：① 把「逐轮用量」行右侧的纯文字<b>刷新</b>移到截图箭头所指的<b>会话标题行</b>，并换成更合适的图标；② 在指定位置补上<b>当前上下文百分比</b>，并在数据旁边增加一个带图标的<b>压缩上下文</b>按钮。<br>
+      下方 3 套方案均可直接操作：点刷新、点压缩、切换 35% / 82% / 96% 占用态预览颜色与布局。
+      <span class="note">按截图理解：红框标出「逐轮用量 10 … 刷新」这一行（刷新需从这里移走）；虚线箭头从刷新指向标题行右侧（标题与「标题生成」chip 之间）。副标题原有「最近输入 69.79K」即当前上下文占用的 token 数，百分比与压缩按钮放在这里。若你的「指定位置」另有所指，请在决策时一并说明。无上游设计文档，本页仅依据截图标注与当前代码。</span>
+    </div>
+    <div class="reqs">
+      <span class="chip ok">刷新迁出「逐轮用量」行 → 标题行</span>
+      <span class="chip ok">刷新使用图标按钮</span>
+      <span class="chip ok">当前上下文百分比</span>
+      <span class="chip ok">数据旁增加压缩上下文图标按钮</span>
+      <span class="chip">深浅主题令牌自动适配</span>
+      <span class="chip">压缩需补手动触发接口（三案共用）</span>
+    </div>
+  </header>
+
+  <div class="section-label">现状与代码落点（已核对当前工作区）</div>
+  <div class="facts">
+    <div class="fact">
+      <h3>刷新按钮现状</h3>
+      「逐轮用量」行：<code>逐轮用量</code> + 计数 + <code>span.grow</code> + <code>button.link</code>「刷新」，无图标。
+      <span class="ref">UsagePanel.tsx L499-507 · styles.css L8021-8063</span>
+    </div>
+    <div class="fact">
+      <h3>会话头部现状</h3>
+      标题行 = 标题 + 右侧「标题生成 441」chip；副标题 = <code>合计 74.64M 词元 · 10 轮 · 最近输入 69.79K</code>。
+      <span class="ref">UsagePanel.tsx L407-426 · styles.css L7778-7817</span>
+    </div>
+    <div class="fact">
+      <h3>上下文占用口径</h3>
+      <code>latestContextTokens()</code> 取最新一轮 <code>lastInputTokens</code>；分母取 <code>contextTier</code> → <code>contextWindow</code> → 最大档位。
+      <span class="ref">UsagePanel.tsx L103-107 · Chat.tsx L647-685 · types.ts L96-111</span>
+    </div>
+    <div class="fact">
+      <h3>压缩能力现状</h3>
+      后端已有 <code>ContextCompactor.CompactAsync</code>（摘要 + 归档），仅被预检 / 超长兜底和 LLM 工具 <code>CompactContextAsync</code> 调用；<b>无手动 HTTP 路由</b>。现有 <code>MarkCompacted</code> 只标记不生成摘要，不能直接拿来当压缩用。
+      <span class="ref">ContextCompactor.cs L140 · AgentHostBuilder.cs L163 · SessionController.cs L146-174 · WebSessionService.cs L529-552</span>
+    </div>
+  </div>
+
+  <div class="section-label">三套方案（看卡片对比）</div>
+  <div class="cards">
+    <div class="card rec">
+      <div class="tag">推荐</div>
+      <h3>方案 A · 头部双行，图标克制</h3>
+      <div class="sub">标题行放刷新图标；副标题行放「上下文 token · 百分比 + 压缩图标」</div>
+      <ul>
+        <li class="pro">刷新正好落在箭头所指位置（标题与 chip 之间），16px 图标 + 悬停提示，不抢标题</li>
+        <li class="pro">百分比紧挨原「最近输入 69.79K」语义位置，压缩图标按钮贴在百分比右边，层级最自然</li>
+        <li class="pro">改动集中在 <code>.ws-usage-head</code>，复用现有网格与间距，深浅主题零新色</li>
+        <li class="con">副标题变长（多出「· 35%」和按钮），窄面板可能折行</li>
+      </ul>
+      <div class="best"><b>适合：</b>希望改动最小、保持现有信息层级的默认选择</div>
+    </div>
+    <div class="card">
+      <h3>方案 B · 标题行工具簇</h3>
+      <div class="sub">标题行右侧集中：迷你环 35% + 压缩图标 + 分隔线 + 刷新图标</div>
+      <ul>
+        <li class="pro">「数据 + 操作」集中在标题行，一眼看到当前占用与两个动作</li>
+        <li class="pro">迷你环沿用顶栏 <code>.token-ring</code> 色谱语言，两个入口风格统一</li>
+        <li class="con">标题行较挤：标题可用宽度变短（长标题更早省略号）</li>
+        <li class="con">「标题生成 441」chip 与工具簇并排，390px 面板下需要压紧间距</li>
+      </ul>
+      <div class="best"><b>适合：</b>偏好工具栏式布局、希望副标题保持原文案不变</div>
+    </div>
+    <div class="card">
+      <h3>方案 C · 独立上下文状态条</h3>
+      <div class="sub">新增一条「当前上下文 35% · 69.79K / 200K + 进度条 + 压缩文字按钮」</div>
+      <ul>
+        <li class="pro">上下文状态独立成行，有进度条与阈值变色，最直观、压缩入口最醒目</li>
+        <li class="pro">后续可扩展「接近阈值自动提醒」「压缩前后对比」等反馈</li>
+        <li class="con">多占一行，右侧面板高度本来就紧张，滚动内容更少</li>
+        <li class="con">视觉重量最大，偏离现有面板紧凑风格，改动样式最多</li>
+      </ul>
+      <div class="best"><b>适合：</b>把上下文管理当核心功能、愿意多花一行高度</div>
+    </div>
+  </div>
+
+  <div class="demo-bar">
+    <b>演示占用态：</b>
+    <div class="seg" id="preset-seg">
+      <button data-preset="normal" class="on">35% · 正常</button>
+      <button data-preset="warn">82% · 预警</button>
+      <button data-preset="danger">96% · 危险</button>
+    </div>
+    <span>切换后三个演示同步变色与数值；点面板里的压缩按钮可看压缩动画（演示用：69.79K → 22.4K / 200K）。</span>
+  </div>
+
+  <!-- 改动前对照 -->
+  <section class="demo-sec">
+    <div class="demo-title">
+      <span class="letter" style="background:var(--surface-2);border-color:var(--border-strong);color:var(--text-dim)">前</span>
+      <h2>改动前 · 截图现状（对照）</h2>
+    </div>
+    <div class="hint">逐轮用量行右侧是纯文字「刷新」；副标题只有「最近输入 69.79K」，没有百分比，也没有压缩入口。</div>
+    <div class="demo-window before-window" id="demo-before"></div>
+  </section>
+
+  <!-- 方案 A -->
+  <section class="demo-sec">
+    <div class="demo-title">
+      <span class="letter">A</span>
+      <h2>头部双行，图标克制</h2>
+      <span class="badge">推荐</span>
+    </div>
+    <div class="hint">点标题行的刷新图标 → 旋转并提示已刷新；点副标题「35%」旁的压缩图标 → 变成「压缩中…」后数值下降。悬停图标可看 title 提示。</div>
+    <div class="demo-window" id="demo-a"></div>
+  </section>
+
+  <!-- 方案 B -->
+  <section class="demo-sec">
+    <div class="demo-title">
+      <span class="letter">B</span>
+      <h2>标题行工具簇</h2>
+    </div>
+    <div class="hint">标题右侧依次为「迷你环 + 百分比」「压缩图标」「刷新图标」；副标题保持「最近输入 69.79K」原文案。</div>
+    <div class="demo-window" id="demo-b"></div>
+  </section>
+
+  <!-- 方案 C -->
+  <section class="demo-sec">
+    <div class="demo-title">
+      <span class="letter">C</span>
+      <h2>独立上下文状态条</h2>
+    </div>
+    <div class="hint">标题行只放刷新图标；汇总说明下方新增上下文状态条（百分比 + 进度条 + 69.79K / 200K + 带图标的「压缩」按钮）。</div>
+    <div class="demo-window" id="demo-c"></div>
+  </section>
+
+  <div class="section-label">横向对比</div>
+  <table class="compare">
+    <thead>
+      <tr>
+        <th>维度</th>
+        <th>方案 A（推荐）</th>
+        <th>方案 B</th>
+        <th>方案 C</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>刷新按钮位置</td>
+        <td>标题行，标题与「标题生成」chip 之间</td>
+        <td>标题行右侧工具簇末尾</td>
+        <td>标题行，标题与「标题生成」chip 之间</td>
+      </tr>
+      <tr>
+        <td>上下文百分比</td>
+        <td>副标题「上下文 69.79K · 35%」</td>
+        <td>标题行胶囊「迷你环 + 35%」</td>
+        <td>独立状态条，百分比 + 进度条</td>
+      </tr>
+      <tr>
+        <td>压缩按钮</td>
+        <td class="good">百分比右侧的图标按钮（24px）</td>
+        <td class="good">胶囊右侧图标按钮</td>
+        <td class="good">状态条右侧带图标 + 文字「压缩」</td>
+      </tr>
+      <tr>
+        <td>信息密度</td>
+        <td>中：双行各司其职</td>
+        <td>高：全挤标题行</td>
+        <td>低：多占一行</td>
+      </tr>
+      <tr>
+        <td>窄面板 / 长标题</td>
+        <td class="good">标题仍有大部分宽度；副标题可折行</td>
+        <td class="bad">标题明显变短，容易省略号</td>
+        <td class="bad">高度更紧张，滚动更多</td>
+      </tr>
+      <tr>
+        <td>视觉/代码改动量</td>
+        <td class="good">小：仅 <code>.ws-usage-head</code> 与按钮样式</td>
+        <td>中：新增工具簇与迷你环样式</td>
+        <td class="bad">大：新增状态条与进度条样式</td>
+      </tr>
+      <tr>
+        <td>可发现性</td>
+        <td>中：压缩按钮靠图标与悬停提示识别</td>
+        <td>中：同上，但百分比有环更显眼</td>
+        <td class="good">高：按钮带文字，状态变化最直观</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="impl">
+    <h2>三案共用的实现要点（决策后再落码）</h2>
+    <ul>
+      <li><b>百分比口径必须与顶栏一致：</b>分子取 <code>latestContextTokens()</code>（最新一轮的 <code>lastInputTokens</code>，<code>UsagePanel.tsx L103-107</code>），分母按 <code>Chat.tsx L647-656</code> 的规则：<code>sessionGeneration(sessionId)?.contextTier</code> → <code>contextWindow</code> → <code>max(contextTiers)</code>（<code>stores/app.ts L479-481</code>，Chat 页已在 L1088 加载）。建议抽成共用助手，避免 <code>UsagePanel</code> 与顶栏 <code>Chat.tsx L1999-2011</code> 漂移。示例数值 69.79K / 200K = 35% 仅用于原型。</li>
+      <li><b>阈值配色：</b>&lt;60% 正常（<code>--accent</code> / <code>--ok</code>），60%–85% 预警（<code>--warn</code>），≥85% 危险（<code>--danger</code>）；超过 100% 夹紧显示 100%。旧会话没有 <code>lastInputTokens</code> 时分母未知显示「—」，压缩按钮禁用。</li>
+      <li><b>刷新图标复用：</b><code>Icons.tsx L187-192</code> 已有 <code>refresh</code> 图标（圆弧箭头），直接 <code>&lt;Icon name="refresh" size={15}/&gt;</code>；保留 <code>UsagePanel</code> 原有 <code>reload()</code>（L32-57）与 loading 防重入，刷新时图标旋转，<code>title</code> / <code>aria-label</code> 用 <code>common.refresh</code> 或新增「刷新用量」。逐轮用量行（L499-507）只剩标题与计数。</li>
+      <li><b>压缩图标为新增：</b>推荐「四角向内收缩」图标（本页原型已画，见按钮）；备选「上下向中间收拢」折页图标。刷新图标沿用既有风格（24 网格、1.7 描边、<code>currentColor</code>），加进 <code>Icons.tsx</code> 的 <code>paths</code>。</li>
+      <li><b>手动压缩需要补后端路由：</b>现有 <code>SessionController</code> 只有 <code>Usage</code> / <code>UsageOverview</code>（L164-174），没有手动压缩入口；<code>MarkCompacted</code>（L146-150）只把指定消息标为已压缩，不生成摘要。建议新增 <code>POST /session/compact</code> → <code>WebSessionService.CompactAsync</code>：<code>CheckOwnerAsync</code> 鉴权 → 校验会话忙碌状态（Agent 运行中拒绝）→ 解析 budget（对齐 <code>ContextGuardAgentHost.ResolveBudgetAsync</code>）→ 调 <code>ContextCompactor.CompactAsync(sessionId, budget, incoming: null, ct)</code>（<code>ContextCompactor.cs L140</code>，DI 已注册 <code>AgentHostBuilder.cs L163</code>）；返回归档/保留条数与压缩前后估算；无消息可归档时返回「无需压缩」。</li>
+      <li><b>压缩触发来源与前端联动：</b><code>ContextCompactTriggers</code> 目前只有 <code>preflight</code> / <code>overflow</code>（<code>ContextCompactedEvent.cs L22-29</code>），建议加 <code>manual</code>；成功后前端调用现有 <code>reload()</code> 刷新用量，并向会话追加压缩分隔条（<code>stores/chat.ts</code> 已有 <code>context.compacted</code> 折分隔条逻辑，L384-436、L1360-1364），失败则 toast 提示且历史保持原样。</li>
+      <li><b>i18n 与可访问性：</b>新增文案同步到 14 个语言包（<code>zh-CN</code> / <code>zh-TW</code> / <code>en</code> …），建议键：<code>usage.contextPercent</code>、<code>usage.compressContext</code>、<code>usage.compressing</code>、<code>usage.compressDone</code>、<code>usage.compressNothing</code>；按钮均带 <code>title</code>、<code>aria-label</code>、<code>:focus-visible</code> 描边；图标与文字颜色全部走现有主题变量。</li>
+    </ul>
+  </div>
+
+  <div class="decide">
+    <h2>请你来定：</h2>
+    <p>回复方案字母即可，也可以组合，例如：</p>
+    <p>
+      <span class="opt rec">A</span>
+      <span class="opt">B</span>
+      <span class="opt">C</span>
+      <span class="opt">A 的刷新位置 + C 的状态条</span>
+      <span class="opt">B 的迷你环 + A 的副标题压缩图标</span>
+    </p>
+    <p>同时确认两处理解：①「刷新」移到会话标题行右侧（标题与「标题生成」chip 之间）；② 当前上下文百分比与压缩按钮放在头部副标题「最近输入 69.79K」位置。确认后我按所选方案改前端，并补上手动压缩所需的后端接口与 i18n。</p>
+  </div>
+</div>
+
+<script>
+(function () {
+  /* ---------- 图标 SVG ---------- */
+  const ICONS = {
+    refresh: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M20 11a8 8 0 1 0-2.3 6.4"/><path d="M20 4v7h-7"/></svg>',
+    compress: '<svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9 4v5H4"/><path d="M15 4v5h5"/><path d="M9 20v-5H4"/><path d="M15 20v-5h5"/><path d="m9 9-5-5"/><path d="m15 9 5-5"/><path d="m9 15-5 5"/><path d="m15 15 5 5"/></svg>',
+    file: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></svg>',
+    todo: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="5.5" cy="8.5" r="2.6"/><path d="M10.5 8.5H21.5"/><circle cx="5.5" cy="16.5" r="2.6"/><path d="M10.5 16.5H21.5"/></svg>',
+    git: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="6.5" cy="5.5" r="2.3"/><circle cx="17.5" cy="5.5" r="2.3"/><circle cx="6.5" cy="18.5" r="2.3"/><path d="M6.5 7.8v8.4"/><path d="M17.5 7.8v3.9a4.8 4.8 0 0 1-4.8 4.8H8.8"/></svg>',
+    chart: '<svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20V10"/><path d="M10 20V4"/><path d="M16 20v-7"/><path d="M2 20h20"/></svg>'
+  };
+  function ringHTML(pct) {
+    const t = pct >= 85 ? 'danger' : pct >= 60 ? 'warn' : '';
+    return `<span class="mini-ring ${t}"><span class="mini-ring-value" style="--p:${Math.min(1, Math.max(0, pct / 100))}"></span></span>`;
+  }
+
+  /* ---------- 演示数据 ---------- */
+  const PRESETS = {
+    normal: { pct: 35, used: 69.79, limit: 200 },
+    warn: { pct: 82, used: 164.0, limit: 200 },
+    danger: { pct: 96, used: 192.0, limit: 200 }
+  };
+  const COMPRESSED = { pct: 12, used: 22.4, limit: 200 };
+  const FMT = (n) => (Number.isInteger(n) ? String(n) : n.toFixed(2).replace(/0+$/, '').replace(/\.$/, '')) + 'K';
+
+  const SUMMARY = [
+    ['合计用量', '74.64M', ''],
+    ['输入累计', '74.07M', ''],
+    ['输入缓存', '66.23M', 'ok', '89%'],
+    ['思考', '279.19K', ''],
+    ['输出合计', '570.39K', ''],
+    ['折算成本', '16.74M', '']
+  ];
+  const TURNS = [
+    { i: '#10', name: 'ok', time: '2026/12/16 22:27', cells: [['输入累计', '4.57M', ''], ['输入缓存 87%', '3.97M', 'ok'], ['思考', '8.68K', ''], ['输出合计', '33.60K', ''], ['输出缓存', '—', 'muted'], ['折算成本', '1.13M', ''], ['合计用量', '4.61M', 'total']], meta: ['88 次请求', '最近输入 69.79K'] },
+    { i: '#9', name: '$7.3 这里从文件改成数据表，好好想…', time: '2026/12/16 22:21', cells: [['输入累计', '12.56M', ''], ['输入缓存 87%', '10.94M', 'ok'], ['思考', '65.63K', ''], ['输出合计', '121.74K', ''], ['输出缓存', '—', 'muted'], ['折算成本', '3.20M', ''], ['合计用量', '12.68M', 'total']], meta: ['191 次请求', '最近输入 97.42K'] },
+    { i: '#8', name: '全部给内置的管理员，标「系统默认」…', time: '2026/12/16 21:46', cells: [['输入累计', '3.03M', ''], ['输入缓存 82%', '2.49M', 'ok'], ['思考', '13.64K', ''], ['输出合计', '35.76K', ''], ['输出缓存', '—', 'muted'], ['折算成本', '1.13M', ''], ['合计用量', '3.06M', 'total']], meta: ['71 次请求', '最近输入 22.3K'] }
+  ];
+
+  function toneOf(pct) { return pct >= 85 ? 'danger' : pct >= 60 ? 'warn' : 'ok'; }
+  function pctClass(pct) { const t = toneOf(pct); return t === 'ok' ? '' : t; }
+  function tip(st) {
+    return `当前上下文 ${FMT(st.used)} / 200K 词元（${st.pct}%）；会话累计 74.64M 词元`;
+  }
+
+  /* ---------- 通用头部片段 ---------- */
+  function chipHTML() { return '<span class="chip">标题生成 441</span>'; }
+  function rotateIcon(btnClass, label, title, extra) {
+    return `<button type="button" class="icon-btn ${btnClass} ${extra || ''}" data-action="${btnClass.includes('refresh') ? 'refresh' : 'compress'}" title="${title}" aria-label="${title}">${btnClass.includes('refresh') ? ICONS.refresh : ICONS.compress}</button>`;
+  }
+
+  function summaryHTML() {
+    return `<div class="ws-usage-summary">${SUMMARY.map(([k, v, cls, small]) => `
+      <div class="box"><span class="k">${k}</span><span class="v ${cls}">${v}${small ? `<small>${small}</small>` : ''}</span></div>`).join('')}</div>`;
+  }
+  function hintsHTML() {
+    return `<div class="ws-usage-hint">输入为同一轮多次 LLM 请求的累计；最近输入为最后一次请求的 input。</div>
+            <div class="ws-usage-hint">按缓存读 0.1x、输出 4x 估算，仅供参考</div>`;
+  }
+  function turnsHTML() {
+    return `<div class="ws-usage-turns">${TURNS.map((t) => `
+      <div class="ws-usage-turn">
+        <div class="ws-usage-turn-line">
+          <span class="ws-usage-turn-index">${t.i}</span>
+          <span class="ws-usage-turn-name" title="${t.name}">${t.name}</span>
+          <span class="ws-usage-turn-time">${t.time}</span>
+        </div>
+        <div class="ws-usage-turn-metrics">${t.cells.map(([k, v, cls]) => `
+          <div class="ws-usage-cell"><span class="k">${k}</span><span class="v ${cls}">${v}</span></div>`).join('')}
+        </div>
+        <div class="ws-usage-turn-meta">${t.meta.map((m) => `<span>${m}</span>`).join('')}</div>
+      </div>`).join('')}</div>`;
+  }
+  function tabsHTML() {
+    return `<div class="mock-tabs">
+      <span class="mt">${ICONS.file}</span>
+      <span class="mt">${ICONS.todo} 0/5</span>
+      <span class="mt">${ICONS.git}</span>
+      <span class="mt on">${ICONS.chart}</span>
+    </div>`;
+  }
+  function chatHTML() {
+    return `<div class="mock-chat">
+      <div class="mock-top">
+        <span>←</span><span>lubanagent工作目录 / 个人信息管理页设计方案</span>
+        <span class="grow"></span>
+        <span class="mock-token">${ringHTML(35)}69.79K</span>
+      </div>
+      <p>接下来检查其余测试：(ListFileIds/ReadFile/SaveFile/ImportZip) 和配置后端 (ListAsync/AddAsync/UpdateAsync/DeleteAsync)，彻底确定外溢范围的判断。</p>
+      <p class="bullet">思考 1 次 · 工具 4 次</p>
+      <p>关键发现：两个测试都断言 <span class="md-code">new SkillRegistry(Array.Empty&lt;ISkill&gt;())</span> 之后能 <span class="md-code">Get</span> 到目录里的技能。</p>
+      <p>关键发现：<span class="md-code">WorkspaceManager.cs:710</span> 显示产品在启动时主动向 <span class="md-code">skills</span> 目录写入内置技能文件，<span class="md-code">WorkspaceManager.cs:993 SyncBuiltinSkillFiles</span> 是现成机制。</p>
+      <p class="bullet">思考 1 次 · 工具 2 次</p>
+    </div>`;
+  }
+
+  /* ---------- 各方案头部 HTML ---------- */
+  function headerA(st) {
+    const c = pctClass(st.pct);
+    return `<div class="ws-usage-head"><div class="meta">
+      <div class="title-row">
+        <span class="title grow">个人信息管理页设计方案</span>
+        ${rotateIcon('refresh-btn', '刷新用量', '刷新用量')}
+        ${chipHTML()}
+      </div>
+      <div class="sub">
+        合计 74.64M 词元 · 10 轮 · 上下文 ${FMT(st.used)} · <span class="ctx-pct ${c}" title="${tip(st)}">${st.pct}%</span>
+        ${rotateIcon('compress-btn bordered', '压缩上下文', '压缩上下文（演示）', 'compress-inline')}
+      </div>
+    </div></div>`;
+  }
+  function headerB(st) {
+    const c = pctClass(st.pct);
+    return `<div class="ws-usage-head"><div class="meta">
+      <div class="title-row">
+        <span class="title grow">个人信息管理页设计方案</span>
+        <span class="tool-cluster">
+          <span class="ctx-pill ${c}" title="${tip(st)}">${ringHTML(st.pct)}${st.pct}%</span>
+          ${rotateIcon('compress-btn', '压缩上下文', '压缩上下文（演示）')}
+          <span class="sep"></span>
+          ${rotateIcon('refresh-btn', '刷新用量', '刷新用量')}
+        </span>
+        ${chipHTML()}
+      </div>
+      <div class="sub">合计 74.64M 词元 · 10 轮 · 最近输入 ${FMT(st.used)}</div>
+    </div></div>`;
+  }
+  function headerC(st) {
+    return `<div class="ws-usage-head"><div class="meta">
+      <div class="title-row">
+        <span class="title grow">个人信息管理页设计方案</span>
+        ${rotateIcon('refresh-btn', '刷新用量', '刷新用量')}
+        ${chipHTML()}
+      </div>
+      <div class="sub">合计 74.64M 词元 · 10 轮</div>
+    </div></div>`;
+  }
+  function ctxCard(st) {
+    const c = pctClass(st.pct);
+    const t = toneOf(st.pct);
+    return `<div class="ctx-card">
+      <div class="ctx-card-top">
+        <span class="ctx-label">当前上下文</span>
+        <b class="ctx-pct ${c}" title="${tip(st)}">${st.pct}%</b>
+        <span class="ctx-num">${FMT(st.used)} / 200K</span>
+        <span class="grow"></span>
+        <button type="button" class="compress-text-btn" data-action="compress" title="压缩上下文（演示）">
+          ${ICONS.compress}<span class="compress-label">压缩上下文</span>
+        </button>
+      </div>
+      <div class="ctx-bar"><span class="${t === 'ok' ? '' : t}" style="width:${Math.min(100, st.pct)}%"></span></div>
+    </div>`;
+  }
+
+  /* ---------- 面板拼装 ---------- */
+  function panelHTML(option, st, busy) {
+    let head = '';
+    if (option === 'before') {
+      head = `<div class="ws-usage-head"><div class="meta">
+        <div class="title-row"><span class="title grow">个人信息管理页设计方案</span>${chipHTML()}</div>
+        <div class="sub">合计 74.64M 词元 · 10 轮 · 最近输入 ${FMT(st.used)}</div>
+      </div></div>`;
+    } else if (option === 'a') head = headerA(st);
+    else if (option === 'b') head = headerB(st);
+    else head = headerC(st);
+
+    let turnsSection;
+    if (option === 'before') {
+      turnsSection = `<div class="ws-usage-section"><b>逐轮用量</b><span class="count">10</span><span class="grow"></span><button class="link" type="button">刷新</button></div>${turnsHTML()}`;
+    } else {
+      turnsSection = `<div class="ws-usage-section"><b>逐轮用量</b><span class="count">10</span></div>${turnsHTML()}`;
+    }
+
+    const compressDisabled = (option !== 'before' && busy) ? 'disabled' : '';
+    let extraAfterHead = '';
+    if (option === 'c') {
+      extraAfterHead = ctxCard(st);
+    }
+
+    const toast = busy ? `<div class="panel-toast"><span class="pulse-dot">●</span> 正在压缩上下文，请稍候…</div>` : '';
+
+    return `${tabsHTML()}
+      <div class="ws-usage" data-option="${option}">
+        ${head}
+        ${summaryHTML()}
+        ${hintsHTML()}
+        ${extraAfterHead}
+        ${toast}
+        ${turnsSection}
+      </div>`;
+  }
+
+  /* 当前状态：每个演示各自持有 */
+  const demos = {
+    before: { option: 'before', st: { ...PRESETS.normal }, busy: false },
+    a: { option: 'a', st: { ...PRESETS.normal }, busy: false },
+    b: { option: 'b', st: { ...PRESETS.normal }, busy: false },
+    c: { option: 'c', st: { ...PRESETS.normal }, busy: false }
+  };
+
+  /* 构建窗口 */
+  function makeWindow(id) {
+    const d = demos[id];
+    const el = document.getElementById('demo-' + id);
+    const before = id === 'before';
+    el.innerHTML = `${before ? '' : chatHTML()}
+      <div class="mock-panel" data-panel="${id}">
+        ${panelHTML(d.option, d.st, d.busy)}
+      </div>`;
+  }
+
+  function renderPanel(id) {
+    const d = demos[id];
+    const panel = document.querySelector(`[data-panel="${id}"]`);
+    if (!panel) return;
+    panel.innerHTML = panelHTML(d.option, d.st, d.busy);
+  }
+
+  ['before', 'a', 'b', 'c'].forEach(makeWindow);
+
+  /* 预设切换 */
+  const seg = document.getElementById('preset-seg');
+  seg.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-preset]');
+    if (!btn) return;
+    const key = btn.dataset.preset;
+    [...seg.querySelectorAll('button')].forEach((b) => b.classList.toggle('on', b === btn));
+    Object.keys(demos).forEach((id) => {
+      const d = demos[id];
+      d.st = { ...PRESETS[key] };
+      d.busy = false;
+      renderPanel(id);
+    });
+  });
+
+  /* 面板内按钮行为（事件委托） */
+  document.addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-action]');
+    if (!btn) return;
+    const panel = btn.closest('.mock-panel');
+    if (!panel) return;
+    const id = panel.dataset.panel;
+    const d = demos[id];
+    if (!d || d.option === 'before') return;
+    const action = btn.dataset.action;
+
+    if (action === 'refresh') {
+      if (btn.classList.contains('spinning')) return;
+      btn.classList.add('spinning');
+      d.refreshing = true;
+      setTimeout(() => {
+        btn.classList.remove('spinning');
+        const toast = document.createElement('div');
+        toast.className = 'panel-toast';
+        toast.textContent = '用量已刷新（重新拉取 /session/usage）';
+        const ws = panel.querySelector('.ws-usage');
+        const firstTurns = ws.querySelector('.ws-usage-section');
+        ws.insertBefore(toast, firstTurns);
+        setTimeout(() => toast.remove(), 1800);
+      }, 700);
+      return;
+    }
+
+    if (action === 'compress') {
+      if (d.busy) return;
+      d.busy = true;
+      renderPanel(id);
+      // 更新所有压缩按钮为禁用 + 文案
+      const p2 = document.querySelector(`[data-panel="${id}"]`);
+      p2.querySelectorAll('[data-action="compress"]').forEach((b) => {
+        b.disabled = true;
+        b.classList.add('spinning');
+        const lbl = b.querySelector('.compress-label');
+        if (lbl) lbl.textContent = '压缩中…';
+      });
+      setTimeout(() => {
+        d.busy = false;
+        d.st = { ...COMPRESSED };
+        renderPanel(id);
+        const p3 = document.querySelector(`[data-panel="${id}"]`);
+        const toast = document.createElement('div');
+        toast.className = 'panel-toast';
+        toast.textContent = '已压缩：归档 14 条，保留 6 条 · 当前上下文 22.4K（12%）';
+        const ws = p3.querySelector('.ws-usage');
+        ws.insertBefore(toast, ws.querySelector('.ws-usage-section'));
+        setTimeout(() => toast.remove(), 3200);
+      }, 1200);
+    }
+  });
+})();
+</script>
+</body>
+</html>

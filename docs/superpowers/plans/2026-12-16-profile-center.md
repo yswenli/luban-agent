@@ -4,7 +4,9 @@
 
 目标：把 14 个设置页签收敛进独立个人中心页，让规则 / 技能 / MCP 从「进程级共享目录」变为「按用户归属的数据表条目」，并让管理员可跨用户查看管理。
 
-架构：能力资产从文件系统迁入三张规范化表（+ 技能附件表），通过新增 `DatabaseConfigReader : IAppConfigReader` 接入 framework 已有的「配置加载」通路，**不改 framework**。运行时不再扫描 `~/.luban-agent/skills|rules|mcps` 目录。
+架构：能力资产从文件系统迁入三张规范化表（+ 技能附件表），通过新增 `CapabilityConfigReader : IAppConfigReader` **装饰** `ConfigManager` 接入 framework 已有的「配置加载」通路，**不改 framework**。
+
+注意：framework 的目录扫描**仍在**（`AgentProfileBase` 每次构建 agent 调用 `registry.LoadFromWorkspace(...)`，`SkillLoader.LoadAll` 无条件扫 `~/.luban-agent/skills`），且内置技能由 `BuiltinSkillPack.Sync` + `WorkspaceManager.SyncBuiltinSkillFiles` 以**文件形式**播种。因此：内置条目继续走文件，**只有用户自建条目入库**；迁移删除也只清理用户自建条目，绝不删内置播种文件。
 
 技术栈：.NET 10、SqlSugar（CodeFirst + `EnsureColumn`）、SAEA.MVC、SolidJS + TypeScript、手写 SVG 图表。
 
@@ -44,7 +46,7 @@
 | `LubanAgentCore/Services/Capability/ICapabilityStore.cs` | 三类能力的统一仓储契约（按 kind 分派） |
 | `LubanAgentCore/Services/Capability/CapabilityStore.cs` | SqlSugar 实现：列表（含可见性过滤）、读取、保存、删除、枚举用户 |
 | `LubanAgentCore/Services/Capability/CapabilityVisibility.cs` | 可见性常量与「能否读 / 能否写」判定 |
-| `LubanAgentCore/Configuration/DatabaseConfigReader.cs` | `IAppConfigReader` 实现，从能力表读三类配置 |
+| `LubanAgentCore/Configuration/CapabilityConfigReader.cs` | `IAppConfigReader` 的装饰实现：五组非能力成员转发 `ConfigManager`，三个能力集合从表读 |
 | `LubanAgentCore/Infrastructure/CapabilityMigration.cs` | `--migrate-capabilities` 的实现：归档 → 写入 → 校验 → 删除 |
 | `LubanAgentWebHost/Controllers/CapabilityController.cs` | 新列表 / 读写 / 可见性接口 |
 | `LubanAgentWebHost/Models/CapabilityContracts.cs` | 列表项 DTO（含归属、可见性、可写标记，MCP 已脱敏） |
@@ -114,7 +116,7 @@ public class CapabilityEntitySchemaTests
         Assert.IsNotNull(typeof(DbCapabilityRule).GetProperty("Priority"));
         Assert.IsNotNull(typeof(DbCapabilitySkill).GetProperty("PromptTemplate"));
         Assert.IsNotNull(typeof(DbCapabilityMcp).GetProperty("Transport"));
-        Assert.IsNotNull(typeof(DbCapabilityMcp).GetProperty("Headers"));
+        Assert.IsNotNull(typeof(DbCapabilityMcp).GetProperty("HeadersJson"));
     }
 }
 ```
@@ -135,16 +137,30 @@ dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj --filter "FullyQualifiedNam
 
 | 表 | 专有字段（映射自） |
 |---|---|
-| `ai_capability_rule` | `ActionTypePattern`、`TargetPattern`、`Action`、`Priority`(int)、`Content`（来自 `CustomRuleConfig`） |
-| `ai_capability_skill` | `Category`、`PromptTemplate`、`TriggerKeywordsJson`、`ExamplesJson`（来自 `CustomSkillConfig` 的三个 List） |
+| `ai_capability_rule` | `ActionTypePattern`、`TargetPattern`、`Action`、`Priority`(int)、`Content`(string?) |
+| `ai_capability_skill` | `Category`、`PromptTemplate`、`TriggerKeywordsJson`（`List<string>`）、`ExamplesJson`（`List<string>`） |
 | `ai_capability_skill_file` | `SkillId`、`RelativePath`、`Content`、`IsBinary`（目录树文件） |
-| `ai_capability_mcp` | `Transport`、`Command`、`Url`、`ArgsJson`、`HeadersJson`、`EnvironmentJson`（来自 `McpServerConfig`） |
+| `ai_capability_mcp` | `Transport`、`Command`、`Url`、`ArgsJson`（`List<string>`）、`HeadersJson`（`Dictionary<string,string>`）、`EnvironmentJson`（`Dictionary<string,string>`） |
 
-`AiCapabilityRule` 等用 `[SugarTable("ai_capability_rule")]`；List 字段以 `*Json` 列存序列化文本（不建关联表，避免过度规范化）。
+`DbCapabilityRule` 等用 `[SugarTable("ai_capability_rule")]`；List/Dictionary 字段以 `*Json` 列存序列化文本（不建关联表，避免过度规范化）。`Enabled` 与 `Name`/`Description` 已在基类，子类**不要重复声明**。
+
+**必须记录的运行期限定**：`CustomSkillConfig` 只有 `PromptTemplate` / `Examples` / `TriggerKeywords` 三个内容字段，**没有正文字段、没有附件字段**。`SkillRegistry` 消费配置时走 `new CustomSkill(cfg)`，而 `SkillToolGroup` 在 `SourceDirectory` 为空时**不列出附属文件**、提示语退化为「按模板指令执行」。所以 `ai_capability_skill_file` 存的文件**只在 Web 端可见可下载，运行时读不到**——这是保持「不改 framework」的代价，不要把它写成运行时能力。
 
 - [ ] **Step 4: 建表**
 
-在 `DatabaseInitializer` 中沿用既有 `EnsureColumn` / `InitTables<T>()` 模式追加四张表；同时给 `ai_agent` 加 `RuleKeys`、给 `ai_session_message` 加 `Provider` 与 `ModelName`（两列可空，避免历史行迁移）。
+在 `LubanAgentCore/Infrastructure/DatabaseInitializer.cs` 中新增**一个**私有方法，并在 `Initialize()` 里 `EnsureAgentTables();`（第 73 行）之后加一行 `EnsureCapabilityTables();`：
+
+```csharp
+private static void EnsureCapabilityTables()
+{
+    new CapabilityRepository().Context.CodeFirst.InitTables<DbCapabilityRule, DbCapabilitySkill, DbCapabilitySkillFile, DbCapabilityMcp>();
+}
+```
+
+两处补列**必须用既有锚点，不要另写新方法**：
+
+- `ai_agent` 加 `RuleKeys`：在 `EnsureAgentTables()`（`:460`）的 `new ManagedAgentRepository().Context.CodeFirst.InitTables<DbAgent, DbAgentDraft>();` 之后，照 `EnsureSessionMessageColumns` 的 `EnsureColumn` 形式补一列 `"TEXT NULL"`（该表无现成补列块，需在该方法内新增 `pragma_table_info` 查询 + `EnsureColumn`）。
+- `ai_session_message` 加 `Provider` / `ModelName`：在 **`EnsureSessionMessageColumns()`（`:187`）** 里追加两行，紧跟 `:209` 的 `RequestCount` 之后，形式与在列的 `EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.RequestCount), "INTEGER NULL");` 相同，两列均 `"TEXT NULL"`（可空，历史行不回填）。
 
 - [ ] **Step 5: 跑测试与构建**
 
@@ -204,27 +220,30 @@ dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj --filter "FullyQualifiedNam
 
 ---
 
-## Task 3: DatabaseConfigReader 接入运行时
+## Task 3: 能力配置接入运行时（装饰 ConfigManager）
 
 **Files:**
-- Create: `LubanAgentCore/Configuration/DatabaseConfigReader.cs`
-- Modify: `LubanAgentCore/Configuration/ConfigManager.cs`
-- Modify: 按用户 DI 注册处（`AgentHostBuilder` 或 `UserContextRegistry` 中注册 `IAppConfigReader` 的位置，实施时以实际为准）
-- Test: `LubanAgent.Tests/DatabaseConfigReaderTests.cs`
+- Create: `LubanAgentCore/Configuration/CapabilityConfigReader.cs`
+- Modify: `LubanAgentCore/Hosting/AgentHostBuilder.cs:223`
+- Test: `LubanAgent.Tests/CapabilityConfigReaderTests.cs`
 
 **Interfaces:**
-- Consumes: `ICapabilityStore`
-- Produces: `DatabaseConfigReader` 实现框架 `IAppConfigReader` 的三个集合属性：`CustomSkills`（`List<CustomSkillConfig>`）、`CustomRules`（`List<CustomRuleConfig>`）、`McpServers`（`List<McpServerConfig>`）
+- Consumes: `ICapabilityStore`、`ConfigManager`
+- Produces: `CapabilityConfigReader : IAppConfigReader`，构造签名为 `CapabilityConfigReader(ConfigManager inner, ICapabilityStore store)`；`Providers` / `SelectedModel` / `DisabledBuiltinSkills` / `DisabledBuiltinRules` / `DisabledBuiltinMcpClients` **原样转发** `inner`；`CustomSkills` / `CustomRules` / `McpServers` 三个集合从 `store` 读并映射为 `CustomSkillConfig` / `CustomRuleConfig` / `McpServerConfig`。
+
+**为什么必须装饰而不是新写一个精简实现**（这是本任务最容易被做错的地方）：`IAppConfigReader` 共 **8 个必须实现的成员** —— `Providers`、`SelectedModel`、`CustomSkills`、`CustomRules`、`McpServers`、`DisabledBuiltinSkills`、`DisabledBuiltinRules`、`DisabledBuiltinMcpClients`（`Connectors` 有默认实现，返回空集合）。只实现 3 个集合会**编译失败**；若其余返回空，`Providers` 与 `SelectedModel` 变空会**导致模型客户端根本构建不出来**。
 
 - [ ] **Step 1: 写失败测试**
 
-断言：仓储里有 2 条规则、1 个技能时，`CustomRules.Count == 2`、`CustomSkills.Count == 1`；且 List 型字段（`Examples` / `Args`）反序列化后长度正确。
+断言三组：① 仓储里有 2 条规则、1 个技能时，`CustomRules.Count == 2`、`CustomSkills.Count == 1`；② 往返保真：写入时带 `Examples = ["a","b"]`、`TriggerKeywords = ["c"]` 的技能，读出后两个 List 长度仍为 2 和 1；带 `Headers = {"k":"v"}`、`Environment = {"E":"1"}`、`Args = ["--x"]` 的 MCP，读出后 `Headers.Count == 1`、`Environment.Count == 1`、`Args.Count == 1`；③ `Providers` 与 `SelectedModel` 与内层 `ConfigManager` **返回完全一致**（转发未被破坏），`DisabledBuiltinSkills` 等三组禁用清单同样一致。
+
+> 字段口径（来自框架配置类的真实定义，不要自创）：`CustomRuleConfig` = `Id`/`Name`/`Description`/`ActionTypePattern`/`TargetPattern`/`Action`/`Priority`/`Enabled`/`Content`，**没有 `Examples`**；`CustomSkillConfig` = `Id`/`Name`/`Description`/`Category`/`PromptTemplate`/`Examples`/`TriggerKeywords`/`Enabled`；`McpServerConfig` = `Name`/`Description`/`Transport`/`Command`/`Args`/`Url`/`Headers`/`Environment`/`Enabled`，**没有 `Id`**（Id 由实体自生）。
 
 - [ ] **Step 2: 运行确认失败**
 
-- [ ] **Step 3: 实现**
+- [ ] **Step 3: 实现装饰类**
 
-把实体映射回三个配置类，List 字段从 `*Json` 反序列化。`ConfigManager` 的三类自定义配置读写改为委托仓储，**但保持 `IAppConfigReader` 的公开形态不变**——三个 Registry 不认识仓储，只认识接口。
+三个能力集合把实体映射回配置类，List 字段从 `*Json` 反序列化；其余成员直接 `inner.Xxx`。
 
 - [ ] **Step 4: 注册替换（单行改动）**
 
@@ -234,11 +253,14 @@ dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj --filter "FullyQualifiedNam
 services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>());
 ```
 
-改为指向 `DatabaseConfigReader`。**`ConfigManager` 本身保持注册不动**——`:225` 还把同一实例绑给了 `IConnectorConfigWriter`，`:191` 也直接 `GetRequiredService<ConfigManager>()`，动它会连带影响连接器配置写入。
+改为 `sp => new CapabilityConfigReader(sp.GetRequiredService<ConfigManager>(), sp.GetRequiredService<ICapabilityStore>())`。**`ConfigManager` 本身保持注册不动**——`:225` 还把同一实例绑给了 `IConnectorConfigWriter`，`:191` 也直接取 `ConfigManager`，动它会连带影响连接器配置写入。
 
 - [ ] **Step 5: 跑测试 + 构建**
 
-- [ ] **Step 6: 提交** `feat: 能力配置改由数据表提供，运行时读取走 DatabaseConfigReader`
+Run: `dotnet build LubanAgent.slnx` 然后 `dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj --filter "FullyQualifiedName~CapabilityConfigReader"`
+Expected: 构建成功，新测试全绿。
+
+- [ ] **Step 6: 提交** `feat: 能力配置改由数据表提供，运行时读取走 CapabilityConfigReader`
 
 ---
 
@@ -246,25 +268,33 @@ services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>(
 
 **Files:**
 - Create: `LubanAgentCore/Infrastructure/CapabilityMigration.cs`
-- Modify: 程序入口（`LubanAgentWebHost/Program.cs` 的参数解析，实施时以实际入口为准）
+- Modify: `LubanAgentWebHost/Program.cs`（新增一次性命令行开关；该文件当前无参数解析，需自行添加，且不影响正常启动路径）
 - Test: `LubanAgent.Tests/CapabilityMigrationTests.cs`
 
 **Interfaces:**
-- Consumes: `ICapabilityStore`
-- Produces: `CapabilityMigration.RunAsync(string targetUserId, CancellationToken ct)` → 返回报告（归档路径、写入条数、校验结果、删除条数）
+- Consumes: `ICapabilityStore`、`ConfigManager`
+- Produces: `CapabilityMigration.RunAsync(CancellationToken ct)` → 返回报告（归档路径、写入条数、校验结果、删除条数）
 
-- [ ] **Step 1: 写失败测试（用临时目录造样本）**
+**迁移的数据源必须认清**（这是本任务最容易做错的地方）：用户自建条目**不存在 `rules/`、`mcps/` 目录**——实测 `~/.luban-agent` 下只有 `skills/`。规则与 MCP 的写路径是 `ConfigManager.AddCustomRule`（`ConfigManager.cs:762`）/ `AddMcpServer`（`:832`），落到 `users/<userId>/config.json` 的 `CustomRules` / `McpServers` 数组；技能是 `AddCustomSkill`（`:692`）落到 `CustomSkills`。`RuleManagementService.cs:147` 的 `_config.AddCustomRule(rule)` 是唯一写入口，`ManagedOrigin.Config` 即「自建」。
 
-造 2 个 `*.json` 规则、1 个技能目录（内含 `SKILL.md` + `scripts/run.py`）、1 个 mcp json；跑迁移后断言：表内条数 = 4 条（技能按 1 条 + 附件 2 行）、归档 zip 存在、原目录已空、重复执行不新增。
+因此迁移分两类来源：
+1. `config.json` 的 `CustomRules` / `CustomSkills` / `McpServers` 三个数组 → 直接映射入库；
+2. `skills/` 目录（`ManagedOrigin.File`）→ 读目录树入库。
+
+- [ ] **Step 1: 写失败测试（用临时目录 + 临时 config.json 造样本）**
+
+造 `config.json` 含 2 条 `CustomRules`、1 条 `CustomSkills`、1 条 `McpServers`；另造 1 个技能目录（`SKILL.md` + `scripts/run.py`）。跑迁移后断言：表内规则 2 条、技能 2 条（配置 1 + 目录 1）、MCP 1 条；技能附件 2 行；归档 zip 存在；重复执行不新增。
+
+另加两条反向断言：① **内置播种目录不参与迁移，迁移后文件仍在**；② 迁移后 `config.json` 里三个数组已清空（否则运行时 `ConfigManager` 仍会返回旧条目，造成双份）。
 
 - [ ] **Step 2: 运行确认失败**
 
 - [ ] **Step 3: 实现四阶段**
 
-1. **归档**：把 `skills` / `rules` / `mcps` 三个目录打成 `<workspace>/capability-archive-<时间戳>.zip`，并在 zip 内附 `mapping.json`（原相对路径 → 新记录 Id）；
-2. **写入**：逐条写入能力表，归属 `targetUserId`，可见性 `system`；
+1. **归档**：把 `skills/` 目录 + 每个用户的 `config.json` 三个数组导出成 `<workspace>/capability-archive-<时间戳>.zip`，附 `mapping.json`（原路径/原 Id → 新记录 Id）；
+2. **写入**：逐条写入能力表，归属由你确认的内置管理员 `yswenli`（`UserAuthService.cs:36`），`Visibility = "system"`；
 3. **校验**：表内条数 == 归档清单条数；每条 `Name` 非空；技能附件逐个可读；
-4. **删除**：仅在校验通过后删除原文件。任一步失败即中止，**不删除**。
+4. **删除**：仅在校验通过后删除 `skills/` 下已入库的用户条目文件，并清空 `config.json` 三个数组。任一步失败即中止，**不删除、不清空**。
 
 **幂等**：以 `Name` + `Kind` + `OwnerUserId` 作存在性判断，已存在则跳过写入。
 
@@ -310,8 +340,9 @@ services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>(
 
 **Files:**
 - Create: `LubanAgentWebHost/Models/UsageTrendContracts.cs`
-- Modify: `LubanAgentWebHost/Controllers/SessionController.cs`
-- Modify: 会话写消息处（写入 `Provider` / `ModelName`，实施时以实际落库点为准）
+- Modify: `LubanAgentWebHost/Services/WebSessionService.cs`（新增两个查询方法，紧邻 `UsageOverviewAsync`）
+- Modify: `LubanAgentWebHost/Controllers/SessionController.cs`（新增两个路由）
+- Modify: `LubanAgentCore/Services/SessionManager.cs:239-261`（`AddMessageCoreAsync` 里给 `DbSessionMessage` 补 `Provider` / `ModelName`）
 - Test: `LubanAgent.Tests/UsageTrendTests.cs`
 
 **Interfaces:**
@@ -319,19 +350,30 @@ services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>(
   - `GET session/UsageTrend?days=30` → `{ date: string; inputTokens: number; outputTokens: number }[]`
   - `GET session/UsageByModel?days=30` → `{ model: string; provider: string; tokens: number }[]`
 
+**Provider / Model 取值的真实来源**（本任务唯一的实现难点）：`Luban.AIAgent.Sessions.TurnUsageDetails` 是**框架 record，没有 Provider / Model 字段**，且不改框架是全局约束。可行路径是：`AddMessageCoreAsync`（`SessionManager.cs:209`）已持有 `sessionId` 与 `_sessionRepo`，用 `_sessionRepo.GetBySessionIdAsync(sessionId, _userId)`（`SessionRepository.cs:36`）回查该会话的 `Provider` / `ModelName` 并落到消息行。**不要**试图给 `TurnUsageDetails` 加字段。
+
 - [ ] **Step 1: 写失败测试**
 
 造 3 天各 2 条 assistant 消息，断言趋势返回 3 个点且数值等于对应日合计；`Provider` / `ModelName` 为空的历史数据归入 `unknown` 分组而不报错。
 
 - [ ] **Step 2: 运行确认失败**
 
-- [ ] **Step 3: 实现**
+- [ ] **Step 3: 实现聚合查询**
 
-按 `ai_session.UserId` 过滤、按 `date(ai_session_message.CreateTime)` 分组；`Role = 'assistant'` 口径与现有 `UsageOverviewAsync` 对齐（实施时读该方法确认，不另造口径）。新增两列的写入点补上当前 Provider / Model。
+按 `ai_session.UserId` 过滤、按 `date(ai_session_message.CreateTime)` 分组。**turn 口径直接复用现有逻辑，不要另造**：`WebSessionService.ToSessionUsage(session, messages)` 决定哪些消息算一个 turn、哪些 token 列参与合计；`UsageOverviewAsync`（`WebSessionService.cs:623`）用它汇总。新查询照 `:628-640` 的模式取 `SessionRepository` / `SessionMessageRepository`，避免 SQL 里重写一遍口径。
 
-- [ ] **Step 4: 跑测试**
+- [ ] **Step 4: 补 Provider / ModelName 写入**
 
-- [ ] **Step 5: 提交** `feat: 用量按天趋势与按模型分布接口，轮次记录供应商与模型`
+在 `SessionManager.AddMessageCoreAsync` 构造 `DbSessionMessage` 处（`:239-261`），填入 `Provider = session.Provider`、`ModelName = session.ModelName`。
+
+**取会话对象的方式要顺手改掉冗余查询**：该方法 `:213` 现在调用 `_sessionRepo.ExistsForUserAsync(sessionId, _userId)`，只返回 bool。改为 `var session = await _sessionRepo.GetBySessionIdAsync(sessionId, _userId);`，`session is null` 即越权/不存在，走原 `:216-236` 的未持久化返回分支。这样一次查询同时完成越权校验与取 Provider/Model，不增加数据库往返。返回分支（`:216-236`）是 `SessionMessage` 而非实体，**不要**给它加这两个字段。
+
+- [ ] **Step 5: 跑测试**
+
+Run: `dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj --filter "FullyQualifiedName~UsageTrend"`
+Expected: PASS。
+
+- [ ] **Step 6: 提交** `feat: 用量按天趋势与按模型分布接口，轮次记录供应商与模型`
 
 ---
 
@@ -350,21 +392,19 @@ services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>(
   - `router.ts`: `Route` 增 `{ name: 'profile'; tab: string }`，`#/profile/:tab`
   - `openProfile(tab?)` 导出，替代 `openSettings`
 
-- [ ] **Step 1: 写失败测试**
-
-前端无单测基建，改为**构建期校验**：`tabs.ts` 里写一个恒假断言不可行，因此本任务的验证方式是下面的 Step 4 手动核对 + `tsc` 通过。若仓库已有前端测试则补一条「tabs 中 id 唯一」的用例（实施时确认 `web` 目录是否有测试脚本）。
-
-- [ ] **Step 2: 写 tabs.ts**
+- [ ] **Step 1: 写 tabs.ts**
 
 六个分组，顺序：`model`（供应商、模型）→ `personal`（账号、词元用量）→ `credential`（Git 凭据、连接器）→ `capability`（规则、技能、MCP）→ `env`（工作区、通知、桌宠、数据）→ `admin`（用户、邀请码、Root，`adminOnly: true`）。
 
 **每个 id 只出现一次**——这是设计 §11 验收第 2 条。
 
-- [ ] **Step 3: 路由改造**
+> 前端无单测基建（`package.json` 只有 `dev` / `build`），因此前端三个任务**不写单元测试**，验证方式是 `npm run build` + 目视核对。不要写「先写失败测试」的空步骤。
+
+- [ ] **Step 2: 路由改造**
 
 `parseHash` 增加 `^\/profile(?:\/([^/?#]+))?` 分支，缺省 `tab = 'model'`。保留 `settings` 解析但重定向到 `profile`，避免旧书签 404。`isOverlay` 移除 `settings`。
 
-- [ ] **Step 4: 构建与手动核对**
+- [ ] **Step 3: 构建与手动核对**
 
 ```powershell
 cd luban-agent/LubanAgentWebHost/web
@@ -381,8 +421,8 @@ npm run build
 **Files:**
 - Create: `LubanAgentWebHost/web/src/pages/Profile/TrendChart.tsx`
 - Create: `LubanAgentWebHost/web/src/pages/Profile/UsageTab.tsx`
-- Create: `LubanAgentWebHost/web/src/lib/usage.ts`（若无则新建，有则扩）
-- Modify: `LubanAgentWebHost/web/src/pages/Profile/tabs.ts`
+- Modify: `LubanAgentWebHost/web/src/lib/usage.ts`（已存在，追加两个查询函数，**不新建文件**）
+- Modify: `LubanAgentWebHost/web/src/pages/Profile/tabs.ts`（挂到 `personal` 组）
 
 **Interfaces:**
 - Consumes: `GET session/UsageTrend`、`GET session/UsageByModel`、既有 `UsageOverview`
@@ -390,11 +430,11 @@ npm run build
 
 - [ ] **Step 1: 写 TrendChart**
 
-手写 SVG：`<svg viewBox>` + `<polyline>`（折线）/ `<rect>`（柱状），颜色用 `var(--accent, currentColor)` 等既有主题变量，**不引入任何图表库**。空数据时渲染「暂无数据」而非空屏（设计 §11 验收第 7 条）。宽度用 `viewBox` + `preserveAspectRatio` 自适应容器。
+手写 SVG：`<svg viewBox>` + `<polyline>`（折线）/ `<rect>`（柱状），颜色用 `var(--accent, currentColor)` 等既有主题变量（清单见 `web/src/styles.css` 的 `:root`），**不引入任何图表库**。空数据时渲染「暂无数据」而非空屏（设计 §11 验收第 7 条）。宽度用 `viewBox` + `preserveAspectRatio` 自适应容器。
 
 - [ ] **Step 2: 写 UsageTab**
 
-上方两张图（近 30 天趋势、按模型分布）+ 下方既有会话列表。账号信息块复用现有 `account` 页签内容。
+上方两张图（近 30 天趋势、按模型分布）+ 下方既有会话列表。账号信息块直接复用 `web/src/pages/settings/AccountTab.tsx`（**不要重写**，该组件已有完整实现）。
 
 - [ ] **Step 3: 构建与目视核对**
 
@@ -412,7 +452,8 @@ npm run build
 - Modify: `LubanAgentWebHost/web/src/pages/settings/RuleTab.tsx`（183 行，现签名 `props: { scope: string; readOnly?: boolean }`）
 - Modify: `LubanAgentWebHost/web/src/pages/settings/SkillTab.tsx`（270 行，同签名）
 - Modify: `LubanAgentWebHost/web/src/pages/settings/McpTab.tsx`（220 行，同签名）
-- Move: 三个 Tab 文件到 `pages/Profile/tabs/`（或就地保留并改导入路径，实施时二选一，不要两处并存）
+
+文件**就地保留在 `pages/settings/`**，不移动——移动会连带改 `Settings.tsx` 的导入，而该文件在 Task 11 会被删除，白做一次。
 
 **Interfaces:**
 - Consumes: `GET capability/{kind}/list|read`、`POST capability/{kind}/save|delete|visibility`、`GET capability/owners`
@@ -445,7 +486,7 @@ npm run build
 ## Task 10: 管理员切换器
 
 **Files:**
-- Modify: `LubanAgentWebHost/web/src/pages/Profile/index.tsx`
+- Modify: `LubanAgentWebHost/web/src/pages/Profile/index.tsx`（内部实现，无独立页面）
 - Modify: `LubanAgentWebHost/web/src/lib/capability.ts`
 
 **Interfaces:**
@@ -507,7 +548,17 @@ cd luban-agent
 dotnet build LubanAgent.slnx
 dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj
 ```
-Skill / Rule 文件后端与 Settings VM 相关测试预计失败——因为存储从文件改为表，逐个改到通过。
+
+**预期会失败的只有这两处，且原因已查实：**
+
+| 测试文件 | 失败原因 | 处理 |
+|---|---|---|
+| `BuiltinSkillPackUnitTest.cs:241-262` | 断言 `BuiltinSkillPack.Sync` 播种的目录能被 `SkillLoader` 识别 | **不应失败**：本设计保留文件播种与目录扫描（见 Global Constraints）；若失败说明改坏了，回滚而非改测试 |
+| `WorktreesSkillSessionFlowUnitTest.cs:44-49,102` | 走 `BuiltinSkillPack.Sync` → `registry.LoadFromWorkspace` 断言内置技能可用 | 同上，**不应失败** |
+| `McpConnectorManagementUnitTest.cs:233` | 全仓唯一直接 `new McpManagementService(...)` 处 | 仅当构造签名变化时改参数 |
+| `SkillRuleFileBackendUnitTest.cs` | 只测 `SaveFile` / `ReadFile` / `ListFileIds` 文件后端方法 | **保留这些方法即不会失败**；若为干净而删除，需同步改本测试 |
+
+因此**不要把「预期失败」当默认预期**：先跑一遍，按实际输出逐条处理。若出现上表以外的失败，说明改动外溢，停下来报告。
 
 - [ ] **Step 2: 跑迁移并核对验收**
 
@@ -533,10 +584,10 @@ Skill / Rule 文件后端与 Settings VM 相关测试预计失败——因为存
 | D8 | 补按天聚合接口 + 每轮记录供应商与模型 | Task 6 |
 | D9 | 存量条目归内置管理员，标「系统默认 · 公开」 | Task 4 Step 3 第二阶段 |
 | D10 | 能力资产入库（三张表 + 附件表） | Task 1、Task 2 |
-| D11 | `DatabaseConfigReader` 替换持久化，不改 framework | Task 3 |
-| D12 | 入库后删除目录文件 + 停目录扫描 | Task 4 Step 3 第四阶段、Task 12 Step 2 |
+| D11 | `CapabilityConfigReader` 装饰 `ConfigManager` 换掉能力三集合的来源，不改 framework | Task 3 |
+| D12 | 用户自建条目入库后删除其源文件；**内置播种文件保留、目录扫描保留** | Task 4 Step 3 第四阶段 |
 
-**D12 的「停目录扫描」需要特别注意**：`SkillRegistry` / `RuleEngine` / `MCPRegistry` 现在同时读目录和配置两路。迁移完成后要确认没有任何路径再走目录分支，否则条目会重复（设计 §11 验收第 9 条）。验证方式是迁移后重启服务，比较三个列表条数与归档清单。
+**D12 的实际行为**：只删除「用户自建条目」的源文件；`BuiltinSkillPack` / `WorkspaceManager.SyncBuiltinSkillFiles` 播种的内置条目**必须保留**，因为 framework 的 `SkillLoader.LoadAll` 会无条件扫描 `~/.luban-agent/skills`、`AgentProfileBase` 每次构建 agent 都会 `LoadFromWorkspace`。所以目录扫描**不会也不能停**，界面上的条目数 = 表内用户条目 + 目录内内置条目，两者按 `Source` 区分显示（设计 §11 验收第 9 条）。
 
 ---
 

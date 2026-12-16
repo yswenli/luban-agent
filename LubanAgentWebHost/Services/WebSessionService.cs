@@ -14,6 +14,7 @@
 *
 *****************************************************************************/
 
+using System.Collections.Concurrent;
 using System.Net;
 using System.Text;
 using System.Text.Json;
@@ -32,6 +33,9 @@ namespace LubanAgentWebHost.Services;
 /// </remarks>
 public static class WebSessionService
 {
+    /// <summary>正在手动压缩的会话（用户 + 会话），避免多标签页并发触发重复摘要。</summary>
+    private static readonly ConcurrentDictionary<string, byte> CompactingSessions = new(StringComparer.Ordinal);
+
     /// <summary>Web 历史首屏/翻页条数。</summary>
     private const int DefaultHistoryPageSize = 30;
 
@@ -656,6 +660,81 @@ public static class WebSessionService
 
         return WebApi.OkJson(new SessionUsageOverviewDto(
             usages.Count, turns, input, cached, reasoning, output, total, usages));
+    });
+
+    /// <summary>手动压缩会话上下文（摘要 + 归档）。</summary>
+    /// <param name="payload">包装后的 <see cref="SessionIdRequest"/> JSON。</param>
+    /// <returns>压缩结果；没有可压缩内容时 compressed=false。</returns>
+    public static Task<ActionResult> CompactAsync(string payload) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!WebApi.TryReadPayload<SessionIdRequest>(payload, out var input)
+            || string.IsNullOrWhiteSpace(input?.SessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        var sessionId = input!.SessionId.Trim();
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        if (await CheckOwnerAsync(scope, sessionId).ConfigureAwait(false) is { } failure)
+        {
+            return failure;
+        }
+
+        if (WebApi.Runtime.Runs.IsRunning(WebApi.UserId, sessionId))
+        {
+            return WebApi.FailJson(409, "该会话正在进行中，请等待本轮结束后再压缩");
+        }
+
+        var gateKey = $"{WebApi.UserId}\n{sessionId}";
+        if (!CompactingSessions.TryAdd(gateKey, 0))
+        {
+            return WebApi.FailJson(409, "该会话正在压缩中，请稍候");
+        }
+
+        try
+        {
+            var compactor = scope.GetService<ContextCompactor>();
+            if (compactor is null)
+            {
+                return WebApi.FailJson(503, "上下文压缩不可用");
+            }
+
+            try
+            {
+                var settings = scope.GetRequiredService<ISessionGenerationSettings>();
+                var budget = (await settings
+                    .ResolveContextBudgetAsync(sessionId, WebApi.Runtime.ShutdownToken)
+                    .ConfigureAwait(false))?.Threshold;
+
+                var result = await compactor
+                    .CompactAsync(sessionId, budget, null, WebApi.Runtime.ShutdownToken)
+                    .ConfigureAwait(false);
+
+                if (result is null)
+                {
+                    return WebApi.OkJson(new { compressed = false, archivedCount = 0, keptCount = 0 });
+                }
+
+                return WebApi.OkJson(new
+                {
+                    compressed = true,
+                    archivedCount = result.ArchivedCount,
+                    keptCount = result.KeptCount,
+                    tokensBefore = result.TokensBefore,
+                    tokensAfter = result.TokensAfter,
+                    budget = result.Budget
+                });
+            }
+            catch (Exception ex)
+            {
+                AgentWebRuntime.Log($"手动压缩上下文失败：sessionId={sessionId}, error={ex}");
+                return WebApi.FailJson(502, WebApi.SafeErrorMessage(ex));
+            }
+        }
+        finally
+        {
+            CompactingSessions.TryRemove(gateKey, out _);
+        }
     });
 
     /// <summary>把会话与消息投影成用量视图。</summary>
