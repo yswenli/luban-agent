@@ -102,6 +102,15 @@ export function UsagePanel(props: {
     return turns.length > 0 ? turns[turns.length - 1].lastInputTokens ?? null : null;
   };
 
+  /** 逐轮用量按开始时间倒序展示（最新在前），轮次序号沿用时间正序的轮次序号。 */
+  function displayTurns(turns: readonly SessionTurnUsage[] | undefined) {
+    return (turns ?? [])
+      .map((turn, ordinal) => ({ turn, ordinal }))
+      .sort((a, b) => Date.parse(b.turn.startedAt) - Date.parse(a.turn.startedAt));
+  }
+
+  const sessionTurns = createMemo(() => displayTurns(single()?.turns));
+
   /** 是否采集到明细列：旧数据只有合计，输入/缓存/思考/输出应显示「—」而不是 0。 */
   const hasBreakdown = createMemo(() => {
     const sessions = props.scope === 'all' ? (overview()?.sessions ?? []) : single() ? [single()!] : [];
@@ -382,7 +391,7 @@ export function UsagePanel(props: {
           </button>
         </div>
         <div class="ws-usage-turns">
-          <For each={single()?.turns ?? []}>{(turn, index) => <TurnRow turn={turn} index={index()} />}</For>
+          <For each={sessionTurns()}>{(item) => <TurnRow turn={item.turn} index={item.ordinal} />}</For>
         </div>
         <Show when={!loading() && (single()?.turns.length ?? 0) === 0}>
           <div class="ws-usage-note">{t('usage.noData')}</div>
@@ -426,8 +435,8 @@ export function UsagePanel(props: {
                           <b>{t('usage.turns')}</b>
                           <span class="count">{session.turns.length}</span>
                         </div>
-                        <For each={session.turns}>
-                          {(turn, index) => <TurnRow turn={turn} index={index()} />}
+                        <For each={displayTurns(session.turns)}>
+                          {(item) => <TurnRow turn={item.turn} index={item.ordinal} />}
                         </For>
                         <Show when={session.turns.length === 0}>
                           <div class="ws-usage-note">{t('usage.noData')}</div>
