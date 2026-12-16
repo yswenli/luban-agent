@@ -58,23 +58,7 @@ public class CapabilityStore : ICapabilityStore
     /// <inheritdoc />
     public async Task<CapabilityListItem> SaveAsync(string kind, CapabilitySaveRequest request, string currentUserId, bool isAdmin, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(request.Name))
-        {
-            throw new ArgumentException("名称不能为空", nameof(request));
-        }
-
-        var visibility = NormalizeVisibility(request.Visibility);
-        var owner = string.IsNullOrWhiteSpace(request.OwnerUserId) ? currentUserId : request.OwnerUserId.Trim();
-
-        if (!isAdmin && !string.Equals(owner, currentUserId, StringComparison.OrdinalIgnoreCase))
-        {
-            throw new UnauthorizedAccessException("只能管理自己的条目");
-        }
-
-        if (visibility == CapabilityVisibility.System && !isAdmin)
-        {
-            throw new UnauthorizedAccessException("只有管理员可以设置系统可见性");
-        }
+        var (owner, visibility) = ValidateSave(request, currentUserId, isAdmin);
 
         return kind switch
         {
@@ -379,6 +363,57 @@ public class CapabilityStore : ICapabilityStore
             : _mcps.Context.Updateable(entity).ExecuteCommandAsync()).ConfigureAwait(false);
 
         return (await GetAsync(CapabilityKind.Mcp, entity.Id, currentUserId, isAdmin, ct).ConfigureAwait(false))!;
+    }
+
+    /// <summary>
+    /// 读取某技能的附件清单（不含二进制内容，仅路径与大小）。
+    /// </summary>
+    /// <param name="skillId">技能主键。</param>
+    public static async Task<List<CapabilitySkillFileInput>> ListSkillFilesAsync(long skillId)
+    {
+        var repo = new CapabilitySkillFileRepository();
+        var rows = await repo.Context.Queryable<DbCapabilitySkillFile>()
+            .Where(x => x.SkillId == skillId)
+            .OrderBy(x => x.RelativePath)
+            .ToListAsync().ConfigureAwait(false);
+
+        return rows.Select(x => new CapabilitySkillFileInput
+        {
+            RelativePath = x.RelativePath,
+            Content = x.IsBinary ? null : x.Content,
+            IsBinary = x.IsBinary,
+            Size = x.Size
+        }).ToList();
+    }
+
+    /// <summary>
+    /// 保存前的前置校验：名称非空、非管理员只能管自己的条目、只有管理员能设系统可见性。
+    /// </summary>
+    /// <param name="request">保存请求。</param>
+    /// <param name="currentUserId">当前用户 id。</param>
+    /// <param name="isAdmin">是否管理员。</param>
+    /// <returns>归一化后的归属用户与可见性。</returns>
+    public static (string Owner, string Visibility) ValidateSave(CapabilitySaveRequest request, string currentUserId, bool isAdmin)
+    {
+        if (string.IsNullOrWhiteSpace(request.Name))
+        {
+            throw new ArgumentException("名称不能为空", nameof(request));
+        }
+
+        var visibility = NormalizeVisibility(request.Visibility);
+        var owner = string.IsNullOrWhiteSpace(request.OwnerUserId) ? currentUserId : request.OwnerUserId.Trim();
+
+        if (!isAdmin && !string.Equals(owner, currentUserId, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new UnauthorizedAccessException("只能管理自己的条目");
+        }
+
+        if (visibility == CapabilityVisibility.System && !isAdmin)
+        {
+            throw new UnauthorizedAccessException("只有管理员可以设置系统可见性");
+        }
+
+        return (owner, visibility);
     }
 
     private static string NormalizeVisibility(string? visibility)

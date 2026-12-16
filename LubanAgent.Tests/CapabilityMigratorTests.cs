@@ -290,4 +290,21 @@ internal static class AssertEx
 
         Assert.Fail($"预期抛出 {typeof(T).Name}");
     }
+
+    /// <summary>
+    /// 断言同步操作抛出指定异常。
+    /// </summary>
+    public static void ThrowsSync<T>(Action action) where T : Exception
+    {
+        try
+        {
+            action();
+        }
+        catch (T)
+        {
+            return;
+        }
+
+        Assert.Fail($"预期抛出 {typeof(T).Name}");
+    }
 }
