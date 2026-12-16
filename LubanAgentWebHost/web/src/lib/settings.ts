@@ -42,49 +42,8 @@ interface ListResponse<T> {
 }
 
 export const settingsApi = {
-  /* ── 能力资产（技能 / 规则 / MCP 共用 asset 端点，用 kind 区分） ── */
-  listSkills: async (scope: ScopeValue): Promise<SkillSummary[]> =>
-    (await get<ListResponse<SkillSummary>>('/asset/list', { kind: 'skill', scope }))?.items ?? [],
-  /**
-   * 列出输入 `@` 时可选的技能：服务端按会话绑定的工作区取合并视图，
-   * 只含已启用项（含内置、自定义与用户级 / 工作区文件技能）。
-   */
   listAvailableSkills: async (sessionId?: string): Promise<AvailableSkill[]> =>
     (await get<ListResponse<AvailableSkill>>('/skill/loaded', { sessionId }))?.items ?? [],
-  readSkill: (scope: ScopeValue, key: string): Promise<SkillFile> =>
-    get<SkillFile>('/asset/read', { kind: 'skill', scope, key }),
-  saveSkill: (body: Record<string, unknown>): Promise<{ key: string }> =>
-    post<{ key: string }>('/asset/save?kind=skill', body),
-  importSkills: (body: {
-    scope: ScopeValue;
-    fileName: string;
-    contentBase64: string;
-  }): Promise<{ imported: string[]; skipped: string[]; ignored: string[] }> =>
-    post<{ imported: string[]; skipped: string[]; ignored: string[] }>('/skill/import', body),
-  deleteSkill: (scope: ScopeValue, key: string): Promise<void> =>
-    post<void>('/asset/delete?kind=skill', { scope, key }),
-
-  /* ── 规则 ── */
-  listRules: async (scope: ScopeValue): Promise<string[]> =>
-    (await get<ListResponse<string>>('/asset/list', { kind: 'rule', scope }))?.items ?? [],
-  readRule: (scope: ScopeValue, key: string): Promise<RuleFile> =>
-    get<RuleFile>('/asset/read', { kind: 'rule', scope, key }),
-  saveRule: (body: Record<string, unknown>): Promise<{ key: string }> =>
-    post<{ key: string }>('/asset/save?kind=rule', body),
-  deleteRule: (scope: ScopeValue, key: string): Promise<void> =>
-    post<void>('/asset/delete?kind=rule', { scope, key }),
-
-  /* ── MCP ── */
-  listMcps: async (scope: ScopeValue): Promise<string[]> =>
-    (await get<ListResponse<string>>('/asset/list', { kind: 'mcp', scope }))?.items ?? [],
-  readMcp: (scope: ScopeValue, key: string): Promise<McpFile> =>
-    get<McpFile>('/asset/read', { kind: 'mcp', scope, key }),
-  saveMcp: (body: Record<string, unknown>): Promise<{ key: string }> =>
-    post<{ key: string }>('/asset/save?kind=mcp', body),
-  deleteMcp: (scope: ScopeValue, key: string): Promise<void> =>
-    post<void>('/asset/delete?kind=mcp', { scope, key }),
-
-  /* ── 供应商 ── */
   listProviders: async (): Promise<ProviderListItem[]> =>
     (await get<ListResponse<ProviderListItem>>('/provider/list'))?.items ?? [],
   listProviderPresets: async (): Promise<ProviderPreset[]> =>

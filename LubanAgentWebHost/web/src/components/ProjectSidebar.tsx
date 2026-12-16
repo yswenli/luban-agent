@@ -546,10 +546,6 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
             <Icon name="landmark" size={16} />
             <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>
           </button>
-          <button class="side-link" title={t('sidebar.settings')} onClick={() => openProfile()}>
-            <Icon name="settings" size={16} />
-            <Show when={!collapsed()}>{t('sidebar.settings')}</Show>
-          </button>
           <button class="side-link" title={t('sidebar.plugins')} onClick={() => openPlugins()}>
             <Icon name="plug" size={16} />
             <Show when={!collapsed()}>{t('sidebar.plugins')}</Show>
