@@ -220,7 +220,14 @@ public static class AgentHostBuilder
             ?? NullInterruptedMessageStore.Instance);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
             .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).WorkspaceManager);
-        services.AddScoped<IAppConfigReader>(sp => sp.GetRequiredService<ConfigManager>());
+        // 能力配置改由数据表提供：只覆盖规则/技能/MCP 三类集合，供应商与模型仍走 ConfigManager。
+        // isAdmin 传 false：运行时只需读到「本人 + 公开 + 系统」的条目，管理员跨用户视角只在 Web 接口层使用。
+        services.AddScoped<ICapabilityStore, CapabilityStore>();
+        services.AddScoped<IAppConfigReader>(sp => new CapabilityConfigReader(
+            sp.GetRequiredService<ConfigManager>(),
+            sp.GetRequiredService<ICapabilityStore>(),
+            sp.GetRequiredService<IUserContext>().UserId ?? "",
+            false));
         // 连接器声明写入器：产品实现覆盖框架默认（TryAddScoped），统一「写入 → 失效 → 通知」链路
         services.AddScoped<IConnectorConfigWriter>(sp => sp.GetRequiredService<ConfigManager>());
 
