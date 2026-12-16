@@ -1,7 +1,7 @@
 import { createEffect, onCleanup, onMount } from 'solid-js';
 
 import { writeClipboard } from '../lib/clipboard';
-import { renderMarkdown, rewriteWorkspaceFileLinks } from '../lib/markdown';
+import { renderMarkdown, rewriteVisualCompanionLinks, rewriteWorkspaceFileLinks } from '../lib/markdown';
 import { openFilePreview } from '../stores/filePreview';
 import { locale, t } from '../i18n';
 
@@ -61,6 +61,7 @@ export function Markdown(props: { text: string; workspaceId?: string }) {
     hasRendered = true;
 
     host.innerHTML = html;
+    rewriteVisualCompanionLinks(host);
     if (workspaceId) rewriteWorkspaceFileLinks(host, workspaceId);
 
     host.querySelectorAll('pre').forEach((pre) => {

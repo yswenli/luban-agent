@@ -89,6 +89,44 @@ export function rewriteWorkspaceFileLinks(host: HTMLElement, workspaceId: string
   host.querySelectorAll('img[src]').forEach((image) => rewrite(image, 'src'));
 }
 
+/**
+ * 视觉伴侣面板的宿主路径。地址可能由宿主按请求头或兜底的局域网地址拼出，
+ * 浏览器实际访问的是当前页面同源地址，这里统一按同源改写。
+ */
+const VISUAL_COMPANION_PREFIX = '/visualcompanion';
+
+/**
+ * 视觉伴侣链接：改写为当前浏览器同源地址并在新窗口打开。
+ *
+ * 服务端回退地址可能是不通的内网 IP/端口，且普通左键在当前标签页打开会丢掉会话页面。
+ */
+export function rewriteVisualCompanionLinks(host: HTMLElement): void {
+  host.querySelectorAll('a[href]').forEach((anchor) => {
+    const value = anchor.getAttribute('href')?.trim() ?? '';
+    if (!value) return;
+
+    let url: URL;
+    try {
+      url = new URL(value, window.location.href);
+    } catch {
+      return;
+    }
+
+    if (url.pathname !== VISUAL_COMPANION_PREFIX && !url.pathname.startsWith(`${VISUAL_COMPANION_PREFIX}/`)) {
+      return;
+    }
+
+    const sameOrigin = `${window.location.origin}${url.pathname}${url.search}${url.hash}`;
+    anchor.setAttribute('href', sameOrigin);
+    // 链接文本就是地址本身时（自动链接或 `[url](url)`）同步改写，避免显示与跳转地址不一致
+    if (anchor.textContent?.trim() === value) {
+      anchor.textContent = sameOrigin;
+    }
+    anchor.setAttribute('target', '_blank');
+    anchor.setAttribute('rel', 'noopener noreferrer');
+  });
+}
+
 /** 给链接打上页内预览标记：`href` 保持原值，作为 Ctrl+点击与新标签页的回退入口。 */
 function markAnchor(anchor: HTMLAnchorElement, path: string, workspaceId?: string): void {
   anchor.setAttribute('target', '_blank');

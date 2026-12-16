@@ -1995,23 +1995,19 @@ export function ChatPage(props: { sessionId: string }) {
           </Show>
         </div>
         <div class="spacer" />
-        <Show when={totalTokens() > 0}>
-          <button
-            class="token-usage"
-            title={`${tokenUsageTitle()} · ${t('usage.openHint')}`}
-            aria-label={t('usage.openHint')}
-            onClick={requestUsageTab}
-          >
-            <Show when={tokenLimit() > 0 && contextTokens() != null}>
-              <span class="token-ring" aria-hidden="true">
-                <span class="token-ring-value" style={{ '--p': tokenRatio() }} />
-              </span>
-            </Show>
-            <span class="token-usage-text">
-              {contextTokens() == null ? '—' : formatTokenCompact(contextTokens()!)}
-            </span>
-          </button>
-        </Show>
+        <button
+          class="token-usage"
+          title={`${tokenUsageTitle()} · ${t('usage.openHint')}`}
+          aria-label={t('usage.openHint')}
+          onClick={requestUsageTab}
+        >
+          <span class="token-ring" aria-hidden="true">
+            <span class="token-ring-value" style={{ '--p': tokenRatio() }} />
+          </span>
+          <span class="token-usage-text">
+            {formatTokenCompact(contextTokens() ?? 0)}
+          </span>
+        </button>
         <Show when={!readonlyWikiSession()}>
           <button
             class="icon-btn"
