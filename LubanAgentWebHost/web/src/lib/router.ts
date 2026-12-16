@@ -3,7 +3,7 @@ import { createSignal, onCleanup } from 'solid-js';
 export type Route =
   | { name: 'sessions' }
   | { name: 'chat'; sessionId: string }
-  | { name: 'settings'; tab: string }
+  | { name: 'profile'; tab: string }
   | { name: 'logs' }
   | { name: 'wiki' }
   | { name: 'plugins' }
@@ -12,7 +12,7 @@ export type Route =
 
 /**
  * SAEA.MVC 只按 `/{controller}/{action}` 派发、没有 SPA 回退，
- * 所以路由必须全部放在 hash 里（`#/`、`#/s/<id>`、`#/settings/<tab>`、`#/wiki`、
+ * 所以路由必须全部放在 hash 里（`#/`、`#/s/<id>`、`#/profile/<tab>`、`#/wiki`、
  * `#/plugins`、`#/plugin/<pluginId>/<entryId>`、`#/agents`、`#/agents/a/<id>`、`#/agents/new`）。
  */
 export function parseHash(hash: string): Route {
@@ -30,9 +30,13 @@ export function parseHash(hash: string): Route {
 
   if (/^\/agents(?:[/?#]|$)/.test(value)) return { name: 'agents' };
 
-  const settings = value.match(/^\/settings(?:\/([^/?#]+))?/);
-  // 省略页签时落到导航第一项（账号），与侧栏「设置」入口的预期一致
-  if (settings) return { name: 'settings', tab: settings[1] ?? 'account' };
+  // 旧链接 #/settings/<tab> 仍在收藏夹里：解析成同一个页签，避免 404 回首页
+  const legacyProfile = value.match(/^\/settings(?:\/([^/?#]+))?/);
+  if (legacyProfile) return { name: 'profile', tab: legacyProfile[1] ?? 'account' };
+
+  const profile = value.match(/^\/profile(?:\/([^/?#]+))?/);
+  // 省略页签时落到导航第一项，与侧栏「个人中心」入口的预期一致
+  if (profile) return { name: 'profile', tab: profile[1] ?? 'account' };
 
   if (/^\/wiki(?:[/?#]|$)/.test(value)) return { name: 'wiki' };
 
@@ -58,7 +62,7 @@ export function useRoute() {
     const next = parseHash(window.location.hash);
     setRoute(next);
     // 设置与插件管理都是浮层：记住打开前的视图，关闭时回到原处而不是固定回首页
-    if (next.name !== 'settings' && next.name !== 'plugins') setLastView(next);
+    if (next.name !== 'profile' && next.name !== 'plugins') setLastView(next);
   };
   window.addEventListener('hashchange', onChange);
   onCleanup(() => window.removeEventListener('hashchange', onChange));
@@ -78,8 +82,8 @@ export function openSessions(): void {
   navigate('#/');
 }
 
-export function openSettings(tab = 'account'): void {
-  navigate(`#/settings/${tab}`);
+export function openProfile(tab = 'account'): void {
+  navigate(`#/profile/${tab}`);
 }
 
 export function openWiki(): void {
@@ -117,16 +121,24 @@ export function openNewAgent(): void {
   navigate(agentHash({ name: 'agents', creating: true }));
 }
 
-const isOverlay = (route: Route) => route.name === 'settings' || route.name === 'plugins';
+const isOverlay = (route: Route) => route.name === 'profile' || route.name === 'plugins';
 
 const initialView = parseHash(window.location.hash);
 const [lastView, setLastView] = createSignal<Route>(isOverlay(initialView) ? { name: 'sessions' } : initialView);
 
-/** 设置 / 插件管理浮层下方要渲染的视图。 */
+/** 个人中心 / 插件管理浮层下方要渲染的视图。 */
 export { lastView };
 
-/** 设置浮层关闭后回到打开前的视图（深链接直接打开时回首页）。 */
-export function closeSettings(): void {
+/** 个人中心浮层关闭后回到打开前的视图（深链接直接打开时回首页）。 */
+/**
+ * 旧名兼容：宠物意图与 sidecar 动作串里仍用 `openSettings`。
+ * 新代码请用 openProfile。
+ */
+export function openSettings(tab = 'account'): void {
+  openProfile(tab);
+}
+
+export function closeProfile(): void {
   closeOverlay();
 }
 

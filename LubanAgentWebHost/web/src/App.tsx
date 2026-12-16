@@ -12,7 +12,7 @@ import { t } from './i18n';
 import { get } from './lib/api';
 import { useDocumentTitle } from './lib/documentTitle';
 import { hydrateNotifyFromServer } from './lib/notify';
-import { closePlugins, closeSettings, lastView, openSettings, useRoute } from './lib/router';
+import { closePlugins, closeProfile, lastView, openProfile, useRoute } from './lib/router';
 import { PetMount } from './pet/PetMount';
 import { AgentsPage } from './pages/Agents';
 import { ChatPage } from './pages/Chat';
@@ -21,7 +21,7 @@ import { LogsPage } from './pages/Logs';
 import { PluginPage } from './pages/plugins/PluginPage';
 import { PluginsOverlay } from './pages/plugins/PluginsOverlay';
 import { SessionListPage } from './pages/SessionList';
-import { SettingsOverlay } from './pages/Settings';
+import { Profile } from './pages/Profile';
 import { bootstrap, bootError, booting, loadBootstrap, markBootSkipped } from './stores/app';
 import { authError, authStatus, currentUser, loadAuthStatus } from './stores/auth';
 import { authBlocked } from './stores/session';
@@ -61,7 +61,7 @@ export function App() {
     if (!currentUser() || !bootstrap() || booting() || bootError() || authBlocked()) return;
     if (providerCheckDone) return;
     providerCheckDone = true;
-    if (bootstrap()!.providers.length === 0 && route().name !== 'settings') openSettings('provider');
+    if (bootstrap()!.providers.length === 0 && route().name !== 'profile') openProfile('provider');
   });
 
   onMount(() => {
@@ -77,16 +77,16 @@ export function App() {
 
   // 设置与插件管理都是浮层：主区渲染打开前的视图
   const view = createMemo(() =>
-    route().name === 'settings' || route().name === 'plugins' ? lastView() : route(),
+    route().name === 'profile' || route().name === 'plugins' ? lastView() : route(),
   );
   const activeSessionId = createMemo(() => {
     const current = view();
     return current.name === 'chat' ? current.sessionId : null;
   });
   const showWiki = createMemo(() => view().name === 'wiki');
-  const settingsTab = createMemo(() => {
+  const profileTab = createMemo(() => {
     const current = route();
-    return current.name === 'settings' ? current.tab : null;
+    return current.name === 'profile' ? current.tab : null;
   });
   const pluginsOpen = createMemo(() => route().name === 'plugins');
   const pluginRoute = createMemo(() => {
@@ -143,7 +143,7 @@ export function App() {
                         </Switch>
                       </div>
 
-                      <Show when={settingsTab()}>{(tab) => <SettingsOverlay tab={tab()} onClose={closeSettings} />}</Show>
+                      <Show when={profileTab()}>{(tab) => <Profile tab={tab()} onClose={closeProfile} />}</Show>
                       <Show when={pluginsOpen()}>
                         <PluginsOverlay onClose={closePlugins} />
                       </Show>

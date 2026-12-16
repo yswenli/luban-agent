@@ -7,7 +7,7 @@ import { PopMenu, menuAt } from './PopMenu';
 import { createSessionActions } from './SessionActions';
 import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
-import { openAgents, openPlugin, openPlugins, openSession, openSessions, openSettings, openWiki, useRoute } from '../lib/router';
+import { openAgents, openPlugin, openPlugins, openSession, openSessions, openProfile, openWiki, useRoute } from '../lib/router';
 import { sidebarCollapsed, sideWidth, toggleSidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { SessionSummary, Workspace } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
@@ -546,7 +546,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
             <Icon name="landmark" size={16} />
             <Show when={!collapsed()}>{t('sidebar.wiki')}</Show>
           </button>
-          <button class="side-link" title={t('sidebar.settings')} onClick={() => openSettings()}>
+          <button class="side-link" title={t('sidebar.settings')} onClick={() => openProfile()}>
             <Icon name="settings" size={16} />
             <Show when={!collapsed()}>{t('sidebar.settings')}</Show>
           </button>
