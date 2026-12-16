@@ -119,6 +119,7 @@ const th = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': 'ดูในนาม',
   'profile.title': 'โปรไฟล์',
   'profile.tab.usage': 'การใช้โทเคน',
   'profile.tab.connector': 'ตัวเชื่อมต่อ',

@@ -119,6 +119,7 @@ const zhTW = {
   'capability.mcp.maskedHint': '顯示為 ****** 的鍵會沿用已儲存的密鑰',
   'capability.mcp.invalidJson': '${field} 必須是合法 JSON',
   'common.off': '關閉',
+  'profile.group.viewAs': '檢視視角',
   'profile.title': '個人中心',
   'profile.tab.usage': '詞元用量',
   'profile.tab.connector': '連接器',

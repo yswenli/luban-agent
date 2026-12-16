@@ -125,6 +125,7 @@ const zhCN = {
   'capability.mcp.maskedHint': '显示为 ****** 的键会沿用已保存的密钥',
   'capability.mcp.invalidJson': '${field} 必须是合法 JSON',
   'common.off': '关闭',
+  'profile.group.viewAs': '查看视角',
   'profile.title': '个人中心',
   'profile.tab.usage': '词元用量',
   'profile.tab.connector': '连接器',

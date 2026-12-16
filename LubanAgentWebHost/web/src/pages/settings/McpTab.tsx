@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
-import { capabilityApi } from '../../lib/capability';
+import { capabilityApi, capabilityOwnerView } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
 import { VisibilityBadge } from './VisibilityBadge';
@@ -46,7 +46,6 @@ const emptyDraft = (): McpDraft => ({
  * 提交时值为占位符的键由服务端沿用库中原值，界面不需要（也不应）缓存明文。
  */
 export function McpTab() {
-  const [ownerFilter, setOwnerFilter] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal<McpDraft | null>(null);
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
@@ -54,7 +53,7 @@ export function McpTab() {
   const [reloadKey, setReloadKey] = createSignal(0);
 
   const [list, { refetch }] = createResource(
-    () => ({ key: reloadKey(), owner: ownerFilter() }),
+    () => ({ key: reloadKey(), owner: capabilityOwnerView() }),
     (input) => capabilityApi.list('mcp', input.owner),
   );
 
@@ -71,7 +70,7 @@ export function McpTab() {
 
   const openCreate = () => {
     setEditingId(0);
-    setDraft({ ...emptyDraft(), ownerUserId: ownerFilter() ?? '' });
+    setDraft({ ...emptyDraft(), ownerUserId: capabilityOwnerView() ?? '' });
     setError('');
   };
 
@@ -166,18 +165,6 @@ export function McpTab() {
           <div class="section-sub">{t('capability.mcp.sub')}</div>
         </div>
         <div class="section-actions">
-          <Show when={isAdmin()}>
-            <select
-              class="input"
-              value={ownerFilter() ?? ''}
-              onChange={(event) => setOwnerFilter(event.currentTarget.value || null)}
-            >
-              <option value="">{t('capability.filter.allOwners')}</option>
-              <For each={owners() ?? []}>
-                {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
-              </For>
-            </select>
-          </Show>
           <button class="btn" onClick={openCreate}>
             <Icon name="plus" size={15} />
             {t('capability.mcp.new')}

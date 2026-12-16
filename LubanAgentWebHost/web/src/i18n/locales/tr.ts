@@ -119,6 +119,7 @@ const tr = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': 'Şu kişi olarak gör',
   'profile.title': 'Profil',
   'profile.tab.usage': 'Token kullanımı',
   'profile.tab.connector': 'Bağlayıcılar',

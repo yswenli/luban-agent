@@ -1,5 +1,25 @@
+import { createSignal } from 'solid-js';
+
 import { get, post } from './api';
 import type { CapabilityItem, CapabilityKind, CapabilityOwner, CapabilitySaveRequest } from './types';
+
+/**
+ * 管理员视角当前查看的归属用户；null 表示「我的」。
+ *
+ * 放在模块级 signal 而不是各页签内部状态：切换器在侧栏顶部统一渲染，
+ * 三个能力页签必须看到同一个视角，否则切一次要切三次。
+ */
+const [ownerView, setOwnerView] = createSignal<string | null>(null);
+
+/** 读取当前管理员视角。 */
+export function capabilityOwnerView(): string | null {
+  return ownerView();
+}
+
+/** 设置管理员视角；切换用户或退出管理态时调用。 */
+export function setCapabilityOwnerView(owner: string | null): void {
+  setOwnerView(owner);
+}
 
 /** 能力资产的专有字段：键随类别不同，值统一按字符串传递。 */
 export type CapabilityExtra = Record<string, string | null>;

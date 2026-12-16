@@ -125,6 +125,7 @@ const ru = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': 'Просмотр от имени',
   'profile.title': 'Профиль',
   'profile.tab.usage': 'Расход токенов',
   'profile.tab.connector': 'Коннекторы',

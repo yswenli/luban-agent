@@ -119,6 +119,7 @@ const ko = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': '보기 대상',
   'profile.title': '프로필',
   'profile.tab.usage': '토큰 사용량',
   'profile.tab.connector': '커넥터',

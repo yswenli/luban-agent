@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
-import { capabilityApi } from '../../lib/capability';
+import { capabilityApi, capabilityOwnerView } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
 import { VisibilityBadge } from './VisibilityBadge';
@@ -44,7 +44,6 @@ const emptyDraft = (): SkillDraft => ({
  * 附件表只服务于 Web 端的查看与下载，运行时读不到（见 SkillToolGroup 的 SourceDirectory 判空）。
  */
 export function SkillTab() {
-  const [ownerFilter, setOwnerFilter] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal<SkillDraft | null>(null);
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
@@ -52,7 +51,7 @@ export function SkillTab() {
   const [reloadKey, setReloadKey] = createSignal(0);
 
   const [list, { refetch }] = createResource(
-    () => ({ key: reloadKey(), owner: ownerFilter() }),
+    () => ({ key: reloadKey(), owner: capabilityOwnerView() }),
     (input) => capabilityApi.list('skill', input.owner),
   );
 
@@ -69,7 +68,7 @@ export function SkillTab() {
 
   const openCreate = () => {
     setEditingId(0);
-    setDraft({ ...emptyDraft(), ownerUserId: ownerFilter() ?? '' });
+    setDraft({ ...emptyDraft(), ownerUserId: capabilityOwnerView() ?? '' });
     setError('');
   };
 
@@ -147,18 +146,6 @@ export function SkillTab() {
           <div class="section-sub">{t('capability.skill.sub')}</div>
         </div>
         <div class="section-actions">
-          <Show when={isAdmin()}>
-            <select
-              class="input"
-              value={ownerFilter() ?? ''}
-              onChange={(event) => setOwnerFilter(event.currentTarget.value || null)}
-            >
-              <option value="">{t('capability.filter.allOwners')}</option>
-              <For each={owners() ?? []}>
-                {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
-              </For>
-            </select>
-          </Show>
           <button class="btn" onClick={openCreate}>
             <Icon name="plus" size={15} />
             {t('capability.skill.new')}

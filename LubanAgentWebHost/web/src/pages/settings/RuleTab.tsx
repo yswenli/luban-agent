@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
-import { capabilityApi } from '../../lib/capability';
+import { capabilityApi, capabilityOwnerView } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
 import { VisibilityBadge } from './VisibilityBadge';
@@ -43,7 +43,6 @@ const emptyDraft = (): RuleDraft => ({
  * 能力条目跟着用户走，没有「全局 / 工作区」作用域下拉。
  */
 export function RuleTab() {
-  const [ownerFilter, setOwnerFilter] = createSignal<string | null>(null);
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
@@ -51,7 +50,7 @@ export function RuleTab() {
   const [reloadKey, setReloadKey] = createSignal(0);
 
   const [list, { refetch }] = createResource(
-    () => ({ key: reloadKey(), owner: ownerFilter() }),
+    () => ({ key: reloadKey(), owner: capabilityOwnerView() }),
     (input) => capabilityApi.list('rule', input.owner),
   );
 
@@ -68,7 +67,7 @@ export function RuleTab() {
 
   const openCreate = () => {
     setEditingId(0);
-    setDraft({ ...emptyDraft(), ownerUserId: ownerFilter() ?? '' });
+    setDraft({ ...emptyDraft(), ownerUserId: capabilityOwnerView() ?? '' });
     setError('');
   };
 
@@ -143,18 +142,6 @@ export function RuleTab() {
           <div class="section-sub">{t('capability.rule.sub')}</div>
         </div>
         <div class="section-actions">
-          <Show when={isAdmin()}>
-            <select
-              class="input"
-              value={ownerFilter() ?? ''}
-              onChange={(event) => setOwnerFilter(event.currentTarget.value || null)}
-            >
-              <option value="">{t('capability.filter.allOwners')}</option>
-              <For each={owners() ?? []}>
-                {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
-              </For>
-            </select>
-          </Show>
           <button class="btn" onClick={openCreate}>
             <Icon name="plus" size={15} />
             {t('capability.rule.new')}

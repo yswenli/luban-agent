@@ -125,6 +125,7 @@ const en = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': 'View as',
   'profile.title': 'Profile',
   'profile.tab.usage': 'Token Usage',
   'profile.tab.connector': 'Connectors',

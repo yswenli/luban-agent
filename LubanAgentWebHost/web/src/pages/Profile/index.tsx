@@ -1,7 +1,12 @@
-import { createEffect, createMemo, For, on, Show, Switch, Match } from 'solid-js';
+import { createEffect, createMemo, createResource, For, on, Show, Switch, Match } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
 import { t } from '../../i18n';
+import {
+  capabilityApi,
+  capabilityOwnerView,
+  setCapabilityOwnerView,
+} from '../../lib/capability';
 import { bootstrap, projectWorkspaces } from '../../stores/app';
 import { currentUser } from '../../stores/auth';
 import { AccountTab } from '../settings/AccountTab';
@@ -36,6 +41,19 @@ export function Profile(props: {
   onClose: () => void;
 }) {
   const isAdmin = () => currentUser()?.isAdmin ?? false;
+
+  /** 管理员切换视角用的归属用户；非管理员不请求。 */
+  const [owners] = createResource(
+    () => isAdmin(),
+    async (admin) => (admin ? capabilityApi.owners() : []),
+  );
+
+  // 退出管理态时清空视角，避免残留他人归属把列表过滤成空
+  createEffect(
+    on(isAdmin, (admin) => {
+      if (!admin) setCapabilityOwnerView(null);
+    }),
+  );
 
   /** 当前用户可见的页签：非管理员看不到管理组。 */
   const allowedTabs = createMemo(() => profileTabs.filter((tab) => !tab.adminOnly || isAdmin()));
@@ -92,6 +110,19 @@ export function Profile(props: {
 
         <div class="settings-layout">
           <div class="settings-nav">
+            <Show when={isAdmin()}>
+              <div class="settings-group">{t('profile.group.viewAs')}</div>
+              <select
+                class="input owner-switcher"
+                value={capabilityOwnerView() ?? ''}
+                onChange={(event) => setCapabilityOwnerView(event.currentTarget.value || null)}
+              >
+                <option value="">{t('capability.owner.self')}</option>
+                <For each={owners() ?? []}>
+                  {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+                </For>
+              </select>
+            </Show>
             <For each={profileGroups}>
               {(group) => (
                 <Show when={allowedTabs().some((tab) => tab.group === group.id)}>

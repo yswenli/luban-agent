@@ -119,6 +119,7 @@ const ja = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': '表示対象',
   'profile.title': 'プロフィール',
   'profile.tab.usage': 'トークン使用量',
   'profile.tab.connector': 'コネクタ',

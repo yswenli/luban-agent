@@ -119,6 +119,7 @@ const pt = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': 'Ver como',
   'profile.title': 'Perfil',
   'profile.tab.usage': 'Uso de tokens',
   'profile.tab.connector': 'Conectores',

@@ -119,6 +119,7 @@ const id = {
   'capability.mcp.maskedHint': 'Masked values (******) keep the stored secret',
   'capability.mcp.invalidJson': '${field} must be valid JSON',
   'common.off': 'Off',
+  'profile.group.viewAs': 'Lihat sebagai',
   'profile.title': 'Profil',
   'profile.tab.usage': 'Penggunaan token',
   'profile.tab.connector': 'Konektor',
