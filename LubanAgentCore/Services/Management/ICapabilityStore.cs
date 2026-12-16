@@ -1,4 +1,4 @@
-/****************************************************************************
+﻿/****************************************************************************
 *Copyright @ yswenli All Rights Reserved.
 *CLR版本：.net10.0
 *机器名称：WALLE
@@ -50,4 +50,9 @@ public interface ICapabilityStore
     /// 列出全部归属用户，供管理员切换视角。
     /// </summary>
     Task<List<CapabilityOwnerInfo>> ListOwnersAsync(CancellationToken ct = default);
+
+    /// <summary>
+    /// 覆盖写入技能附件（目录树文件）。不属于任何归属判断，调用方须先校验可写。
+    /// </summary>
+    Task SaveSkillFilesAsync(long skillId, IReadOnlyList<CapabilitySkillFileInput> files, CancellationToken ct = default);
 }

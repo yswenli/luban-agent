@@ -26,6 +26,11 @@ class Program
     /// </summary>
     static async Task<int> Main(string[] args)
     {
+        if (args.Length > 0 && args[0] is "--migrate-capabilities" or "migrate-capabilities")
+        {
+            return await CapabilityMigrationCommand.RunAsync(args).ConfigureAwait(false);
+        }
+
         if (!TerminalGuiApp.CanRunInteractive())
         {
             Console.Error.WriteLine("luban-agent-cli 需要可交互终端运行，检测到输入/输出被重定向或无终端窗口。");

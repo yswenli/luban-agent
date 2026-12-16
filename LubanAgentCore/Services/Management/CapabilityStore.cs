@@ -114,6 +114,27 @@ public class CapabilityStore : ICapabilityStore
     }
 
     /// <inheritdoc />
+    public async Task SaveSkillFilesAsync(long skillId, IReadOnlyList<CapabilitySkillFileInput> files, CancellationToken ct = default)
+    {
+        await _skillFiles.Context.Deleteable<DbCapabilitySkillFile>().Where(x => x.SkillId == skillId).ExecuteCommandAsync().ConfigureAwait(false);
+        if (files.Count == 0)
+        {
+            return;
+        }
+
+        var rows = files.Select(f => new DbCapabilitySkillFile
+        {
+            SkillId = skillId,
+            RelativePath = f.RelativePath,
+            Content = f.Content,
+            IsBinary = f.IsBinary,
+            Size = f.Size
+        }).ToList();
+
+        await _skillFiles.Context.Insertable(rows).ExecuteCommandAsync().ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<List<CapabilityOwnerInfo>> ListOwnersAsync(CancellationToken ct = default)
     {
         var users = await _users.Context.Queryable<DbAgentUser>()

@@ -101,6 +101,24 @@ public class CapabilitySaveRequest
 }
 
 /// <summary>
+/// 技能附件写入项。
+/// </summary>
+public class CapabilitySkillFileInput
+{
+    /// <summary>相对技能根目录的路径，统一正斜杠。</summary>
+    public string RelativePath { get; set; } = "";
+
+    /// <summary>文本内容；二进制为 Base64。</summary>
+    public string? Content { get; set; }
+
+    /// <summary>是否为二进制。</summary>
+    public bool IsBinary { get; set; }
+
+    /// <summary>字节数。</summary>
+    public long Size { get; set; }
+}
+
+/// <summary>
 /// 用户简要信息，用于归属列展示。
 /// </summary>
 public class CapabilityOwnerInfo

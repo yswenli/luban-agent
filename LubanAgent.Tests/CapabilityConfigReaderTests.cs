@@ -153,6 +153,9 @@ public class CapabilityConfigReaderTests
         public Task DeleteAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
             => throw new NotSupportedException();
 
+        public Task SaveSkillFilesAsync(long skillId, IReadOnlyList<CapabilitySkillFileInput> files, CancellationToken ct = default)
+            => Task.CompletedTask;
+
         public Task<List<CapabilityOwnerInfo>> ListOwnersAsync(CancellationToken ct = default)
             => Task.FromResult(new List<CapabilityOwnerInfo>());
     }
