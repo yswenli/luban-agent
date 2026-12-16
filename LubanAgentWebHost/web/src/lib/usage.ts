@@ -1,5 +1,14 @@
 import { get, post } from './api';
-import type { SessionUsage, SessionUsageOverview } from './types';
+import type { SessionUsage, SessionUsageOverview, UsageDaily } from './types';
+
+/**
+ * 按天聚合的 Token 用量趋势（/session/usageDaily）。
+ *
+ * @param days 统计天数，1-365，缺省 30。
+ */
+export function loadUsageDaily(days = 30): Promise<UsageDaily> {
+  return get<UsageDaily>('/session/usageDaily', { days });
+}
 
 /** 单个会话的逐轮 Token 用量（/session/usage）。 */
 export function loadSessionUsage(sessionId: string): Promise<SessionUsage> {

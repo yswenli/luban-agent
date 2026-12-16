@@ -10584,3 +10584,72 @@ a.nav-item {
   .logs-viewer-meta { display: none; }
   .logs-search.is-wide { flex-basis: 160px; }
 }
+
+/* ===== 用量图表（手写 SVG，随主题变量） ===== */
+.usage-chart {
+  position: relative;
+  width: 100%;
+}
+
+.usage-chart svg {
+  display: block;
+  width: 100%;
+  height: auto;
+  overflow: visible;
+}
+
+.usage-chart-empty {
+  margin: 8px 0 0;
+  font-size: 12px;
+  color: var(--text-secondary, var(--text));
+  opacity: 0.75;
+}
+
+.usage-model-chart {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.usage-model-row {
+  display: grid;
+  grid-template-columns: minmax(96px, 22%) 1fr 72px 52px;
+  align-items: center;
+  gap: 10px;
+  font-size: 12px;
+}
+
+.usage-model-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  color: var(--text);
+}
+
+.usage-model-bar {
+  display: block;
+  height: 8px;
+  border-radius: 999px;
+  background: var(--border);
+  overflow: hidden;
+}
+
+.usage-model-bar-fill {
+  display: block;
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent);
+}
+
+.usage-model-value {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+
+.usage-model-percent {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+  color: var(--text-secondary, var(--text));
+  opacity: 0.7;
+}

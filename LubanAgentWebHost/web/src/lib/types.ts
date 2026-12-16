@@ -246,6 +246,33 @@ export interface SessionUsageOverview {
   sessions: SessionUsage[];
 }
 
+/** 单日 Token 用量点（/session/usageDaily）。 */
+export interface DailyUsagePoint {
+  /** 日期，格式 yyyy-MM-dd。 */
+  date: string;
+  inputTokens: number;
+  cachedInputTokens: number;
+  reasoningTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+}
+
+/** 按模型汇总的用量切片。 */
+export interface ModelUsageSlice {
+  model: string;
+  totalTokens: number;
+}
+
+/** 按天聚合的用量趋势（/session/usageDaily）。 */
+export interface UsageDaily {
+  /** 统计天数。 */
+  days: number;
+  /** 逐日用量点，日期升序、无缺口。 */
+  points: DailyUsagePoint[];
+  /** 按模型汇总，用量降序。 */
+  models: ModelUsageSlice[];
+}
+
 /** 会话待办项（`/session/history` 首屏随附的权威快照条目）。 */
 export interface SessionTodoItem {
   id?: string;
