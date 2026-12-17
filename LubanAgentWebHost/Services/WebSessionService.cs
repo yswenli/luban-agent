@@ -689,7 +689,15 @@ public static class WebSessionService
 
                 var when = row.CreateTime == default ? session.CreateTime : row.CreateTime;
                 var model = string.IsNullOrWhiteSpace(row.ModelName) ? session.ModelName : row.ModelName;
-                messages.Add(new UsageMessage(when, row.Tokens ?? 0, model));
+                messages.Add(new UsageMessage(
+                    when,
+                    row.Tokens ?? 0,
+                    model,
+                    session.Provider,
+                    row.InputTokens ?? 0,
+                    row.CachedInputTokens ?? 0,
+                    row.ReasoningTokens ?? 0,
+                    row.OutputTokens ?? 0));
             }
         }
 

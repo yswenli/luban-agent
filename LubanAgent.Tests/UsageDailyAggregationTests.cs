@@ -99,6 +99,29 @@ public class UsageDailyAggregationTests
     }
 
     /// <summary>
+    /// 四个分项 Token 也必须按天真实累加，不能恒为 0——
+    /// 接口声明了这些字段，恒 0 会让调用方误判「没有缓存命中/推理用量」。
+    /// </summary>
+    [TestMethod]
+    public void 分项Token按天累加()
+    {
+        var messages = new[]
+        {
+            new UsageMessage(Today.AddDays(-1), 100, "m1", "openai", 60, 20, 5, 15),
+            new UsageMessage(Today.AddDays(-1), 250, "m1", "openai", 150, 40, 10, 50)
+        };
+
+        var points = DailyUsageAggregator.BuildPoints(messages, 7, Today);
+        var day = points.Single(x => x.Date == "2026-12-15");
+
+        Assert.AreEqual(350L, day.TotalTokens);
+        Assert.AreEqual(210L, day.InputTokens);
+        Assert.AreEqual(60L, day.CachedInputTokens);
+        Assert.AreEqual(15L, day.ReasoningTokens);
+        Assert.AreEqual(65L, day.OutputTokens);
+    }
+
+    /// <summary>
     /// 天数参数要有上下界，防越界扫描。
     /// </summary>
     [TestMethod]

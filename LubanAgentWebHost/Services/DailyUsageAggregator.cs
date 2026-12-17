@@ -25,7 +25,19 @@ namespace LubanAgentWebHost.Services;
 /// <param name="Tokens">合计 Token。</param>
 /// <param name="ModelName">消息上的模型名，可空。</param>
 /// <param name="Provider">消息上的供应商，可空。</param>
-public sealed record UsageMessage(DateTime When, int Tokens, string? ModelName, string? Provider = null);
+/// <param name="InputTokens">输入 Token。</param>
+/// <param name="CachedInputTokens">缓存命中输入 Token。</param>
+/// <param name="ReasoningTokens">推理 Token。</param>
+/// <param name="OutputTokens">输出 Token。</param>
+public sealed record UsageMessage(
+    DateTime When,
+    int Tokens,
+    string? ModelName,
+    string? Provider = null,
+    int InputTokens = 0,
+    int CachedInputTokens = 0,
+    int ReasoningTokens = 0,
+    int OutputTokens = 0);
 
 /// <summary>
 /// 用量按天聚合。纯函数，不接触数据库，便于验证趋势图数据口径。
@@ -58,9 +70,18 @@ public static class DailyUsageAggregator
         var since = today.Date.AddDays(-(span - 1));
 
         var buckets = new Dictionary<string, long>(StringComparer.Ordinal);
+        var inputBuckets = new Dictionary<string, long>(StringComparer.Ordinal);
+        var cachedBuckets = new Dictionary<string, long>(StringComparer.Ordinal);
+        var reasoningBuckets = new Dictionary<string, long>(StringComparer.Ordinal);
+        var outputBuckets = new Dictionary<string, long>(StringComparer.Ordinal);
         for (var i = 0; i < span; i++)
         {
-            buckets[since.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)] = 0;
+            var day = since.AddDays(i).ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
+            buckets[day] = 0;
+            inputBuckets[day] = 0;
+            cachedBuckets[day] = 0;
+            reasoningBuckets[day] = 0;
+            outputBuckets[day] = 0;
         }
 
         foreach (var message in messages)
@@ -75,12 +96,22 @@ public static class DailyUsageAggregator
             if (buckets.ContainsKey(key))
             {
                 buckets[key] += message.Tokens;
+                inputBuckets[key] += message.InputTokens;
+                cachedBuckets[key] += message.CachedInputTokens;
+                reasoningBuckets[key] += message.ReasoningTokens;
+                outputBuckets[key] += message.OutputTokens;
             }
         }
 
         return buckets
             .OrderBy(x => x.Key, StringComparer.Ordinal)
-            .Select(x => new DailyUsagePoint(x.Key, 0, 0, 0, 0, (int)Math.Min(x.Value, int.MaxValue)))
+            .Select(x => new DailyUsagePoint(
+                x.Key,
+                (int)Math.Min(inputBuckets[x.Key], int.MaxValue),
+                (int)Math.Min(cachedBuckets[x.Key], int.MaxValue),
+                (int)Math.Min(reasoningBuckets[x.Key], int.MaxValue),
+                (int)Math.Min(outputBuckets[x.Key], int.MaxValue),
+                (int)Math.Min(x.Value, int.MaxValue)))
             .ToList();
     }
 
