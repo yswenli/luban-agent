@@ -29,7 +29,8 @@ public interface ICapabilityStore
     /// <param name="isAdmin">当前用户是否管理员。</param>
     /// <param name="ownerFilter">管理员视角下按归属用户过滤；留空表示不限。</param>
     /// <param name="ct">取消令牌。</param>
-    Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default);
+    /// <param name="desensitize">是否对 MCP 凭据字段脱敏。Web 展示需脱敏；运行时读取须传 false 取明文。</param>
+    Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default, bool desensitize = true);
 
     /// <summary>
     /// 读取单个能力条目；不可读时返回 null。

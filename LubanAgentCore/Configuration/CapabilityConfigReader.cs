@@ -55,12 +55,12 @@ public class CapabilityConfigReader : IAppConfigReader
 
     /// <inheritdoc />
     public List<CustomRuleConfig> CustomRules => Map(
-        _store.ListAsync(CapabilityKind.Rule, _currentUserId, _isAdmin, null).GetAwaiter().GetResult(),
+        _store.ListAsync(CapabilityKind.Rule, _currentUserId, _isAdmin, null, desensitize: false).GetAwaiter().GetResult(),
         ToRuleConfig);
 
     /// <inheritdoc />
     public List<McpServerConfig> McpServers => Map(
-        _store.ListAsync(CapabilityKind.Mcp, _currentUserId, _isAdmin, null).GetAwaiter().GetResult(),
+        _store.ListAsync(CapabilityKind.Mcp, _currentUserId, _isAdmin, null, desensitize: false).GetAwaiter().GetResult(),
         ToMcpConfig);
 
     /// <inheritdoc />

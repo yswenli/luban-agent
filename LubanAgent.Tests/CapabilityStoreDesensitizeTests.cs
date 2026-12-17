@@ -87,6 +87,30 @@ public class CapabilityStoreDesensitizeTests
     }
 
     /// <summary>
+    /// args 是数组语义，脱敏后无法逐键回填，因此无论如何都不脱敏；
+    /// headers/environment 是键值对，按开关脱敏。
+    /// 这是「MCP 参数被写成 ****** 后不可逆损坏」的回归测试。
+    /// </summary>
+    [TestMethod]
+    public void mcp参数永不脱敏而凭据可脱敏()
+    {
+        var row = new DbCapabilityMcp
+        {
+            ArgsJson = """["-y","@modelcontextprotocol/server-filesystem","C:\\tmp"]""",
+            HeadersJson = """{"Authorization":"Bearer sk-real"}""",
+            EnvironmentJson = """{"TOKEN":"t-real"}"""
+        };
+
+        var masked = CapabilityStore.BuildMcpExtraForTest(row, desensitize: true);
+        Assert.IsTrue(masked["args"]!.ToString()!.Contains("server-filesystem", StringComparison.Ordinal), "args 不得被脱敏");
+        Assert.IsFalse(masked["headers"]!.ToString()!.Contains("sk-real", StringComparison.Ordinal), "headers 必须脱敏");
+
+        var plain = CapabilityStore.BuildMcpExtraForTest(row, desensitize: false);
+        Assert.IsTrue(plain["headers"]!.ToString()!.Contains("sk-real", StringComparison.Ordinal), "运行时必须拿到明文凭据");
+        Assert.IsTrue(plain["environment"]!.ToString()!.Contains("t-real", StringComparison.Ordinal), "运行时必须拿到明文环境变量");
+    }
+
+    /// <summary>
     /// 空值与非法 JSON 不抛异常。
     /// </summary>
     [TestMethod]

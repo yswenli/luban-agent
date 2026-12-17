@@ -559,6 +559,36 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     }
 
     /// <summary>
+    /// 批量取多个会话在指定时间之后的助手消息用量行，按 (会话标识, 消息) 顺序返回。
+    /// </summary>
+    /// <remarks>
+    /// 用于用量趋势聚合：一次查询覆盖全部会话，避免逐会话往返。
+    /// 调用方须先按用户过滤出会话标识再传入。
+    /// </remarks>
+    public async Task<List<DbSessionMessage>> GetUsageMessagesAsync(
+        IReadOnlyCollection<string> sessionIds,
+        DateTime since)
+    {
+        if (sessionIds.Count == 0) return [];
+
+        var result = new List<DbSessionMessage>();
+        foreach (var chunk in sessionIds.Chunk(500))
+        {
+            var ids = chunk.ToList();
+            var rows = await Context.Queryable<DbSessionMessage>()
+                .Where(m => ids.Contains(m.SessionId)
+                    && !m.IsDelete
+                    && m.CreateTime >= since
+                    && m.Role == "assistant")
+                .ToListAsync()
+                .ConfigureAwait(false);
+            result.AddRange(rows);
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// 获取会话消息
     /// </summary>
     /// <remarks>按创建时间正序，同一毫秒内按自增主键兜底：中断轮次的用户消息与助手消息是连写的，不能靠时间区分先后。</remarks>

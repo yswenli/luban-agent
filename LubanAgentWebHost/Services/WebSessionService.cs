@@ -676,29 +676,33 @@ public static class WebSessionService
         var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
         var sessions = await sessionRepo.GetUserSessionsAsync(WebApi.UserId).ConfigureAwait(false);
 
-        var messages = new List<UsageMessage>();
-        foreach (var session in sessions)
-        {
-            var rows = await messageRepo.GetSessionMessagesAsync(session.SessionId).ConfigureAwait(false);
-            foreach (var row in rows)
-            {
-                if (row.Role != "assistant")
-                {
-                    continue;
-                }
+        // 按统计窗口截断，避免取回全部历史消息；一次批量查询覆盖所有会话，
+        // 不再逐会话往返。窗口起点按自然日左移，保证首日数据完整。
+        var since = DateTime.Today.AddDays(-(span - 1));
+        var sessionById = sessions.ToDictionary(s => s.SessionId, StringComparer.Ordinal);
+        var rows = await messageRepo
+            .GetUsageMessagesAsync(sessionById.Keys.ToList(), since)
+            .ConfigureAwait(false);
 
-                var when = row.CreateTime == default ? session.CreateTime : row.CreateTime;
-                var model = string.IsNullOrWhiteSpace(row.ModelName) ? session.ModelName : row.ModelName;
-                messages.Add(new UsageMessage(
-                    when,
-                    row.Tokens ?? 0,
-                    model,
-                    session.Provider,
-                    row.InputTokens ?? 0,
-                    row.CachedInputTokens ?? 0,
-                    row.ReasoningTokens ?? 0,
-                    row.OutputTokens ?? 0));
+        var messages = new List<UsageMessage>(rows.Count);
+        foreach (var row in rows)
+        {
+            if (!sessionById.TryGetValue(row.SessionId, out var session))
+            {
+                continue;
             }
+
+            var when = row.CreateTime == default ? session.CreateTime : row.CreateTime;
+            var model = string.IsNullOrWhiteSpace(row.ModelName) ? session.ModelName : row.ModelName;
+            messages.Add(new UsageMessage(
+                when,
+                row.Tokens ?? 0,
+                model,
+                session.Provider,
+                row.InputTokens ?? 0,
+                row.CachedInputTokens ?? 0,
+                row.ReasoningTokens ?? 0,
+                row.OutputTokens ?? 0));
         }
 
         var points = DailyUsageAggregator.BuildPoints(messages, span, DateTime.Now);

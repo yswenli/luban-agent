@@ -116,7 +116,8 @@ public static class DailyUsageAggregator
     }
 
     /// <summary>
-    /// 按模型汇总用量，消息模型名为空时回落到会话模型名。
+    /// 按「供应商 + 模型」汇总用量。两者任一为空时回落到已知值，
+    /// 不与其它供应商的同名模型合并，避免不同计价口径的数据被混算。
     /// </summary>
     /// <param name="messages">用量消息。</param>
     public static List<ModelUsageSlice> BuildModelSlices(IEnumerable<UsageMessage> messages)
@@ -125,7 +126,10 @@ public static class DailyUsageAggregator
         foreach (var message in messages)
         {
             var model = string.IsNullOrWhiteSpace(message.ModelName) ? "未知" : message.ModelName;
-            byModel[model] = byModel.GetValueOrDefault(model) + message.Tokens;
+            var key = string.IsNullOrWhiteSpace(message.Provider)
+                ? model
+                : $"{message.Provider} / {model}";
+            byModel[key] = byModel.GetValueOrDefault(key) + message.Tokens;
         }
 
         return byModel

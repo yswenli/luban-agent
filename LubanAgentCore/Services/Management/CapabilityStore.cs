@@ -28,13 +28,13 @@ public class CapabilityStore : ICapabilityStore
     private readonly AgentUserRepository _users = new();
 
     /// <inheritdoc />
-    public async Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default)
+    public async Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default, bool desensitize = true)
     {
         var items = kind switch
         {
             CapabilityKind.Rule => await ListRulesAsync(currentUserId, isAdmin, ownerFilter, ct).ConfigureAwait(false),
             CapabilityKind.Skill => await ListSkillsAsync(currentUserId, isAdmin, ownerFilter, ct).ConfigureAwait(false),
-            CapabilityKind.Mcp => await ListMcpsAsync(currentUserId, isAdmin, ownerFilter, ct).ConfigureAwait(false),
+            CapabilityKind.Mcp => await ListMcpsAsync(currentUserId, isAdmin, ownerFilter, ct, desensitize).ConfigureAwait(false),
             _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "未知的能力类别")
         };
 
@@ -227,7 +227,7 @@ public class CapabilityStore : ICapabilityStore
         }).ToList();
     }
 
-    private async Task<List<CapabilityListItem>> ListMcpsAsync(string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct)
+    private async Task<List<CapabilityListItem>> ListMcpsAsync(string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct, bool desensitize = true)
     {
         var query = _mcps.Context.Queryable<DbCapabilityMcp>();
         if (isAdmin && !string.IsNullOrWhiteSpace(ownerFilter))
@@ -252,17 +252,29 @@ public class CapabilityStore : ICapabilityStore
             Visibility = r.Visibility,
             Enabled = r.Enabled,
             UpdateTime = r.UpdateTime,
-            Extra = new Dictionary<string, object?>
-            {
-                ["transport"] = r.Transport,
-                ["command"] = r.Command,
-                ["url"] = r.Url,
-                ["args"] = Desensitize(r.ArgsJson),
-                ["headers"] = Desensitize(r.HeadersJson),
-                ["environment"] = Desensitize(r.EnvironmentJson)
-            }
+            Extra = BuildMcpExtra(r, desensitize)
         }).ToList();
     }
+
+    /// <summary>
+    /// 构造 MCP 条目对外的 Extra 字段。
+    /// args 是命令行参数数组，不是按键存取的键值对，脱敏后无法逐键回填，
+    /// 编辑保存会把占位符写回库中造成不可逆损坏，因此始终返回原文。
+    /// headers/environment 是键值对，可按 <paramref name="desensitize"/> 脱敏。
+    /// </summary>
+    internal static Dictionary<string, object?> BuildMcpExtra(DbCapabilityMcp r, bool desensitize)
+        => new()
+        {
+            ["transport"] = r.Transport,
+            ["command"] = r.Command,
+            ["url"] = r.Url,
+            ["args"] = r.ArgsJson,
+            ["headers"] = desensitize ? Desensitize(r.HeadersJson) : r.HeadersJson,
+            ["environment"] = desensitize ? Desensitize(r.EnvironmentJson) : r.EnvironmentJson
+        };
+
+    internal static Dictionary<string, object?> BuildMcpExtraForTest(DbCapabilityMcp r, bool desensitize)
+        => BuildMcpExtra(r, desensitize);
 
     private async Task<CapabilityListItem> SaveRuleAsync(CapabilitySaveRequest request, string owner, string visibility, string currentUserId, bool isAdmin, CancellationToken ct)
     {

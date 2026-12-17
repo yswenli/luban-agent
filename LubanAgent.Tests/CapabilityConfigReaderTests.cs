@@ -134,6 +134,34 @@ public class CapabilityConfigReaderTests
         Assert.AreEqual(0, reader.McpServers.Count);
     }
 
+    /// <summary>
+    /// 运行时必须拿明文：装饰器读取存储时不得脱敏，否则 MCP 参数会变成 ******。
+    /// 这是「运行期 MCP 拿到脱敏值导致启动失败」的回归测试。
+    /// </summary>
+    [TestMethod]
+    public void 运行时读取不脱敏()
+    {
+        var store = new FakeCapabilityStore
+        {
+            Items =
+            {
+                new CapabilityListItem
+                {
+                    Enabled = true,
+                    Id = 21,
+                    Kind = CapabilityKind.Mcp,
+                    Name = "m1",
+                    Extra = Extra(("args", """["--x"]"""), ("headers", """{"k":"v"}"""))
+                }
+            }
+        };
+
+        var reader = new CapabilityConfigReader(new FakeInnerReader(), store, "alice", false);
+        _ = reader.McpServers;
+
+        Assert.AreEqual(false, store.LastDesensitize, "运行时读取必须请求明文");
+    }
+
     private static Dictionary<string, object?> Extra(params (string Key, object? Value)[] pairs)
         => pairs.ToDictionary(x => x.Key, x => x.Value);
 
@@ -141,8 +169,14 @@ public class CapabilityConfigReaderTests
     {
         public List<CapabilityListItem> Items { get; } = [];
 
-        public Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default)
-            => Task.FromResult(Items.Where(x => x.Kind == kind).ToList());
+        /// <summary>最近一次列表调用传入的脱敏开关，用于断言运行时取明文。</summary>
+        public bool? LastDesensitize { get; private set; }
+
+        public Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default, bool desensitize = true)
+        {
+            LastDesensitize = desensitize;
+            return Task.FromResult(Items.Where(x => x.Kind == kind).ToList());
+        }
 
         public Task<CapabilityListItem?> GetAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
             => Task.FromResult(Items.FirstOrDefault(x => x.Kind == kind && x.Id == id));

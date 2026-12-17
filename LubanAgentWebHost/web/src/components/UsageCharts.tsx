@@ -1,5 +1,6 @@
 import { createMemo, For, Show } from 'solid-js';
 
+import { t } from '../i18n';
 import { formatTokenCompact } from '../lib/format';
 import type { DailyUsagePoint, ModelUsageSlice } from '../lib/types';
 
@@ -70,9 +71,9 @@ export function UsageTrendChart(props: {
     <div class="usage-chart">
       <svg
         viewBox={`0 0 ${width} ${height()}`}
-        preserveAspectRatio="none"
+        preserveAspectRatio="xMidYMid meet"
         role="img"
-        aria-label="逐日 Token 用量趋势"
+        aria-label={t('usage.chart.trendAria')}
       >
         <defs>
           <linearGradient id="usageAreaFill" x1="0" y1="0" x2="0" y2="1">
@@ -119,7 +120,7 @@ export function UsageTrendChart(props: {
           <For each={props.points}>
             {(point, index) => (
               <circle cx={x(index())} cy={y(point.totalTokens)} r="2.5" fill="var(--accent)">
-                <title>{`${point.date}：${point.totalTokens.toLocaleString()} tokens`}</title>
+                <title>{`${point.date}: ${point.totalTokens.toLocaleString()} tokens`}</title>
               </circle>
             )}
           </For>
@@ -143,7 +144,7 @@ export function UsageTrendChart(props: {
       </svg>
 
       <Show when={isEmpty()}>
-        <p class="usage-chart-empty">该区间暂无用量记录</p>
+        <p class="usage-chart-empty">{t('usage.chart.emptyTrend')}</p>
       </Show>
     </div>
   );
@@ -169,7 +170,7 @@ export function UsageModelChart(props: {
     <div class="usage-model-chart">
       <Show
         when={props.slices.length > 0}
-        fallback={<p class="usage-chart-empty">该区间暂无模型用量</p>}
+        fallback={<p class="usage-chart-empty">{t('usage.chart.emptyModel')}</p>}
       >
         <For each={props.slices}>
           {(slice) => (

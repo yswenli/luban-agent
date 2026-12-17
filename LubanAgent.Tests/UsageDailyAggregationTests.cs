@@ -78,7 +78,7 @@ public class UsageDailyAggregationTests
     }
 
     /// <summary>
-    /// 按模型汇总时同名模型合并，缺模型名的落到「未知」。
+    /// 按「供应商 + 模型」汇总：同名模型跨供应商不合并，缺模型名的落到「未知」。
     /// </summary>
     [TestMethod]
     public void 模型汇总合并且缺名为未知()
@@ -93,9 +93,28 @@ public class UsageDailyAggregationTests
         var slices = DailyUsageAggregator.BuildModelSlices(messages);
 
         Assert.AreEqual(2, slices.Count);
-        Assert.AreEqual("gpt-5", slices[0].Model);
+        Assert.AreEqual("openai / gpt-5", slices[0].Model);
         Assert.AreEqual(125L, slices[0].TotalTokens);
-        Assert.AreEqual("未知", slices[1].Model);
+        Assert.AreEqual("deepseek-chat / 未知", slices[1].Model);
+    }
+
+    /// <summary>
+    /// 不同供应商的同名模型必须分开统计，否则计价口径被混算。
+    /// </summary>
+    [TestMethod]
+    public void 同名模型跨供应商分开统计()
+    {
+        var messages = new[]
+        {
+            new UsageMessage(Today, 100, "gpt-5", "openai"),
+            new UsageMessage(Today, 70, "gpt-5", "azure")
+        };
+
+        var slices = DailyUsageAggregator.BuildModelSlices(messages);
+
+        Assert.AreEqual(2, slices.Count);
+        Assert.AreEqual("openai / gpt-5", slices[0].Model);
+        Assert.AreEqual("azure / gpt-5", slices[1].Model);
     }
 
     /// <summary>

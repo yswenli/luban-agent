@@ -233,7 +233,7 @@ public class CapabilityMigratorTests
 
         private long _seq;
 
-        public Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default)
+        public Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default, bool desensitize = true)
             => Task.FromResult(Saved.Where(x => x.Kind == kind).ToList());
 
         public Task<CapabilityListItem?> GetAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
@@ -279,7 +279,7 @@ public class CapabilityMigratorTests
 
     private sealed class DroppingStore : ICapabilityStore
     {
-        public Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default)
+        public Task<List<CapabilityListItem>> ListAsync(string kind, string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default, bool desensitize = true)
             => Task.FromResult(new List<CapabilityListItem>());
 
         public Task<CapabilityListItem?> GetAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
