@@ -54,9 +54,9 @@ public sealed class GitCommitMessageGenerator
     /// </summary>
     /// <param name="diffSummary">diff 摘要（<c>--stat</c> + 明细，超长已由调用方截断）。</param>
     /// <param name="ct">取消令牌。</param>
-    /// <returns>一行式提交信息；模型未配置或输出为空时返回 <c>null</c>。</returns>
+    /// <returns>提交信息与本次调用用量；模型未配置时返回 <c>null</c>。</returns>
     /// <exception cref="OperationCanceledException">超时（30s）或外部取消。</exception>
-    public async Task<string?> GenerateAsync(string diffSummary, CancellationToken ct)
+    public async Task<GitCommitMessageResult?> GenerateAsync(string diffSummary, CancellationToken ct)
     {
         var selection = _services.GetService(typeof(IAgentModelSelection)) as IAgentModelSelection;
         if (selection is null)
@@ -89,21 +89,74 @@ public sealed class GitCommitMessageGenerator
         using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
         timeout.CancelAfter(GenerateTimeout);
 
-        var response = await client
-            .GetResponseAsync(
-                [
-                    new ChatMessage(ChatRole.System, SystemInstruction),
-                    new ChatMessage(ChatRole.User, diffSummary ?? string.Empty)
-                ],
-                new ChatOptions
-                {
-                    Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
-                    MaxOutputTokens = 2048
-                },
-                timeout.Token)
-            .ConfigureAwait(false);
+        ChatResponse? response;
+        // 辅助调用显式标注用途，审计日志不按对话轮次（turn）计入
+        using (TokenBudgetScope.Enter(null, null, AuxUsagePurposes.GitCommitMessage))
+        {
+            response = await client
+                .GetResponseAsync(
+                    [
+                        new ChatMessage(ChatRole.System, SystemInstruction),
+                        new ChatMessage(ChatRole.User, diffSummary ?? string.Empty)
+                    ],
+                    new ChatOptions
+                    {
+                        Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
+                        MaxOutputTokens = 2048
+                    },
+                    timeout.Token)
+                .ConfigureAwait(false);
+        }
 
-        return Normalize(response?.Text);
+        return new GitCommitMessageResult(Normalize(response?.Text), BuildUsage(response?.Usage, model));
+    }
+
+    /// <summary>
+    /// 把供应商返回的用量明细归一化为提交信息调用用量；无用量或全为空时返回 null。
+    /// </summary>
+    private static GitCommitUsage? BuildUsage(UsageDetails? usage, string? qualifiedModel)
+    {
+        if (usage is null)
+        {
+            return null;
+        }
+
+        var input = ToInt(usage.InputTokenCount);
+        var output = ToInt(usage.OutputTokenCount);
+        var cached = ToInt(usage.CachedInputTokenCount);
+        var reasoning = ToInt(usage.ReasoningTokenCount);
+        var total = ToInt(usage.TotalTokenCount) ?? (input, output) switch
+        {
+            (null, null) => null,
+            _ => (input ?? 0) + (output ?? 0)
+        };
+
+        if (total is null)
+        {
+            return null;
+        }
+
+        var (provider, modelName) = SplitQualifiedModel(qualifiedModel);
+        return new GitCommitUsage(provider, modelName, total.Value, input, cached, reasoning, output);
+    }
+
+    /// <summary>供应商计数转为 int（超界钳制，非负）。</summary>
+    private static int? ToInt(long? value)
+        => value is null ? null : (int)Math.Clamp(value.Value, 0, int.MaxValue);
+
+    /// <summary>拆分限定模型名 <c>provider:model</c>；无冒号时整体作为模型名。</summary>
+    private static (string? Provider, string? ModelName) SplitQualifiedModel(string? qualified)
+    {
+        var text = qualified?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return (null, null);
+        }
+
+        var idx = text.IndexOf(':');
+        return idx > 0 && idx < text.Length - 1
+            ? (text[..idx], text[(idx + 1)..])
+            : (null, text);
     }
 
     /// <summary>

@@ -406,6 +406,8 @@ const zhCN = {
   'usage.sessionSummary': '合计 {total} 词元 · {turns} 轮',
   'usage.titleTokens': '标题生成 {tokens}',
   'usage.titleTokensHint': '自动命名（标题生成）消耗的词元',
+  'usage.auxLabel': '辅助调用',
+  'usage.auxHint': '不绑定会话的模型调用（如提交信息生成）消耗的词元',
   'usage.input': '输入累计',
   'usage.cachedInput': '输入缓存',
   'usage.reasoning': '思考',

@@ -413,6 +413,8 @@ const es = {
   'usage.sessionSummary': 'Total {total} tok · {turns} turnos',
   'usage.titleTokens': 'Título {tokens}',
   'usage.titleTokensHint': 'Tokens gastados en la generación automática del título',
+  'usage.auxLabel': 'Llamadas auxiliares',
+  'usage.auxHint': 'Tokens gastados en llamadas al modelo no vinculadas a una sesión (como la generación de mensajes de commit)',
   'usage.input': 'Entrada acumulada',
   'usage.cachedInput': 'Entrada en caché',
   'usage.reasoning': 'Razonamiento',

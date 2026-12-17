@@ -45,7 +45,7 @@ public class GitControllerUnitTest
     /// <summary>控制器里只该有这些公开动作（多一个意味着有端点没进测试表）。</summary>
     private static readonly string[] AllActions = GetActions.Select(item => item.Name).Concat(PostActions).ToArray();
 
-    private Func<string, CancellationToken, Task<string?>>? _originalGenerator;
+    private Func<string, string, string?, CancellationToken, Task<GitCommitMessageResult?>>? _originalGenerator;
 
     [TestInitialize]
     public void Initialize() => _originalGenerator = WorkspaceGitService.MessageGenerator;

@@ -68,6 +68,7 @@ public static class DatabaseInitializer
         EnsureWorktreeSessionTable();
         EnsureAuthTables();
         EnsureGitCredentialTable();
+        EnsureAuxUsageTable();
         EnsurePetTable(messages);
         EnsureSettingTables();
         EnsureAgentTables();
@@ -435,6 +436,22 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("初始化 Git 仓库凭据表失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保项目级辅助调用用量表存在。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
+    /// </summary>
+    private static void EnsureAuxUsageTable()
+    {
+        try
+        {
+            new AuxUsageRepository().Context.CodeFirst.InitTables<DbAuxUsage>();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("初始化项目辅助调用用量表失败", ex);
         }
     }
 

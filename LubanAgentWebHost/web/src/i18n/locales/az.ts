@@ -411,6 +411,8 @@ const az = {
   'usage.sessionSummary': 'Cəmi {total} tok · {turns} tur',
   'usage.titleTokens': 'Başlıq {tokens}',
   'usage.titleTokensHint': 'Avtomatik adlandırmaya (başlıq yaratmaya) xərclənən tokenlər',
+  'usage.auxLabel': 'Köməkçi çağırışlar',
+  'usage.auxHint': 'Sessiyaya bağlanmayan model çağırışlarına (məsələn, commit mesajı yaratma) xərclənən tokenlər',
   'usage.input': 'Ümumi giriş',
   'usage.cachedInput': 'Keşlənmiş giriş',
   'usage.reasoning': 'Düşünmə',

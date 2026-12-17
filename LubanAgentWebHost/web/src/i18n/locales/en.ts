@@ -412,6 +412,8 @@ const en = {
   'usage.sessionSummary': '{total} tok total · {turns} turns',
   'usage.titleTokens': 'Title {tokens}',
   'usage.titleTokensHint': 'Tokens spent on automatic title generation',
+  'usage.auxLabel': 'Auxiliary calls',
+  'usage.auxHint': 'Tokens spent on model calls not bound to a session (such as commit message generation)',
   'usage.input': 'Input',
   'usage.cachedInput': 'Cached input',
   'usage.reasoning': 'Reasoning',

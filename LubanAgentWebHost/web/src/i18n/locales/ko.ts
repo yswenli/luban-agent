@@ -400,6 +400,8 @@ const ko = {
   'usage.sessionSummary': '합계 {total} tok · {turns}턴',
   'usage.titleTokens': '제목 생성 {tokens}',
   'usage.titleTokensHint': '자동 이름 지정(제목 생성)에 사용된 Token',
+  'usage.auxLabel': '보조 호출',
+  'usage.auxHint': '세션에 바인딩되지 않은 모델 호출(커밋 메시지 생성 등)에 사용된 Token',
   'usage.input': '입력 누적',
   'usage.cachedInput': '입력 캐시',
   'usage.reasoning': '사고',

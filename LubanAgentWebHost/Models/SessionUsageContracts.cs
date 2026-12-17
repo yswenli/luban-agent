@@ -79,15 +79,33 @@ public sealed record SessionUsageDto(
     int? LastInputTokens,
     IReadOnlyList<SessionTurnUsageDto> Turns);
 
-/// <summary>全部会话的用量总览。</summary>
-/// <param name="TotalSessions">会话数。</param>
-/// <param name="TotalTurns">轮次数。</param>
+/// <summary>项目级辅助调用用量：不绑定会话的模型调用按项目（工作区）汇总。</summary>
+/// <param name="WorkspaceId">所属工作区；旧数据或未归属时为 null。</param>
+/// <param name="TotalTokens">项目辅助调用合计 Token。</param>
 /// <param name="InputTokens">输入合计。</param>
 /// <param name="CachedInputTokens">输入命中缓存合计。</param>
 /// <param name="ReasoningTokens">思考合计。</param>
 /// <param name="OutputTokens">输出合计。</param>
-/// <param name="TotalTokens">总用量。</param>
+/// <param name="RequestCount">模型请求次数。</param>
+public sealed record WorkspaceAuxUsageDto(
+    string? WorkspaceId,
+    long TotalTokens,
+    long InputTokens,
+    long CachedInputTokens,
+    long ReasoningTokens,
+    long OutputTokens,
+    int RequestCount);
+
+/// <summary>全部会话的用量总览。</summary>
+/// <param name="TotalSessions">会话数。</param>
+/// <param name="TotalTurns">轮次数。</param>
+/// <param name="InputTokens">输入合计（含项目辅助调用）。</param>
+/// <param name="CachedInputTokens">输入命中缓存合计（含项目辅助调用）。</param>
+/// <param name="ReasoningTokens">思考合计（含项目辅助调用）。</param>
+/// <param name="OutputTokens">输出合计（含项目辅助调用）。</param>
+/// <param name="TotalTokens">总用量（含项目辅助调用）。</param>
 /// <param name="Sessions">按最近更新时间倒序的会话用量。</param>
+/// <param name="AuxUsages">按项目汇总的辅助调用用量（如提交信息生成）；无记录时为 null。</param>
 public sealed record SessionUsageOverviewDto(
     int TotalSessions,
     int TotalTurns,
@@ -96,7 +114,8 @@ public sealed record SessionUsageOverviewDto(
     long ReasoningTokens,
     long OutputTokens,
     long TotalTokens,
-    IReadOnlyList<SessionUsageDto> Sessions);
+    IReadOnlyList<SessionUsageDto> Sessions,
+    IReadOnlyList<WorkspaceAuxUsageDto>? AuxUsages = null);
 
 /// <summary>单日 Token 用量点。</summary>
 /// <param name="Date">日期，格式 yyyy-MM-dd。</param>

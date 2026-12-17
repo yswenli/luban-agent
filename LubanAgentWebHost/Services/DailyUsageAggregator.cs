@@ -138,4 +138,24 @@ public static class DailyUsageAggregator
             .Select(x => new ModelUsageSlice(x.Key, x.Value))
             .ToList();
     }
+
+    /// <summary>
+    /// 按项目（工作区）汇总项目级辅助调用用量（不绑定会话的模型调用）。
+    /// </summary>
+    /// <param name="rows">辅助调用用量行。</param>
+    /// <returns>按合计用量降序的项目汇总；无记录时为空列表。</returns>
+    public static List<WorkspaceAuxUsageDto> BuildWorkspaceAuxSlices(IEnumerable<DbAuxUsage> rows)
+        => rows
+            .GroupBy(row => row.WorkspaceId ?? string.Empty, StringComparer.Ordinal)
+            .Select(group => new WorkspaceAuxUsageDto(
+                string.IsNullOrEmpty(group.Key) ? null : group.Key,
+                group.Sum(row => (long)row.Tokens),
+                group.Sum(row => (long)(row.InputTokens ?? 0)),
+                group.Sum(row => (long)(row.CachedInputTokens ?? 0)),
+                group.Sum(row => (long)(row.ReasoningTokens ?? 0)),
+                group.Sum(row => (long)(row.OutputTokens ?? 0)),
+                group.Sum(row => row.RequestCount)))
+            .OrderByDescending(slice => slice.TotalTokens)
+            .ThenBy(slice => slice.WorkspaceId, StringComparer.Ordinal)
+            .ToList();
 }

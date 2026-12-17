@@ -400,6 +400,8 @@ const zhTW = {
   'usage.sessionSummary': '合計 {total} 詞元 · {turns} 輪',
   'usage.titleTokens': '標題生成 {tokens}',
   'usage.titleTokensHint': '自動命名（標題生成）消耗的詞元',
+  'usage.auxLabel': '輔助呼叫',
+  'usage.auxHint': '不綁定工作階段的模型呼叫（如提交資訊生成）消耗的詞元',
   'usage.input': '輸入合計',
   'usage.cachedInput': '輸入快取',
   'usage.reasoning': '思考',

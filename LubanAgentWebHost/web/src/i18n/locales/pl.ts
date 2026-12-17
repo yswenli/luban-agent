@@ -400,6 +400,8 @@ const pl = {
   'usage.sessionSummary': 'Łącznie {total} tok · {turns} tur',
   'usage.titleTokens': 'Tytuł {tokens}',
   'usage.titleTokensHint': 'Tokeny zużyte na automatyczne nazywanie (generowanie tytułu)',
+  'usage.auxLabel': 'Wywołania pomocnicze',
+  'usage.auxHint': 'Tokeny zużyte na wywołania modelu niepowiązane z sesją (np. generowanie komunikatu commita)',
   'usage.input': 'Łączne wejście',
   'usage.cachedInput': 'Wejście z pamięci podręcznej',
   'usage.reasoning': 'Rozumowanie',

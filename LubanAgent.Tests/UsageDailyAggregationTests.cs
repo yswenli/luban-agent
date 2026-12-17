@@ -153,4 +153,54 @@ public class UsageDailyAggregationTests
         Assert.AreEqual(365, DailyUsageAggregator.NormalizeDays("99999"));
         Assert.AreEqual(7, DailyUsageAggregator.NormalizeDays("7"));
     }
+
+    /// <summary>
+    /// 项目级辅助调用用量按工作区汇总，明细列也需累加，结果按合计用量降序。
+    /// </summary>
+    [TestMethod]
+    public void 辅助调用按项目汇总()
+    {
+        var rows = new[]
+        {
+            new DbAuxUsage
+            {
+                WorkspaceId = "ws-a",
+                Tokens = 100,
+                InputTokens = 80,
+                CachedInputTokens = 30,
+                ReasoningTokens = 5,
+                OutputTokens = 20,
+                RequestCount = 1
+            },
+            new DbAuxUsage
+            {
+                WorkspaceId = "ws-a",
+                Tokens = 50,
+                InputTokens = 40,
+                CachedInputTokens = 10,
+                ReasoningTokens = 0,
+                OutputTokens = 10,
+                RequestCount = 1
+            },
+            new DbAuxUsage
+            {
+                WorkspaceId = "ws-b",
+                Tokens = 30,
+                RequestCount = 1
+            }
+        };
+
+        var slices = DailyUsageAggregator.BuildWorkspaceAuxSlices(rows);
+
+        Assert.AreEqual(2, slices.Count);
+        Assert.AreEqual("ws-a", slices[0].WorkspaceId);
+        Assert.AreEqual(150L, slices[0].TotalTokens);
+        Assert.AreEqual(120L, slices[0].InputTokens);
+        Assert.AreEqual(40L, slices[0].CachedInputTokens);
+        Assert.AreEqual(5L, slices[0].ReasoningTokens);
+        Assert.AreEqual(30L, slices[0].OutputTokens);
+        Assert.AreEqual(2, slices[0].RequestCount);
+        Assert.AreEqual("ws-b", slices[1].WorkspaceId);
+        Assert.AreEqual(30L, slices[1].TotalTokens);
+    }
 }

@@ -410,6 +410,8 @@ const ru = {
   'usage.sessionSummary': 'Всего {total} tok · раундов: {turns}',
   'usage.titleTokens': 'Заголовок {tokens}',
   'usage.titleTokensHint': 'Токены, потраченные на автоименование (генерацию заголовка)',
+  'usage.auxLabel': 'Вспомогательные вызовы',
+  'usage.auxHint': 'Токены, потраченные на вызовы модели вне сессии (например, генерацию сообщения коммита)',
   'usage.input': 'Всего на вход',
   'usage.cachedInput': 'Вход из кеша',
   'usage.reasoning': 'Размышления',

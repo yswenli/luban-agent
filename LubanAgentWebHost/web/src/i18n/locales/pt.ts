@@ -400,6 +400,8 @@ const pt = {
   'usage.sessionSummary': 'Total {total} tok · {turns} turnos',
   'usage.titleTokens': 'Título {tokens}',
   'usage.titleTokensHint': 'Tokens gastos na nomenclatura automática (geração do título)',
+  'usage.auxLabel': 'Chamadas auxiliares',
+  'usage.auxHint': 'Tokens gastos em chamadas ao modelo não vinculadas a uma sessão (como geração de mensagem de commit)',
   'usage.input': 'Entrada acumulada',
   'usage.cachedInput': 'Entrada em cache',
   'usage.reasoning': 'Raciocínio',

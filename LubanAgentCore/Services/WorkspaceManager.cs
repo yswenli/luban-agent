@@ -605,6 +605,9 @@ public class WorkspaceManager : IWorkspaceManager
         // 会话级联清理（消息 → worktree 登记 → 会话行，含此前单独删过的会话）与清理会话数据共用同一实现
         await new SessionDataPurger().PurgeWorkspaceAsync(workspaceId, _userId);
 
+        // 项目级辅助调用用量随项目一并清理，避免删除后留下孤立统计
+        await new AuxUsageRepository().DeleteByWorkspaceAsync(workspaceId, _userId).ConfigureAwait(false);
+
         var wikiFileRepo = new LlmWikiFileRepository();
         var wikiChunkRepo = new LlmWikiChunkRepository();
         await wikiFileRepo.DeleteByWorkspaceAsync(workspaceId);

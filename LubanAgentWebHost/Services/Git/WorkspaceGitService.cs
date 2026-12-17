@@ -72,11 +72,11 @@ public static class WorkspaceGitService
     internal static Func<string, Task<string?>> WorkspaceRootResolver { get; set; } = ResolveWorkspaceRootAsync;
 
     /// <summary>
-    /// 提交信息生成委托（入参为 diff 摘要，返回一行式提交信息）。
-    /// 默认接线到 <see cref="DefaultGenerateMessageAsync"/>（请求作用域里的 <see cref="GitCommitMessageGenerator"/>）；
+    /// 提交信息生成委托（入参：diff 摘要、工作区标识、仓库相对路径、取消令牌；返回提交信息与本次调用用量）。
+    /// 默认接线到 <see cref="DefaultGenerateMessageAsync"/>（请求作用域里的 <see cref="GitCommitMessageGenerator"/>，并把用量记入项目辅助用量）；
     /// <b>仅测试用</b>替换或置 null——置 null 时 <see cref="GenerateMessageAsync"/> 回 503。
     /// </summary>
-    internal static Func<string, CancellationToken, Task<string?>>? MessageGenerator { get; set; } = DefaultGenerateMessageAsync;
+    internal static Func<string, string, string?, CancellationToken, Task<GitCommitMessageResult?>>? MessageGenerator { get; set; } = DefaultGenerateMessageAsync;
 
     // ---- 公开入口（守卫 + 兜底）----
 
@@ -842,16 +842,17 @@ public static class WorkspaceGitService
 
             var summary = await BuildDiffSummaryAsync(repoRoot, paths, entries).ConfigureAwait(false);
 
-            string? message;
+            GitCommitMessageResult? generated;
             try
             {
-                message = await generator(summary, ct).ConfigureAwait(false);
+                generated = await generator(summary, request.WorkspaceId!.Trim(), request.Repo, ct).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
                 return WebApi.FailJson(502, "生成失败：" + ex.Message);
             }
 
+            var message = generated?.Message;
             return string.IsNullOrWhiteSpace(message)
                 ? WebApi.FailJson(502, "生成失败：模型未返回内容")
                 : WebApi.OkJson(new { message });
@@ -1375,26 +1376,68 @@ public static class WorkspaceGitService
 
     /// <summary>
     /// 默认提交信息生成：在请求作用域里构造 <see cref="GitCommitMessageGenerator"/> 调模型（该类型从作用域解析
-    /// <c>IAgentModelSelection</c>/<c>IProviderRouter</c>，天然按用户隔离且不跨请求复用）。
+    /// <c>IAgentModelSelection</c>/<c>IProviderRouter</c>，天然按用户隔离且不跨请求复用），
+    /// 并把本次调用用量记入所属项目的辅助调用用量。
     /// 作用域或模型任一侧不可用（无请求上下文、未配置模型/供应商）都回 <c>null</c>，
     /// 由 <see cref="GenerateMessageAsync"/> 转 503/502，不向上抛。
     /// </summary>
     /// <param name="diffSummary">diff 摘要（已截断）。</param>
+    /// <param name="workspaceId">工作区（项目）标识；用量归属对象。</param>
+    /// <param name="repo">仓库相对工作区根的路径；仅作记录。</param>
     /// <param name="ct">取消令牌。</param>
-    /// <returns>一行式提交信息；宿主未就绪或模型未配置时返回 <c>null</c>。</returns>
-    private static async Task<string?> DefaultGenerateMessageAsync(string diffSummary, CancellationToken ct)
+    /// <returns>提交信息与用量；宿主未就绪或模型未配置时返回 <c>null</c>。</returns>
+    private static async Task<GitCommitMessageResult?> DefaultGenerateMessageAsync(
+        string diffSummary, string workspaceId, string? repo, CancellationToken ct)
     {
         try
         {
-            await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-            return await new GitCommitMessageGenerator(scope)
+            var userId = WebApi.UserId;
+            await using var scope = WebApi.Runtime.CreateRequestScope(userId);
+            var result = await new GitCommitMessageGenerator(scope)
                 .GenerateAsync(diffSummary, ct)
                 .ConfigureAwait(false);
+            await RecordAuxUsageAsync(userId, workspaceId, repo, result?.Usage).ConfigureAwait(false);
+            return result;
         }
         catch (Exception)
         {
             // 宿主未就绪（无运行时/请求上下文）不得炸到路由层：回 null，由上层转 503/502
             return null;
+        }
+    }
+
+    /// <summary>
+    /// 把提交信息生成用量记入项目级辅助调用用量；落库失败只告警，不影响生成结果。
+    /// </summary>
+    private static async Task RecordAuxUsageAsync(string userId, string workspaceId, string? repo, GitCommitUsage? usage)
+    {
+        if (usage is null || usage.TotalTokens <= 0)
+        {
+            return;
+        }
+
+        try
+        {
+            await new AuxUsageRepository().AddAsync(new DbAuxUsage
+            {
+                UserId = userId,
+                WorkspaceId = workspaceId,
+                Purpose = AuxUsagePurposes.GitCommitMessage,
+                Repo = string.IsNullOrWhiteSpace(repo) ? null : repo.Trim(),
+                Provider = usage.Provider,
+                ModelName = usage.ModelName,
+                Tokens = usage.TotalTokens,
+                InputTokens = usage.InputTokens,
+                CachedInputTokens = usage.CachedInputTokens,
+                ReasoningTokens = usage.ReasoningTokens,
+                OutputTokens = usage.OutputTokens,
+                RequestCount = 1,
+                CreateTime = DateTime.Now,
+            }).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"提交信息生成用量落库失败：workspaceId={workspaceId}, error={ex.Message}");
         }
     }
 

@@ -400,6 +400,8 @@ const th = {
   'usage.sessionSummary': 'รวม {total} tok · {turns} รอบ',
   'usage.titleTokens': 'สร้างชื่อเรื่อง {tokens}',
   'usage.titleTokensHint': 'Token ที่ใช้สำหรับการตั้งชื่ออัตโนมัติ (การสร้างชื่อเรื่อง)',
+  'usage.auxLabel': 'การเรียกเสริม',
+  'usage.auxHint': 'Token ที่ใช้สำหรับการเรียกโมเดลที่ไม่ผูกกับเซสชัน (เช่น การสร้างข้อความคอมมิต)',
   'usage.input': 'อินพุตสะสม',
   'usage.cachedInput': 'อินพุตแคช',
   'usage.reasoning': 'การคิด',

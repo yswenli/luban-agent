@@ -400,6 +400,8 @@ const id = {
   'usage.sessionSummary': 'Total {total} tok · {turns} putaran',
   'usage.titleTokens': 'Judul {tokens}',
   'usage.titleTokensHint': 'Token yang terpakai untuk penamaan otomatis (pembuatan judul)',
+  'usage.auxLabel': 'Panggilan tambahan',
+  'usage.auxHint': 'Token yang terpakai untuk panggilan model yang tidak terikat sesi (seperti pembuatan pesan commit)',
   'usage.input': 'Total masukan',
   'usage.cachedInput': 'Masukan di-cache',
   'usage.reasoning': 'Penalaran',

@@ -55,7 +55,7 @@ public class WorkspaceGitIntegrationUnitTest
 
     private IGitRunner _originalRunner = null!;
     private Func<string, Task<string?>> _originalResolver = null!;
-    private Func<string, CancellationToken, Task<string?>>? _originalGenerator = null!;
+    private Func<string, string, string?, CancellationToken, Task<GitCommitMessageResult?>>? _originalGenerator = null!;
 
     /// <summary>环境是否具备 git（<c>git --version</c> 探测结果）。</summary>
     private bool _gitAvailable;

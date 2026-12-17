@@ -140,6 +140,32 @@ public sealed record GitConflictFinishRequest(string? WorkspaceId, string? Repo,
 public sealed record GitGenerateMessageRequest(string? WorkspaceId, string? Repo, IReadOnlyList<string>? Paths);
 
 /// <summary>
+/// 提交信息生成一次模型调用的 Token 用量。
+/// </summary>
+/// <param name="Provider">供应商名称；限定模型名无法拆分时为 null。</param>
+/// <param name="ModelName">模型名称；无法拆分时为限定名原文。</param>
+/// <param name="TotalTokens">合计 Token。</param>
+/// <param name="InputTokens">输入 Token；供应商未返回时为 null。</param>
+/// <param name="CachedInputTokens">输入命中缓存 Token；供应商未返回时为 null。</param>
+/// <param name="ReasoningTokens">思考 Token；供应商未返回时为 null。</param>
+/// <param name="OutputTokens">输出 Token；供应商未返回时为 null。</param>
+public sealed record GitCommitUsage(
+    string? Provider,
+    string? ModelName,
+    int TotalTokens,
+    int? InputTokens,
+    int? CachedInputTokens,
+    int? ReasoningTokens,
+    int? OutputTokens);
+
+/// <summary>
+/// 提交信息生成结果：文本 + 本次模型调用用量。
+/// </summary>
+/// <param name="Message">归一化后的提交信息；模型未返回有效内容时为 null。</param>
+/// <param name="Usage">本次调用用量；供应商未返回用量时为 null。</param>
+public sealed record GitCommitMessageResult(string? Message, GitCommitUsage? Usage);
+
+/// <summary>
 /// 单文件操作入参（撤销 / 忽略）。
 /// </summary>
 /// <param name="WorkspaceId">工作区标识；必填。</param>

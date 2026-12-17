@@ -8933,6 +8933,24 @@ a.nav-item {
   font-size: 10.5px;
 }
 
+/* 项目级辅助调用（不绑定会话的模型调用，如提交信息生成）用量行 */
+.ws-usage-aux {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 9px;
+  border: 1px dashed var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  font-size: 11px;
+}
+
+.ws-usage-aux .sum {
+  margin-left: auto;
+  font-family: var(--mono);
+  font-size: 10.5px;
+}
+
 .ws-usage-session {
   border: 1px solid var(--border);
   border-radius: var(--radius-sm);

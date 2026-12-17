@@ -236,6 +236,17 @@ export interface SessionUsage {
   turns: SessionTurnUsage[];
 }
 
+/** 项目级辅助调用用量：不绑定会话的模型调用（如提交信息生成）按项目汇总。 */
+export interface WorkspaceAuxUsage {
+  workspaceId?: string | null;
+  totalTokens: number;
+  inputTokens: number;
+  cachedInputTokens: number;
+  reasoningTokens: number;
+  outputTokens: number;
+  requestCount: number;
+}
+
 /** 全部会话的用量总览（/session/usageOverview）。 */
 export interface SessionUsageOverview {
   totalSessions: number;
@@ -246,6 +257,8 @@ export interface SessionUsageOverview {
   outputTokens: number;
   totalTokens: number;
   sessions: SessionUsage[];
+  /** 按项目汇总的辅助调用用量；无记录时为空。 */
+  auxUsages?: WorkspaceAuxUsage[] | null;
 }
 
 /** 能力类别：规则 / 技能 / MCP。 */

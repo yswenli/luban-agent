@@ -400,6 +400,8 @@ const ja = {
   'usage.sessionSummary': '合計 {total} tok · {turns} ターン',
   'usage.titleTokens': 'タイトル生成 {tokens}',
   'usage.titleTokensHint': '自動命名（タイトル生成）で消費した Token',
+  'usage.auxLabel': '補助呼び出し',
+  'usage.auxHint': 'セッションに紐づかないモデル呼び出し（コミットメッセージ生成など）で消費した Token',
   'usage.input': '入力累計',
   'usage.cachedInput': '入力キャッシュ',
   'usage.reasoning': '思考',

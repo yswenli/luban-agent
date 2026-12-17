@@ -400,6 +400,8 @@ const tr = {
   'usage.sessionSummary': 'Toplam {total} tok · {turns} tur',
   'usage.titleTokens': 'Başlık {tokens}',
   'usage.titleTokensHint': 'Otomatik adlandırma (başlık oluşturma) için harcanan tokenlar',
+  'usage.auxLabel': 'Yardımcı çağrılar',
+  'usage.auxHint': 'Oturuma bağlı olmayan model çağrılarında (ör. commit mesajı oluşturma) harcanan tokenlar',
   'usage.input': 'Toplam giriş',
   'usage.cachedInput': 'Önbellek girişi',
   'usage.reasoning': 'Düşünme',

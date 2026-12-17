@@ -4,7 +4,7 @@ import { t } from '../i18n';
 import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
 import { collectRunningSubAgents, type RunningSubAgent } from '../lib/subAgent';
 import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
-import type { SessionTurnUsage, SessionUsage, SessionUsageOverview } from '../lib/types';
+import type { SessionTurnUsage, SessionUsage, SessionUsageOverview, WorkspaceAuxUsage } from '../lib/types';
 import { compactSession, loadSessionUsage, loadUsageOverview } from '../lib/usage';
 import { bootstrap, loadSessionGeneration, refreshSessions, sessionGeneration, showToast, workspaceName } from '../stores/app';
 import { peekChat } from '../stores/chats';
@@ -306,6 +306,13 @@ export function UsagePanel(props: {
 
   /** 是否采集到明细列：旧数据只有合计，输入/缓存/思考/输出应显示「—」而不是 0。 */
   const hasBreakdown = createMemo(() => {
+    if (props.scope === 'all') {
+      const auxRows = overview()?.auxUsages ?? [];
+      if (auxRows.some((row) =>
+        row.inputTokens > 0 || row.cachedInputTokens > 0 || row.reasoningTokens > 0 || row.outputTokens > 0)) {
+        return true;
+      }
+    }
     const sessions = props.scope === 'all' ? (overview()?.sessions ?? []) : single() ? [single()!] : [];
     return sessions.some((session) =>
       session.turns.some(
@@ -322,14 +329,38 @@ export function UsagePanel(props: {
     const data = overview();
     if (!data) return [];
     const needle = keyword().trim().toLowerCase();
-    const map = new Map<string, { workspaceId: string | null; sessions: SessionUsage[]; total: number }>();
+    const auxByWorkspace = new Map<string, WorkspaceAuxUsage>();
+    for (const aux of data.auxUsages ?? []) {
+      auxByWorkspace.set(aux.workspaceId ?? '', aux);
+    }
+    const map = new Map<
+      string,
+      { workspaceId: string | null; sessions: SessionUsage[]; total: number; aux: WorkspaceAuxUsage | null }
+    >();
     for (const session of data.sessions) {
       if (needle && !(session.title ?? '').toLowerCase().includes(needle)) continue;
       const key = session.workspaceId ?? '';
-      const group = map.get(key) ?? { workspaceId: session.workspaceId ?? null, sessions: [], total: 0 };
+      const group = map.get(key) ?? {
+        workspaceId: session.workspaceId ?? null,
+        sessions: [],
+        total: 0,
+        aux: auxByWorkspace.get(key) ?? null,
+      };
       group.sessions.push(session);
       group.total += session.totalTokens;
       map.set(key, group);
+    }
+    // 仅有辅助调用用量的项目也要成组（搜索时按项目名匹配；已不可见的项目不单列）
+    for (const [key, aux] of auxByWorkspace) {
+      if (map.has(key)) continue;
+      const name = workspaceName(aux.workspaceId ?? null);
+      if (!name) continue;
+      if (needle && !name.toLowerCase().includes(needle)) continue;
+      map.set(key, { workspaceId: aux.workspaceId ?? null, sessions: [], total: 0, aux });
+    }
+    // 项目合计 = 会话用量 + 该项目的辅助调用用量
+    for (const group of map.values()) {
+      if (group.aux) group.total += group.aux.totalTokens;
     }
     return [...map.values()];
   });
@@ -747,6 +778,16 @@ export function UsagePanel(props: {
                 <span>{group.workspaceId ? workspaceName(group.workspaceId) : t('usage.unassignedWorkspace')}</span>
                 <span class="sum">{formatTokenCompact(group.total)}</span>
               </div>
+              <Show when={group.aux}>
+                {(aux) => (
+                  <Show when={aux().totalTokens > 0}>
+                    <div class="ws-usage-aux" title={t('usage.auxHint')}>
+                      <span class="name">{t('usage.auxLabel')}</span>
+                      <span class="sum">{formatTokenCompact(aux().totalTokens)}</span>
+                    </div>
+                  </Show>
+                )}
+              </Show>
               <For each={group.sessions}>
                 {(session) => (
                   <div class="ws-usage-session" classList={{ open: !collapsed().has(session.sessionId) }}>

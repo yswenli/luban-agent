@@ -400,6 +400,8 @@ const it = {
   'usage.sessionSummary': 'Totale {total} tok · {turns} turni',
   'usage.titleTokens': 'Titolo {tokens}',
   'usage.titleTokensHint': 'Token consumati per la denominazione automatica (generazione del titolo)',
+  'usage.auxLabel': 'Chiamate ausiliarie',
+  'usage.auxHint': 'Token consumati per chiamate al modello non legate a una sessione (come la generazione del messaggio di commit)',
   'usage.input': 'Input totale',
   'usage.cachedInput': 'Input in cache',
   'usage.reasoning': 'Ragionamento',

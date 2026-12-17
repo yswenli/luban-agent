@@ -29,7 +29,7 @@ public class WorkspaceGitServiceUnitTest
     private FakeGitRunner _runner = null!;
     private IGitRunner _originalRunner = null!;
     private Func<string, Task<string?>> _originalResolver = null!;
-    private Func<string, CancellationToken, Task<string?>>? _originalGenerator = null!;
+    private Func<string, string, string?, CancellationToken, Task<GitCommitMessageResult?>>? _originalGenerator = null!;
     private Func<string, Task<GitRemoteCredential?>>? _originalCredentials = null!;
 
     [TestInitialize]
@@ -929,10 +929,10 @@ public class WorkspaceGitServiceUnitTest
     {
         CreateRepo("repo1");
         string? capturedDiff = null;
-        WorkspaceGitService.MessageGenerator = (diff, _) =>
+        WorkspaceGitService.MessageGenerator = (diff, _, _, _) =>
         {
             capturedDiff = diff;
-            return Task.FromResult<string?>("feat: 测试");
+            return Task.FromResult<GitCommitMessageResult?>(new GitCommitMessageResult("feat: 测试", null));
         };
         _runner.Responder = (_, args) => args[0] switch
         {
@@ -971,7 +971,8 @@ public class WorkspaceGitServiceUnitTest
     public async Task GenerateMessageAsync_UnknownPath_Fails400()
     {
         CreateRepo("repo1");
-        WorkspaceGitService.MessageGenerator = (_, _) => Task.FromResult<string?>("feat: x");
+        WorkspaceGitService.MessageGenerator = (_, _, _, _) => Task.FromResult<GitCommitMessageResult?>(
+            new GitCommitMessageResult("feat: x", null));
         _runner.Responder = (_, args) => args[0] switch
         {
             "status" => new GitRunResult(0, " M a.txt\n", "", false),

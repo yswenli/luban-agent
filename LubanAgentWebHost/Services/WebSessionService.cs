@@ -666,8 +666,22 @@ public static class WebSessionService
             }
         }
 
+        // 项目级辅助调用（如提交信息生成）单独记账，并入总览合计与按项目展示
+        var auxRows = await new AuxUsageRepository()
+            .GetAsync(allUsers ? null : targetUserId)
+            .ConfigureAwait(false);
+        var auxUsages = DailyUsageAggregator.BuildWorkspaceAuxSlices(auxRows);
+        foreach (var aux in auxUsages)
+        {
+            total += aux.TotalTokens;
+            input += aux.InputTokens;
+            cached += aux.CachedInputTokens;
+            reasoning += aux.ReasoningTokens;
+            output += aux.OutputTokens;
+        }
+
         return WebApi.OkJson(new SessionUsageOverviewDto(
-            usages.Count, turns, input, cached, reasoning, output, total, usages));
+            usages.Count, turns, input, cached, reasoning, output, total, usages, auxUsages));
     });
 
     /// <summary>按天聚合的 Token 用量趋势。</summary>
@@ -711,6 +725,23 @@ public static class WebSessionService
                 row.Tokens ?? 0,
                 model,
                 session.Provider,
+                row.InputTokens ?? 0,
+                row.CachedInputTokens ?? 0,
+                row.ReasoningTokens ?? 0,
+                row.OutputTokens ?? 0));
+        }
+
+        // 项目级辅助调用（如提交信息生成）按时间与模型并入日趋势及模型分布
+        var auxRows = await new AuxUsageRepository()
+            .GetAsync(allUsers ? null : targetUserId, since)
+            .ConfigureAwait(false);
+        foreach (var row in auxRows)
+        {
+            messages.Add(new UsageMessage(
+                row.CreateTime,
+                row.Tokens,
+                row.ModelName,
+                row.Provider,
                 row.InputTokens ?? 0,
                 row.CachedInputTokens ?? 0,
                 row.ReasoningTokens ?? 0,
