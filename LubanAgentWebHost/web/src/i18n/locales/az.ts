@@ -1351,6 +1351,7 @@ const az = {
   'topbar.waitingConfirm': 'Alət təsdiqi gözlənilir',
   'topbar.closeTab': 'Tabı bağla',
   'topbar.account': 'Hesab',
+  'topbar.openProfile': 'Profili aç',
   'topbar.changePassword': 'Parolu dəyiş',
   'topbar.shareInvite': 'Dəvət linkini kopyala',
   'topbar.shareInviteUnavailable': 'Qeydiyyat hazırda bağlıdır',

@@ -1297,6 +1297,7 @@ const id = {
   'topbar.waitingConfirm': 'Menunggu konfirmasi alat',
   'topbar.closeTab': 'Tutup tab',
   'topbar.account': 'Akun',
+  'topbar.openProfile': 'Buka profil',
   'topbar.changePassword': 'Ubah kata sandi',
   'topbar.shareInvite': 'Salin tautan undangan',
   'topbar.shareInviteUnavailable': 'Pendaftaran sedang ditutup',

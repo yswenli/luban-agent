@@ -1297,6 +1297,7 @@ const pt = {
   'topbar.waitingConfirm': 'À espera de confirmação da ferramenta',
   'topbar.closeTab': 'Fechar separador',
   'topbar.account': 'Conta',
+  'topbar.openProfile': 'Abrir perfil',
   'topbar.changePassword': 'Alterar palavra-passe',
   'topbar.shareInvite': 'Copiar ligação de convite',
   'topbar.shareInviteUnavailable': 'O registo está fechado de momento',

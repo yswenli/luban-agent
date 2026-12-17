@@ -4336,14 +4336,44 @@ button.attachment-chip:focus-visible {
   background: transparent;
 }
 
-/* 账号菜单顶部：当前用户的只读信息，不参与点击 */
+/* 账号菜单顶部：当前用户信息，点击进入个人中心 */
 .menu-note {
+  position: relative;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  padding: 8px 10px 7px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+}
+
+/* 分隔线用伪元素画：避开圆角，背景色变化时线不消失 */
+.menu-note::after {
+  content: '';
+  position: absolute;
+  left: 10px;
+  right: 10px;
+  bottom: 0;
+  height: 1px;
+  background: var(--border);
+}
+
+.menu-note:hover {
+  background: var(--surface-2);
+}
+
+.menu-note > svg {
+  flex: none;
+  color: var(--text-faint);
+}
+
+.menu-note-text {
   display: flex;
   flex-direction: column;
   gap: 2px;
-  padding: 8px 10px 7px;
-  margin-bottom: 2px;
-  border-bottom: 1px solid var(--border);
+  flex: 1;
+  min-width: 0;
 }
 
 .menu-note-name {

@@ -1356,6 +1356,7 @@ const ru = {
   'topbar.waitingConfirm': 'Ожидание подтверждения инструмента',
   'topbar.closeTab': 'Закрыть вкладку',
   'topbar.account': 'Аккаунт',
+  'topbar.openProfile': 'Открыть профиль',
   'topbar.changePassword': 'Сменить пароль',
   'topbar.shareInvite': 'Скопировать ссылку-приглашение',
   'topbar.shareInviteUnavailable': 'Регистрация сейчас закрыта',

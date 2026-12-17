@@ -1276,6 +1276,7 @@ const th = {
   'topbar.waitingConfirm': 'รอยืนยันเครื่องมือ',
   'topbar.closeTab': 'ปิดแท็บ',
   'topbar.account': 'บัญชี',
+  'topbar.openProfile': 'เปิดโปรไฟล์',
   'topbar.changePassword': 'เปลี่ยนรหัสผ่าน',
   'topbar.shareInvite': 'คัดลอกลิงก์เชิญ',
   'topbar.shareInviteUnavailable': 'ขณะนี้ปิดรับสมัคร',

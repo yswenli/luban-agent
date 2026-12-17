@@ -1297,6 +1297,7 @@ const tr = {
   'topbar.waitingConfirm': 'Araç onayı bekleniyor',
   'topbar.closeTab': 'Sekmeyi kapat',
   'topbar.account': 'Hesap',
+  'topbar.openProfile': 'Profili aç',
   'topbar.changePassword': 'Parolayı değiştir',
   'topbar.shareInvite': 'Davet bağlantısını kopyala',
   'topbar.shareInviteUnavailable': 'Kayıt şu anda kapalı',

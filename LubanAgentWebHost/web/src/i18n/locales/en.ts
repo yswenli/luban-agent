@@ -1350,6 +1350,7 @@ const en = {
   'topbar.waitingConfirm': 'Waiting for tool confirmation',
   'topbar.closeTab': 'Close tab',
   'topbar.account': 'Account',
+  'topbar.openProfile': 'Open profile',
   'topbar.changePassword': 'Change password',
   'topbar.shareInvite': 'Copy invite link',
   'topbar.shareInviteUnavailable': 'Registration is currently closed',

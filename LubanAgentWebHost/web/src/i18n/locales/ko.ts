@@ -1288,6 +1288,7 @@ const ko = {
   'topbar.waitingConfirm': '도구 확인 대기 중',
   'topbar.closeTab': '탭 닫기',
   'topbar.account': '계정',
+  'topbar.openProfile': '프로필 열기',
   'topbar.changePassword': '비밀번호 변경',
   'topbar.shareInvite': '초대 링크 복사',
   'topbar.shareInviteUnavailable': '현재 회원가입이 닫혀 있습니다',

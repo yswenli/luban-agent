@@ -251,13 +251,23 @@ export function TopBar(props: { activeSessionId: string | null }) {
                   style={{ left: `${position().x}px`, top: `${position().y}px`, 'min-width': '208px' }}
                   onClose={() => setUserMenu(null)}
                 >
-                  <div class="menu-note" title={user().userName}>
-                    <span class="menu-note-name">{userLabel(user())}</span>
-                    <span class="menu-note-sub">
-                      {user().userName}
-                      {user().isAdmin ? t('topbar.adminSuffix') : ''}
+                  <button
+                    class="menu-note"
+                    title={t('topbar.openProfile')}
+                    onClick={() => {
+                      setUserMenu(null);
+                      openProfile('account');
+                    }}
+                  >
+                    <span class="menu-note-text">
+                      <span class="menu-note-name">{userLabel(user())}</span>
+                      <span class="menu-note-sub">
+                        {user().userName}
+                        {user().isAdmin ? t('topbar.adminSuffix') : ''}
+                      </span>
                     </span>
-                  </div>
+                    <Icon name="chevron-right" size={15} />
+                  </button>
                   <button
                     class="menu-item"
                     aria-disabled={!authStatus()?.allowRegistration}

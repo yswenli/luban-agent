@@ -1302,6 +1302,7 @@ const zhCN = {
   'topbar.waitingConfirm': '等待工具确认',
   'topbar.closeTab': '关闭标签',
   'topbar.account': '账号',
+  'topbar.openProfile': '打开个人中心',
   'topbar.changePassword': '修改密码',
   'topbar.shareInvite': '复制邀请链接',
   'topbar.shareInviteUnavailable': '当前未开放注册',

@@ -1297,6 +1297,7 @@ const ja = {
   'topbar.waitingConfirm': 'ツールの確認待ち',
   'topbar.closeTab': 'タブを閉じる',
   'topbar.account': 'アカウント',
+  'topbar.openProfile': 'プロフィールを開く',
   'topbar.changePassword': 'パスワードを変更',
   'topbar.shareInvite': '招待リンクをコピー',
   'topbar.shareInviteUnavailable': '現在、新規登録を受け付けていません',

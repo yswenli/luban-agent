@@ -1297,6 +1297,7 @@ const pl = {
   'topbar.waitingConfirm': 'Oczekiwanie na potwierdzenie narzędzia',
   'topbar.closeTab': 'Zamknij kartę',
   'topbar.account': 'Konto',
+  'topbar.openProfile': 'Otwórz profil',
   'topbar.changePassword': 'Zmień hasło',
   'topbar.shareInvite': 'Kopiuj link zaproszenia',
   'topbar.shareInviteUnavailable': 'Rejestracja jest obecnie zamknięta',

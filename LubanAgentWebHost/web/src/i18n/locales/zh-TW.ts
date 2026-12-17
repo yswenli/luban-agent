@@ -1295,6 +1295,7 @@ const zhTW = {
   'topbar.waitingConfirm': '等待工具確認',
   'topbar.closeTab': '關閉分頁',
   'topbar.account': '帳號',
+  'topbar.openProfile': '開啟個人中心',
   'topbar.changePassword': '修改密碼',
   'topbar.shareInvite': '複製邀請連結',
   'topbar.shareInviteUnavailable': '目前未開放註冊',

@@ -1297,6 +1297,7 @@ const it = {
   'topbar.waitingConfirm': 'In attesa di conferma dello strumento',
   'topbar.closeTab': 'Chiudi scheda',
   'topbar.account': 'Account',
+  'topbar.openProfile': 'Apri profilo',
   'topbar.changePassword': 'Cambia password',
   'topbar.shareInvite': 'Copia link di invito',
   'topbar.shareInviteUnavailable': 'La registrazione è attualmente chiusa',

@@ -1373,6 +1373,7 @@ const es = {
   'topbar.waitingConfirm': 'Esperando confirmación de herramienta',
   'topbar.closeTab': 'Cerrar pestaña',
   'topbar.account': 'Cuenta',
+  'topbar.openProfile': 'Abrir perfil',
   'topbar.changePassword': 'Cambiar contraseña',
   'topbar.shareInvite': 'Copiar enlace de invitación',
   'topbar.shareInviteUnavailable': 'El registro está cerrado actualmente',
