@@ -85,10 +85,10 @@ public class CapabilityConfigReader : IAppConfigReader
     {
         Id = item.Id.ToString(),
         Name = item.Name,
-        Description = item.Description,
-        ActionTypePattern = AsString(item, "actionTypePattern"),
-        TargetPattern = AsString(item, "targetPattern"),
-        Action = AsString(item, "action"),
+        Description = item.Description ?? string.Empty,
+        ActionTypePattern = AsString(item, "actionTypePattern") ?? "*",
+        TargetPattern = AsString(item, "targetPattern") ?? "*",
+        Action = AsString(item, "action") ?? string.Empty,
         Priority = AsInt(item, "priority"),
         Enabled = item.Enabled
     };
@@ -97,9 +97,9 @@ public class CapabilityConfigReader : IAppConfigReader
     {
         Id = item.Id.ToString(),
         Name = item.Name,
-        Description = item.Description,
-        Category = AsString(item, "category"),
-        PromptTemplate = AsString(item, "promptTemplate"),
+        Description = item.Description ?? string.Empty,
+        Category = AsString(item, "category") ?? "custom",
+        PromptTemplate = AsString(item, "promptTemplate") ?? string.Empty,
         TriggerKeywords = AsStringList(item, "triggerKeywords"),
         Examples = AsStringList(item, "examples")
     };
@@ -107,10 +107,10 @@ public class CapabilityConfigReader : IAppConfigReader
     private static McpServerConfig ToMcpConfig(CapabilityListItem item) => new()
     {
         Name = item.Name,
-        Description = item.Description,
-        Transport = AsString(item, "transport"),
-        Command = AsString(item, "command"),
-        Url = AsString(item, "url"),
+        Description = item.Description ?? string.Empty,
+        Transport = AsString(item, "transport") ?? string.Empty,
+        Command = AsString(item, "command") ?? string.Empty,
+        Url = AsString(item, "url") ?? string.Empty,
         Args = AsStringList(item, "args"),
         Headers = AsStringMap(item, "headers"),
         Environment = AsStringMap(item, "environment"),
