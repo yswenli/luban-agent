@@ -2,7 +2,8 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
-import { capabilityApi, capabilityOwnerView } from '../../lib/capability';
+import { capabilityApi } from '../../lib/capability';
+import { profileViewUserId } from '../../lib/profileView';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
 import { VisibilityBadge } from './VisibilityBadge';
@@ -50,7 +51,7 @@ export function RuleTab() {
   const [reloadKey, setReloadKey] = createSignal(0);
 
   const [list, { refetch }] = createResource(
-    () => ({ key: reloadKey(), owner: capabilityOwnerView() }),
+    () => ({ key: reloadKey(), owner: profileViewUserId() }),
     (input) => capabilityApi.list('rule', input.owner),
   );
 
@@ -67,7 +68,7 @@ export function RuleTab() {
 
   const openCreate = () => {
     setEditingId(0);
-    setDraft({ ...emptyDraft(), ownerUserId: capabilityOwnerView() ?? '' });
+    setDraft({ ...emptyDraft(), ownerUserId: profileViewUserId() ?? '' });
     setError('');
   };
 

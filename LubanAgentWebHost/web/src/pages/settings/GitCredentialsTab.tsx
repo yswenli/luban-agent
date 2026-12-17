@@ -1,7 +1,8 @@
-import { createEffect, createMemo, createSignal, For, onMount, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
 import { t } from '../../i18n';
+import { profileViewUserId } from '../../lib/profileView';
 import { deleteGitCredential, listGitCredentials, saveGitCredential, type GitCredential } from '../../lib/workspaceGit';
 import { showToast } from '../../stores/app';
 import { currentUser } from '../../stores/auth';
@@ -49,7 +50,8 @@ function groupCredentials(list: GitCredential[]): DomainGroup[] {
 /**
  * Git 凭据页：按域名保存 HTTPS 仓库的用户名与访问令牌。
  *
- * 普通用户只看到自己的凭据；管理员看到全部用户并按域名分组，便于清理离职/过期令牌。
+ * 普通用户只看到自己的凭据；管理员未选用户时看到全部并按域名分组，便于清理离职/过期令牌；
+ * 选中他人后只读展示该用户的凭据（新增凭据接口只作用于当前登录用户，不能代他人写）。
  * 密码只写不读：列表与详情都不回显 `secret`，重置只能删除后重新保存。
  */
 export function GitCredentialsTab() {
@@ -61,12 +63,15 @@ export function GitCredentialsTab() {
   const [busy, setBusy] = createSignal(false);
 
   const admin = () => currentUser()?.isAdmin === true;
+  const viewUserId = () => profileViewUserId();
+  /** 管理员选中了他人：只读查看，不提供新增与删除入口。 */
+  const viewingOther = () => admin() && !!viewUserId() && viewUserId() !== currentUser()?.userId;
   const groups = createMemo(() => groupCredentials(credentials()));
   const active = createMemo(() => groups().find((group) => group.key === activeKey()) ?? null);
 
   const reload = async (prefer?: string): Promise<void> => {
     try {
-      const list = await listGitCredentials();
+      const list = await listGitCredentials(viewUserId());
       setCredentials(list);
       const nextGroups = groupCredentials(list);
       const wanted = prefer ?? activeKey();
@@ -80,7 +85,11 @@ export function GitCredentialsTab() {
     }
   };
 
-  onMount(() => void reload());
+  // 进入页面与切换选中用户时按当前视角重载；选中态变化只换数据，其余前端状态保留
+  createEffect(() => {
+    viewUserId();
+    void reload();
+  });
 
   // 删除最后一组后 activeKey 会指向不存在的组，这里补一次回落到第一组
   createEffect(() => {
@@ -94,7 +103,7 @@ export function GitCredentialsTab() {
     groups().map((group) => ({
       key: group.key,
       label: displayHost(group.host, group.port),
-      sub: admin()
+      sub: admin() && !viewingOther()
         ? t('gitCred.ownerCount', { count: group.credentials.length })
         : 'HTTPS',
     }));
@@ -193,14 +202,16 @@ export function GitCredentialsTab() {
                         {t('gitCred.updatedAt')} {updateTime(credential.updatedAt)}
                       </span>
                     </div>
-                    <button
-                      class="icon-btn"
-                      title={t('common.deleteNamed', { name: displayHost(group().host, group().port) })}
-                      disabled={busy()}
-                      onClick={() => void removeCredential(credential)}
-                    >
-                      <Icon name="trash" size={14} />
-                    </button>
+                    <Show when={!viewingOther()}>
+                      <button
+                        class="icon-btn"
+                        title={t('common.deleteNamed', { name: displayHost(group().host, group().port) })}
+                        disabled={busy()}
+                        onClick={() => void removeCredential(credential)}
+                      >
+                        <Icon name="trash" size={14} />
+                      </button>
+                    </Show>
                   </div>
                 )}
               </For>
@@ -209,38 +220,48 @@ export function GitCredentialsTab() {
         )}
       </Show>
 
-      <div class="settings-form-head" style={{ 'margin-top': '18px' }}>
-        <span class="field-label">{t('gitCred.add')}</span>
-      </div>
-      <div class="field-grid">
-        <TextField
-          label={t('gitCred.host')}
-          value={host()}
-          placeholder="git.example.com:8443"
-          hint={t('gitCred.hostHint')}
-          wide
-          autocomplete="off"
-          onInput={(value) => setHost(value)}
-        />
-        <TextField
-          label={t('gitCred.user')}
-          value={userName()}
-          autocomplete="off"
-          onInput={(value) => setUserName(value)}
-        />
-        <TextField
-          label={t('gitCred.secret')}
-          value={secret()}
-          type="password"
-          autocomplete="new-password"
-          onInput={(value) => setSecret(value)}
-        />
-      </div>
-      <FormActions>
-        <button class="btn primary" disabled={busy()} onClick={() => void save()}>
-          {busy() ? t('common.saving') : t('common.save')}
-        </button>
-      </FormActions>
+      <Show
+        when={!viewingOther()}
+        fallback={
+          <div class="notice" style={{ 'margin-top': '18px' }}>
+            <Icon name="shield" size={16} />
+            <span>{t('profile.otherReadOnly')}</span>
+          </div>
+        }
+      >
+        <div class="settings-form-head" style={{ 'margin-top': '18px' }}>
+          <span class="field-label">{t('gitCred.add')}</span>
+        </div>
+        <div class="field-grid">
+          <TextField
+            label={t('gitCred.host')}
+            value={host()}
+            placeholder="git.example.com:8443"
+            hint={t('gitCred.hostHint')}
+            wide
+            autocomplete="off"
+            onInput={(value) => setHost(value)}
+          />
+          <TextField
+            label={t('gitCred.user')}
+            value={userName()}
+            autocomplete="off"
+            onInput={(value) => setUserName(value)}
+          />
+          <TextField
+            label={t('gitCred.secret')}
+            value={secret()}
+            type="password"
+            autocomplete="new-password"
+            onInput={(value) => setSecret(value)}
+          />
+        </div>
+        <FormActions>
+          <button class="btn primary" disabled={busy()} onClick={() => void save()}>
+            {busy() ? t('common.saving') : t('common.save')}
+          </button>
+        </FormActions>
+      </Show>
 
       <div class="notice" style={{ 'margin-top': '12px' }}>
         <Icon name="shield" size={16} />

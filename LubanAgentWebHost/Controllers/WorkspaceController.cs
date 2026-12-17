@@ -100,10 +100,11 @@ public sealed class WorkspaceController : Controller
     [HttpGet]
     public Task<ActionResult> GitCredential(string? gitUrl) => WebWorkspaceService.GitCredentialStatusAsync(gitUrl);
 
-    /// <summary>列出 Git 凭据（普通用户仅自己，管理员为全部）。</summary>
+    /// <summary>列出 Git 凭据（普通用户仅自己；管理员未指定 owner 为全部，指定后仅该用户）。</summary>
+    /// <param name="owner">管理员视角下按归属用户过滤；非管理员传入无效。</param>
     /// <returns><see cref="GitCredentialDto"/> 列表。</returns>
     [HttpGet]
-    public Task<ActionResult> GitCredentials() => WebWorkspaceService.ListGitCredentialsAsync();
+    public Task<ActionResult> GitCredentials(string? owner = null) => WebWorkspaceService.ListGitCredentialsAsync(owner);
 
     /// <summary>新增或覆盖当前用户某个 HTTPS 域名的凭据（设置页用）。</summary>
     /// <param name="payload">包装后的 <see cref="GitCredentialSaveRequest"/> JSON。</param>

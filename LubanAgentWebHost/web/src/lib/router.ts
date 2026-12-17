@@ -63,8 +63,8 @@ export function useRoute() {
   const onChange = () => {
     const next = parseHash(window.location.hash);
     setRoute(next);
-    // 设置与插件管理都是浮层：记住打开前的视图，关闭时回到原处而不是固定回首页
-    if (next.name !== 'profile' && next.name !== 'plugins') setLastView(next);
+    // 插件管理是浮层：记住打开前的视图，关闭时回到原处而不是固定回首页
+    if (next.name !== 'plugins') setLastView(next);
   };
   window.addEventListener('hashchange', onChange);
   onCleanup(() => window.removeEventListener('hashchange', onChange));
@@ -128,25 +128,20 @@ export function openNewAgent(): void {
   navigate(agentHash({ name: 'agents', creating: true }));
 }
 
-const isOverlay = (route: Route) => route.name === 'profile' || route.name === 'plugins';
-
 const initialView = parseHash(window.location.hash);
-const [lastView, setLastView] = createSignal<Route>(isOverlay(initialView) ? { name: 'sessions' } : initialView);
+const [lastView, setLastView] = createSignal<Route>(
+  initialView.name === 'plugins' ? { name: 'sessions' } : initialView,
+);
 
-/** 个人中心 / 插件管理浮层下方要渲染的视图。 */
+/** 插件管理浮层下方要渲染的视图。 */
 export { lastView };
 
-/** 个人中心浮层关闭后回到打开前的视图（深链接直接打开时回首页）。 */
 /**
  * 旧名兼容：宠物意图与 sidecar 动作串里仍用 `openSettings`。
  * 新代码请用 openProfile。
  */
 export function openSettings(tab = 'account'): void {
   openProfile(tab);
-}
-
-export function closeProfile(): void {
-  closeOverlay();
 }
 
 /** 插件管理浮层关闭后回到打开前的视图。 */
@@ -157,7 +152,7 @@ export function closePlugins(): void {
 /**
  * 会话被批量删除（如设置页清空会话数据）后修正视图。
  *
- * 当前路由或「打开浮层前的视图」指向已删会话时回首页：否则会停留在已清空的对话页，
+ * 当前路由或「打开插件浮层前的视图」指向已删会话时回首页：否则会停留在已清空的对话页，
  * 消息来自内存池、发送又会被服务端按「会话不存在」拒绝。浮层本身打开时不改 hash，只修底层视图。
  */
 export function pruneSessionView(existing: Iterable<string>): void {

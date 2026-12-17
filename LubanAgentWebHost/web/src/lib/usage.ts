@@ -5,9 +5,10 @@ import type { SessionUsage, SessionUsageOverview, UsageDaily } from './types';
  * 按天聚合的 Token 用量趋势（/session/usageDaily）。
  *
  * @param days 统计天数，1-365，缺省 30。
+ * @param owner 管理员视角下指定查看的用户；不传时管理员为全部用户、普通用户为自己。
  */
-export function loadUsageDaily(days = 30): Promise<UsageDaily> {
-  return get<UsageDaily>('/session/usageDaily', { days });
+export function loadUsageDaily(days = 30, owner?: string | null): Promise<UsageDaily> {
+  return get<UsageDaily>('/session/usageDaily', { days, ...(owner ? { owner } : {}) });
 }
 
 /** 单个会话的逐轮 Token 用量（/session/usage）。 */
@@ -15,9 +16,14 @@ export function loadSessionUsage(sessionId: string): Promise<SessionUsage> {
   return get<SessionUsage>('/session/usage', { sessionId });
 }
 
-/** 全部会话的 Token 用量总览（/session/usageOverview）。 */
-export function loadUsageOverview(limit = 200): Promise<SessionUsageOverview> {
-  return get<SessionUsageOverview>('/session/usageOverview', { limit });
+/**
+ * 全部会话的 Token 用量总览（/session/usageOverview）。
+ *
+ * @param limit 最多返回的会话数，缺省 200。
+ * @param owner 管理员视角下指定查看的用户；不传时管理员为全部用户、普通用户为自己。
+ */
+export function loadUsageOverview(limit = 200, owner?: string | null): Promise<SessionUsageOverview> {
+  return get<SessionUsageOverview>('/session/usageOverview', { limit, ...(owner ? { owner } : {}) });
 }
 
 /** 未压缩时给出的原因。 */

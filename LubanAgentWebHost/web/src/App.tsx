@@ -12,7 +12,7 @@ import { t } from './i18n';
 import { get } from './lib/api';
 import { useDocumentTitle } from './lib/documentTitle';
 import { hydrateNotifyFromServer } from './lib/notify';
-import { closePlugins, closeProfile, lastView, openProfile, useRoute } from './lib/router';
+import { closePlugins, lastView, openProfile, useRoute } from './lib/router';
 import { PetMount } from './pet/PetMount';
 import { AgentsPage } from './pages/Agents';
 import { ChatPage } from './pages/Chat';
@@ -75,10 +75,8 @@ export function App() {
     onCleanup(() => window.clearInterval(timer));
   });
 
-  // 设置与插件管理都是浮层：主区渲染打开前的视图
-  const view = createMemo(() =>
-    route().name === 'profile' || route().name === 'plugins' ? lastView() : route(),
-  );
+  // 插件管理是浮层，个人中心是独立页：只有前者需要在下方保留打开前的视图
+  const view = createMemo(() => (route().name === 'plugins' ? lastView() : route()));
   const activeSessionId = createMemo(() => {
     const current = view();
     return current.name === 'chat' ? current.sessionId : null;
@@ -94,7 +92,7 @@ export function App() {
     return current.name === 'plugin' ? current : null;
   });
 
-  // 标签页标题跟随当前视图（会话 / 工作区），浮层打开时不改变
+  // 标签页标题跟随当前视图（会话 / 工作区 / 个人中心），插件浮层打开时不改变
   useDocumentTitle(view);
 
   return (
@@ -121,6 +119,7 @@ export function App() {
 
                       <div class="shell">
                         <Switch fallback={<SessionListPage />}>
+                          <Match when={profileTab()}>{(tab) => <Profile tab={tab()} />}</Match>
                           <Match when={showWiki()}>
                             <LlmWikiPage />
                           </Match>
@@ -143,7 +142,6 @@ export function App() {
                         </Switch>
                       </div>
 
-                      <Show when={profileTab()}>{(tab) => <Profile tab={tab()} onClose={closeProfile} />}</Show>
                       <Show when={pluginsOpen()}>
                         <PluginsOverlay onClose={closePlugins} />
                       </Show>

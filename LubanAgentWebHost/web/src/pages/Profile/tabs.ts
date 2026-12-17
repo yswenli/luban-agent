@@ -17,6 +17,8 @@ export interface ProfileTab {
   requiresWorkspace?: boolean;
   /** 仅管理员可见；非管理员连入口都不显示。 */
   adminOnly?: boolean;
+  /** 是否按用户维度展示：管理员选中用户后，本页第三栏只显示该用户的数据。 */
+  userScoped?: boolean;
 }
 
 /**
@@ -41,13 +43,13 @@ export const profileGroups: { id: ProfileGroupId; labelKey: MessageKey }[] = [
 export const profileTabs: ProfileTab[] = [
   { id: 'provider', labelKey: 'settings.tab.provider', icon: 'folder', group: 'model' },
   { id: 'model', labelKey: 'settings.tab.model', icon: 'brain', group: 'model' },
-  { id: 'account', labelKey: 'settings.tab.account', icon: 'user', group: 'personal' },
-  { id: 'usage', labelKey: 'profile.tab.usage', icon: 'grid', group: 'personal' },
-  { id: 'git-credentials', labelKey: 'settings.tab.gitCredentials', icon: 'git', group: 'credential' },
+  { id: 'account', labelKey: 'settings.tab.account', icon: 'user', group: 'personal', userScoped: true },
+  { id: 'usage', labelKey: 'profile.tab.usage', icon: 'grid', group: 'personal', userScoped: true },
+  { id: 'git-credentials', labelKey: 'settings.tab.gitCredentials', icon: 'git', group: 'credential', userScoped: true },
   { id: 'connector', labelKey: 'profile.tab.connector', icon: 'terminal', group: 'credential' },
-  { id: 'rule', labelKey: 'settings.tab.rule', icon: 'shield', group: 'capability' },
-  { id: 'skill', labelKey: 'settings.tab.skill', icon: 'spark', group: 'capability' },
-  { id: 'mcp', labelKey: 'settings.tab.mcp', icon: 'terminal', group: 'capability' },
+  { id: 'rule', labelKey: 'settings.tab.rule', icon: 'shield', group: 'capability', userScoped: true },
+  { id: 'skill', labelKey: 'settings.tab.skill', icon: 'spark', group: 'capability', userScoped: true },
+  { id: 'mcp', labelKey: 'settings.tab.mcp', icon: 'terminal', group: 'capability', userScoped: true },
   { id: 'workspace', labelKey: 'settings.tab.workspace', icon: 'file', group: 'env', requiresWorkspace: true },
   { id: 'notify', labelKey: 'settings.tab.notify', icon: 'bell', group: 'env' },
   { id: 'desk-pet', labelKey: 'settings.tab.deskPet', icon: 'pet', group: 'env' },

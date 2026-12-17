@@ -625,15 +625,21 @@ public static class WebSessionService
 
     /// <summary>全部会话的 Token 用量总览（按最近更新时间倒序）。</summary>
     /// <param name="limit">最多返回的会话数；缺省 200。</param>
+    /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>
     /// <returns>总览与逐会话轮次列表。</returns>
-    public static Task<ActionResult> UsageOverviewAsync(string? limit) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> UsageOverviewAsync(string? limit, string? owner = null) => WebApi.RunGuardedAsync(async () =>
     {
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+        var allUsers = WebProfileService.IsAllOwnerScope(isAdmin, owner);
+        var targetUserId = WebProfileService.ResolveTargetUserId(WebApi.UserId, isAdmin, owner);
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var take = int.TryParse(limit, out var parsed) && parsed > 0 ? Math.Min(parsed, 500) : 200;
 
         var sessionRepo = scope.GetRequiredService<SessionRepository>();
         var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
-        var sessions = (await sessionRepo.GetUserSessionsAsync(WebApi.UserId).ConfigureAwait(false))
+        var sessions = (allUsers
+                ? await sessionRepo.GetAllSessionsAsync().ConfigureAwait(false)
+                : await sessionRepo.GetUserSessionsAsync(targetUserId).ConfigureAwait(false))
             .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
             .Take(take)
             .ToList();
@@ -666,15 +672,21 @@ public static class WebSessionService
 
     /// <summary>按天聚合的 Token 用量趋势。</summary>
     /// <param name="days">统计天数，1-365，缺省 30。</param>
+    /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>
     /// <returns>逐日用量点与按模型汇总。</returns>
-    public static Task<ActionResult> UsageDailyAsync(string? days) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> UsageDailyAsync(string? days, string? owner = null) => WebApi.RunGuardedAsync(async () =>
     {
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+        var allUsers = WebProfileService.IsAllOwnerScope(isAdmin, owner);
+        var targetUserId = WebProfileService.ResolveTargetUserId(WebApi.UserId, isAdmin, owner);
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var span = DailyUsageAggregator.NormalizeDays(days);
 
         var sessionRepo = scope.GetRequiredService<SessionRepository>();
         var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
-        var sessions = await sessionRepo.GetUserSessionsAsync(WebApi.UserId).ConfigureAwait(false);
+        var sessions = allUsers
+            ? await sessionRepo.GetAllSessionsAsync().ConfigureAwait(false)
+            : await sessionRepo.GetUserSessionsAsync(targetUserId).ConfigureAwait(false);
 
         // 按统计窗口截断，避免取回全部历史消息；一次批量查询覆盖所有会话，
         // 不再逐会话往返。窗口起点按自然日左移，保证首日数据完整。

@@ -3,6 +3,7 @@ import { createResource, createSignal, For, Show } from 'solid-js';
 import { UsageModelChart, UsageTrendChart } from '../../components/UsageCharts';
 import { t } from '../../i18n';
 import { formatTokenCompact } from '../../lib/format';
+import { profileViewUserId } from '../../lib/profileView';
 import { loadUsageOverview, loadUsageDaily } from '../../lib/usage';
 
 const RANGES = [7, 30, 90] as const;
@@ -11,13 +12,18 @@ const RANGES = [7, 30, 90] as const;
  * 词元用量页：区间汇总卡 + 逐日趋势 + 按模型分布 + 会话用量表。
  *
  * 趋势数据来自 /session/usageDaily（后端按天聚合、逐日补零）。
- * 图表是手写 SVG，无第三方图表库，颜色随主题变量。
+ * 管理员视角由第二栏用户列表决定：选中用户时看该用户，未选择时看全部用户；
+ * 普通用户只能看到自己。图表是手写 SVG，无第三方图表库，颜色随主题变量。
  * 改动前的存量轮次没有记录模型名，分布图会落到「未知」，不伪造归因。
  */
 export function UsageTab() {
   const [days, setDays] = createSignal<number>(30);
-  const [daily] = createResource(days, (span) => loadUsageDaily(span));
-  const [overview] = createResource(() => loadUsageOverview());
+  const ownerKey = () => profileViewUserId() ?? '';
+  const [daily] = createResource(
+    () => ({ days: days(), owner: ownerKey() }),
+    (input) => loadUsageDaily(input.days, input.owner || null),
+  );
+  const [overview] = createResource(ownerKey, (owner) => loadUsageOverview(200, owner || null));
 
   const totals = () => {
     const points = daily()?.points ?? [];

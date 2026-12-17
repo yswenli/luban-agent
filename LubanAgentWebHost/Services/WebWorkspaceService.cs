@@ -1328,16 +1328,28 @@ public static class WebWorkspaceService
     });
 
     /// <summary>
-    /// 列出 Git 凭据：普通用户只看到自己的，管理员看到全部（含归属用户）。
+    /// 列出 Git 凭据：普通用户只看到自己的；管理员未指定归属时看到全部（含归属用户），指定后只看该用户。
     /// </summary>
+    /// <param name="owner">管理员视角下按归属用户过滤；非管理员传入无效。</param>
     /// <returns><see cref="GitCredentialDto"/> 列表。</returns>
-    public static Task<ActionResult> ListGitCredentialsAsync() => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> ListGitCredentialsAsync(string? owner = null) => WebApi.RunGuardedAsync(async () =>
     {
         var isAdmin = await IsAdminAsync().ConfigureAwait(false);
         var repository = new GitCredentialRepository();
-        var list = isAdmin
-            ? await repository.ListAllAsync().ConfigureAwait(false)
-            : await repository.ListByUserAsync(WebApi.UserId).ConfigureAwait(false);
+        var requestedOwner = owner?.Trim();
+        List<DbGitCredential> list;
+        if (!isAdmin)
+        {
+            list = await repository.ListByUserAsync(WebApi.UserId).ConfigureAwait(false);
+        }
+        else if (string.IsNullOrWhiteSpace(requestedOwner))
+        {
+            list = await repository.ListAllAsync().ConfigureAwait(false);
+        }
+        else
+        {
+            list = await repository.ListByUserAsync(requestedOwner).ConfigureAwait(false);
+        }
 
         var owners = isAdmin
             ? await LoadUserNamesAsync().ConfigureAwait(false)

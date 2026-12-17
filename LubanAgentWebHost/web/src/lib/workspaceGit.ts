@@ -76,9 +76,9 @@ export function getGitCredentialStatus(gitUrl: string): Promise<GitCredentialSta
   return get<GitCredentialStatus>('/workspace/gitCredential', { gitUrl });
 }
 
-/** 列出凭据：普通用户仅自己，管理员为全部。 */
-export async function listGitCredentials(): Promise<GitCredential[]> {
-  return (await get<GitCredential[]>('/workspace/gitCredentials')) ?? [];
+/** 列出凭据：普通用户仅自己；管理员不传 owner 为全部，传了只看该用户。 */
+export async function listGitCredentials(owner?: string | null): Promise<GitCredential[]> {
+  return (await get<GitCredential[]>('/workspace/gitCredentials', owner ? { owner } : undefined)) ?? [];
 }
 
 /** 保存一条 HTTPS 凭据（域名可带端口）。 */

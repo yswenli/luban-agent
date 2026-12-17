@@ -19,7 +19,7 @@ const TITLE_SEPARATOR = ' / ';
 /**
  * 把浏览器标签页标题同步成「工作区 / 会话」。
  *
- * 入参是**当前视图**而不是原始路由：设置与插件管理是浮层，浮层打开时会话页仍在下面，
+ * 入参是**当前视图**而不是原始路由：插件管理是浮层，浮层打开时会话页仍在下面，
  * 标签页标题不该因此变回应用名。取值来源与顶栏标签一致（`TopBar` 的标签 `title` 属性），
  * 避免两处显示同一个会话时给出不同名字。
  */
@@ -27,6 +27,7 @@ export function useDocumentTitle(view: () => Route): void {
   createEffect(() => {
     const current = view();
     if (current.name === 'chat') document.title = sessionTitleOf(current.sessionId);
+    else if (current.name === 'profile') document.title = t('profile.title');
     else if (current.name === 'agents') document.title = t('agents.manage');
     else if (current.name === 'logs') document.title = t('logs.title');
     else document.title = APP_TITLE;

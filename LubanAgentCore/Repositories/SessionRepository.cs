@@ -115,6 +115,17 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
+    /// 获取全部用户的会话（管理员跨用户用量视图用，按创建时间倒序）。
+    /// </summary>
+    public async Task<List<DbSession>> GetAllSessionsAsync()
+    {
+        return await AsQueryable()
+            .Where(s => !s.IsDelete)
+            .OrderByDescending(s => s.CreateTime)
+            .ToListAsync();
+    }
+
+    /// <summary>
     /// 获取用户全部会话ID（含软删除，用于级联清理消息与 worktree 登记）
     /// </summary>
     /// <remarks>
