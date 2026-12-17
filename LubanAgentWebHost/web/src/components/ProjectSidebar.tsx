@@ -39,7 +39,7 @@ import { ensurePluginsLoaded, pluginPageEntries } from '../stores/plugins';
 import { t } from '../i18n';
 
 /** 二级菜单里每个项目最多直接列出多少条会话，其余收进「查看全部」。 */
-const SESSION_PREVIEW_LIMIT = 8;
+const SESSION_PREVIEW_LIMIT = 5;
 
 /** 单击与双击的判定窗口：浏览器先派发 click 再派发 dblclick，得等过这段时间才能确认是单击。 */
 const CLICK_OPEN_DELAY = 220;
@@ -58,7 +58,7 @@ function projectTitle(workspace: Workspace, collapsed: boolean): string {
  *
  * 项目行：单击只展开/收起它下面的会话菜单，双击才切右栏到该项目的会话列表；
  * 行首 chevron 与双击同义（纯展开/收起）。收起态、窄屏 chip 与搜索态没有可开关的二级菜单，这时单击就直接打开（否则收起侧边栏后无法切项目）。
- * 展开后列出该项目最近 8 条会话，点击会话直接打开。搜索框同时匹配项目名与会话标题。
+ * 展开后列出该项目最近 5 条会话，点击会话直接打开。搜索框同时匹配项目名与会话标题。
  *
  * `beforeNavigate` 给宿主页拦截「会离开当前页面」的点击：Agent 详情有未保存改动时先确认，
  * 取消则留在原页；首页 / 会话页不传，行为不变。
