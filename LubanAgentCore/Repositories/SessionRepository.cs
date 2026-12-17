@@ -170,7 +170,7 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
-    /// 记录最近一次 LLM 请求的输入 Token（当前上下文占用）。
+    /// 记录当前上下文占用（最近一次真实请求的输入 Token，或手动压缩后的估算）。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="userId">归属用户。</param>

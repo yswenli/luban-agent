@@ -764,6 +764,20 @@ public static class WebSessionService
                     return WebApi.OkJson(new { compressed = false, archivedCount = 0, keptCount = 0 });
                 }
 
+                // 压缩后的上下文估算写回会话：刷新页面后顶栏圆环与用量面板都读会话行，
+                // 不落库就只能回退到压缩前最后一轮请求的 lastInputTokens；下一轮真实请求结束会覆盖该值。
+                // 摘要与归档此时已落库，写回估算失败不能反过来报「压缩失败」，只记日志。
+                try
+                {
+                    await scope.GetRequiredService<SessionRepository>()
+                        .SetLastInputTokensAsync(sessionId, WebApi.UserId, result.TokensAfter)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    AgentWebRuntime.Log($"写回压缩后上下文估算失败：sessionId={sessionId}, tokens={result.TokensAfter}, error={ex}");
+                }
+
                 return WebApi.OkJson(new
                 {
                     compressed = true,
@@ -802,6 +816,7 @@ public static class WebSessionService
             turns.Sum(turn => turn.TotalTokens),
             session.UpdateTime,
             session.WorkspaceId,
+            session.LastInputTokens,
             turns);
     }
 

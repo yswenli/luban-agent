@@ -6,7 +6,7 @@ import { collectRunningSubAgents, type RunningSubAgent } from '../lib/subAgent';
 import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
 import type { SessionTurnUsage, SessionUsage, SessionUsageOverview } from '../lib/types';
 import { compactSession, loadSessionUsage, loadUsageOverview } from '../lib/usage';
-import { bootstrap, loadSessionGeneration, sessionGeneration, showToast, workspaceName } from '../stores/app';
+import { bootstrap, loadSessionGeneration, refreshSessions, sessionGeneration, showToast, workspaceName } from '../stores/app';
 import { peekChat } from '../stores/chats';
 import { Icon } from './Icons';
 import { SubAgentActivityDialog } from './SubAgentActivityDialog';
@@ -29,7 +29,7 @@ export function UsagePanel(props: {
   const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
   const [compacting, setCompacting] = createSignal(false);
   const [refreshing, setRefreshing] = createSignal(false);
-  /** 手动压缩后的上下文估算 token；下一次对话回合结束后改用服务端最新一轮的 lastInputTokens。 */
+  /** 手动压缩后即时显示的上下文估算 token（服务端同时已落库，刷新后可回读）；下一次对话回合结束后改用最新一轮的 lastInputTokens。 */
   const [compactedTokens, setCompactedTokens] = createSignal<number | null>(null);
   let reloadToken = 0;
 
@@ -132,8 +132,10 @@ export function UsagePanel(props: {
 
   const cacheRate = () => (summary().input > 0 ? (summary().cached / summary().input) * 100 : 0);
 
-  /** 最近一轮最近一次请求的输入（当前上下文占用）；旧数据可能为空。 */
+  /** 当前上下文占用：优先取会话行（手动压缩后的估算也会落库），旧数据回退到最近一轮请求输入。 */
   const rawLatestContextTokens = () => {
+    const sessionTokens = single()?.lastInputTokens;
+    if (sessionTokens != null) return sessionTokens;
     const turns = single()?.turns ?? [];
     return turns.length > 0 ? turns[turns.length - 1].lastInputTokens ?? null : null;
   };
@@ -224,6 +226,8 @@ export function UsagePanel(props: {
       if (result.compressed) {
         setCompactedTokens(result.tokensAfter ?? null);
         peekChat(sessionId)?.appendCompactionDivider();
+        // 顶栏圆环读会话列表的 lastInputTokens，压缩后同步重拉会话列表
+        void refreshSessions();
         showToast(
           t('usage.compressDone', { archived: result.archivedCount, kept: result.keptCount }),
           'success',

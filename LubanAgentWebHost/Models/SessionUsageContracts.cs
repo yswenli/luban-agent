@@ -67,6 +67,7 @@ public sealed record SessionTurnUsageDto(
 /// <param name="TotalTokens">会话累计 Token（与现有会话列表口径一致）。</param>
 /// <param name="UpdatedAt">最近更新时间。</param>
 /// <param name="WorkspaceId">所属工作区；未绑定为 null。</param>
+/// <param name="LastInputTokens">当前上下文占用（最近一次真实请求的输入 Token；手动压缩后为压缩估算，下一轮请求后覆盖）；未采集到时为 null。</param>
 /// <param name="Turns">逐轮用量（时间正序）。</param>
 public sealed record SessionUsageDto(
     string SessionId,
@@ -75,6 +76,7 @@ public sealed record SessionUsageDto(
     int TotalTokens,
     DateTime? UpdatedAt,
     string? WorkspaceId,
+    int? LastInputTokens,
     IReadOnlyList<SessionTurnUsageDto> Turns);
 
 /// <summary>全部会话的用量总览。</summary>

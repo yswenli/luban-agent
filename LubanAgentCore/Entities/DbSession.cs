@@ -71,7 +71,7 @@ public class DbSession : EntityBase
     public int? TitleTokens { get; set; }
 
     /// <summary>
-    /// 最近一次 LLM 请求的输入 Token（当前上下文占用）；未采集到时为 null。
+    /// 当前上下文占用（最近一次真实请求的输入 Token；手动压缩后为压缩估算，下一轮请求后覆盖）；未采集到时为 null。
     /// </summary>
     [SugarColumn(ColumnDescription = "最近输入Token", IsNullable = true)]
     public int? LastInputTokens { get; set; }

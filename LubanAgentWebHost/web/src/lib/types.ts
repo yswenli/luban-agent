@@ -122,7 +122,7 @@ export interface SessionSummary {
   modelName?: string | null;
   /** 自动命名（标题生成）消耗的 Token；未触发或未采集到时为空。 */
   titleTokens?: number | null;
-  /** 最近一次 LLM 请求的输入 Token（当前上下文占用）；未采集到时为空。 */
+  /** 当前上下文占用（最近一次请求的输入 Token；手动压缩后为压缩估算，下一轮请求后覆盖）；未采集到时为空。 */
   lastInputTokens?: number | null;
   /** 已压缩次数（历史 `summary` 消息条数）；未压缩过为 0。 */
   compactionCount?: number;
@@ -231,6 +231,8 @@ export interface SessionUsage {
   totalTokens: number;
   updatedAt?: string | null;
   workspaceId?: string | null;
+  /** 当前上下文占用（最近一次真实请求的输入 Token；手动压缩后为压缩估算，下一轮请求后覆盖）；未采集到时为空。 */
+  lastInputTokens?: number | null;
   turns: SessionTurnUsage[];
 }
 
