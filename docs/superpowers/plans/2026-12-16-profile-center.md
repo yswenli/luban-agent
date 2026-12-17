@@ -1,4 +1,4 @@
-# 个人中心（Profile Center）实施计划
+﻿# 个人中心（Profile Center）实施计划
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
@@ -601,3 +601,40 @@ dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj
 4. `dotnet test LubanAgent.Tests/LubanAgent.Tests.csproj` 全绿，且迁移后重启服务列表无重复条目（Task 12 Step 1–2）。
 
 **未运行时不得声称通过。** 环境缺失导致的失败须标明「环境原因」。
+
+---
+
+## 实施结果与偏差（执行完成后追加）
+
+12 个任务全部完成，提交序列（按 git log 实序，新→旧）：Task 11 `1af48adf`、Task 10 `acde9c4e`、Task 9 `896e81a9`、产物 `a7b35efa`、Task 8 `4f76fd86`、Task 7 `83421110`、Task 6 `fc671c51`、Task 5 `0bd8e565`、Task 4 `2ab19650`、Task 3 `53112199`、Task 2 `59a21e55`、Task 1 `1a6be9ac`。
+
+### 验证结果（实测，非推断）
+
+- `dotnet build LubanAgent.slnx -c Release -p:PluginPackageDir=<临时目录>`：**0 错误 / 0 警告**，退出码 0。
+  - 说明：默认 Debug 输出目录被运行中的 `LubanAgentWebHost` 占用（`LubanAgentCore.dll` 与插件 dll 的拷贝目标），且 `LubanAgent.Plugin.YunXiao` 的 `StagePluginPackage` 目标会写入运行期插件目录 `~/.luban-agent/webhost/plugins/com.tjces.yunxiao/lib/`。二者都属**环境占用**，非代码缺陷。改用 Release 配置隔离输出、并用 csproj 已预留的 `PluginPackageDir` 属性把铺包重定向到临时目录后，构建干净通过。
+- `dotnet test LubanAgent.Tests -c Release`：**1607 通过 / 0 失败 / 1 跳过 / 共 1608**，耗时 28 秒。
+  - 计划原先预判「Skill / Rule 文件后端与 NewProject 插件测试会失败」，实测**没有失败**——本方案不改 framework、不停目录扫描，那批测试走的是原有文件夹通路。
+- 前端：`npx tsc --noEmit` 0 错误；`npm run i18n:check` 通过（14 个语言包键集合一致）；`npm run build` 退出码 0。
+
+### 与原计划的偏差
+
+1. **Task 1 Step 4 改入口**：计划用 `CapabilityRepository`（Task 2 才创建），实际改用 `ManagedAgentRepository().Context`，与既有 8 个 `Ensure*` 方法一致；`CapabilityRepository` 留给 Task 2。
+2. **能力配置接入是装饰而非替换**：`IAppConfigReader` 有 8 个必实现成员。新建一个只实现三个集合的读取器会让 `Providers` / `SelectedModel` 变空、模型客户端构建不出来。实际写成 `CapabilityConfigReader(ConfigManager inner, ICapabilityStore store, userId, isAdmin)`，非能力成员原样转发。
+3. **`isAdmin` 在 DI 工厂内固定传 `false`**：运行时只需读到「本人 + 公开 + 系统」的条目；管理员跨用户视角只在 Web 接口层生效。已写入代码注释。
+4. **按天聚合抽成纯函数**：`DailyUsageAggregator`（WebHost 内静态类），消息 token 列是 `Tokens` 而非 `TotalTokens`（后者只在 `ai_session` 上）。
+5. **`NormalizeDays("0")` 返回 30 而非 1**：空值 / 0 / 负数统一视为「未指定」。
+6. **前端路由改名 `settings` → `profile`**：`parseHash` 同时识别 `#/settings/*` 与 `#/profile/*`，旧收藏不 404。`openSettings` 保留为兼容别名——宠物意图协议里的 `openSettings:` 动作串是**协议字面量**，不能改。
+7. **计划里的 `pages/Profile/tabs.ts` 位置**：先误写为 `lib/profileTabs.ts`，已删除，只保留一处定义。
+8. **删除页面**：`pages/Settings.tsx` 被 `pages/Profile/index.tsx` 取代后删除；侧栏齿轮入口移除，入口收敛到 TopBar 用户菜单。
+
+### 执行中发现并修复的真实缺陷
+
+**`CapabilityStore.RestoreSecret` 整串比较导致凭据丢失。** 界面回显的是**逐键脱敏**的 JSON（如 `{"Authorization":"******"}`），整串与 `SecretMask` 永不相等，保存时会把 `******` 写回库，**每保存一次就毁掉一次真实凭据**。已改为逐键合并：值为 `******` 的键沿用原值，改动过的键生效。补了两条回归测试。
+
+### 已知遗留（未处理，属范围外）
+
+- **`CapabilityAssetController`（`asset/*`）仍在后端**，前端调用方已全部移除（`web/src` 内对 `asset/list|read|save|delete` 的引用为 0）。它现在是冗余的第二套能力入口 —— 删除属计划外改动，未擅自执行。
+  - 注意它**不能整体删除**：同一控制器还承载 `/skill/loaded`，该端点仍有唯一在用的前端调用方 `web/src/lib/settings.ts`（SKILL 候选列表）。若日后清理，只能移除 `asset/*` 四个透传端点及配套的 `WebSkillService`/`WebRuleService`/`WebMcpService`（三者仅被此控制器引用，未在 `Program.cs` 注册）。
+- **`LubanAgent.Plugin.NewProject` 不在本工作树**（目录里是 `LubanAgent.Plugin.YunXiao`），因此未单独构建该插件。
+- **技能附件仅 Web 端可见**：`SkillToolGroup` 在 `SourceDirectory` 为空时不列附属文件，配置型技能运行时读不到脚本，这是「不改 framework」的既定代价。
+- **连接器页只读**：`connector/*` 无 CRUD 接口，页面只说明文件位置，不伪造列表。
