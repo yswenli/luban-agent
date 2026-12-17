@@ -12,11 +12,14 @@
 *创建时间：2026/12/8
 *描述：请求侧工具结果预算。单条超长优先全文落盘、上下文只留头尾与路径，落盘不可用时按头尾截断；
 *
+*      预算统一按 token 估算记账（中日韩 1 字 1 token，其余 4 字符 1 token）。
+*      同一文件同一区间的重复 Read 只保留最新结果，旧结果压成一行指针。
 *      旧的大结果按阈值清理为占位符；保留最近结果、失败结果与小结果，保证模型仍能定位问题、必要时重新读取。
 *      本轮结果另有独立总量上限：超限时落盘项只留预览与路径、大结果换占位符、小结果换无路径占位符。
 *
 *****************************************************************************/
 
+using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
@@ -69,6 +72,7 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     private readonly IChatClient _inner;
     private readonly TokenBudgetOptions _options;
     private readonly Func<string?>? _workspaceRoot;
+    private readonly Func<CancellationToken, ValueTask<ContextBudget?>>? _sessionBudget;
 
     /// <summary>落盘根目录解析失败只提示一次，避免每个请求刷日志。</summary>
     private static int _spillRootWarned;
@@ -79,26 +83,59 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     /// <param name="inner">被包装的聊天客户端。</param>
     /// <param name="options">预算配置。</param>
     /// <param name="workspaceRoot">会话工作区根目录提供器；返回空表示不落盘，超限结果退回头尾截断。</param>
-    public ToolResultBudgetChatClient(IChatClient inner, TokenBudgetOptions options, Func<string?>? workspaceRoot = null)
+    /// <param name="sessionBudget">会话生效上下文预算提供器（token 口径）；返回 null 时退回固定配置值。</param>
+    public ToolResultBudgetChatClient(
+        IChatClient inner,
+        TokenBudgetOptions options,
+        Func<string?>? workspaceRoot = null,
+        Func<CancellationToken, ValueTask<ContextBudget?>>? sessionBudget = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _workspaceRoot = workspaceRoot;
+        _sessionBudget = sessionBudget;
     }
 
     /// <inheritdoc />
-    public Task<ChatResponse> GetResponseAsync(
+    public async Task<ChatResponse> GetResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
-        => _inner.GetResponseAsync(Transform(messages), options, cancellationToken);
+    {
+        var sessionBudget = await ResolveSessionBudgetAsync(cancellationToken).ConfigureAwait(false);
+        return await _inner.GetResponseAsync(Transform(messages, sessionBudget), options, cancellationToken).ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
-    public IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+    public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
         IEnumerable<ChatMessage> messages,
         ChatOptions? options = null,
-        CancellationToken cancellationToken = default)
-        => _inner.GetStreamingResponseAsync(Transform(messages), options, cancellationToken);
+        [EnumeratorCancellation] CancellationToken cancellationToken = default)
+    {
+        var sessionBudget = await ResolveSessionBudgetAsync(cancellationToken).ConfigureAwait(false);
+        await foreach (var update in _inner.GetStreamingResponseAsync(Transform(messages, sessionBudget), options, cancellationToken).ConfigureAwait(false))
+        {
+            yield return update;
+        }
+    }
+
+    /// <summary>解析会话生效上下文预算；未注入或解析失败时返回 null（退回固定配置值）。</summary>
+    private async ValueTask<ContextBudget?> ResolveSessionBudgetAsync(CancellationToken ct)
+    {
+        if (_sessionBudget is null) return null;
+        try
+        {
+            return await _sessionBudget(ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     /// <inheritdoc />
     public object? GetService(Type serviceType, object? serviceKey = null)
@@ -110,14 +147,15 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     /// <summary>
     /// 执行截断与清理；没有工具结果时原样返回。
     /// </summary>
-    private IReadOnlyList<ChatMessage> Transform(IEnumerable<ChatMessage> source)
+    /// <param name="source">待发送消息。</param>
+    /// <param name="sessionBudget">会话生效上下文预算（token 口径）；null 表示退回固定配置值。</param>
+    private IReadOnlyList<ChatMessage> Transform(IEnumerable<ChatMessage> source, ContextBudget? sessionBudget)
     {
         var messages = source as IReadOnlyList<ChatMessage> ?? source.ToList();
         if (!_options.Enabled || !_options.ToolResultBudgetEnabled || messages.Count == 0) return messages;
 
-        var callNames = BuildCallNameMap(messages);
+        var callInfo = BuildCallInfoMap(messages);
         var results = new List<BudgetedToolResult>();
-        var total = 0;
 
         for (var i = 0; i < messages.Count; i++)
         {
@@ -138,8 +176,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                     text,
                     rawText,
                     IsFailure(functionResult, rawText),
-                    NameOf(functionResult, callNames)));
-                total += text.Length;
+                    NameOf(functionResult, callInfo),
+                    ReadKeyOf(functionResult.CallId, callInfo),
+                    EstimateTokens(text)));
             }
         }
 
@@ -153,47 +192,128 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         // 记录已成功落盘的结果：本轮回写时可直接改写成更短的「预览 + 路径」。
         var spilledResults = new Dictionary<(int MessageIndex, int ContentIndex), ToolResultSpillResult>();
 
+        // 预算统一按 token 估算记账（中日韩 1 字 1 token，其余 4 字符 1 token）：
+        // 字符数只用于截断时的切片长度，不再作为预算阈值，避免中文与代码/JSON 被同一阈值误伤。
+        int Replace(BudgetedToolResult result, string replacement)
+        {
+            var delta = EstimateTokens(replacement) - EstimateTokens(CurrentText(result, replacements));
+            replacements[result.Key] = replacement;
+            touchedMessages.Add(result.MessageIndex);
+            return delta;
+        }
+
+        int TotalTokens()
+        {
+            var sum = 0;
+            foreach (var result in results)
+            {
+                sum += EstimateTokens(CurrentText(result, replacements));
+            }
+
+            return sum;
+        }
+
+        // 0) 同一文件同一区间的重复 Read：只保留最新结果，旧结果压成一行指针，
+        //    避免模型重读同一页时新旧结果重复占用预算、互相挤占后被压成占位符。
+        var latestByReadKey = new Dictionary<string, (int MessageIndex, int ContentIndex)>(StringComparer.OrdinalIgnoreCase);
+        foreach (var result in results)
+        {
+            if (result.ReadKey is not null && !result.Failed)
+            {
+                latestByReadKey[result.ReadKey] = result.Key;
+            }
+        }
+
+        var superseded = new HashSet<(int MessageIndex, int ContentIndex)>();
+        foreach (var result in results)
+        {
+            if (result.ReadKey is null || result.Failed) continue;
+            if (latestByReadKey[result.ReadKey] == result.Key) continue;
+            Replace(result, $"[上下文预算：同一文件的较早读取结果已被后续读取取代（{result.ToolName}），以最新读取结果为准。]");
+            superseded.Add(result.Key);
+        }
+
+        var total = TotalTokens();
+
+        // 阈值口径说明：会话上下文预算（模型窗口/档位/压缩阈值）全部是 token 数，
+        // 这里用同一口径的 EstimateTokens 记账后按百分比派生，不能用字符长度去比窗口数。
+        var maxTokens = Math.Max(200, _options.ToolResultMaxTokens);
+        var headChars = Math.Max(0, _options.ToolResultHeadChars);
+        var tailChars = Math.Max(0, _options.ToolResultTailChars);
+        var spillStore = CreateSpillStore();
+        var spillThreshold = Math.Max(0, _options.ToolResultSpillThresholdTokens);
+        var trigger = Math.Max(maxTokens, _options.ToolResultTriggerTokens);
+        var currentTurnMax = _options.ToolResultCurrentTurnMaxTokens;
+
+        if (sessionBudget is { Threshold: > 0 } budget)
+        {
+            // 压缩阈值已是 min(选中档位, 窗口-留白) 的 token 数
+            var threshold = budget.Threshold;
+            if (_options.ToolResultCurrentTurnPercent > 0)
+            {
+                var percent = Math.Clamp(_options.ToolResultCurrentTurnPercent, 1, 100);
+                var raw = (int)Math.Min(int.MaxValue, (long)threshold * percent / 100);
+                var floor = Math.Max(0, _options.ToolResultCurrentTurnMinTokens);
+                var ceiling = Math.Max(floor, _options.ToolResultCurrentTurnCeilingTokens);
+                // 动态上限不能超过会话自身可用预算
+                currentTurnMax = Math.Min(Math.Clamp(raw, floor, ceiling), threshold);
+                // 小窗口下单条上限/落盘线不应高于本轮总上限，否则单条就吃光整轮预算
+                if (currentTurnMax > 0)
+                {
+                    maxTokens = Math.Min(maxTokens, currentTurnMax);
+                    spillThreshold = Math.Min(spillThreshold, maxTokens);
+                }
+            }
+
+            if (_options.ToolResultTriggerPercent > 0)
+            {
+                var percent = Math.Clamp(_options.ToolResultTriggerPercent, 1, 100);
+                var raw = (int)Math.Min(int.MaxValue, (long)threshold * percent / 100);
+                trigger = Math.Max(maxTokens, raw);
+            }
+        }
+
+        // 总量触发线不应低于本轮硬上限，否则本轮结果会先被历史清理规则改写
+        if (currentTurnMax > 0)
+        {
+            trigger = Math.Max(trigger, currentTurnMax);
+        }
+
         // 1) 单条结果超限：优先落盘，只留头尾 + 路径；落盘不可用时退回头尾截断。
         //    失败结果同样处理——全文已落盘，头尾 + 路径足以保留错误上下文；此前失败结果永不截断，
         //    长任务反复失败会无限累积。
-        var maxChars = Math.Max(2_000, _options.ToolResultMaxChars);
-        var headChars = Math.Clamp(_options.ToolResultHeadChars, 500, maxChars - 500);
-        var tailChars = Math.Clamp(_options.ToolResultTailChars, 0, maxChars - headChars);
-        var spillStore = CreateSpillStore();
-        var spillThreshold = Math.Max(0, _options.ToolResultSpillThresholdChars);
         foreach (var result in results)
         {
-            // 落盘触发线只看 ToolResultSpillThresholdChars（通常小于单条上限），
-            // 不能挂在 ToolResultMaxChars 上，否则阈值更小的配置永远不会落盘。
-            if (spillStore is not null && result.Text.Length > spillThreshold)
+            if (superseded.Contains(result.Key)) continue;
+            // 落盘触发线只看 ToolResultSpillThresholdTokens（通常小于单条上限），
+            // 不能挂在 ToolResultMaxTokens 上，否则阈值更小的配置永远不会落盘。
+            if (spillStore is not null && result.Tokens > spillThreshold)
             {
                 var spilled = spillStore.TrySpill(result.CallId, result.Text);
                 if (spilled is not null)
                 {
                     var spilledText = BuildSpilledReplacement(
                         result.RawText, spilled, _options.ToolResultSpillHeadChars, _options.ToolResultSpillTailChars);
-                    total += spilledText.Length - result.Text.Length;
-                    replacements[result.Key] = spilledText;
+                    total += Replace(result, spilledText);
                     spilledResults[result.Key] = spilled;
-                    touchedMessages.Add(result.MessageIndex);
                     continue;
                 }
             }
 
-            if (result.Text.Length <= maxChars) continue;
+            if (result.Tokens <= maxTokens) continue;
 
             var truncated = BuildTruncatedReplacement(result.Text, headChars, tailChars);
-            replacements[result.Key] = truncated;
-            touchedMessages.Add(result.MessageIndex);
-            total -= result.Text.Length - headChars - tailChars;
+            // 头尾按字符切片、上限按 token 记账：配置的头尾长度可能大于该文本可释放额度，
+            // 非净收益的替换保持原样，避免截断反而把结果变长。
+            if (EstimateTokens(truncated) >= result.Tokens) continue;
+            total += Replace(result, truncated);
         }
 
         // 2) 总量超阈值：从最旧的大结果开始清理，保留本轮结果、最近 N 条、失败与小结果。
-        var trigger = Math.Max(maxChars, _options.ToolResultTriggerChars);
-        var clearAtLeast = Math.Max(0, _options.ToolResultClearAtLeastChars);
+        var clearAtLeast = Math.Max(0, _options.ToolResultClearAtLeastTokens);
         var keepRecent = Math.Max(1, _options.ToolResultKeepRecent);
         var keepCurrentTurn = Math.Max(0, _options.ToolResultKeepCurrentTurn);
-        var keepSmall = Math.Max(0, _options.ToolResultKeepSmallChars);
+        var keepSmall = Math.Max(0, _options.ToolResultKeepSmallTokens);
 
         // 最后一条用户消息的位置：之后的结果都属于「本轮」，是模型当前的推理依据。
         var lastUser = -1;
@@ -231,27 +351,30 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             {
                 if (total <= trigger && freed >= clearAtLeast) break;
                 if (protectedResults.Contains(result.Key) || result.Failed) continue;
-                if (result.Text.Length < keepSmall) continue;
+                if (superseded.Contains(result.Key)) continue;
+                if (result.Tokens < keepSmall) continue;
                 if (replacements.ContainsKey(result.Key)) continue;
 
-                var placeholder = $"[上下文预算：已清理 {result.ToolName} 的旧结果，原始 {result.Text.Length:N0} 字符；如仍需要，请重新调用该工具。]";
-                total -= result.Text.Length - placeholder.Length;
-                freed += result.Text.Length;
-                replacements[result.Key] = placeholder;
-                touchedMessages.Add(result.MessageIndex);
+                var placeholder = $"[上下文预算：已清理 {result.ToolName} 的旧结果，原始 {result.Tokens:N0} tokens；如仍需要，请重新调用该工具。]";
+                var before = EstimateTokens(CurrentText(result, replacements));
+                total += Replace(result, placeholder);
+                freed += before;
             }
         }
 
-        // 3) 当前轮硬上限：独立于 ToolResultTriggerChars，阈值很高时也必须生效。
+        // 3) 当前轮硬上限：独立于 ToolResultTriggerTokens，阈值很高时也必须生效。
         //    历史清理看的是总量阈值，单轮并发读几十个文件足以把上下文顶爆；
         //    本轮结果也不能像旧结果那样一律清空：先换占位符/短预览，最后才把受保护的最近结果降级为头尾截断。
-        var currentTurnMax = _options.ToolResultCurrentTurnMaxChars;
         if (currentTurnMax > 0)
         {
             var turnResults = lastUser >= 0
                 ? results.Where(r => r.MessageIndex > lastUser).ToList()
                 : results.ToList();
-            var turnTotal = turnResults.Sum(r => CurrentText(r, replacements).Length);
+            var turnTotal = 0;
+            foreach (var result in turnResults)
+            {
+                turnTotal += EstimateTokens(CurrentText(result, replacements));
+            }
 
             if (turnTotal > currentTurnMax)
             {
@@ -278,6 +401,7 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
                 void Compress(BudgetedToolResult result, bool isProtected)
                 {
+                    if (superseded.Contains(result.Key)) return;
                     var current = CurrentText(result, replacements);
                     string replacement;
                     if (spilledResults.TryGetValue(result.Key, out var spill))
@@ -296,11 +420,11 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                     }
 
                     // 替换没有净收益（例如小结果本身就更短、头尾长度接近正文）时保持原样。
-                    if (replacement.Length >= current.Length) return;
+                    var delta = EstimateTokens(replacement) - EstimateTokens(current);
+                    if (delta >= 0) return;
 
-                    var freedChars = current.Length - replacement.Length;
-                    turnTotal -= freedChars;
-                    total -= freedChars;
+                    turnTotal += delta;
+                    total += delta;
                     replacements[result.Key] = replacement;
                     touchedMessages.Add(result.MessageIndex);
                 }
@@ -360,6 +484,8 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     /// <param name="RawText">结果原始文本（识别 JSON 壳）。</param>
     /// <param name="Failed">是否失败/取消（失败结果不参与旧结果清理）。</param>
     /// <param name="ToolName">工具名（清理占位符展示用）。</param>
+    /// <param name="ReadKey">Read 的「路径 + offset + limit」定位键；非 Read 或参数缺失时为 null。</param>
+    /// <param name="Tokens">结果正文的估算 token 数。</param>
     private readonly record struct BudgetedToolResult(
         int MessageIndex,
         int ContentIndex,
@@ -367,7 +493,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         string Text,
         string RawText,
         bool Failed,
-        string ToolName)
+        string ToolName,
+        string? ReadKey,
+        int Tokens)
     {
         /// <summary>结果在消息内的唯一定位键。</summary>
         public (int MessageIndex, int ContentIndex) Key => (MessageIndex, ContentIndex);
@@ -379,29 +507,32 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         Dictionary<(int MessageIndex, int ContentIndex), string> replacements)
         => replacements.TryGetValue(result.Key, out var replacement) ? replacement : result.Text;
 
+    /// <summary>按与上下文压缩一致的口径估算 token 数。</summary>
+    private static int EstimateTokens(string? text) => ContextCompactor.EstimateTokens(text);
+
     /// <summary>
     /// 当前轮超限时的占位符：失败结果保留失败语义；小结果给无路径提示，重读成本低于占位提示。
-    /// 带上工具名，模型才知道该重新调用哪个工具。
+    /// 带上工具名与原始 token 数，模型才知道该重新调用哪个工具。
     /// </summary>
-    private static string BuildCurrentTurnPlaceholder(BudgetedToolResult result, int keepSmallChars)
+    private static string BuildCurrentTurnPlaceholder(BudgetedToolResult result, int keepSmallTokens)
     {
-        var chars = result.Text.Length.ToString("N0");
+        var tokens = result.Tokens.ToString("N0");
         if (result.Failed)
         {
-            return $"[上下文预算：本轮失败的工具结果已省略（{result.ToolName}，原始 {chars} 字符）；如需错误详情，请重新调用该工具。]";
+            return $"[上下文预算：本轮失败的工具结果已省略（{result.ToolName}，原始 {tokens} tokens）；如需错误详情，请重新调用该工具。]";
         }
 
-        return result.Text.Length < keepSmallChars
-            ? $"[上下文预算：本轮工具结果内容较小、已省略（{result.ToolName}，原始 {chars} 字符）。]"
-            : $"[上下文预算：本轮工具结果已省略（{result.ToolName}，原始 {chars} 字符）；如需内容，请重新调用该工具。]";
+        return result.Tokens < keepSmallTokens
+            ? $"[上下文预算：本轮工具结果内容较小、已省略（{result.ToolName}，原始 {tokens} tokens）。]"
+            : $"[上下文预算：本轮工具结果已省略（{result.ToolName}，原始 {tokens} tokens）；如需内容，请重新调用该工具。]";
     }
 
     /// <summary>
     /// 生成「头 + 截断提示 + 尾」的内联替换文本。
     /// </summary>
     /// <param name="text">结果正文。</param>
-    /// <param name="headChars">保留的头部字符数（调用方已按单条上限夹取）。</param>
-    /// <param name="tailChars">保留的尾部字符数（调用方已按单条上限夹取）。</param>
+    /// <param name="headChars">保留的头部字符数；超过正文长度时按正文夹取。</param>
+    /// <param name="tailChars">保留的尾部字符数；超过剩余正文长度时按剩余长度夹取。</param>
     private static string BuildTruncatedReplacement(string text, int headChars, int tailChars)
     {
         // 调用方传来的头尾长度按单条上限夹取，可能超过本条正文（受保护短结果走这里），
@@ -420,17 +551,22 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         return builder.ToString();
     }
 
-    /// <summary>从 assistant 的工具调用里收集 callId → 工具名。</summary>
-    private static Dictionary<string, string> BuildCallNameMap(IReadOnlyList<ChatMessage> messages)
+    /// <summary>工具调用信息：工具名与 Read 的重复读取定位键。</summary>
+    /// <param name="Name">工具名。</param>
+    /// <param name="ReadKey">Read 的「路径 + offset + limit」键；非 Read 或参数缺失时为 null。</param>
+    private readonly record struct ToolCallInfo(string Name, string? ReadKey);
+
+    /// <summary>从 assistant 的工具调用里收集 callId → 工具名与 Read 定位键。</summary>
+    private static Dictionary<string, ToolCallInfo> BuildCallInfoMap(IReadOnlyList<ChatMessage> messages)
     {
-        var map = new Dictionary<string, string>(StringComparer.Ordinal);
+        var map = new Dictionary<string, ToolCallInfo>(StringComparer.Ordinal);
         foreach (var message in messages)
         {
             foreach (var call in message.Contents.OfType<FunctionCallContent>())
             {
                 if (!string.IsNullOrEmpty(call.CallId) && !string.IsNullOrEmpty(call.Name))
                 {
-                    map[call.CallId] = call.Name;
+                    map[call.CallId] = new ToolCallInfo(call.Name, BuildReadKey(call));
                 }
             }
         }
@@ -438,8 +574,71 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     }
 
     /// <summary>取单条工具结果对应的工具名；未知时返回“工具”。</summary>
-    private static string NameOf(FunctionResultContent result, IReadOnlyDictionary<string, string> map)
-        => result.CallId is { Length: > 0 } id && map.TryGetValue(id, out var name) ? name : "工具";
+    private static string NameOf(FunctionResultContent result, IReadOnlyDictionary<string, ToolCallInfo> map)
+        => result.CallId is { Length: > 0 } id && map.TryGetValue(id, out var info) ? info.Name : "工具";
+
+    /// <summary>取单条工具结果对应的 Read 定位键；未知或非 Read 时返回 <c>null</c>。</summary>
+    private static string? ReadKeyOf(string? callId, IReadOnlyDictionary<string, ToolCallInfo> map)
+        => callId is { Length: > 0 } id && map.TryGetValue(id, out var info) ? info.ReadKey : null;
+
+    /// <summary>
+    /// Read 的「同一文件同一区间」定位键：路径 + offset + limit。
+    /// 只按路径会误把同一文件的不同分页当成重复读取；参数缺失时放弃去重，宁可不处理也不误伤。
+    /// </summary>
+    private static string? BuildReadKey(FunctionCallContent call)
+    {
+        if (!string.Equals(call.Name, "Read", StringComparison.OrdinalIgnoreCase)) return null;
+        if (call.Arguments is null || call.Arguments.Count == 0) return null;
+
+        var path = GetArgumentString(call.Arguments, "path");
+        if (string.IsNullOrWhiteSpace(path)) return null;
+
+        var offset = Math.Max(1, GetArgumentInt(call.Arguments, "offset") ?? 1);
+        var limit = Math.Max(0, GetArgumentInt(call.Arguments, "limit") ?? 0);
+        return path.Trim().Replace('\\', '/') + "|" + offset + "|" + limit;
+    }
+
+    /// <summary>读取工具调用参数字符串；属性名不区分大小写。</summary>
+    private static string? GetArgumentString(IEnumerable<KeyValuePair<string, object?>> arguments, string name)
+    {
+        foreach (var pair in arguments)
+        {
+            if (!string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) continue;
+            return pair.Value switch
+            {
+                string text => text,
+                JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+                null => null,
+                _ => pair.Value.ToString()
+            };
+        }
+
+        return null;
+    }
+
+    /// <summary>读取工具调用参数整数；属性名不区分大小写。</summary>
+    private static int? GetArgumentInt(IEnumerable<KeyValuePair<string, object?>> arguments, string name)
+    {
+        foreach (var pair in arguments)
+        {
+            if (!string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) continue;
+            switch (pair.Value)
+            {
+                case int value:
+                    return value;
+                case long value:
+                    return (int)Math.Clamp(value, int.MinValue, int.MaxValue);
+                case JsonElement { ValueKind: JsonValueKind.Number } element when element.TryGetInt32(out var parsed):
+                    return parsed;
+                case string text when int.TryParse(text, out var parsed):
+                    return parsed;
+                default:
+                    return null;
+            }
+        }
+
+        return null;
+    }
 
     /// <summary>工具结果 JSON 壳里承载正文的字段名（Web 序列化默认 camelCase）。</summary>
     private static readonly string[] PayloadNames = ["data", "Data"];

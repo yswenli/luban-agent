@@ -195,7 +195,8 @@ public static class AgentHostBuilder
                 new RequestDumpChatClient(cm.CreateChatClient()),
                 budget,
                 () => sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>()?.SessionId,
-                () => sp.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>()?.RootPath);
+                () => sp.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>()?.RootPath,
+                ct => ResolveSessionBudgetAsync(sp, ct));
             return ChatClientResilience.Wrap(client, opts);
         });
 
@@ -369,6 +370,41 @@ public static class AgentHostBuilder
         {
             Logger.Error("工作区初始化失败", ex);
             notices.Add($"工作区初始化失败: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 解析当前会话生效的上下文预算（token）；解析失败或未绑定会话时返回 null，
+    /// 工具结果预算随之退回固定配置值。
+    /// </summary>
+    private static async ValueTask<ContextBudget?> ResolveSessionBudgetAsync(DiContainer sp, CancellationToken ct)
+    {
+        if (TokenBudgetScope.SessionContextBudget is { Threshold: > 0 } ambient)
+        {
+            return ambient;
+        }
+
+        try
+        {
+            var sessionId = sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>()?.SessionId;
+            if (string.IsNullOrWhiteSpace(sessionId))
+            {
+                sessionId = TokenBudgetScope.SessionId;
+            }
+            if (string.IsNullOrWhiteSpace(sessionId)) return null;
+
+            var settings = sp.GetService<ISessionGenerationSettings>();
+            return settings is null
+                ? null
+                : await settings.ResolveContextBudgetAsync(sessionId, ct).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch
+        {
+            return null;
         }
     }
 

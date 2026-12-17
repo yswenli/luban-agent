@@ -37,6 +37,7 @@ public static class TokenBudgetScope
     private static readonly AsyncLocal<string?> CurrentSessionId = new();
     private static readonly AsyncLocal<string?> CurrentToolOutputRoot = new();
     private static readonly AsyncLocal<string?> CurrentPurpose = new();
+    private static readonly AsyncLocal<Configuration.ContextBudget?> CurrentContextBudget = new();
 
     /// <summary>当前回合的会话标识；不在回合内时为 null。</summary>
     public static string? SessionId => CurrentSessionId.Value;
@@ -50,30 +51,44 @@ public static class TokenBudgetScope
     public static string? Purpose => CurrentPurpose.Value;
 
     /// <summary>
+    /// 当前回合生效的上下文预算（token 口径：含选中档位与压缩阈值）；未解析时为 null。
+    /// 工具结果预算据此按比例派生本轮上限。
+    /// </summary>
+    public static Configuration.ContextBudget? SessionContextBudget => CurrentContextBudget.Value;
+
+    /// <summary>
     /// 进入一个会话作用域；释放时恢复上一层。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="toolOutputRoot">工具输出根目录；空白按 null 处理。</param>
     /// <param name="purpose">用途；空白按 null 处理。</param>
+    /// <param name="contextBudget">会话生效上下文预算（token 口径）；未解析时为 null。</param>
     /// <returns>作用域；必须 <c>using</c>。</returns>
-    public static IDisposable Enter(string? sessionId, string? toolOutputRoot = null, string? purpose = null)
-        => new Scope(sessionId, toolOutputRoot, purpose);
+    public static IDisposable Enter(
+        string? sessionId,
+        string? toolOutputRoot = null,
+        string? purpose = null,
+        Configuration.ContextBudget? contextBudget = null)
+        => new Scope(sessionId, toolOutputRoot, purpose, contextBudget);
 
     private sealed class Scope : IDisposable
     {
         private readonly string? _previousSessionId;
         private readonly string? _previousToolOutputRoot;
         private readonly string? _previousPurpose;
+        private readonly Configuration.ContextBudget? _previousContextBudget;
 
-        public Scope(string? sessionId, string? toolOutputRoot, string? purpose)
+        public Scope(string? sessionId, string? toolOutputRoot, string? purpose, Configuration.ContextBudget? contextBudget)
         {
             _previousSessionId = CurrentSessionId.Value;
             _previousToolOutputRoot = CurrentToolOutputRoot.Value;
             _previousPurpose = CurrentPurpose.Value;
+            _previousContextBudget = CurrentContextBudget.Value;
 
             CurrentSessionId.Value = Normalize(sessionId);
             CurrentToolOutputRoot.Value = Normalize(toolOutputRoot);
             CurrentPurpose.Value = Normalize(purpose);
+            CurrentContextBudget.Value = contextBudget;
         }
 
         public void Dispose()
@@ -81,6 +96,7 @@ public static class TokenBudgetScope
             CurrentSessionId.Value = _previousSessionId;
             CurrentToolOutputRoot.Value = _previousToolOutputRoot;
             CurrentPurpose.Value = _previousPurpose;
+            CurrentContextBudget.Value = _previousContextBudget;
         }
 
         private static string? Normalize(string? value)

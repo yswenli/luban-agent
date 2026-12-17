@@ -53,8 +53,8 @@ public sealed class TokenBudgetOptions
     /// <summary>是否启用工具结果预算（截断与旧结果清理）。</summary>
     public bool ToolResultBudgetEnabled { get; set; } = true;
 
-    /// <summary>单条工具结果保留的最大字符数；超出按头尾截断。</summary>
-    public int ToolResultMaxChars { get; set; } = 24_000;
+    /// <summary>单条工具结果保留的最大 token 数（按 <c>ContextCompactor.EstimateTokens</c> 口径估算）；超出按头尾截断。</summary>
+    public int ToolResultMaxTokens { get; set; } = 24_000;
 
     /// <summary>
     /// 是否把超长工具结果落盘到会话工作区、只在上下文里留占位提示。
@@ -63,9 +63,9 @@ public sealed class TokenBudgetOptions
     public bool ToolResultSpillEnabled { get; set; } = false;
 
     /// <summary>
-    /// 工具结果超过该字符数才落盘（小于单条上限时仍走截断路径）。
+    /// 工具结果超过该 token 数才落盘（小于单条上限时仍走截断路径）。
     /// </summary>
-    public int ToolResultSpillThresholdChars { get; set; } = 12_000;
+    public int ToolResultSpillThresholdTokens { get; set; } = 12_000;
 
     /// <summary>落盘后上下文里保留的结果头部字符数，便于模型判断内容。</summary>
     public int ToolResultSpillHeadChars { get; set; } = 4_000;
@@ -74,10 +74,22 @@ public sealed class TokenBudgetOptions
     public int ToolResultSpillTailChars { get; set; } = 1_000;
 
     /// <summary>
-    /// 本轮（最后一条用户消息之后）工具结果允许占用的最大字符数；0 表示不限制。
-    /// 代码默认 0 以保持旧行为；由 WebHost 配置开启。
+    /// 本轮（最后一条用户消息之后）工具结果允许占用的最大 token 数；0 表示不限制。
+    /// 仅在 <see cref="ToolResultCurrentTurnPercent"/> &lt;= 0 或会话上下文预算不可解析时作为固定上限使用。
     /// </summary>
-    public int ToolResultCurrentTurnMaxChars { get; set; } = 0;
+    public int ToolResultCurrentTurnMaxTokens { get; set; } = 0;
+
+    /// <summary>
+    /// 本轮工具结果上限占会话上下文压缩阈值（token）的百分比；默认 40。
+    /// &lt;= 0 表示不按会话预算联动，退回 <see cref="ToolResultCurrentTurnMaxTokens"/> 固定值。
+    /// </summary>
+    public int ToolResultCurrentTurnPercent { get; set; } = 40;
+
+    /// <summary>动态本轮上限的下限（token）；会话预算很小时兜底。</summary>
+    public int ToolResultCurrentTurnMinTokens { get; set; } = 4_000;
+
+    /// <summary>动态本轮上限的上限（token）；避免大窗口模型单次请求被工具结果推得过高。</summary>
+    public int ToolResultCurrentTurnCeilingTokens { get; set; } = 120_000;
 
     /// <summary>单条结果截断时保留的头部字符数。</summary>
     public int ToolResultHeadChars { get; set; } = 12_000;
@@ -85,11 +97,20 @@ public sealed class TokenBudgetOptions
     /// <summary>单条结果截断时保留的尾部字符数。</summary>
     public int ToolResultTailChars { get; set; } = 2_000;
 
-    /// <summary>工具结果总量超过该字符数时开始清理旧结果。</summary>
-    public int ToolResultTriggerChars { get; set; } = 60_000;
+    /// <summary>
+    /// 工具结果总量超过该 token 数时开始清理旧结果。
+    /// 仅在 <see cref="ToolResultTriggerPercent"/> &lt;= 0 或会话上下文预算不可解析时作为固定阈值使用。
+    /// </summary>
+    public int ToolResultTriggerTokens { get; set; } = 60_000;
 
-    /// <summary>每次清理至少释放的字符数，避免频繁改动前缀导致缓存失效。</summary>
-    public int ToolResultClearAtLeastChars { get; set; } = 12_000;
+    /// <summary>
+    /// 工具结果总量触发清理占会话上下文压缩阈值（token）的百分比；默认 60。
+    /// &lt;= 0 表示不按会话预算联动，退回 <see cref="ToolResultTriggerTokens"/> 固定值。
+    /// </summary>
+    public int ToolResultTriggerPercent { get; set; } = 60;
+
+    /// <summary>每次清理至少释放的 token 数，避免频繁改动前缀导致缓存失效。</summary>
+    public int ToolResultClearAtLeastTokens { get; set; } = 12_000;
 
     /// <summary>无论总量多少都保留的最近工具结果条数。</summary>
     public int ToolResultKeepRecent { get; set; } = 3;
@@ -104,8 +125,8 @@ public sealed class TokenBudgetOptions
     /// </remarks>
     public int ToolResultKeepCurrentTurn { get; set; } = 12;
 
-    /// <summary>小于该长度的工具结果不参与清理（保留细节的成本很低）。</summary>
-    public int ToolResultKeepSmallChars { get; set; } = 2_000;
+    /// <summary>小于该 token 数的工具结果不参与清理（保留细节的成本很低）。</summary>
+    public int ToolResultKeepSmallTokens { get; set; } = 2_000;
 
     /// <summary>自动命名输入截断字符数。</summary>
     public int AutoNameMaxChars { get; set; } = 800;

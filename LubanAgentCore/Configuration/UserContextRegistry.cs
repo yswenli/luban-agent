@@ -223,6 +223,7 @@ public sealed class UserContextRegistry
             TokenBudgetPipeline.Wrap(
                 new RequestDumpChatClient(c),
                 tokenBudget,
-                workspaceRoot: () => TokenBudgetScope.ToolOutputRoot));
+                workspaceRoot: () => TokenBudgetScope.ToolOutputRoot,
+                sessionBudget: _ => new ValueTask<ContextBudget?>(TokenBudgetScope.SessionContextBudget)));
     }
 }

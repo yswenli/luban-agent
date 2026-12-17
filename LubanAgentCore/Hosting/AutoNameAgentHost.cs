@@ -62,10 +62,30 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
         var budget = services.GetService<Configuration.TokenBudgetOptions>();
         var waitForFirstToken = budget?.AutoNameAfterFirstToken ?? true;
 
-        // 会话标识与工具输出根写进 AsyncLocal：ProviderRouter 创建的客户端也能把调用记进审计，
-        // 并把溢出的工具结果落到当前工作区
+        // 会话生效上下文预算（token 口径）在回合入口解析一次并写入 AsyncLocal：
+        // ProviderRouter 是 per-user 长生命周期对象，只能通过作用域拿到该会话的窗口/档位。
+        Configuration.ContextBudget? sessionBudget = null;
+        if (!string.IsNullOrWhiteSpace(request.SessionId)
+            && services.GetService<Configuration.ISessionGenerationSettings>() is { } generation)
+        {
+            try
+            {
+                sessionBudget = await generation.ResolveContextBudgetAsync(request.SessionId, ct).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                throw;
+            }
+            catch
+            {
+                sessionBudget = null;
+            }
+        }
+
+        // 会话标识、工具输出根与上下文预算写进 AsyncLocal：ProviderRouter 创建的客户端也能把调用记进审计、
+        // 把溢出的工具结果落到当前工作区，并按会话预算派生工具结果上限
         var workspace = services.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>();
-        using var scope = Infrastructure.TokenBudgetScope.Enter(request.SessionId, workspace?.RootPath, "turn");
+        using var scope = Infrastructure.TokenBudgetScope.Enter(request.SessionId, workspace?.RootPath, "turn", sessionBudget);
 
         // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
         var started = !waitForFirstToken;

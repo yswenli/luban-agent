@@ -82,11 +82,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 30_000,
-            ToolResultClearAtLeastChars = 12_000,
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 30_000,
+            ToolResultClearAtLeastTokens = 12_000,
             ToolResultKeepRecent = 3,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -126,10 +126,10 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
+            ToolResultMaxTokens = 24_000,
             ToolResultHeadChars = 12_000,
             ToolResultTailChars = 2_000,
-            ToolResultTriggerChars = 60_000
+            ToolResultTriggerTokens = 60_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -154,10 +154,10 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
+            ToolResultMaxTokens = 24_000,
             ToolResultHeadChars = 12_000,
             ToolResultTailChars = 2_000,
-            ToolResultTriggerChars = 60_000
+            ToolResultTriggerTokens = 60_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -192,10 +192,10 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
+            ToolResultMaxTokens = 6_000,
             ToolResultHeadChars = 12_000,
             ToolResultTailChars = 2_000,
-            ToolResultTriggerChars = 60_000
+            ToolResultTriggerTokens = 60_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -231,8 +231,8 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 60_000
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 60_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -254,12 +254,12 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 30_000,
-            ToolResultClearAtLeastChars = 12_000,
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 20_000,
+            ToolResultClearAtLeastTokens = 12_000,
             ToolResultKeepRecent = 3,
             ToolResultKeepCurrentTurn = 12,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -307,8 +307,8 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 60_000
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 60_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -585,8 +585,8 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 60_000
+            ToolResultMaxTokens = 4_000,
+            ToolResultTriggerTokens = 60_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -617,10 +617,10 @@ public class TokenBudgetUnitTest
         var options = new TokenBudgetOptions
         {
             ToolResultSpillEnabled = true,
-            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillThresholdTokens = 1_000,
             ToolResultSpillHeadChars = 200,
             ToolResultSpillTailChars = 100,
-            ToolResultMaxChars = 24_000
+            ToolResultMaxTokens = 24_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
@@ -645,10 +645,10 @@ public class TokenBudgetUnitTest
         var options = new TokenBudgetOptions
         {
             ToolResultSpillEnabled = true,
-            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillThresholdTokens = 1_000,
             ToolResultSpillHeadChars = 200,
             ToolResultSpillTailChars = 100,
-            ToolResultMaxChars = 24_000
+            ToolResultMaxTokens = 24_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options, () => null);
@@ -670,7 +670,7 @@ public class TokenBudgetUnitTest
         var options = new TokenBudgetOptions
         {
             ToolResultSpillEnabled = true,
-            ToolResultSpillThresholdChars = 100,
+            ToolResultSpillThresholdTokens = 100,
             ToolResultSpillHeadChars = 20,
             ToolResultSpillTailChars = 10
         };
@@ -691,10 +691,10 @@ public class TokenBudgetUnitTest
         var options = new TokenBudgetOptions
         {
             ToolResultSpillEnabled = true,
-            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillThresholdTokens = 1_000,
             ToolResultSpillHeadChars = 200,
             ToolResultSpillTailChars = 100,
-            ToolResultMaxChars = 24_000
+            ToolResultMaxTokens = 24_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
@@ -737,8 +737,8 @@ public class TokenBudgetUnitTest
         var options = new TokenBudgetOptions
         {
             ToolResultSpillEnabled = true,
-            ToolResultSpillThresholdChars = 1_000,
-            ToolResultMaxChars = 24_000
+            ToolResultSpillThresholdTokens = 1_000,
+            ToolResultMaxTokens = 24_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
@@ -760,10 +760,10 @@ public class TokenBudgetUnitTest
         var options = new TokenBudgetOptions
         {
             ToolResultSpillEnabled = true,
-            ToolResultSpillThresholdChars = 500,
+            ToolResultSpillThresholdTokens = 400,
             ToolResultSpillHeadChars = 100,
             ToolResultSpillTailChars = 50,
-            ToolResultMaxChars = 24_000
+            ToolResultMaxTokens = 24_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
@@ -786,11 +786,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 10_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 12_000,
+            ToolResultMaxTokens = 10_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 3_000,
             ToolResultKeepCurrentTurn = 2,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -803,8 +803,8 @@ public class TokenBudgetUnitTest
 
         await client.GetResponseAsync(messages);
 
-        var total = ToolChars(inner.LastMessages!);
-        Assert.IsTrue(total <= 12_000 + 2_000, $"当前轮应压到上限附近，实际 {total}");
+        var total = ToolTokens(inner.LastMessages!);
+        Assert.IsTrue(total <= 3_000, $"当前轮应压到上限内，实际 {total} tokens");
         Assert.IsTrue(inner.LastMessages!.Last().Contents.OfType<FunctionResultContent>()
             .Single().Result is string s && s.Length == 4_000, "最后一条应尽量保留");
     }
@@ -814,11 +814,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 10_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 4_000,
+            ToolResultMaxTokens = 10_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 1_000,
             ToolResultKeepCurrentTurn = 2,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -832,7 +832,7 @@ public class TokenBudgetUnitTest
         await client.GetResponseAsync(messages);
 
         var sent = inner.LastMessages!;
-        Assert.IsTrue(ToolChars(sent) <= 4_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        Assert.IsTrue(ToolTokens(sent) <= 1_000, $"当前轮应压到上限内，实际 {ToolTokens(sent)} tokens");
         var results = sent.Where(m => m.Role == ChatRole.Tool)
             .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Select(r => (string)r.Result!)
@@ -848,11 +848,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 10_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultMaxTokens = 10_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 2_500,
             ToolResultKeepCurrentTurn = 1,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -869,7 +869,7 @@ public class TokenBudgetUnitTest
         await client.GetResponseAsync(messages);
 
         var sent = inner.LastMessages!;
-        Assert.IsTrue(ToolChars(sent) <= 10_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        Assert.IsTrue(ToolTokens(sent) <= 2_500, $"当前轮应压到上限内，实际 {ToolTokens(sent)} tokens");
         var results = sent.Where(m => m.Role == ChatRole.Tool)
             .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Select(r => (string)r.Result!)
@@ -883,11 +883,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 10_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 9_000,
+            ToolResultMaxTokens = 10_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 2_500,
             ToolResultKeepCurrentTurn = 2,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -901,7 +901,7 @@ public class TokenBudgetUnitTest
         await client.GetResponseAsync(messages);
 
         var sent = inner.LastMessages!;
-        Assert.IsTrue(ToolChars(sent) <= 9_000, $"没有 user 消息时也应压到上限内，实际 {ToolChars(sent)}");
+        Assert.IsTrue(ToolTokens(sent) <= 2_500, $"没有 user 消息时也应压到上限内，实际 {ToolTokens(sent)} tokens");
         Assert.IsTrue(sent.Last().Contents.OfType<FunctionResultContent>()
             .Single().Result is string s && s.Length == 4_000, "最近结果仍应保留");
     }
@@ -911,11 +911,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 1_000,
             ToolResultKeepCurrentTurn = 2,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -941,18 +941,18 @@ public class TokenBudgetUnitTest
     [TestMethod]
     public async Task 工具结果预算_生产配置四条一万一千五结果压进上限()
     {
-        // 与 WebHost appsettings 一致：单条 12k（头 6k / 尾 2k），本轮上限 32k、保护最近 4 条。
-        // 4 × 11,500 = 46,000 全部落在保护区间内，且单条都未超 12k、总量未到 60k 触发线，
-        // 只有受保护结果降级为小头尾才能压下来。
+        // 与 WebHost appsettings 一致：单条 12k tokens（头 6k / 尾 2k 字符），本轮上限 32k tokens、保护最近 4 条。
+        // 用汉字构造 1 字 1 token：4 × 11,500 tokens 全部落在保护区间内，且单条都未超 12k tokens、
+        // 总量未到 60k 触发线，只有受保护结果降级为小头尾才能压下来。
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 12_000,
+            ToolResultMaxTokens = 12_000,
             ToolResultHeadChars = 6_000,
             ToolResultTailChars = 2_000,
-            ToolResultTriggerChars = 60_000,
-            ToolResultCurrentTurnMaxChars = 32_000,
+            ToolResultTriggerTokens = 60_000,
+            ToolResultCurrentTurnMaxTokens = 32_000,
             ToolResultKeepCurrentTurn = 4,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -960,14 +960,14 @@ public class TokenBudgetUnitTest
         for (var i = 0; i < 4; i++)
         {
             messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
-            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('x', 11_500))]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('中', 11_500))]));
         }
 
         await client.GetResponseAsync(messages);
 
         var sent = inner.LastMessages!;
-        var total = ToolChars(sent);
-        Assert.IsTrue(total < 34_000, $"受保护结果降级后本轮总量应低于约 34k，实际 {total}");
+        var total = ToolTokens(sent);
+        Assert.IsTrue(total <= 32_000, $"受保护结果降级后本轮总量应不超上限，实际 {total} tokens");
 
         var results = sent.Where(m => m.Role == ChatRole.Tool)
             .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
@@ -981,8 +981,8 @@ public class TokenBudgetUnitTest
         foreach (var text in results)
         {
             Assert.IsTrue(text.Length <= 11_500, $"任何结果都不应比原文更长，实际 {text.Length}");
-            Assert.IsTrue(text.StartsWith(new string('x', 100), StringComparison.Ordinal), "头部证据应保留");
-            Assert.IsTrue(text.EndsWith(new string('x', 100), StringComparison.Ordinal), "尾部证据应保留");
+            Assert.IsTrue(text.StartsWith(new string('中', 100), StringComparison.Ordinal), "头部证据应保留");
+            Assert.IsTrue(text.EndsWith(new string('中', 100), StringComparison.Ordinal), "尾部证据应保留");
         }
     }
 
@@ -991,11 +991,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 3_000,
             ToolResultKeepCurrentTurn = 2,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -1032,14 +1032,14 @@ public class TokenBudgetUnitTest
         var options = new TokenBudgetOptions
         {
             ToolResultSpillEnabled = true,
-            ToolResultSpillThresholdChars = 1_000,
+            ToolResultSpillThresholdTokens = 1_000,
             ToolResultSpillHeadChars = 4_000,
             ToolResultSpillTailChars = 1_000,
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 5_000,
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 2_000,
             ToolResultKeepCurrentTurn = 1,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options, () => ws.Root);
@@ -1057,7 +1057,7 @@ public class TokenBudgetUnitTest
             .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Select(r => (string)r.Result!)
             .ToList();
-        Assert.IsTrue(ToolChars(sent) <= 5_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        Assert.IsTrue(ToolTokens(sent) <= 2_000, $"当前轮应压到上限内，实际 {ToolTokens(sent)} tokens");
         foreach (var text in results)
         {
             StringAssert.Contains(text, "tool-output");
@@ -1071,11 +1071,11 @@ public class TokenBudgetUnitTest
     {
         var options = new TokenBudgetOptions
         {
-            ToolResultMaxChars = 24_000,
-            ToolResultTriggerChars = 1_000_000,
-            ToolResultCurrentTurnMaxChars = 10_000,
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 2_000,
             ToolResultKeepCurrentTurn = 1,
-            ToolResultKeepSmallChars = 2_000
+            ToolResultKeepSmallTokens = 2_000
         };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
@@ -1092,7 +1092,7 @@ public class TokenBudgetUnitTest
         await client.GetResponseAsync(messages);
 
         var sent = inner.LastMessages!;
-        Assert.IsTrue(ToolChars(sent) <= 10_000, $"当前轮应压到上限内，实际 {ToolChars(sent)}");
+        Assert.IsTrue(ToolTokens(sent) <= 2_000, $"当前轮应压到上限内，实际 {ToolTokens(sent)} tokens");
         var results = sent.Where(m => m.Role == ChatRole.Tool)
             .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Select(r => (string)r.Result!)
@@ -1107,18 +1107,18 @@ public class TokenBudgetUnitTest
     [TestMethod]
     public async Task 离线收益_长任务字符下降过半且短任务零改动()
     {
-        // A 组：20 步、每步 15K 字符
+        // A 组：20 步、每步 15K 字符（约 3,750 tokens），总约 75K tokens
         var longMessages = BuildToolLoop(steps: 20, charsPerResult: 15_000);
-        var longOriginal = ToolChars(longMessages);
+        var longOriginal = ToolTokens(longMessages);
 
-        var options = new TokenBudgetOptions();
+        var options = new TokenBudgetOptions { ToolResultTriggerTokens = 30_000 };
         var inner = new CapturingChatClient();
         var client = new ToolResultBudgetChatClient(inner, options);
         await client.GetResponseAsync(longMessages);
 
-        var longAfter = ToolChars(inner.LastMessages!);
+        var longAfter = ToolTokens(inner.LastMessages!);
         Assert.IsTrue(longAfter < longOriginal * 0.5,
-            $"长任务应下降过半：{longOriginal} → {longAfter}");
+            $"长任务应下降过半：{longOriginal} → {longAfter} tokens");
 
         // 最近 3 条必须原样保留
         var tail = inner.LastMessages!
@@ -1128,7 +1128,7 @@ public class TokenBudgetUnitTest
             .ToList();
         Assert.IsTrue(tail.All(r => ((string)r.Result!).Length == 15_000), "最近结果不能被改动");
 
-        // B 组：5 步、每步 3K，低于阈值不改动
+        // B 组：5 步、每步 3K（约 750 tokens），低于阈值不改动
         var shortMessages = BuildToolLoop(steps: 5, charsPerResult: 3_000);
         var shortInner = new CapturingChatClient();
         await new ToolResultBudgetChatClient(shortInner, options).GetResponseAsync(shortMessages);
@@ -1139,6 +1139,323 @@ public class TokenBudgetUnitTest
             "低于阈值时应原样透传");
         Assert.AreEqual(ToolChars(shortMessages), ToolChars(shortInner.LastMessages!));
     }
+
+    [TestMethod]
+    public async Task 工具结果预算_按token计量不再按字符数误伤()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 1_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultHeadChars = 100,
+            ToolResultTailChars = 50
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        // 4,000 个 ASCII 字符 ≈ 1,000 tokens，不超 1,000 token 上限
+        var ascii = new string('a', 4_000);
+        // 2,000 个汉字 = 2,000 tokens，超 1,000 token 上限
+        var chinese = new string('中', 2_000);
+
+        await client.GetResponseAsync(
+        [
+            new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c1", "Bash", null),
+                new FunctionCallContent("c2", "Bash", null)
+            ]),
+            new ChatMessage(ChatRole.Tool,
+            [
+                new FunctionResultContent("c1", ascii),
+                new FunctionResultContent("c2", chinese)
+            ])
+        ]);
+
+        var results = inner.LastMessages![1].Contents.OfType<FunctionResultContent>()
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.AreEqual(ascii, results[0], "ASCII 4 字符折 1 token，4,000 字符未超 1,000 token 上限，应原样保留");
+        StringAssert.Contains(results[1], "已截断");
+        Assert.IsTrue(results[1].Length < chinese.Length, "汉字 1 字 1 token，2,000 字超上限应被截断");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_同文件同区间重复Read只保留最新结果()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 100_000,
+            ToolResultTriggerTokens = 100_000_000,
+            ToolResultKeepSmallTokens = 0
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        var args = new Dictionary<string, object?>
+        {
+            ["path"] = "docs\\plan.md",
+            ["offset"] = 1,
+            ["limit"] = 0
+        };
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "读计划"),
+            new(ChatRole.Assistant, [new FunctionCallContent("c1", "Read", args)]),
+            new(ChatRole.Tool, [new FunctionResultContent("c1", "旧版本计划内容")]),
+            new(ChatRole.Assistant, [new FunctionCallContent("c2", "Read", args)]),
+            new(ChatRole.Tool, [new FunctionResultContent("c2", "新版本计划内容")])
+        };
+
+        await client.GetResponseAsync(messages);
+
+        var results = inner.LastMessages!
+            .Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        StringAssert.Contains(results[0], "已被后续读取取代");
+        Assert.AreEqual("新版本计划内容", results[1], "最新读取结果应原样保留");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_同文件不同分页读取不去重()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 100_000,
+            ToolResultTriggerTokens = 100_000_000,
+            ToolResultKeepSmallTokens = 0
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        var first = new Dictionary<string, object?>
+        {
+            ["path"] = "docs/plan.md",
+            ["offset"] = 1,
+            ["limit"] = 100
+        };
+        var second = new Dictionary<string, object?>
+        {
+            ["path"] = "docs/plan.md",
+            ["offset"] = 101,
+            ["limit"] = 100
+        };
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "分段读计划"),
+            new(ChatRole.Assistant, [new FunctionCallContent("c1", "Read", first)]),
+            new(ChatRole.Tool, [new FunctionResultContent("c1", "第一页内容")]),
+            new(ChatRole.Assistant, [new FunctionCallContent("c2", "Read", second)]),
+            new(ChatRole.Tool, [new FunctionResultContent("c2", "第二页内容")])
+        };
+
+        await client.GetResponseAsync(messages);
+
+        var results = inner.LastMessages!
+            .Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.AreEqual("第一页内容", results[0], "不同分页区间不是重复读取，不能被取代");
+        Assert.AreEqual("第二页内容", results[1]);
+    }
+
+    // ---------------- 会话上下文预算联动（token 口径） ----------------
+
+    [TestMethod]
+    public async Task 工具结果预算_按会话压缩阈值动态派生本轮token上限()
+    {
+        // 300K 窗口默认档：阈值 = 300,000 - 15% = 255,000 tokens
+        // 本轮上限 = 255,000 × 40% = 102,000 tokens（汉字按 1 字 1 token 计量）
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 12_000,
+            ToolResultSpillEnabled = false,
+            ToolResultCurrentTurnPercent = 40,
+            ToolResultCurrentTurnMinTokens = 4_000,
+            ToolResultCurrentTurnCeilingTokens = 120_000,
+            ToolResultTriggerPercent = 60,
+            ToolResultKeepCurrentTurn = 12,
+            ToolResultKeepSmallTokens = 2_000,
+            // 固定回退值故意设小，确认动态值优先
+            ToolResultCurrentTurnMaxTokens = 1_000,
+            ToolResultTriggerTokens = 1_000_000
+        };
+        Func<CancellationToken, ValueTask<ContextBudget?>> provider =
+            _ => ValueTask.FromResult<ContextBudget?>(new ContextBudget(300_000, 255_000));
+
+        // 40 × 2,500 tokens = 100,000 tokens ≤ 102,000：不裁剪
+        var underInner = new CapturingChatClient();
+        await new ToolResultBudgetChatClient(underInner, options, sessionBudget: provider)
+            .GetResponseAsync(BuildBudgetMessages(40, 2_500));
+        var underResults = ToolResults(underInner.LastMessages!);
+        Assert.AreEqual(40, underResults.Count);
+        Assert.IsTrue(underResults.All(r => r.Length == 2_500), "未超动态上限时不应省略任何结果");
+
+        // 41 × 2,500 tokens = 102,500 tokens > 102,000：触发压缩并压到 80% 水位线内
+        var overInner = new CapturingChatClient();
+        await new ToolResultBudgetChatClient(overInner, options, sessionBudget: provider)
+            .GetResponseAsync(BuildBudgetMessages(41, 2_500));
+        Assert.IsTrue(ToolTokens(overInner.LastMessages!) <= 102_000,
+            $"应压到动态上限内，实际 {ToolTokens(overInner.LastMessages!)} tokens");
+        var overResults = ToolResults(overInner.LastMessages!);
+        Assert.IsTrue(overResults.Any(r => r.Contains("已省略")), "超动态上限应省略较早结果");
+        Assert.IsTrue(overResults.TakeLast(12).All(r => r.Length == 2_500), "最近 12 条应保留原文");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_大窗口按上限封顶避免工具结果膨胀()
+    {
+        // 1M 窗口：阈值 891,290 tokens；40% = 356,516，被天花板上限 120,000 截住
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 12_000,
+            ToolResultSpillEnabled = false,
+            ToolResultCurrentTurnPercent = 40,
+            ToolResultCurrentTurnMinTokens = 4_000,
+            ToolResultCurrentTurnCeilingTokens = 120_000,
+            ToolResultTriggerPercent = 60,
+            ToolResultKeepCurrentTurn = 12,
+            ToolResultKeepSmallTokens = 2_000
+        };
+        Func<CancellationToken, ValueTask<ContextBudget?>> provider =
+            _ => ValueTask.FromResult<ContextBudget?>(new ContextBudget(1_048_576, 891_290));
+
+        // 50 × 2,500 = 125,000 tokens > 120,000 → 压回上限内
+        var inner = new CapturingChatClient();
+        await new ToolResultBudgetChatClient(inner, options, sessionBudget: provider)
+            .GetResponseAsync(BuildBudgetMessages(50, 2_500));
+        Assert.IsTrue(ToolTokens(inner.LastMessages!) <= 120_000,
+            $"应被本地上限 120,000 截住，实际 {ToolTokens(inner.LastMessages!)} tokens");
+        Assert.IsTrue(ToolResults(inner.LastMessages!).Any(r => r.Contains("已省略")));
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_小窗口按token派生且受下限保护()
+    {
+        // 16K 窗口：阈值 8,000 tokens；40% = 3,200 → 下限 4,000 tokens
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 12_000,
+            ToolResultSpillThresholdTokens = 12_000,
+            ToolResultSpillEnabled = false,
+            ToolResultCurrentTurnPercent = 40,
+            ToolResultCurrentTurnMinTokens = 4_000,
+            ToolResultCurrentTurnCeilingTokens = 120_000,
+            ToolResultTriggerPercent = 60,
+            ToolResultKeepCurrentTurn = 12,
+            ToolResultKeepSmallTokens = 2_000
+        };
+        Func<CancellationToken, ValueTask<ContextBudget?>> provider =
+            _ => ValueTask.FromResult<ContextBudget?>(new ContextBudget(16_000, 8_000));
+
+        // 2 × 2,500 = 5,000 tokens > 4,000：受保护结果降级为头尾截断
+        var inner = new CapturingChatClient();
+        await new ToolResultBudgetChatClient(inner, options, sessionBudget: provider)
+            .GetResponseAsync(BuildBudgetMessages(2, 2_500));
+        Assert.IsTrue(ToolTokens(inner.LastMessages!) <= 4_000,
+            $"应压到下限口径 4,000 tokens 内，实际 {ToolTokens(inner.LastMessages!)} tokens");
+        Assert.IsTrue(ToolResults(inner.LastMessages!).Any(r => r.Contains("已截断")));
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_会话预算不可解析时退回固定tokens上限()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 10_000,
+            ToolResultSpillEnabled = false,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultTriggerPercent = 60,
+            ToolResultCurrentTurnPercent = 40,
+            ToolResultCurrentTurnMaxTokens = 3_000,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallTokens = 2_000
+        };
+        // 6 × 1,000 tokens（ASCII 4,000 字符）超固定上限 3,000 → 应被压缩
+        var inner = new CapturingChatClient();
+        await new ToolResultBudgetChatClient(
+                inner,
+                options,
+                sessionBudget: _ => ValueTask.FromResult<ContextBudget?>(null))
+            .GetResponseAsync(BuildToolLoop(6, 4_000));
+
+        Assert.IsTrue(ToolTokens(inner.LastMessages!) <= 3_000,
+            $"无会话预算时应使用固定上限 3,000 tokens，实际 {ToolTokens(inner.LastMessages!)} tokens");
+        Assert.IsTrue(ToolResults(inner.LastMessages!).Any(r => r.Contains("已省略")));
+    }
+
+    [TestMethod]
+    public async Task 预算管线_把会话预算传给工具结果预算()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 12_000,
+            ToolResultSpillEnabled = false,
+            ToolResultCurrentTurnPercent = 40,
+            ToolResultCurrentTurnMinTokens = 4_000,
+            ToolResultCurrentTurnCeilingTokens = 120_000,
+            ToolResultTriggerPercent = 60,
+            ToolResultKeepCurrentTurn = 12,
+            ToolResultKeepSmallTokens = 2_000,
+            ToolResultCurrentTurnMaxTokens = 1_000
+        };
+        var inner = new CapturingChatClient();
+        var client = TokenBudgetPipeline.Wrap(
+            inner,
+            options,
+            sessionId: null,
+            workspaceRoot: null,
+            sessionBudget: _ => ValueTask.FromResult<ContextBudget?>(new ContextBudget(300_000, 255_000)));
+
+        // 100,000 tokens ≤ 102,000 动态上限：应原样透传（若未透传会被固定值 1,000 压缩）
+        await client.GetResponseAsync(BuildBudgetMessages(40, 2_500));
+
+        var results = ToolResults(inner.LastMessages!);
+        Assert.AreEqual(40, results.Count);
+        Assert.IsTrue(results.All(r => r.Length == 2_500), "管线应把会话预算透传给工具结果预算");
+    }
+
+    [TestMethod]
+    public void 工具结果预算_作用域携带并恢复会话上下文预算()
+    {
+        var budget = new ContextBudget(300_000, 255_000);
+        Assert.IsNull(TokenBudgetScope.SessionContextBudget);
+        using (TokenBudgetScope.Enter("s1", "/tmp/ws", "turn", budget))
+        {
+            Assert.AreEqual(budget, TokenBudgetScope.SessionContextBudget);
+            Assert.AreEqual("s1", TokenBudgetScope.SessionId);
+            // 嵌套的辅助作用域（如压缩）不携带预算，释放后恢复本回合预算
+            using (TokenBudgetScope.Enter("s1", null, "compaction"))
+            {
+                Assert.IsNull(TokenBudgetScope.SessionContextBudget);
+            }
+            Assert.AreEqual(budget, TokenBudgetScope.SessionContextBudget);
+        }
+        Assert.IsNull(TokenBudgetScope.SessionContextBudget);
+    }
+
+    private static List<ChatMessage> BuildBudgetMessages(int count, int tokensPerResult)
+    {
+        var messages = new List<ChatMessage> { new(ChatRole.User, "分析一下") };
+        for (var i = 0; i < count; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent($"budget{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent($"budget{i}", new string('中', tokensPerResult))]));
+        }
+        return messages;
+    }
+
+    private static List<string> ToolResults(IReadOnlyList<ChatMessage> messages)
+        => messages
+            .Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
 
     private static List<ChatMessage> BuildToolLoop(int steps, int charsPerResult)
     {
@@ -1158,6 +1475,13 @@ public class TokenBudgetUnitTest
             .Where(m => m.Role == ChatRole.Tool)
             .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
             .Sum(r => r.Result?.ToString()?.Length ?? 0);
+
+    private static int ToolTokens(IReadOnlyList<ChatMessage> messages)
+        => messages
+            .Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Sum(r => LubanAgentCore.Hosting.ContextCompactor.EstimateTokens(
+                ToolResultBudgetChatClient.GetDisplayText(r.Result)));
 
     [TestMethod]
     public void 上下文档位_首选档位只收敛到窗口内合法值且不反转默认()

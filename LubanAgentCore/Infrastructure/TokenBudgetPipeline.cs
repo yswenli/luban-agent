@@ -30,12 +30,14 @@ public static class TokenBudgetPipeline
     /// <param name="options">预算配置。</param>
     /// <param name="sessionId">会话标识提供器；路由/压缩等无会话场景可传 null。</param>
     /// <param name="workspaceRoot">工作区根目录提供器；工具结果溢出时写到该目录下，为 null 或取不到根时不落盘。</param>
+    /// <param name="sessionBudget">会话生效上下文预算提供器（token 口径）；返回 null 时工具结果预算退回固定配置值。</param>
     /// <returns>包装后的客户端。</returns>
     public static IChatClient Wrap(
         IChatClient inner,
         TokenBudgetOptions options,
         Func<string?>? sessionId = null,
-        Func<string?>? workspaceRoot = null)
+        Func<string?>? workspaceRoot = null,
+        Func<CancellationToken, ValueTask<ContextBudget?>>? sessionBudget = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentNullException.ThrowIfNull(options);
@@ -52,7 +54,7 @@ public static class TokenBudgetPipeline
 
         if (options.ToolResultBudgetEnabled)
         {
-            client = new ToolResultBudgetChatClient(client, options, workspaceRoot);
+            client = new ToolResultBudgetChatClient(client, options, workspaceRoot, sessionBudget);
         }
 
         if (options.RecallRelocationEnabled)
