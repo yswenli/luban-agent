@@ -630,9 +630,11 @@ body.is-sorting .side-item {
   transition: flex-basis 0.16s ease, padding 0.16s ease;
 }
 
-/* 左右分栏的拖拽接缝：VS Code 式 5px 槽，命中区就是槽本身。
-   槽内居中一条常显细线，悬停 / 键盘聚焦 / 拖动时整槽高亮，
-   解决「看不见、拖不中」；槽宽计入布局，两侧内容各让 5px */
+/* 左右分栏的拖拽接缝：槽宽 5px，计入布局，两侧内容各让 5px；命中区就是槽本身。
+   常态只画一条两端渐隐的淡线，不抢内容视线；:hover（光标进入槽内）线色切到主题绿并加粗，
+   亮度按「中间最亮、上下渐暗」分布，同时整槽不再铺底色。
+   不向两侧外扩命中区：相邻面板的滚动条贴着槽边，外扩会抢走滚动条的点击区域。
+   拖动中全局锁定 col-resize，指针滑出槽也不变回文本光标。 */
 .side-resizer {
   flex: 0 0 5px;
   width: 5px;
@@ -641,7 +643,9 @@ body.is-sorting .side-item {
   z-index: 1;
   cursor: col-resize;
   touch-action: none;
-  transition: background 0.15s ease;
+  /* ::after 的渐变用 currentColor 取色，过渡 color 即可让线条颜色平滑跟随 */
+  color: var(--border);
+  transition: color 0.15s ease;
 }
 
 .side-resizer::after {
@@ -651,22 +655,47 @@ body.is-sorting .side-item {
   bottom: 0;
   left: 2px;
   width: 1px;
-  background: var(--border);
-  transition: background 0.15s ease;
+  border-radius: 1px;
+  background: linear-gradient(
+    to bottom,
+    transparent 0%,
+    color-mix(in srgb, currentColor 30%, transparent) 10%,
+    color-mix(in srgb, currentColor 65%, transparent) 28%,
+    currentColor 50%,
+    color-mix(in srgb, currentColor 65%, transparent) 72%,
+    color-mix(in srgb, currentColor 30%, transparent) 90%,
+    transparent 100%
+  );
+  filter: drop-shadow(0 0 0 transparent);
+  transition:
+    left 0.15s ease,
+    width 0.15s ease,
+    filter 0.15s ease;
 }
 
+/* 悬停 / 聚焦 / 拖动：中间亮、两端暗的主题绿渐变；拖动时略加粗并带一层同色柔光 */
 .side-resizer:hover,
+.side-resizer:focus-visible,
 .side-resizer.dragging {
-  background: var(--accent-soft);
+  color: var(--accent);
 }
 
 .side-resizer:hover::after,
 .side-resizer:focus-visible::after,
 .side-resizer.dragging::after {
-  background: var(--accent);
+  left: 1.5px;
+  width: 2px;
+  filter: drop-shadow(0 0 3px color-mix(in srgb, currentColor 45%, transparent));
 }
 
-/* 键盘聚焦时给整条接缝一个可见轮廓：1px 线变色在浅色底上太弱 */
+/* 拖动期间指针常滑出 5px 槽：全局锁定 col-resize 并禁止选中文字 */
+body:has(.side-resizer.dragging),
+body:has(.side-resizer.dragging) * {
+  cursor: col-resize !important;
+  user-select: none;
+}
+
+/* 键盘聚焦时给整条接缝一个可见轮廓：线本身的渐隐两端之外仍需要明确焦点框 */
 .side-resizer:focus-visible {
   outline: 2px solid var(--accent);
   outline-offset: -2px;
