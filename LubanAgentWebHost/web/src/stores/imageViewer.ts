@@ -11,6 +11,11 @@ export interface ImageViewerItem {
   workspaceId?: string;
   /** 文件字节数（已知时）；未知则信息区不显示体积。 */
   bytes?: number;
+  /**
+   * 本地对象地址（`blob:`，尚未落盘）：不提供下载。
+   * 输入区待发送的图片走本地预览，`path` 不是工作区相对路径，拼不出下载地址。
+   */
+  local?: boolean;
   /** 矢量图（SVG）：信息栏按矢量展示，而非像素分辨率。 */
   vector?: boolean;
   /** SVG 根元素的 viewBox 宽高：缺少固有像素尺寸时作为适配窗口的基准。 */

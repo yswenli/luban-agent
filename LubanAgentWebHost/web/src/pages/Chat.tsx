@@ -3,7 +3,7 @@ import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanu
 import { AnchorDock } from '../components/AnchorDock';
 import { ComposerEditor, type ComposerEditorHandle, type MentionToken } from '../components/ComposerEditor';
 import { SkillChip, splitSkillMentions, type SkillChipInfo, type SkillTextSegment } from '../components/SkillChip';
-import { ConfirmActionDialog, Modal } from '../components/Dialog';
+import { ConfirmActionDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
 import { Markdown } from '../components/Markdown';
 import { PopMenu, menuAt } from '../components/PopMenu';
@@ -26,6 +26,7 @@ import {
 } from '../lib/chatSearch';
 import { composerHistory, rememberComposerInput } from '../lib/composerHistory';
 import { draftWorkspaceId, isDraftSessionId } from '../lib/draftSession';
+import { fileReadUrl, MAX_PREVIEW_IMAGE_BYTES } from '../lib/filePreview';
 import {
   formatBytes,
   formatCompactDuration,
@@ -59,7 +60,7 @@ import {
 } from '../lib/workspacePanel';
 import type { AssistantBlock, ChatItem, PendingQuestionRequest, ToolCard, UserQuestionAnswer } from '../stores/chat';
 import { dropChat, getChat, rebindChat } from '../stores/chats';
-import { openFilePreview } from '../stores/filePreview';
+import { openImageViewer, type ImageViewerItem } from '../stores/imageViewer';
 import { rememberSession } from '../stores/tabs';
 import {
   UNASSIGNED_PROJECT,
@@ -274,8 +275,6 @@ export function ChatPage(props: { sessionId: string }) {
   const [screenshotOpen, setScreenshotOpen] = createSignal(false);
   /** 改写请求在途：期间锁住输入与发送，避免改写到一半又被编辑 */
   const [optimizing, setOptimizing] = createSignal(false);
-  /** 输入区待发送缩略图的页内放大：值为本地 blob 地址与文件名。 */
-  const [thumbZoom, setThumbZoom] = createSignal<{ url: string; name: string } | null>(null);
   /** 长耗时工具计时基准：每秒推进，只在确有工具执行时启动（避免空闲耗电）。 */
   const [toolClock, setToolClock] = createSignal(Date.now());
   /** 历史与活跃轮次探活都结束（探活失败也算落定）：右侧面板据此冻结默认页签。 */
@@ -1807,6 +1806,32 @@ export function ChatPage(props: { sessionId: string }) {
     composerApi?.focus();
   }
 
+  /**
+   * 点输入区缩略图：把队列里的图片一起交给全屏查看器，从点中的那张开始。
+   *
+   * 队列里既有本地 blob（上传中或压缩重编码过的）也有工作区图片的 `/file/read` 直链，
+   * 两种地址 `<img>` 都能直接放。已落盘（有 `webPath`）的图片仍可给出下载地址，
+   * 尚未落盘的标 `local`，查看器据此隐藏下载。
+   */
+  function openPendingImages(itemId: string): void {
+    const items: ImageViewerItem[] = [];
+    let index = 0;
+    for (const entry of chat.pending()) {
+      const url = entry.previewUrl ?? entry.previewSrc;
+      if (!url || !isImageMediaType(entry.mediaType)) continue;
+      if (entry.id === itemId) index = items.length;
+      items.push({
+        name: entry.fileName,
+        path: entry.webPath ?? '',
+        url,
+        workspaceId: currentWorkspace()?.workspaceId,
+        bytes: entry.size,
+        local: !entry.webPath,
+      });
+    }
+    openImageViewer(items, index);
+  }
+
   /** 展开模型下拉：缓存为空时按供应商补齐一次列表（有 API Key 才会真正请求远端）。 */
   function openModelMenu(event: MouseEvent) {
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
@@ -2489,7 +2514,10 @@ export function ChatPage(props: { sessionId: string }) {
                   {(item) => {
                     const preview = item.previewUrl ?? item.previewSrc;
                     return (
-                    <div class="pending-item" classList={{ uploading: item.status === 'uploading', error: item.status === 'error' }}>
+                    <div
+                      class="attachment-chip pending-item"
+                      classList={{ uploading: item.status === 'uploading', error: item.status === 'error' }}
+                    >
                       <Show
                         when={isImageMediaType(item.mediaType) && preview}
                         fallback={
@@ -2502,8 +2530,8 @@ export function ChatPage(props: { sessionId: string }) {
                           class="thumb"
                           src={preview}
                           alt={item.fileName}
-                          title={t('chat.viewLarge')}
-                          onClick={() => setThumbZoom({ url: preview!, name: item.fileName })}
+                          title={t('imageViewer.openHint')}
+                          onClick={() => openPendingImages(item.id)}
                         />
                       </Show>
                       <span class="meta">
@@ -3202,14 +3230,6 @@ export function ChatPage(props: { sessionId: string }) {
         <HelpDialog onClose={() => setHelpOpen(false)} />
       </Show>
 
-      <Show when={thumbZoom()}>
-        {(target) => (
-          <Modal title={target().name} onClose={() => setThumbZoom(null)} wide>
-            <img class="zoomed-image" src={target().url} alt={target().name} />
-          </Modal>
-        )}
-      </Show>
-
       <Show when={pendingCommand()}>
         {(command) => (
           <ConfirmActionDialog
@@ -3404,8 +3424,12 @@ function ChatRow(props: {
             <Show when={item().attachments.length > 0}>
               <div class="attachments">
                 <Index each={item().attachments}>
-                  {(attachment) => (
-                    <AttachmentChip attachment={attachment()} workspaceId={props.workspaceId} />
+                  {(attachment, index) => (
+                    <AttachmentChip
+                      attachment={attachment()}
+                      workspaceId={props.workspaceId}
+                      onOpenImage={() => openMessageImages(item().attachments, index, props.workspaceId)}
+                    />
                   )}
                 </Index>
               </div>
@@ -3507,50 +3531,97 @@ function ChatRow(props: {
   );
 }
 
-function AttachmentChip(props: { attachment: StoredAttachment; workspaceId?: string }) {
+/**
+ * 图片附件在页内的直链：只有图片、宿主给出了工作区内相对路径、且未超过 `/file/read`
+ * 的图片上限才给，否则为 null——直链只会回 413 / 提示页，`<img>` 会显示成破图。
+ */
+function attachmentImageUrl(attachment: StoredAttachment, workspaceId?: string): string | null {
+  const value = attachment.WebPath?.trim();
+  if (!value || !isImageMediaType(attachment.MediaType)) return null;
+  if ((attachment.FileSize ?? 0) > MAX_PREVIEW_IMAGE_BYTES) return null;
+  return fileReadUrl({ path: value, workspaceId });
+}
+
+/** 把一条用户消息里的图片附件交给全屏查看器，从第 `start` 个附件开始左右翻。 */
+function openMessageImages(
+  attachments: StoredAttachment[],
+  start: number,
+  workspaceId?: string,
+): void {
+  const items: ImageViewerItem[] = [];
+  let index = 0;
+  for (let i = 0; i < attachments.length; i += 1) {
+    const attachment = attachments[i];
+    const url = attachmentImageUrl(attachment, workspaceId);
+    if (!url) continue;
+    if (i === start) index = items.length;
+    items.push({
+      name: attachment.FileName || t('chat.attachment'),
+      path: attachment.WebPath ?? '',
+      url,
+      workspaceId,
+      bytes: attachment.FileSize,
+    });
+  }
+  openImageViewer(items, index);
+}
+
+function AttachmentChip(props: {
+  attachment: StoredAttachment;
+  workspaceId?: string;
+  /** 点击缩略图：打开全屏查看器（同一条消息里的其他图片一起进图集）。 */
+  onOpenImage: () => void;
+}) {
   const name = () => props.attachment.FileName || t('chat.attachment');
   const size = () => formatBytes(props.attachment.FileSize ?? 0);
+  const isImage = () => isImageMediaType(props.attachment.MediaType);
 
-  // 只有图片且宿主给出了工作区内相对路径才可点：非图片走 /file/read 会得到「不支持预览」提示页
-  const previewPath = () => {
-    const value = props.attachment.WebPath?.trim();
-    if (!value || !isImageMediaType(props.attachment.MediaType)) return null;
-    return value;
-  };
+  const thumbUrl = () => attachmentImageUrl(props.attachment, props.workspaceId);
 
   const content = () => (
     <>
-      <Show when={isImageMediaType(props.attachment.MediaType)} fallback={<Icon name="file" size={15} />}>
-        <Icon name="image" size={15} />
+      <Show
+        when={thumbUrl()}
+        fallback={
+          <span class="fileicon">
+            <Icon name={isImage() ? 'image' : 'file'} size={16} />
+          </span>
+        }
+      >
+        {(url) => (
+          <img class="thumb" src={url()} alt={name()} title={t('imageViewer.openHint')} />
+        )}
       </Show>
-      <span class="name">{name()}</span>
-      <span class="faint">{size()}</span>
+      <span class="meta">
+        <span class="name" title={name()}>
+          {name()}
+        </span>
+        <span class="size">{size()}</span>
+      </span>
     </>
   );
 
   return (
     <Show
-      when={previewPath()}
+      when={thumbUrl()}
       fallback={
         <div class="attachment-chip" title={props.attachment.SourcePath || name()}>
           {content()}
         </div>
       }
     >
-      {(path) => (
-        <button
-          type="button"
-          class="attachment-chip clickable"
-          title={
-            props.attachment.SourcePath
-              ? t('chat.viewAttachmentPath', { name: name(), path: props.attachment.SourcePath })
-              : t('chat.viewAttachment', { name: name() })
-          }
-          onClick={() => openFilePreview(path(), props.workspaceId)}
-        >
-          {content()}
-        </button>
-      )}
+      <button
+        type="button"
+        class="attachment-chip"
+        title={
+          props.attachment.SourcePath
+            ? t('chat.viewAttachmentPath', { name: name(), path: props.attachment.SourcePath })
+            : t('chat.viewAttachment', { name: name() })
+        }
+        onClick={() => props.onOpenImage()}
+      >
+        {content()}
+      </button>
     </Show>
   );
 }
@@ -3818,6 +3889,8 @@ function ToolConfirmDialog(props: {
   onTimeout: () => void;
 }) {
   const [remaining, setRemaining] = createSignal(Math.max(1, props.request.timeoutSeconds));
+  // 参数常显会把弹窗撑得很高、还要滚动才能看到按钮，默认折叠；点「参数」后的箭头再展开
+  const [argsOpen, setArgsOpen] = createSignal(false);
 
   onMount(() => {
     const timer = window.setInterval(() => {
@@ -3859,8 +3932,18 @@ function ToolConfirmDialog(props: {
           </div>
         </div>
         <div class="dialog-body">
-          <div class="tool-label">{t('chat.arguments')}</div>
-          <pre class="tool-pre">{argsText()}</pre>
+          <button
+            type="button"
+            class="tool-label tool-toggle"
+            aria-expanded={argsOpen()}
+            onClick={() => setArgsOpen((open) => !open)}
+          >
+            {t('chat.arguments')}
+            <Icon name={argsOpen() ? 'triangle-up' : 'triangle-down'} size={12} />
+          </button>
+          <Show when={argsOpen()}>
+            <pre class="tool-pre">{argsText()}</pre>
+          </Show>
         </div>
         <div class="dialog-foot">
           {/* 只在最后一分钟提示：长时间等待时秒数只会占位刷屏，临期才需要提醒 */}

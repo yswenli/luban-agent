@@ -63,6 +63,9 @@ export function isImagePath(path: string): boolean {
   return IMAGE_EXTENSIONS.has(extensionOf(path));
 }
 
+/** `/file/read` 回传图片的单文件上限（字节），与后端 `WebFileKinds.MaxImageBytes` 一致；超限只会拿到 413 提示页。 */
+export const MAX_PREVIEW_IMAGE_BYTES = 10 * 1024 * 1024;
+
 /** 扩展名对应的音视频类型；不是音视频时返回 null。 */
 export function mediaKindOf(path: string): 'video' | 'audio' | null {
   const extension = extensionOf(path);

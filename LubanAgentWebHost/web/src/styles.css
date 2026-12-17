@@ -2730,15 +2730,17 @@ html[data-theme='dark'] .anchor-dock {
   max-width: 78%;
 }
 
+/* 会话消息附件与输入区待发送附件共用同一套胶囊：30×30 缩略图 + 名称 / 体积两行。
+   输入区的 `pending-item` 在此基础上只叠加状态与删除按钮的样式。 */
 .attachment-chip {
   display: inline-flex;
   align-items: center;
   gap: 8px;
   max-width: 260px;
-  padding: 6px 10px;
+  padding: 5px 8px 5px 6px;
   border-radius: var(--radius-sm);
   border: 1px solid var(--border);
-  background: var(--surface);
+  background: var(--surface-2);
   font-size: 12.5px;
   color: var(--text-dim);
 }
@@ -2762,17 +2764,43 @@ button.attachment-chip:focus-visible {
   outline-offset: 2px;
 }
 
+.attachment-chip .thumb {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 5px;
+  object-fit: cover;
+  background: var(--surface-3);
+  cursor: zoom-in;
+}
+
+.attachment-chip .fileicon {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--surface-3);
+  color: var(--text-dim);
+}
+
+.attachment-chip .meta {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
 .attachment-chip .name {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
-.attachment-chip img {
-  width: 28px;
-  height: 28px;
-  object-fit: cover;
-  border-radius: 5px;
+.attachment-chip .size {
+  font-size: 11px;
+  color: var(--text-faint);
 }
 
 .assistant-text {
@@ -3323,6 +3351,26 @@ button.attachment-chip:focus-visible {
   color: var(--text-faint);
   letter-spacing: 0.03em;
   text-transform: uppercase;
+}
+
+/* 可折叠的标签（如确认框里的「参数」）：文字后跟箭头，整块可点；负外边距让箭头不额外占宽 */
+.tool-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-bottom: 6px;
+  border-radius: 4px;
+  padding: 2px 4px;
+  margin-left: -4px;
+}
+
+.tool-toggle:hover {
+  color: var(--text-dim);
+}
+
+.tool-toggle:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 .tool-pre {
@@ -3942,19 +3990,7 @@ button.attachment-chip:focus-visible {
   padding: 10px 46px 0 12px;
 }
 
-.pending-item {
-  position: relative;
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  max-width: 240px;
-  padding: 5px 8px 5px 6px;
-  border-radius: var(--radius-sm);
-  border: 1px solid var(--border);
-  background: var(--surface-2);
-  font-size: 12.5px;
-}
-
+/* 输入区待发送项：外观与消息附件胶囊一致（见 .attachment-chip），这里只叠加状态与删除按钮 */
 .pending-item.uploading {
   opacity: 0.7;
 }
@@ -3963,53 +3999,6 @@ button.attachment-chip:focus-visible {
   border-color: var(--danger-border-soft);
   background: var(--danger-soft);
   color: var(--danger);
-}
-
-.pending-item .thumb {
-  width: 30px;
-  height: 30px;
-  border-radius: 5px;
-  object-fit: cover;
-  background: var(--surface-3);
-  cursor: zoom-in;
-}
-
-/* 输入区缩略图放大：弹层内按容器宽度自适应，不撑破页面 */
-.zoomed-image {
-  display: block;
-  max-width: 100%;
-  max-height: 70vh;
-  margin: 0 auto;
-  border-radius: var(--radius-sm);
-  object-fit: contain;
-}
-
-.pending-item .fileicon {
-  width: 30px;
-  height: 30px;
-  display: grid;
-  place-items: center;
-  border-radius: 5px;
-  background: var(--surface-3);
-  color: var(--text-dim);
-}
-
-.pending-item .meta {
-  min-width: 0;
-  display: flex;
-  flex-direction: column;
-  line-height: 1.25;
-}
-
-.pending-item .name {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.pending-item .size {
-  font-size: 11px;
-  color: var(--text-faint);
 }
 
 .pending-item .remove {

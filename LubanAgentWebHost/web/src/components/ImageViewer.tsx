@@ -448,7 +448,7 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
           <Icon name="refresh" size={16} />
         </button>
 
-        <Show when={item()}>
+        <Show when={item()?.local ? null : item()}>
           {(current) => (
             <a
               class="icon-btn"
