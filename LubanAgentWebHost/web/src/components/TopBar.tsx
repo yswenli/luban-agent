@@ -302,7 +302,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
                         openLogs();
                       }}
                     >
-                      <Icon name="terminal" size={15} />
+                      <Icon name="logs" size={15} />
                       {t('logs.menu')}
                     </button>
                   </Show>
