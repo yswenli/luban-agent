@@ -403,6 +403,8 @@ const pl = {
   'usage.compressing': 'Kompresowanie…',
   'usage.compressDone': 'Kontekst skompresowany: zarchiwizowano {archived}, zachowano {kept}',
   'usage.compressNothing': 'Brak kontekstu do skompresowania (lub kompresja nie przyniosła efektu)',
+  'usage.compressSettled': 'Brak historii do skompresowania w tym kontekście; spróbuj ponownie po kolejnej turze',
+  'usage.compressFixedOverhead': 'Bieżące użycie to głównie stałe obciążenie (~{fixed}); historii do skompresowania jest tylko ~{body}. Kompresja nie zmniejsza stałego obciążenia.',
   'usage.compressFailed': 'Nie udało się skompresować kontekstu',
   'usage.compressWhileRunning': 'Nie można skompresować kontekstu podczas trwającej tury',
   'usage.compressUnavailable': 'Bieżący kontekst niedostępny; nie można skompresować',

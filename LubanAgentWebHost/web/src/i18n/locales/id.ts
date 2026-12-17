@@ -403,6 +403,8 @@ const id = {
   'usage.compressing': 'Mengompresi…',
   'usage.compressDone': 'Konteks dikompresi: {archived} diarsipkan, {kept} dipertahankan',
   'usage.compressNothing': 'Tidak ada konteks untuk dikompresi (atau kompresi tidak berlaku)',
+  'usage.compressSettled': 'Tidak ada riwayat yang dapat dikompresi dalam konteks ini; coba lagi setelah giliran berikutnya',
+  'usage.compressFixedOverhead': 'Penggunaan saat ini sebagian besar adalah overhead tetap (~{fixed}); riwayat yang dapat dikompresi hanya ~{body}. Kompresi tidak dapat menurunkan overhead tetap.',
   'usage.compressFailed': 'Gagal mengompresi konteks',
   'usage.compressWhileRunning': 'Tidak dapat mengompresi konteks saat giliran sedang berjalan',
   'usage.compressUnavailable': 'Konteks saat ini tidak tersedia; tidak dapat mengompresi',

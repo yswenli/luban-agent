@@ -150,6 +150,79 @@ public class ContextCompactionUnitTest
         Assert.IsTrue(chat.LastPrompt.Count > 0, "应已调用摘要器，才有可验证的「未真正归约」场景");
     }
 
+    // ---------------- 只读诊断 ----------------
+
+    [TestMethod]
+    public async Task 诊断_正文低于保留窗口时无可归档内容()
+    {
+        var sessions = new RecordingSessionManager();
+        for (var i = 0; i < 18; i++)
+        {
+            sessions.Active.Add(new SessionMessage
+            {
+                Id = i + 1,
+                Role = i % 2 == 0 ? "user" : "assistant",
+                Content = new string('一', 300)
+            });
+        }
+
+        var compactor = NewCompactor(sessions, new RecordingChatClient("摘要"));
+        var diag = await compactor.DescribeAsync("s1", budget: 255_000);
+
+        Assert.AreEqual(0, diag.ArchivableCount, "正文远低于 KeepTokens、条数低于 KeepMessages，应全部保留");
+        Assert.AreEqual(18, diag.KeptCount);
+        Assert.IsTrue(diag.ActiveBodyTokens < diag.KeepTokens);
+    }
+
+    [TestMethod]
+    public async Task 诊断_可归档判定与压缩结果一致()
+    {
+        // 诊断必须与实际压缩同源：archivable=0 当且仅当 CompactAsync 返回 null，
+        // 否则「原因」会与结果矛盾。
+        async Task AssertSameVerdict(int messageCount, int chars, int budget)
+        {
+            var sessions = new RecordingSessionManager();
+            for (var i = 0; i < messageCount; i++)
+            {
+                sessions.Active.Add(new SessionMessage
+                {
+                    Id = i + 1,
+                    Role = i % 2 == 0 ? "user" : "assistant",
+                    Content = new string('一', chars)
+                });
+            }
+
+            var compactor = NewCompactor(sessions, new RecordingChatClient("摘要"));
+            var diag = await compactor.DescribeAsync("s1", budget);
+            var result = await compactor.CompactAsync("s1", budget, null);
+            Assert.AreEqual(result is null, diag.ArchivableCount == 0);
+        }
+
+        await AssertSameVerdict(18, 300, 255_000);
+        await AssertSameVerdict(20, 4000, 20_000);
+    }
+
+    [TestMethod]
+    public async Task 诊断_正文足够时给出可归档数()
+    {
+        var sessions = new RecordingSessionManager();
+        for (var i = 0; i < 20; i++)
+        {
+            sessions.Active.Add(new SessionMessage
+            {
+                Id = i + 1,
+                Role = i % 2 == 0 ? "user" : "assistant",
+                Content = new string('一', 4000)
+            });
+        }
+
+        var compactor = NewCompactor(sessions, new RecordingChatClient("摘要"));
+        var diag = await compactor.DescribeAsync("s1", budget: 20_000);
+
+        Assert.IsTrue(diag.ArchivableCount > 0);
+        Assert.IsTrue(diag.KeptCount < 20);
+    }
+
     // ---------------- 阈值与保留窗口 ----------------
 
     [TestMethod]

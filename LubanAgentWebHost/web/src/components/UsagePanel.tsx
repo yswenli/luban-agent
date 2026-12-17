@@ -31,6 +31,11 @@ export function UsagePanel(props: {
   const [refreshing, setRefreshing] = createSignal(false);
   /** 手动压缩后即时显示的上下文估算 token（服务端同时已落库，刷新后可回读）；下一次对话回合结束后改用最新一轮的 lastInputTokens。 */
   const [compactedTokens, setCompactedTokens] = createSignal<number | null>(null);
+  /** 本轮已确认无可压缩内容或压缩未降低占用：阻止重复点击，等上下文真正变化后再放行。 */
+  const [compressSettled, setCompressSettled] = createSignal<{
+    sessionId: string;
+    contextTokens: number | null;
+  } | null>(null);
   let reloadToken = 0;
 
   async function reload(): Promise<void> {
@@ -77,11 +82,14 @@ export function UsagePanel(props: {
     ),
   );
 
-  // 切换会话时丢弃上一会话的压缩估算
+  // 切换会话时丢弃上一会话的压缩估算与防重复标记
   createEffect(
     on(
       () => props.sessionId,
-      () => setCompactedTokens(null),
+      () => {
+        setCompactedTokens(null);
+        setCompressSettled(null);
+      },
       { defer: true },
     ),
   );
@@ -91,7 +99,10 @@ export function UsagePanel(props: {
     on(
       () => props.running,
       (running, previous) => {
-        if (previous && !running) setCompactedTokens(null);
+        if (previous && !running) {
+          setCompactedTokens(null);
+          setCompressSettled(null);
+        }
       },
       { defer: true },
     ),
@@ -185,9 +196,17 @@ export function UsagePanel(props: {
     });
   };
 
+  /** 本次上下文已判无可压缩内容：新一轮对话前重复点击不会产生不同结果。 */
+  const compressSettledHere = () => {
+    const settled = compressSettled();
+    return settled?.sessionId === props.sessionId
+      && settled.contextTokens === latestContextTokens();
+  };
+
   const canCompress = () =>
     !compacting()
     && props.running !== true
+    && !compressSettledHere()
     && latestContextTokens() != null
     && contextLimit() > 0
     && (single()?.turns.length ?? 0) > 0;
@@ -195,6 +214,7 @@ export function UsagePanel(props: {
   const compressTitle = () => {
     if (compacting()) return t('usage.compressing');
     if (props.running === true) return t('usage.compressWhileRunning');
+    if (compressSettledHere()) return t('usage.compressSettled');
     if (
       latestContextTokens() == null
       || contextLimit() <= 0
@@ -232,8 +252,16 @@ export function UsagePanel(props: {
           t('usage.compressDone', { archived: result.archivedCount, kept: result.keptCount }),
           'success',
         );
+      } else if (result.reason === 'nothing-to-archive' && (result.fixedTokens ?? 0) > 0) {
+        // 正文低于保留窗口，占用由固定开销撑起：告知构成，避免误判为压缩失败
+        showToast(t('usage.compressFixedOverhead', {
+          body: formatTokenCompact(result.activeBodyTokens ?? 0),
+          fixed: formatTokenCompact(result.fixedTokens ?? 0),
+        }), 'info');
+        setCompressSettled({ sessionId, contextTokens: latestContextTokens() });
       } else {
         showToast(t('usage.compressNothing'), 'info');
+        setCompressSettled({ sessionId, contextTokens: latestContextTokens() });
       }
       await reload();
     } catch (cause) {

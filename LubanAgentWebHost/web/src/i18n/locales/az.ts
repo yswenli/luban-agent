@@ -414,6 +414,8 @@ const az = {
   'usage.compressing': 'Sıxışdırılır…',
   'usage.compressDone': 'Kontekst sıxışdırıldı: {archived} arxivləndi, {kept} saxlandı',
   'usage.compressNothing': 'Sıxışdırılacaq kontekst yoxdur (və ya sıxışdırma təsir göstərmədi)',
+  'usage.compressSettled': 'Bu kontekstdə sıxışdırılacaq tarix yoxdur; növbəti turdan sonra yenidən cəhd edin',
+  'usage.compressFixedOverhead': 'Cari istifadənin çoxu sabit xərclərdir (~{fixed}); sıxışdırılacaq tarix isə yalnız ~{body}-dır. Sabit xərclər sıxışdırma ilə azaldıla bilməz.',
   'usage.compressFailed': 'Kontekst sıxışdırılmadı',
   'usage.compressWhileRunning': 'Tur davam edərkən kontekst sıxışdırıla bilməz',
   'usage.compressUnavailable': 'Cari kontekst əlçatan deyil; sıxışdırıla bilməz',

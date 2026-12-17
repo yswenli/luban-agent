@@ -403,6 +403,8 @@ const zhTW = {
   'usage.compressing': '壓縮中…',
   'usage.compressDone': '上下文已壓縮：歸檔 {archived} 條，保留 {kept} 條',
   'usage.compressNothing': '沒有可壓縮的上下文（或壓縮未生效）',
+  'usage.compressSettled': '本次上下文已無可壓縮歷史，新一輪對話後可再試',
+  'usage.compressFixedOverhead': '目前占用主要是固定開銷（約 {fixed}），可壓縮的歷史正文僅約 {body}；壓縮無法降低固定開銷。',
   'usage.compressFailed': '上下文壓縮失敗',
   'usage.compressWhileRunning': '對話進行中，暫不能壓縮上下文',
   'usage.compressUnavailable': '目前上下文不可用，無法壓縮',

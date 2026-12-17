@@ -403,6 +403,8 @@ const ja = {
   'usage.compressing': '圧縮中…',
   'usage.compressDone': 'コンテキストを圧縮しました：{archived} 件をアーカイブ、{kept} 件を保持',
   'usage.compressNothing': '圧縮できるコンテキストがありません（または圧縮が反映されませんでした）',
+  'usage.compressSettled': 'このコンテキストには圧縮できる履歴がありません。次のターン後に再試行してください',
+  'usage.compressFixedOverhead': '現在の使用量の大部分は固定オーバーヘッド（約{fixed}）で、圧縮できる履歴は約{body}のみです。圧縮では固定オーバーヘッドは削減できません。',
   'usage.compressFailed': 'コンテキストの圧縮に失敗しました',
   'usage.compressWhileRunning': '会話の実行中はコンテキストを圧縮できません',
   'usage.compressUnavailable': '現在のコンテキストが利用できないため圧縮できません',

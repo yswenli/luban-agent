@@ -403,6 +403,8 @@ const tr = {
   'usage.compressing': 'Sıkıştırılıyor…',
   'usage.compressDone': 'Bağlam sıkıştırıldı: {archived} arşivlendi, {kept} korundu',
   'usage.compressNothing': 'Sıkıştırılacak bağlam yok (veya sıkıştırma etkili olmadı)',
+  'usage.compressSettled': 'Bu bağlamda sıkıştırılacak geçmiş yok; sonraki turdan sonra yeniden deneyin',
+  'usage.compressFixedOverhead': 'Geçerli kullanım çoğunlukla sabit ek yüktür (~{fixed}); sıkıştırılacak geçmiş yalnızca ~{body} kadardır. Sıkıştırma sabit ek yükü azaltamaz.',
   'usage.compressFailed': 'Bağlam sıkıştırılamadı',
   'usage.compressWhileRunning': 'Bir tur sürerken bağlam sıkıştırılamaz',
   'usage.compressUnavailable': 'Geçerli bağlam kullanılamıyor; sıkıştırılamaz',

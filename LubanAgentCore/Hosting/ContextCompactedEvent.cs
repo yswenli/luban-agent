@@ -119,3 +119,20 @@ public sealed record ContextCompactionResult(
     int TokensBefore,
     int TokensAfter,
     int? Budget);
+
+/// <summary>
+/// 上下文压缩诊断：只读，不触发摘要、不写库。
+/// </summary>
+/// <param name="ActiveBodyTokens">可参与压缩的活跃正文 token（含附件重放估算）。</param>
+/// <param name="ArchivableCount">按当前保留窗口可归档的消息数；0 表示没有可压缩内容。</param>
+/// <param name="KeptCount">保留窗口命中的活跃消息数。</param>
+/// <param name="KeepTokens">本次判定使用的正文保留 token 上限。</param>
+/// <param name="KeepMessages">本次判定使用的正文保留条数上限。</param>
+/// <param name="Budget">本次判定使用的上下文阈值；未提供时为 null。</param>
+public sealed record ContextCompactionDiagnostics(
+    int ActiveBodyTokens,
+    int ArchivableCount,
+    int KeptCount,
+    int KeepTokens,
+    int KeepMessages,
+    int? Budget);

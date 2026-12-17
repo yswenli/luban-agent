@@ -403,6 +403,8 @@ const ko = {
   'usage.compressing': '압축 중…',
   'usage.compressDone': '컨텍스트 압축 완료: {archived}개 보관, {kept}개 유지',
   'usage.compressNothing': '압축할 컨텍스트가 없습니다(또는 압축이 반영되지 않음)',
+  'usage.compressSettled': '이 컨텍스트에는 압축할 기록이 없습니다. 다음 턴 후에 다시 시도하세요',
+  'usage.compressFixedOverhead': '현재 사용량은 대부분 고정 오버헤드(약 {fixed})이며 압축할 기록은 약 {body}뿐입니다. 압축으로는 고정 오버헤드를 줄일 수 없습니다.',
   'usage.compressFailed': '컨텍스트 압축 실패',
   'usage.compressWhileRunning': '대화가 진행 중에는 컨텍스트를 압축할 수 없습니다',
   'usage.compressUnavailable': '현재 컨텍스트를 사용할 수 없어 압축할 수 없습니다',

@@ -761,7 +761,27 @@ public static class WebSessionService
 
                 if (result is null)
                 {
-                    return WebApi.OkJson(new { compressed = false, archivedCount = 0, keptCount = 0 });
+                    // 无结果不一定是失败：正文低于保留窗口时本就没有可归档内容。
+                    // 返回原因与构成，避免前端把「固定开销撑高占比」误报成压缩未生效。
+                    var diag = await compactor
+                        .DescribeAsync(sessionId, budget, WebApi.Runtime.ShutdownToken)
+                        .ConfigureAwait(false);
+                    var session = await scope.GetRequiredService<ISessionManager>()
+                        .GetSessionAsync(sessionId)
+                        .ConfigureAwait(false);
+                    var contextTokens = session?.LastInputTokens ?? 0;
+                    return WebApi.OkJson(new
+                    {
+                        compressed = false,
+                        archivedCount = 0,
+                        keptCount = diag.KeptCount,
+                        reason = diag.ArchivableCount == 0 ? "nothing-to-archive" : "summary-empty",
+                        activeBodyTokens = diag.ActiveBodyTokens,
+                        contextTokens,
+                        fixedTokens = Math.Max(0, contextTokens - diag.ActiveBodyTokens),
+                        keepTokens = diag.KeepTokens,
+                        keepMessages = diag.KeepMessages
+                    });
                 }
 
                 // 压缩后的上下文估算写回会话：刷新页面后顶栏圆环与用量面板都读会话行，

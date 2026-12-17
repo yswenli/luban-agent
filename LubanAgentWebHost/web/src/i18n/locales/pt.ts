@@ -403,6 +403,8 @@ const pt = {
   'usage.compressing': 'Comprimindo…',
   'usage.compressDone': 'Contexto comprimido: {archived} arquivados, {kept} mantidos',
   'usage.compressNothing': 'Não há contexto para comprimir (ou a compressão não fez efeito)',
+  'usage.compressSettled': 'Não há histórico compactável neste contexto; tente novamente após o próximo turno',
+  'usage.compressFixedOverhead': 'O uso atual é principalmente overhead fixo (~{fixed}); o histórico compactável é apenas ~{body}. A compactação não reduz o overhead fixo.',
   'usage.compressFailed': 'Falha ao comprimir o contexto',
   'usage.compressWhileRunning': 'Não é possível comprimir o contexto enquanto um turno está em andamento',
   'usage.compressUnavailable': 'Contexto atual indisponível; não é possível comprimir',

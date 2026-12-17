@@ -415,6 +415,8 @@ const en = {
   'usage.compressing': 'Compressing…',
   'usage.compressDone': 'Context compressed: {archived} archived, {kept} kept',
   'usage.compressNothing': 'No context to compress (or compaction had no effect)',
+  'usage.compressSettled': 'No compressible history in this context; retry after the next turn',
+  'usage.compressFixedOverhead': 'Current usage is mostly fixed overhead (~{fixed}); compressible history is only ~{body}. Compression cannot reduce fixed overhead.',
   'usage.compressFailed': 'Failed to compress context',
   'usage.compressWhileRunning': 'Cannot compress context while a turn is running',
   'usage.compressUnavailable': 'Current context unavailable; cannot compress',

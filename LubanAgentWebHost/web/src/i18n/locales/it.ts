@@ -403,6 +403,8 @@ const it = {
   'usage.compressing': 'Compressione…',
   'usage.compressDone': 'Contesto compresso: {archived} archiviati, {kept} mantenuti',
   'usage.compressNothing': 'Nessun contesto da comprimere (o la compressione non ha avuto effetto)',
+  'usage.compressSettled': 'Nessuna cronologia comprimibile in questo contesto; riprova dopo il turno successivo',
+  'usage.compressFixedOverhead': 'L\'uso attuale è soprattutto overhead fisso (~{fixed}); la cronologia comprimibile è solo ~{body}. La compressione non riduce l\'overhead fisso.',
   'usage.compressFailed': 'Compressione del contesto non riuscita',
   'usage.compressWhileRunning': 'Impossibile comprimere il contesto durante un turno in corso',
   'usage.compressUnavailable': 'Contesto attuale non disponibile; impossibile comprimere',

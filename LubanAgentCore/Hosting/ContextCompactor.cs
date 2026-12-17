@@ -130,6 +130,59 @@ public sealed class ContextCompactor
     }
 
     /// <summary>
+    /// 只读诊断：本次压缩为何无内容可归档，以及各部分 token 构成。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="CompactAsync"/> 共用同一套 token 估算口径，但不调用摘要器、不写库。
+    /// 供手动压缩接口在无结果时返回原因，避免前端把「正文低于保留窗口」误报成压缩失败。
+    /// </remarks>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="budget">上下文触发阈值；未知时为 null。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>诊断数据。</returns>
+    public async Task<ContextCompactionDiagnostics> DescribeAsync(
+        string sessionId,
+        int? budget,
+        CancellationToken ct = default)
+    {
+        var active = (await _sessions.GetActiveMessagesAsync(sessionId).ConfigureAwait(false)).ToList();
+        var messages = active
+            .Where(m => m.Role != "summary" && m.Role != "skill" && !IsInterrupted(m))
+            .ToList();
+
+        var activeBodyTokens = EstimateMessagesTokens(messages);
+        var keepTokens = _compaction.KeepTokens;
+        keepTokens = Math.Min(keepTokens, Math.Max(1, (budget is > 0 ? budget.Value : activeBodyTokens) / 2));
+        keepTokens = Math.Max(1, keepTokens);
+        var keepMessages = Math.Max(1, _compaction.KeepMessages);
+
+        var messageTokens = EstimatePerMessageTokens(messages);
+        var keepFrom = messages.Count;
+        var keptTokens = 0;
+        while (keepFrom > 0)
+        {
+            var keptCount = messages.Count - keepFrom;
+            if (keptCount >= keepMessages) break;
+
+            var tokens = messageTokens[keepFrom - 1];
+            var newest = keepFrom == messages.Count;
+            var overLimit = keptTokens + tokens > keepTokens;
+            if (overLimit && !(newest && messages.Count > 1)) break;
+
+            keepFrom--;
+            keptTokens += tokens;
+        }
+
+        return new ContextCompactionDiagnostics(
+            activeBodyTokens,
+            keepFrom,
+            messages.Count - keepFrom,
+            keepTokens,
+            keepMessages,
+            budget);
+    }
+
+    /// <summary>
     /// 压缩会话上下文；没有可归档的消息时返回 <c>null</c>。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>

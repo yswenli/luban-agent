@@ -416,6 +416,8 @@ const es = {
   'usage.compressing': 'Comprimiendo…',
   'usage.compressDone': 'Contexto comprimido: {archived} archivados, {kept} conservados',
   'usage.compressNothing': 'No hay contexto para comprimir (o la compresión no surtió efecto)',
+  'usage.compressSettled': 'No hay historial comprimible en este contexto; inténtelo de nuevo tras el siguiente turno',
+  'usage.compressFixedOverhead': 'El uso actual son principalmente costes fijos (~{fixed}); el historial comprimible es solo ~{body}. La compresión no reduce los costes fijos.',
   'usage.compressFailed': 'Error al comprimir el contexto',
   'usage.compressWhileRunning': 'No se puede comprimir el contexto durante un turno en curso',
   'usage.compressUnavailable': 'Contexto actual no disponible; no se puede comprimir',

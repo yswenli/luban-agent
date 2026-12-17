@@ -408,6 +408,8 @@ const zhCN = {
   'usage.compressing': '压缩中…',
   'usage.compressDone': '上下文已压缩：归档 {archived} 条，保留 {kept} 条',
   'usage.compressNothing': '没有可压缩的上下文（或压缩未生效）',
+  'usage.compressSettled': '本次上下文已无可压缩历史，新一轮对话后可再试',
+  'usage.compressFixedOverhead': '当前占用主要是固定开销（约 {fixed}），可压缩的历史正文仅约 {body}；压缩无法降低固定开销。',
   'usage.compressFailed': '上下文压缩失败',
   'usage.compressWhileRunning': '对话进行中，暂不能压缩上下文',
   'usage.compressUnavailable': '当前上下文不可用，无法压缩',
