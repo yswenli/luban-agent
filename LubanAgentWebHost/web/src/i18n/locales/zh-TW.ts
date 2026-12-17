@@ -1386,6 +1386,10 @@ const zhTW = {
   'imageViewer.infoVector': '向量 {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': '向量 · {size} · {zoom}%',
   'imageViewer.unsupported': '圖片無法顯示',
+  'imageViewer.copyImage': "複製圖片",
+  'imageViewer.copied': "已複製圖片",
+  'imageViewer.copyFailed': "複製圖片失敗",
+  'imageViewer.copyUnsupported': "目前頁面不允許寫入圖片剪貼簿，請改用下載",
   'filePreview.videoUnsupported': '瀏覽器無法播放這個影片（容器或編碼不受支援）；請下載後在本機播放。',
   'filePreview.audioUnsupported': '瀏覽器無法播放這個音訊；請下載後在本機播放。',
 

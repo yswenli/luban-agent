@@ -1443,6 +1443,10 @@ const en = {
   'imageViewer.infoVector': 'Vector {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Vector · {size} · {zoom}%',
   'imageViewer.unsupported': 'Unable to display this image',
+  'imageViewer.copyImage': "Copy image",
+  'imageViewer.copied': "Image copied",
+  'imageViewer.copyFailed': "Failed to copy image",
+  'imageViewer.copyUnsupported': "This browser does not allow writing images to the clipboard; use download instead",
   'filePreview.videoUnsupported':
     'The browser cannot play this video (unsupported container or codec); download it and play it locally.',
   'filePreview.audioUnsupported':

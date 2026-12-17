@@ -1389,6 +1389,10 @@ const tr = {
   'imageViewer.infoVector': 'Vektör {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Vektör · {size} · {zoom}%',
   'imageViewer.unsupported': 'Görsel görüntülenemiyor',
+  'imageViewer.copyImage': "Görseli kopyala",
+  'imageViewer.copied': "Görsel kopyalandı",
+  'imageViewer.copyFailed': "Görsel kopyalanamadı",
+  'imageViewer.copyUnsupported': "Bu tarayıcı görselleri panoya yazmaya izin vermiyor; indirmeyi kullanın",
   'filePreview.videoUnsupported': 'Tarayıcı bu videoyu oynatamıyor (kapsayıcı veya kodlama desteklenmiyor); lütfen indirip yerel olarak oynatın.',
   'filePreview.audioUnsupported': 'Tarayıcı bu sesi oynatamıyor; lütfen indirip yerel olarak oynatın.',
 

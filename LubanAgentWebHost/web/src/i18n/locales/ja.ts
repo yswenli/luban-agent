@@ -1389,6 +1389,10 @@ const ja = {
   'imageViewer.infoVector': 'ベクター {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'ベクター · {size} · {zoom}%',
   'imageViewer.unsupported': '画像を表示できません',
+  'imageViewer.copyImage': "画像をコピー",
+  'imageViewer.copied': "画像をコピーしました",
+  'imageViewer.copyFailed': "画像をコピーできませんでした",
+  'imageViewer.copyUnsupported': "このブラウザーは画像のクリップボードへの書き込みを許可していません。ダウンロードしてください",
   'filePreview.videoUnsupported': 'この動画はブラウザで再生できません（コンテナまたはコーデックが非対応）。ダウンロードしてローカルで再生してください。',
   'filePreview.audioUnsupported': 'この音声はブラウザで再生できません。ダウンロードしてローカルで再生してください。',
 

@@ -1389,6 +1389,10 @@ const id = {
   'imageViewer.infoVector': 'Vektor {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Vektor · {size} · {zoom}%',
   'imageViewer.unsupported': 'Tidak dapat menampilkan gambar',
+  'imageViewer.copyImage': "Salin gambar",
+  'imageViewer.copied': "Gambar disalin",
+  'imageViewer.copyFailed': "Gagal menyalin gambar",
+  'imageViewer.copyUnsupported': "Browser ini tidak mengizinkan penulisan gambar ke papan klip; gunakan unduh",
   'filePreview.videoUnsupported': 'Browser tidak bisa memutar video ini (kontainer atau codec tidak didukung); unduh dan putar di perangkat lokal.',
   'filePreview.audioUnsupported': 'Browser tidak bisa memutar audio ini; unduh dan putar di perangkat lokal.',
 

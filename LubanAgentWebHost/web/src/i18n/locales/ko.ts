@@ -1379,6 +1379,10 @@ const ko = {
   'imageViewer.infoVector': '벡터 {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': '벡터 · {size} · {zoom}%',
   'imageViewer.unsupported': '이미지를 표시할 수 없습니다',
+  'imageViewer.copyImage': "이미지 복사",
+  'imageViewer.copied': "이미지를 복사했습니다",
+  'imageViewer.copyFailed': "이미지를 복사하지 못했습니다",
+  'imageViewer.copyUnsupported': "이 브라우저는 이미지를 클립보드에 쓰는 것을 허용하지 않습니다. 다운로드를 사용하세요",
   'filePreview.videoUnsupported': '브라우저가 이 동영상을 재생할 수 없습니다(컨테이너 또는 코덱 미지원). 다운로드 후 로컬에서 재생하세요.',
   'filePreview.audioUnsupported': '브라우저가 이 오디오를 재생할 수 없습니다. 다운로드 후 로컬에서 재생하세요.',
   // ── 도움말 및 정보(components/InfoDialogs.tsx) ───────────────────────────

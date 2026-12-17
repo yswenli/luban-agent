@@ -1450,6 +1450,10 @@ const ru = {
   'imageViewer.infoVector': 'Вектор {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Вектор · {size} · {zoom}%',
   'imageViewer.unsupported': 'Не удалось отобразить изображение',
+  'imageViewer.copyImage': "Копировать изображение",
+  'imageViewer.copied': "Изображение скопировано",
+  'imageViewer.copyFailed': "Не удалось скопировать изображение",
+  'imageViewer.copyUnsupported': "Браузер не разрешает запись изображений в буфер обмена; используйте загрузку",
   'filePreview.videoUnsupported':
     'Браузер не может воспроизвести это видео (контейнер или кодек не поддерживается); скачайте и воспроизведите локально.',
   'filePreview.audioUnsupported':

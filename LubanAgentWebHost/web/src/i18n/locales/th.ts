@@ -1368,6 +1368,10 @@ const th = {
   'imageViewer.infoVector': 'เวกเตอร์ {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'เวกเตอร์ · {size} · {zoom}%',
   'imageViewer.unsupported': 'ไม่สามารถแสดงภาพได้',
+  'imageViewer.copyImage': "คัดลอกรูปภาพ",
+  'imageViewer.copied': "คัดลอกรูปภาพแล้ว",
+  'imageViewer.copyFailed': "คัดลอกรูปภาพไม่สำเร็จ",
+  'imageViewer.copyUnsupported': "เบราว์เซอร์นี้ไม่อนุญาตให้เขียนรูปภาพลงคลิปบอร์ด โปรดใช้การดาวน์โหลด",
   'filePreview.videoUnsupported': 'เบราว์เซอร์เล่นวิดีโอนี้ไม่ได้ (ไม่รองรับคอนเทนเนอร์หรือโคเดก) โปรดดาวน์โหลดไปเล่นในเครื่อง',
   'filePreview.audioUnsupported': 'เบราว์เซอร์เล่นเสียงนี้ไม่ได้ โปรดดาวน์โหลดไปเล่นในเครื่อง',
 

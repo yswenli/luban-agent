@@ -1389,6 +1389,10 @@ const it = {
   'imageViewer.infoVector': 'Vettoriale {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Vettoriale · {size} · {zoom}%',
   'imageViewer.unsupported': 'Impossibile mostrare questa immagine',
+  'imageViewer.copyImage': "Copia immagine",
+  'imageViewer.copied': "Immagine copiata",
+  'imageViewer.copyFailed': "Impossibile copiare l’immagine",
+  'imageViewer.copyUnsupported': "Questo browser non consente di scrivere immagini negli appunti; usa il download",
   'filePreview.videoUnsupported': 'Il browser non riesce a riprodurre questo video (contenitore o codec non supportato); scaricalo e riproducilo in locale.',
   'filePreview.audioUnsupported': 'Il browser non riesce a riprodurre questo audio; scaricalo e riproducilo in locale.',
 

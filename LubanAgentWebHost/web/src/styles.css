@@ -4789,6 +4789,9 @@ button.attachment-chip:focus-visible {
   --viewer-btn-bg: rgba(255, 255, 255, 0.1);
   --viewer-btn-bg-hover: rgba(255, 255, 255, 0.2);
   --viewer-backdrop: rgba(10, 13, 18, 0.88);
+  /* 工具条胶囊与右键菜单：比舞台更实一点，保证按钮和菜单文字压在图片上仍清晰 */
+  --viewer-pill-bg: rgba(22, 26, 33, 0.82);
+  --viewer-menu-bg: rgba(26, 30, 38, 0.97);
 
   position: fixed;
   inset: 0;
@@ -4819,10 +4822,21 @@ button.attachment-chip:focus-visible {
   color: var(--viewer-fg);
 }
 
+/* 复制进行中：置灰并挡住连点，避免重复取图 */
+.image-viewer .icon-btn:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.image-viewer .icon-btn:disabled:hover {
+  background: transparent;
+  color: var(--viewer-fg-dim);
+}
+
 .image-viewer-title {
   font-size: 13.5px;
   font-weight: 600;
-  max-width: 46vw;
+  max-width: 34vw;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
@@ -4905,29 +4919,91 @@ button.attachment-chip:focus-visible {
   right: 14px;
 }
 
+/* 工具条：整行居中，按钮收进一个悬浮胶囊 */
 .image-viewer-toolbar {
   flex: 0 0 auto;
   display: flex;
   align-items: center;
-  gap: 6px;
-  padding: 10px 14px;
+  justify-content: center;
+  padding: 8px 14px 14px;
+}
+
+.image-viewer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px;
+  border: 1px solid var(--viewer-border);
+  border-radius: 999px;
+  background: var(--viewer-pill-bg);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+  backdrop-filter: blur(10px);
+  max-width: 100%;
+  /* 窄屏放不下时允许横向滚动，不换行压扁按钮 */
+  overflow-x: auto;
+  scrollbar-width: none;
+}
+
+.image-viewer-pill::-webkit-scrollbar {
+  display: none;
 }
 
 .image-viewer-sep {
+  flex: 0 0 auto;
   width: 1px;
   height: 18px;
   margin: 0 3px;
   background: var(--viewer-border);
 }
 
-/* 工具条右侧信息栏：分辨率 · 体积 · 缩放比例 */
+/* 标题条右侧信息栏：分辨率 · 体积 · 缩放比例 */
 .image-viewer-info {
-  margin-left: auto;
-  padding-left: 12px;
+  flex: 0 1 auto;
+  min-width: 0;
   font-size: 12px;
   color: var(--viewer-fg-dim);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+/* 右键菜单：查看器是固定深色外壳，菜单也必须跟着深色，否则浅色主题下会闪一块白底 */
+.image-viewer .menu {
+  background: var(--viewer-menu-bg);
+  border-color: var(--viewer-border);
+  color: var(--viewer-fg);
+  z-index: 210;
+}
+
+.image-viewer .menu-item {
+  color: var(--viewer-fg);
+  /* 菜单里的「下载」是 <a>，去掉全局链接的下划线 */
+  text-decoration: none;
+}
+
+.image-viewer .menu-item:hover,
+.image-viewer .menu-item.active {
+  background: var(--viewer-btn-bg-hover);
+}
+
+.image-viewer .menu-item:disabled:hover {
+  background: transparent;
+}
+
+/* 菜单项右侧快捷键提示 */
+.image-viewer-menu-hint {
+  margin-left: auto;
+  padding-left: 12px;
+  font-size: 11px;
+  letter-spacing: 0.04em;
+  color: var(--viewer-fg-dim);
+}
+
+.image-viewer-menu-sep {
+  height: 1px;
+  margin: 4px 6px;
+  background: var(--viewer-border);
 }
 
 .file-preview-html {

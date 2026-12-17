@@ -1,7 +1,9 @@
 import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
 
+import { copyImageToClipboard } from '../lib/copyImage';
 import { fileDownloadUrl, filePreviewName } from '../lib/filePreview';
 import { formatBytes } from '../lib/format';
+import { showToast } from '../stores/app';
 import {
   closeImageViewer,
   imageViewer,
@@ -10,6 +12,7 @@ import {
 } from '../stores/imageViewer';
 
 import { Icon } from './Icons';
+import { clampPosition, PopMenu } from './PopMenu';
 import { t } from '../i18n';
 
 /** 缩放范围与「适应窗口」的留白系数。 */
@@ -31,11 +34,12 @@ const INITIAL_VIEW: ViewState = { scale: 1, x: 0, y: 0, rot: 0, flipX: 1, flipY:
 
 /**
  * 全屏图片查看器：点击预览图弹出，支持缩放（滚轮以光标为锚点）、拖动、
- * 旋转 / 镜像翻转、适应窗口 / 原尺寸、多图上一张 / 下一张与下载。
+ * 旋转 / 镜像翻转、适应窗口 / 原尺寸、多图上一张 / 下一张、复制图片与下载。
  *
- * 工具条右侧实时显示分辨率、文件体积与缩放比例；键盘：Esc 关闭、
- * +/- 缩放、0 复位、R 旋转、F 水平翻转、←/→ 翻图。
- * 触屏：单指拖动、双指捏合缩放。
+ * 标题条显示文件名、序号与分辨率 / 体积 / 缩放信息；工具条是居中的悬浮胶囊。
+ * 右键任意位置弹出操作菜单（与工具条同一套动作）。
+ * 键盘：Esc 关闭（菜单打开时先关菜单）、+/- 缩放、0 复位、R 旋转、F 水平翻转、
+ * Ctrl+C 复制图片、←/→ 翻图。触屏：单指拖动、双指捏合缩放。
  */
 export function ImageViewer() {
   return (
@@ -50,6 +54,10 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
   const [natural, setNatural] = createSignal<{ width: number; height: number } | null>(null);
   const [dragging, setDragging] = createSignal(false);
   const [failed, setFailed] = createSignal(false);
+  /** 右键菜单坐标：null 表示未打开。 */
+  const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
+  /** 复制中：防止连点重复取图（大图 fetch + canvas 转码有明显耗时）。 */
+  const [copying, setCopying] = createSignal(false);
 
   let stageEl: HTMLDivElement | undefined;
   let imgEl: HTMLImageElement | undefined;
@@ -125,6 +133,36 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
 
   function step(delta: number): void {
     setImageViewerIndex(props.index + delta);
+  }
+
+  // ── 复制图片：写位图进剪贴板（非安全上下文降级为选区复制） ──────────
+
+  async function copyImage(): Promise<void> {
+    const current = item();
+    if (!current || copying()) return;
+    setCopying(true);
+    try {
+      const outcome = await copyImageToClipboard(current.url, { viewBox: current.viewBox });
+      if (outcome === 'copied') showToast(t('imageViewer.copied'), 'success');
+      else if (outcome === 'unsupported') showToast(t('imageViewer.copyUnsupported'), 'error');
+      else showToast(t('imageViewer.copyFailed'), 'error');
+    } finally {
+      setCopying(false);
+    }
+  }
+
+  // ── 右键菜单：整个查看器统一接管，避免标题条/工具条上弹出原生菜单 ──
+
+  /** 菜单估算尺寸：与 `.image-viewer .menu` 的实际高度/最小宽度保持一致，用于边界收敛。 */
+  const MENU_WIDTH = 214;
+  const MENU_HEIGHT = 250;
+
+  function openMenu(event: MouseEvent): void {
+    // 在菜单自身上右键不重新定位
+    if ((event.target as HTMLElement | null)?.closest('.menu')) return;
+    event.preventDefault();
+    const { x, y } = clampPosition(event.clientX, event.clientY, MENU_WIDTH, MENU_HEIGHT);
+    setMenu({ x, y });
   }
 
   // ── 指针：拖动 + 双指捏合（只在舞台上，工具条/标题条不受影响） ──────
@@ -205,6 +243,23 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
     // 输入框聚焦时不抢按键
     const target = event.target as HTMLElement | null;
     if (target && (target.tagName === 'INPUT' || target.tagName === 'TEXTAREA')) return;
+
+    // 菜单打开时 Esc 只关菜单：否则会把整个查看器一起关掉
+    if (event.key === 'Escape' && menu()) {
+      event.preventDefault();
+      event.stopImmediatePropagation();
+      setMenu(null);
+      return;
+    }
+
+    if ((event.ctrlKey || event.metaKey) && (event.key === 'c' || event.key === 'C')) {
+      if (item()) {
+        event.preventDefault();
+        event.stopImmediatePropagation();
+        void copyImage();
+      }
+      return;
+    }
 
     switch (event.key) {
       case 'Escape':
@@ -332,7 +387,7 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
   };
 
   return (
-    <div class="image-viewer">
+    <div class="image-viewer" onContextMenu={openMenu}>
       <div class="image-viewer-head">
         <Icon name="image" size={16} />
         <span class="image-viewer-title">{item()?.name ?? ''}</span>
@@ -342,6 +397,7 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
           </span>
         </Show>
         <div class="spacer" />
+        <span class="image-viewer-info">{info()}</span>
         <button class="icon-btn" title={t('common.close')} aria-label={t('common.close')} onClick={closeImageViewer}>
           <Icon name="close" size={16} />
         </button>
@@ -408,61 +464,161 @@ function ImageViewerBody(props: { items: readonly ImageViewerItem[]; index: numb
       </div>
 
       <div class="image-viewer-toolbar">
-        <Show when={hasMany()}>
-          <button class="icon-btn" title={t('imageViewer.prev')} onClick={() => step(-1)}>
-            <Icon name="chevron-left" size={16} />
+        <div class="image-viewer-pill">
+          <Show when={hasMany()}>
+            <button class="icon-btn" title={t('imageViewer.prev')} onClick={() => step(-1)}>
+              <Icon name="chevron-left" size={16} />
+            </button>
+            <button class="icon-btn" title={t('imageViewer.next')} onClick={() => step(1)}>
+              <Icon name="chevron-right" size={16} />
+            </button>
+            <span class="image-viewer-sep" />
+          </Show>
+
+          <button class="icon-btn" title={t('imageViewer.zoomOut')} onClick={() => zoomCenter(1 / 1.25)}>
+            <Icon name="zoom-out" size={16} />
           </button>
-          <button class="icon-btn" title={t('imageViewer.next')} onClick={() => step(1)}>
-            <Icon name="chevron-right" size={16} />
+          <button class="icon-btn" title={t('imageViewer.zoomIn')} onClick={() => zoomCenter(1.25)}>
+            <Icon name="zoom-in" size={16} />
           </button>
           <span class="image-viewer-sep" />
-        </Show>
+          <button class="icon-btn" title={t('imageViewer.rotateLeft')} onClick={() => rotate(-90)}>
+            <Icon name="rotate-left" size={16} />
+          </button>
+          <button class="icon-btn" title={t('imageViewer.rotateRight')} onClick={() => rotate(90)}>
+            <Icon name="rotate-right" size={16} />
+          </button>
+          <button class="icon-btn" title={t('imageViewer.flipHorizontal')} onClick={() => flip('x')}>
+            <Icon name="flip-h" size={16} />
+          </button>
+          <button class="icon-btn" title={t('imageViewer.flipVertical')} onClick={() => flip('y')}>
+            <Icon name="flip-v" size={16} />
+          </button>
+          <span class="image-viewer-sep" />
+          <button class="icon-btn" title={t('imageViewer.fitWindow')} onClick={fit}>
+            <Icon name="fit" size={16} />
+          </button>
+          <button class="icon-btn" title={t('imageViewer.actualSize')} onClick={actualSize}>
+            <Icon name="actual-size" size={16} />
+          </button>
+          <button class="icon-btn" title={t('imageViewer.reset')} onClick={reset}>
+            <Icon name="refresh" size={16} />
+          </button>
+          <span class="image-viewer-sep" />
 
-        <button class="icon-btn" title={t('imageViewer.zoomOut')} onClick={() => zoomCenter(1 / 1.25)}>
-          <Icon name="zoom-out" size={16} />
-        </button>
-        <button class="icon-btn" title={t('imageViewer.zoomIn')} onClick={() => zoomCenter(1.25)}>
-          <Icon name="zoom-in" size={16} />
-        </button>
-        <span class="image-viewer-sep" />
-        <button class="icon-btn" title={t('imageViewer.rotateLeft')} onClick={() => rotate(-90)}>
-          <Icon name="rotate-left" size={16} />
-        </button>
-        <button class="icon-btn" title={t('imageViewer.rotateRight')} onClick={() => rotate(90)}>
-          <Icon name="rotate-right" size={16} />
-        </button>
-        <button class="icon-btn" title={t('imageViewer.flipHorizontal')} onClick={() => flip('x')}>
-          <Icon name="flip-h" size={16} />
-        </button>
-        <button class="icon-btn" title={t('imageViewer.flipVertical')} onClick={() => flip('y')}>
-          <Icon name="flip-v" size={16} />
-        </button>
-        <span class="image-viewer-sep" />
-        <button class="icon-btn" title={t('imageViewer.fitWindow')} onClick={fit}>
-          <Icon name="fit" size={16} />
-        </button>
-        <button class="icon-btn" title={t('imageViewer.actualSize')} onClick={actualSize}>
-          <Icon name="actual-size" size={16} />
-        </button>
-        <button class="icon-btn" title={t('imageViewer.reset')} onClick={reset}>
-          <Icon name="refresh" size={16} />
-        </button>
+          <button
+            class="icon-btn"
+            title={t('imageViewer.copyImage')}
+            aria-label={t('imageViewer.copyImage')}
+            disabled={copying() || !item()}
+            onClick={() => void copyImage()}
+          >
+            <Icon name="copy" size={16} />
+          </button>
 
-        <Show when={item()?.local ? null : item()}>
-          {(current) => (
-            <a
-              class="icon-btn"
-              href={fileDownloadUrl({ path: current().path, workspaceId: current().workspaceId })}
-              download={current().name || filePreviewName(current().path)}
-              title={t('common.download')}
-            >
-              <Icon name="download" size={16} />
-            </a>
-          )}
-        </Show>
-
-        <span class="image-viewer-info">{info()}</span>
+          <Show when={item()?.local ? null : item()}>
+            {(current) => (
+              <a
+                class="icon-btn"
+                href={fileDownloadUrl({ path: current().path, workspaceId: current().workspaceId })}
+                download={current().name || filePreviewName(current().path)}
+                title={t('common.download')}
+              >
+                <Icon name="download" size={16} />
+              </a>
+            )}
+          </Show>
+        </div>
       </div>
+
+      <Show when={menu()}>
+        {(position) => (
+          <PopMenu
+            style={{ left: `${position().x}px`, top: `${position().y}px`, 'min-width': '214px' }}
+            onClose={() => setMenu(null)}
+          >
+            <button
+              class="menu-item"
+              disabled={copying() || !item()}
+              onClick={() => {
+                setMenu(null);
+                void copyImage();
+              }}
+            >
+              <Icon name="copy" size={15} />
+              {t('imageViewer.copyImage')}
+              <span class="image-viewer-menu-hint">Ctrl C</span>
+            </button>
+            <Show when={item()?.local ? null : item()}>
+              {(current) => (
+                <a
+                  class="menu-item"
+                  href={fileDownloadUrl({ path: current().path, workspaceId: current().workspaceId })}
+                  download={current().name || filePreviewName(current().path)}
+                  onClick={() => setMenu(null)}
+                >
+                  <Icon name="download" size={15} />
+                  {t('common.download')}
+                </a>
+              )}
+            </Show>
+            <div class="image-viewer-menu-sep" />
+            <button
+              class="menu-item"
+              onClick={() => {
+                setMenu(null);
+                fit();
+              }}
+            >
+              <Icon name="fit" size={15} />
+              {t('imageViewer.fitWindow')}
+            </button>
+            <button
+              class="menu-item"
+              onClick={() => {
+                setMenu(null);
+                actualSize();
+              }}
+            >
+              <Icon name="actual-size" size={15} />
+              {t('imageViewer.actualSize')}
+            </button>
+            <button
+              class="menu-item"
+              onClick={() => {
+                setMenu(null);
+                rotate(90);
+              }}
+            >
+              <Icon name="rotate-right" size={15} />
+              {t('imageViewer.rotateRight')}
+              <span class="image-viewer-menu-hint">R</span>
+            </button>
+            <button
+              class="menu-item"
+              onClick={() => {
+                setMenu(null);
+                flip('x');
+              }}
+            >
+              <Icon name="flip-h" size={15} />
+              {t('imageViewer.flipHorizontal')}
+              <span class="image-viewer-menu-hint">F</span>
+            </button>
+            <button
+              class="menu-item"
+              onClick={() => {
+                setMenu(null);
+                reset();
+              }}
+            >
+              <Icon name="refresh" size={15} />
+              {t('imageViewer.reset')}
+              <span class="image-viewer-menu-hint">0</span>
+            </button>
+          </PopMenu>
+        )}
+      </Show>
     </div>
   );
 }

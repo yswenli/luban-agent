@@ -1468,6 +1468,10 @@ const es = {
   'imageViewer.infoVector': 'Vectorial {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Vectorial · {size} · {zoom}%',
   'imageViewer.unsupported': 'No se puede mostrar la imagen',
+  'imageViewer.copyImage': "Copiar imagen",
+  'imageViewer.copied': "Imagen copiada",
+  'imageViewer.copyFailed': "No se pudo copiar la imagen",
+  'imageViewer.copyUnsupported': "Este navegador no permite escribir imágenes en el portapapeles; use la descarga",
   'filePreview.videoUnsupported':
     'El navegador no puede reproducir este vídeo (contenedor o códec no admitidos); descárguelo y reprodúzcalo localmente.',
   'filePreview.audioUnsupported':

@@ -1445,6 +1445,10 @@ const az = {
   'imageViewer.infoVector': 'Vektor {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Vektor · {size} · {zoom}%',
   'imageViewer.unsupported': 'Təsviri göstərmək mümkün deyil',
+  'imageViewer.copyImage': "Şəkli kopyala",
+  'imageViewer.copied': "Şəkil kopyalandı",
+  'imageViewer.copyFailed': "Şəkli kopyalamaq alınmadı",
+  'imageViewer.copyUnsupported': "Bu brauzer şəkilləri buferə yazmağa icazə vermir; yükləmədən istifadə edin",
   'filePreview.videoUnsupported':
     'Brauzer bu videonu oynada bilmir (konteyner və ya kodek dəstəklənmir); yükləyib lokal oynadın.',
   'filePreview.audioUnsupported': 'Brauzer bu audionu oynada bilmir; yükləyib lokal oynadın.',

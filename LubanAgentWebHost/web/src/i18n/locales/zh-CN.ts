@@ -1393,6 +1393,10 @@ const zhCN = {
   'imageViewer.infoVector': '矢量 {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': '矢量 · {size} · {zoom}%',
   'imageViewer.unsupported': '图片无法显示',
+  'imageViewer.copyImage': "复制图片",
+  'imageViewer.copied': "已复制图片",
+  'imageViewer.copyFailed': "复制图片失败",
+  'imageViewer.copyUnsupported': "当前页面不允许写入图片剪贴板，请改用下载",
   'filePreview.videoUnsupported': '浏览器无法播放这个视频（容器或编码不受支持）；请下载后在本地播放。',
   'filePreview.audioUnsupported': '浏览器无法播放这个音频；请下载后在本地播放。',
 

@@ -1389,6 +1389,10 @@ const pl = {
   'imageViewer.infoVector': 'Wektor {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Wektor · {size} · {zoom}%',
   'imageViewer.unsupported': 'Nie można wyświetlić obrazu',
+  'imageViewer.copyImage': "Kopiuj obraz",
+  'imageViewer.copied': "Skopiowano obraz",
+  'imageViewer.copyFailed': "Nie udało się skopiować obrazu",
+  'imageViewer.copyUnsupported': "Ta przeglądarka nie pozwala zapisywać obrazów w schowku; użyj pobierania",
   'filePreview.videoUnsupported': 'Przeglądarka nie może odtworzyć tego wideo (nieobsługiwany kontener lub kodek); pobierz je i odtwórz lokalnie.',
   'filePreview.audioUnsupported': 'Przeglądarka nie może odtworzyć tego dźwięku; pobierz go i odtwórz lokalnie.',
 

@@ -1389,6 +1389,10 @@ const pt = {
   'imageViewer.infoVector': 'Vetorial {width} × {height} · {size} · {zoom}%',
   'imageViewer.infoVectorNoSize': 'Vetorial · {size} · {zoom}%',
   'imageViewer.unsupported': 'Não é possível exibir a imagem',
+  'imageViewer.copyImage': "Copiar imagem",
+  'imageViewer.copied': "Imagem copiada",
+  'imageViewer.copyFailed': "Não foi possível copiar a imagem",
+  'imageViewer.copyUnsupported': "Este navegador não permite gravar imagens na área de transferência; use o download",
   'filePreview.videoUnsupported': 'O navegador não consegue reproduzir este vídeo (contentor ou codificação não suportados); transfira-o e reproduza-o localmente.',
   'filePreview.audioUnsupported': 'O navegador não consegue reproduzir este áudio; transfira-o e reproduza-o localmente.',
 
