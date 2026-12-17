@@ -2287,8 +2287,24 @@ export function createChat(initialSessionId: string) {
     });
   }
 
+  /**
+   * 按 id 顺序重排待发送队列；未在 ids 中的项保持相对顺序追加到末尾。
+   * 输入区胶囊顺序据此与消息内的 `[[img:N]]` 序号对齐。
+   */
+  function reorderPending(ids: string[]): void {
+    setPending((list) => {
+      const byId = new Map(list.map((item) => [item.id, item]));
+      const ordered = ids.map((id) => byId.get(id)).filter((x): x is PendingAttachment => !!x);
+      const seen = new Set(ids);
+      return [...ordered, ...list.filter((item) => !seen.has(item.id))];
+    });
+  }
+
   /** 把选中的文件加入待发送队列并逐个上传。 */
-  async function addFiles(files: File[]): Promise<void> {
+  async function addFiles(
+    files: File[],
+    onPendingAdded?: (item: PendingAttachment) => void,
+  ): Promise<void> {
     if (files.length === 0) return;
     const policy = bootstrap()?.attachments;
     const current = pending();
@@ -2334,6 +2350,8 @@ export function createChat(initialSessionId: string) {
         previewUrl,
       };
       setPending((list) => [...list, item]);
+      // 同步回调：让输入区立刻显示 uploading 胶囊，不等压缩/上传完成
+      onPendingAdded?.(item);
 
       /** 预处理阶段失败/超限：撤掉刚建的 pending 项并提示。 */
       const reject = (reason: string): void => {
@@ -2443,6 +2461,7 @@ export function createChat(initialSessionId: string) {
   function addWorkspaceEntries(
     entries: WorkspaceDropEntry[],
     context: { workspaceId: string; rootPath: string },
+    onPendingAdded?: (item: PendingAttachment) => void,
   ): void {
     if (entries.length === 0) return;
     const policy = bootstrap()?.attachments;
@@ -2500,6 +2519,8 @@ export function createChat(initialSessionId: string) {
       };
       setPending((list) => [...list, item]);
       processedPaths.add(key);
+      // 工作区条目无需上传，同样立即显示胶囊
+      onPendingAdded?.(item);
     }
   }
 
@@ -2624,6 +2645,7 @@ export function createChat(initialSessionId: string) {
     questionTimeout,
     addFiles,
     addWorkspaceEntries,
+    reorderPending,
     removePending,
     removeQueued,
     retryQueued,

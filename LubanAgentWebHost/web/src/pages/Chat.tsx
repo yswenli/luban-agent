@@ -1,8 +1,9 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 
 import { AnchorDock } from '../components/AnchorDock';
-import { ComposerEditor, type ComposerEditorHandle, type MentionToken } from '../components/ComposerEditor';
-import { SkillChip, splitSkillMentions, type SkillChipInfo, type SkillTextSegment } from '../components/SkillChip';
+import { AttachmentChip, attachmentImageUrl } from '../components/AttachmentChip';
+import { ComposerEditor, type ComposerAnchor, type ComposerAttachment, type ComposerEditorHandle, type MentionToken } from '../components/ComposerEditor';
+import { SkillChip, type SkillChipInfo } from '../components/SkillChip';
 import { ConfirmActionDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
 import { Markdown } from '../components/Markdown';
@@ -26,9 +27,8 @@ import {
 } from '../lib/chatSearch';
 import { composerHistory, rememberComposerInput } from '../lib/composerHistory';
 import { draftWorkspaceId, isDraftSessionId } from '../lib/draftSession';
-import { fileReadUrl, MAX_PREVIEW_IMAGE_BYTES } from '../lib/filePreview';
+import { stripImageTokens, splitInlineContent, type InlineSegment } from '../lib/inlineContent';
 import {
-  formatBytes,
   formatCompactDuration,
   formatDuration,
   formatMessageTime,
@@ -411,6 +411,8 @@ export function ChatPage(props: { sessionId: string }) {
   let scrollEl!: HTMLDivElement;
   let threadEl!: HTMLDivElement;
   let composerApi: ComposerEditorHandle | undefined;
+  /** 打开文件选择器前捕获的插入点：对话框期间焦点不在输入区，选完仍按该处追加。 */
+  let filePickerAnchor: ComposerAnchor | undefined;
   /**
    * ↑/↓ 历史召回状态：`-1` 表示未在浏览历史。
    * 进入浏览前的草稿只在 ↓ 越过最新一条时恢复，误按 ↑ 不会丢掉正在写的内容。
@@ -941,6 +943,13 @@ export function ChatPage(props: { sessionId: string }) {
     });
   };
 
+  // 上传完成替换 src、失败回滚或外部删除后，对齐编辑器里的附件胶囊；
+  // syncAttachments 只在确有变化时 emitInput，避免 onInput → draft → effect 循环
+  createEffect(() => {
+    const items = chat.pending();
+    if (composerApi) composerApi.syncAttachments(items);
+  });
+
   onMount(() => {
     // 会话实例常驻：离开对话页或切到别的会话再回来，把未发送草稿回填进编辑器
     const draft = chat.composerDraft();
@@ -1050,7 +1059,7 @@ export function ChatPage(props: { sessionId: string }) {
       if (event.code === 'KeyF') {
         event.preventDefault();
         setPlusMenu(null);
-        fileInputEl?.click();
+        openFilePicker();
         return;
       }
       // Shift+/ 的 key 是「?」，按物理键位判断更稳
@@ -1615,6 +1624,9 @@ export function ChatPage(props: { sessionId: string }) {
       }
     }
 
+    // 先按编辑器里胶囊的 DOM 顺序重排 pending，再取序列化文本：
+    // 这样 [[img:N]] 的 N 与 pending[N-1] 一一对应
+    chat.reorderPending(composerApi?.attachmentIds() ?? []);
     const text = input();
     if (!text.trim()) {
       // 空内容时同一个按钮就是「取消」
@@ -1702,7 +1714,8 @@ export function ChatPage(props: { sessionId: string }) {
       }
     }
 
-    rememberComposerInput(text);
+    // 输入历史只存纯文本：附件不可恢复，剥离标记避免 ↑ 召回出现死胶囊
+    rememberComposerInput(stripImageTokens(text));
     composerApi?.clear();
     closeMention();
     // 自己发的消息必须立刻可见：无论直接发出还是排队，都重新上锁并贴底
@@ -1775,7 +1788,12 @@ export function ChatPage(props: { sessionId: string }) {
     return t('chat.commandIrreversible');
   }
 
-  async function addFiles(files: File[]) {
+  /** 输入区插胶囊的回调：store 写入 pending 项时同步触发；返回下一枚的插入锚点，同一批接续追加。 */
+  const onPendingAdded = (item: ComposerAttachment, anchor?: ComposerAnchor): ComposerAnchor | undefined => {
+    return composerApi?.insertAttachments([item], anchor);
+  };
+
+  async function addFiles(files: File[], anchor?: ComposerAnchor) {
     // 未归属会话没有工作区根，附件无处落盘：拖放 / 粘贴 / ＋菜单都从这里拦住
     if (unassigned()) {
       showToast(t('chat.unassignedReadonly'), 'info');
@@ -1785,7 +1803,16 @@ export function ChatPage(props: { sessionId: string }) {
       showToast(t('wiki.publicNoAttach'), 'info');
       return;
     }
-    await chat.addFiles(files);
+    let next = anchor;
+    await chat.addFiles(files, (item) => {
+      next = onPendingAdded(item, next);
+    });
+  }
+
+  /** 打开系统文件选择器：先记住输入区插入点，避免点击按钮后失焦导致落点丢失。 */
+  function openFilePicker(): void {
+    filePickerAnchor = composerApi?.captureAnchor() ?? undefined;
+    fileInputEl?.click();
   }
 
   /** 当前会话的工作区：输入框要拿 rootPath 拼绝对路径，拿 workspaceId 做跨工作区校验。 */
@@ -1802,8 +1829,11 @@ export function ChatPage(props: { sessionId: string }) {
       showToast(t('chat.unassignedReadonly'), 'info');
       return;
     }
-    chat.addWorkspaceEntries(entries, context);
-    composerApi?.focus();
+    let anchor: ComposerAnchor | undefined;
+    chat.addWorkspaceEntries(entries, context, (item) => {
+      anchor = onPendingAdded(item, anchor);
+    });
+    // 插入时已把光标落在最后一张胶囊之后，这里不能再 focus()，否则光标会被推到整段末尾
   }
 
   /**
@@ -1858,11 +1888,11 @@ export function ChatPage(props: { sessionId: string }) {
     void addFiles(files);
   }
 
-  function onPaste(event: ClipboardEvent) {
+  function onPaste(event: ClipboardEvent, anchor?: ComposerAnchor) {
     const files = Array.from(event.clipboardData?.files ?? []);
     if (files.length === 0) return;
     event.preventDefault();
-    void addFiles(files);
+    void addFiles(files, anchor);
   }
 
   /**
@@ -1871,7 +1901,7 @@ export function ChatPage(props: { sessionId: string }) {
    */
   async function optimizeInput() {
     const text = input();
-    if (!text.trim() || optimizing()) return;
+    if (!text.trim() || optimizing() || chat.pending().length > 0) return;
     setOptimizing(true);
     try {
       const result = await post<{ text: string }>('/agent/optimize', {
@@ -2502,55 +2532,11 @@ export function ChatPage(props: { sessionId: string }) {
             <button
               class="composer-optimize"
               title={t('chat.optimizeTitle')}
-              disabled={!input().trim() || optimizing() || chat.streaming() || unassigned()}
+              disabled={!input().trim() || optimizing() || chat.streaming() || unassigned() || chat.pending().length > 0}
               onClick={() => void optimizeInput()}
             >
               <Icon name="sparkles" size={17} />
             </button>
-
-            <Show when={chat.pending().length > 0}>
-              <div class="composer-pending">
-                <For each={chat.pending()}>
-                  {(item) => {
-                    const preview = item.previewUrl ?? item.previewSrc;
-                    return (
-                    <div
-                      class="attachment-chip pending-item"
-                      classList={{ uploading: item.status === 'uploading', error: item.status === 'error' }}
-                    >
-                      <Show
-                        when={isImageMediaType(item.mediaType) && preview}
-                        fallback={
-                          <span class="fileicon">
-                            <Icon name={isImageMediaType(item.mediaType) ? 'image' : 'file'} size={16} />
-                          </span>
-                        }
-                      >
-                        <img
-                          class="thumb"
-                          src={preview}
-                          alt={item.fileName}
-                          title={t('imageViewer.openHint')}
-                          onClick={() => openPendingImages(item.id)}
-                        />
-                      </Show>
-                      <span class="meta">
-                        <span class="name" title={item.fileName}>
-                          {item.fileName}
-                        </span>
-                        <span class="size">
-                          {item.status === 'uploading' ? t('chat.uploading') : item.status === 'error' ? item.error : formatBytes(item.size)}
-                        </span>
-                      </span>
-                      <button class="remove" title={t('common.remove')} onClick={() => chat.removePending(item.id)}>
-                        <Icon name="close" size={13} />
-                      </button>
-                    </div>
-                    );
-                  }}
-                </For>
-              </div>
-            </Show>
 
             <Show when={optimizing()}>
               <div class="composer-busy">
@@ -2567,6 +2553,14 @@ export function ChatPage(props: { sessionId: string }) {
                 const skill = mentionSkills().find((item) => item.id === id);
                 return skill ? { id: skill.id, label: skill.name || skill.id } : null;
               }}
+              attachmentsEnabled={!unassigned() && !readonlyWikiSession()}
+              resolveAttachment={(index) => {
+                const item = chat.pending()[index - 1];
+                return item && item.status !== 'error' ? item : null;
+              }}
+              isAttachmentValid={(id) => chat.pending().some((item) => item.id === id && item.status !== 'error')}
+              onRemoveAttachment={(id) => chat.removePending(id)}
+              onOpenAttachment={(id) => openPendingImages(id)}
               onInput={(text) => {
                 setInput(text);
                 chat.setComposerDraft(text);
@@ -2913,7 +2907,9 @@ export function ChatPage(props: { sessionId: string }) {
         onChange={(event) => {
           const files = Array.from(event.currentTarget.files ?? []);
           event.currentTarget.value = '';
-          void addFiles(files);
+          const anchor = filePickerAnchor;
+          filePickerAnchor = undefined;
+          void addFiles(files, anchor);
         }}
       />
 
@@ -2944,7 +2940,7 @@ export function ChatPage(props: { sessionId: string }) {
               class="menu-item"
               onClick={() => {
                 setPlusMenu(null);
-                fileInputEl?.click();
+                openFilePicker();
               }}
             >
               <Icon name="image" size={16} />
@@ -3355,11 +3351,23 @@ function ChatRow(props: {
     return value.kind === 'divider' ? value : null;
   };
 
-  /** 用户消息文本 → 文本 / 技能胶囊片段；技能表异步到位后会重新切分。 */
-  const userSegments = createMemo<SkillTextSegment[]>(() => {
+  /** 用户消息文本 → 文本 / 技能胶囊 / 附件胶囊片段；技能表异步到位后会重新切分。 */
+  const userSegments = createMemo<InlineSegment[]>(() => {
     const value = user();
     if (!value) return [];
-    return splitSkillMentions(value.text, (id) => props.skills.get(id) ?? null);
+    return splitInlineContent(
+      value.text,
+      (id) => props.skills.get(id) ?? null,
+      (index) => index > 0 && index <= value.attachments.length,
+    );
+  });
+
+  /** 旧消息没有 `[[img:N]]` 标记但带附件：在气泡末尾补齐，避免历史附件消失。 */
+  const trailingAttachments = createMemo(() => {
+    const value = user();
+    if (!value || value.attachments.length === 0) return [];
+    const referenced = userSegments().some((segment) => segment.kind === 'image');
+    return referenced ? [] : value.attachments.map((attachment, index) => ({ attachment, index }));
   });
 
   /** 相邻连续的工具调用合成一组，其余段落各自成块：保持发生顺序。 */
@@ -3421,25 +3429,34 @@ function ChatRow(props: {
       <Show when={user()}>
         {(item) => (
           <div class="msg msg-user" data-msg-role="user" data-msg-id={item().id} data-msg-time={item().time}>
-            <Show when={item().attachments.length > 0}>
-              <div class="attachments">
-                <Index each={item().attachments}>
-                  {(attachment, index) => (
-                    <AttachmentChip
-                      attachment={attachment()}
-                      workspaceId={props.workspaceId}
-                      onOpenImage={() => openMessageImages(item().attachments, index, props.workspaceId)}
-                    />
-                  )}
-                </Index>
-              </div>
-            </Show>
             <div class="bubble">
               <Index each={userSegments()}>
                 {(segment) => (
-                  <Show when={segment().skill} fallback={segment().text}>
-                    {(skill) => <SkillChip skill={skill()} />}
-                  </Show>
+                  <Switch fallback={segment().text}>
+                    <Match when={segment().kind === 'skill' && segment().skill}>
+                      {(skill) => <SkillChip skill={skill()} />}
+                    </Match>
+                    <Match when={segment().kind === 'image' ? segment() : undefined}>
+                      {(image) => (
+                        <AttachmentChip
+                          attachment={item().attachments[image().attachmentIndex! - 1]}
+                          workspaceId={props.workspaceId}
+                          onOpenImage={() =>
+                            openMessageImages(item().attachments, image().attachmentIndex! - 1, props.workspaceId)
+                          }
+                        />
+                      )}
+                    </Match>
+                  </Switch>
+                )}
+              </Index>
+              <Index each={trailingAttachments()}>
+                {(entry) => (
+                  <AttachmentChip
+                    attachment={entry().attachment}
+                    workspaceId={props.workspaceId}
+                    onOpenImage={() => openMessageImages(item().attachments, entry().index, props.workspaceId)}
+                  />
                 )}
               </Index>
             </div>
@@ -3531,17 +3548,6 @@ function ChatRow(props: {
   );
 }
 
-/**
- * 图片附件在页内的直链：只有图片、宿主给出了工作区内相对路径、且未超过 `/file/read`
- * 的图片上限才给，否则为 null——直链只会回 413 / 提示页，`<img>` 会显示成破图。
- */
-function attachmentImageUrl(attachment: StoredAttachment, workspaceId?: string): string | null {
-  const value = attachment.WebPath?.trim();
-  if (!value || !isImageMediaType(attachment.MediaType)) return null;
-  if ((attachment.FileSize ?? 0) > MAX_PREVIEW_IMAGE_BYTES) return null;
-  return fileReadUrl({ path: value, workspaceId });
-}
-
 /** 把一条用户消息里的图片附件交给全屏查看器，从第 `start` 个附件开始左右翻。 */
 function openMessageImages(
   attachments: StoredAttachment[],
@@ -3564,66 +3570,6 @@ function openMessageImages(
     });
   }
   openImageViewer(items, index);
-}
-
-function AttachmentChip(props: {
-  attachment: StoredAttachment;
-  workspaceId?: string;
-  /** 点击缩略图：打开全屏查看器（同一条消息里的其他图片一起进图集）。 */
-  onOpenImage: () => void;
-}) {
-  const name = () => props.attachment.FileName || t('chat.attachment');
-  const size = () => formatBytes(props.attachment.FileSize ?? 0);
-  const isImage = () => isImageMediaType(props.attachment.MediaType);
-
-  const thumbUrl = () => attachmentImageUrl(props.attachment, props.workspaceId);
-
-  const content = () => (
-    <>
-      <Show
-        when={thumbUrl()}
-        fallback={
-          <span class="fileicon">
-            <Icon name={isImage() ? 'image' : 'file'} size={16} />
-          </span>
-        }
-      >
-        {(url) => (
-          <img class="thumb" src={url()} alt={name()} title={t('imageViewer.openHint')} />
-        )}
-      </Show>
-      <span class="meta">
-        <span class="name" title={name()}>
-          {name()}
-        </span>
-        <span class="size">{size()}</span>
-      </span>
-    </>
-  );
-
-  return (
-    <Show
-      when={thumbUrl()}
-      fallback={
-        <div class="attachment-chip" title={props.attachment.SourcePath || name()}>
-          {content()}
-        </div>
-      }
-    >
-      <button
-        type="button"
-        class="attachment-chip"
-        title={
-          props.attachment.SourcePath
-            ? t('chat.viewAttachmentPath', { name: name(), path: props.attachment.SourcePath })
-            : t('chat.viewAttachment', { name: name() })
-        }
-        onClick={() => props.onOpenImage()}
-      >
-        {content()}
-      </button>
-    </Show>
-  );
 }
 
 /** 语言包里的 `{count}` 占位符替换成哨兵，用来把「前缀 {count} 后缀」拆成三段渲染，不必新增词条。 */

@@ -2803,6 +2803,12 @@ button.attachment-chip:focus-visible {
   color: var(--text-faint);
 }
 
+/* 用户气泡内的内联附件胶囊：与正文同行，垂直对齐 */
+.msg-user .bubble .attachment-chip {
+  vertical-align: middle;
+  margin: 0 2px;
+}
+
 .assistant-text {
   word-break: break-word;
 }
@@ -3983,38 +3989,6 @@ button.attachment-chip:focus-visible {
   border-style: dashed;
 }
 
-.composer-pending {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 10px 46px 0 12px;
-}
-
-/* 输入区待发送项：外观与消息附件胶囊一致（见 .attachment-chip），这里只叠加状态与删除按钮 */
-.pending-item.uploading {
-  opacity: 0.7;
-}
-
-.pending-item.error {
-  border-color: var(--danger-border-soft);
-  background: var(--danger-soft);
-  color: var(--danger);
-}
-
-.pending-item .remove {
-  display: grid;
-  place-items: center;
-  width: 18px;
-  height: 18px;
-  border-radius: 999px;
-  color: var(--text-faint);
-}
-
-.pending-item .remove:hover {
-  background: var(--surface-3);
-  color: var(--text);
-}
-
 /* 输入区是可编辑富文本：`@技能` 要落成带图标/内边距的胶囊，
    宽度大于同长度文本，textarea 无法保证光标与换行位置，只能用真实节点。 */
 /* 右上角留出改写按钮的位置，正文与附件行不压到星形图标 */
@@ -4074,6 +4048,38 @@ button.attachment-chip:focus-visible {
   vertical-align: baseline;
   user-select: none;
   cursor: default;
+}
+
+/* 输入区内联附件胶囊：与 @技能 胶囊同款，仅替换图标为缩略图 */
+.inline-attachment-chip {
+  gap: 5px;
+  max-width: 180px;
+}
+
+.inline-attachment-chip .chip-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.inline-attachment-chip.uploading {
+  opacity: 0.7;
+}
+
+.inline-attachment-chip.error {
+  border-color: var(--danger-border-soft);
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.inline-attachment-chip .attachment-thumb {
+  width: 16px;
+  height: 16px;
+  border-radius: 3px;
+  object-fit: cover;
+  vertical-align: middle;
+  background: var(--surface-3);
+  cursor: zoom-in;
 }
 
 .mention-chip .chip-icon {

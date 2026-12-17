@@ -1,4 +1,7 @@
 import { t } from '../i18n';
+import { SKILL_TOKEN_INLINE_SOURCE } from '../lib/inlineContent';
+
+export { SKILL_TOKEN_INLINE_SOURCE };
 
 /** 技能胶囊的展示信息：`id` 对应消息文本里的 `@id`，`label` 是显示名。 */
 export interface SkillChipInfo {
@@ -14,9 +17,6 @@ export const SKILL_CHIP_ICON =
   '<path d="m4 12 8 4.5 8-4.5" />' +
   '<path d="m4 16.5 8 4.5 8-4.5" />' +
   '</svg>';
-
-/** 行内技能引用的匹配源；使用 `new RegExp(..., 'g')`，避免多处共享 lastIndex。 */
-export const SKILL_TOKEN_INLINE_SOURCE = '(^|\\s)@([^\\s@\\\\/:~<>]+)';
 
 /** 消息文本片段：命中技能时带 `skill`，否则只有原文 `text`。 */
 export interface SkillTextSegment {

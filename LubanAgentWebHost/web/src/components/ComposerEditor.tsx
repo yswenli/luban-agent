@@ -1,6 +1,30 @@
-import { createEffect } from 'solid-js';
+import { createEffect, onCleanup, onMount } from 'solid-js';
 import { t } from '../i18n';
-import { SKILL_CHIP_ICON, SKILL_TOKEN_INLINE_SOURCE } from './SkillChip';
+import { splitInlineContent } from '../lib/inlineContent';
+import { SKILL_CHIP_ICON } from './SkillChip';
+
+/** 输入区内联附件的显示数据；真源是 store 的 PendingAttachment。 */
+export interface ComposerAttachment {
+  id: string;
+  fileName: string;
+  previewUrl?: string;
+  previewSrc?: string;
+  status: 'uploading' | 'ready' | 'error';
+}
+
+/**
+ * 编辑器内的不可变插入点快照。
+ *
+ * 不用活的 Range：Range 边界会随之后的 DOM 变更漂移（拆分文本、删除节点），
+ * 批量插入或跨入口（文件选择器、拖放）复用时位置会失准。快照只记节点引用 + 当时偏移，
+ * 真正插入前再重建 Range 并校验节点仍在编辑器内。
+ */
+export interface ComposerAnchor {
+  startContainer: Node;
+  startOffset: number;
+  endContainer: Node;
+  endOffset: number;
+}
 
 /**
  * 输入区富文本编辑器：`@技能` 以「图标 + 名称」胶囊形式内嵌。
@@ -48,6 +72,18 @@ export interface ComposerEditorHandle {
   caretAtFirstLine(): boolean;
   /** 把 token 原地替换成技能胶囊（token 必须是最近一次 `tokenAtCaret` 的返回值）。 */
   applyToken(token: MentionToken, skill: ComposerSkill): void;
+  /**
+   * 在插入点（显式锚点 → 当前选区 → 最近光标 → 文末）处追加附件胶囊；
+   * 非折叠选区会被替换。返回插入内容之后的锚点，供同一批下一枚接续追加。
+   */
+  insertAttachments(items: ComposerAttachment[], anchor?: ComposerAnchor): ComposerAnchor | undefined;
+  /** 捕获当前插入点快照：编辑器内选区优先，其次最近一次编辑器内光标；都没有返回 null。 */
+  captureAnchor(): ComposerAnchor | null;
+  removeAttachment(id: string): void;
+  /** 外部删除/状态更新后对齐 DOM；仅 id 集合或 src 变化时写 DOM，返回是否变化。 */
+  syncAttachments(items: ComposerAttachment[]): boolean;
+  /** DOM 中仍在 pending 且非 error 的胶囊 id，按 DOM 顺序。 */
+  attachmentIds(): string[];
 }
 
 export interface ComposerEditorProps {
@@ -63,19 +99,26 @@ export interface ComposerEditorProps {
   onKeyDown?: (event: KeyboardEvent) => void;
   onFocus?: () => void;
   onBlur?: () => void;
-  /** 仅处理带文件的粘贴（图片/文件附件）；纯文本粘贴由编辑器自己接管。 */
-  onPaste?: (event: ClipboardEvent) => void;
+  /** 仅处理带文件的粘贴（图片/文件附件）；第二参数为粘贴时的不可变插入点快照。 */
+  onPaste?: (event: ClipboardEvent, anchor?: ComposerAnchor) => void;
+  /** 默认 false：不传则本组件不接收附件（Agent 草稿页即此形态）。 */
+  attachmentsEnabled?: boolean;
+  /** 判断 id 是否仍是有效附件（在 pending 且非 error）；缺省一律有效。 */
+  isAttachmentValid?: (id: string) => boolean;
+  /** 回填时把 `[[img:N]]` 解析成附件胶囊；取不到返回 null，标记保留纯文本。 */
+  resolveAttachment?: (index: number) => ComposerAttachment | null;
+  onRemoveAttachment?: (id: string) => void;
+  onOpenAttachment?: (id: string) => void;
 }
 
 /** 允许出现在 `@token` 里的字符：路径特征（`@D:\a.cs`、`@./src`）不算技能。 */
 const TOKEN_BEFORE = /(^|\s)@([^\s@\\/:~]*)$/;
 /** Agent 选择器的 `#token`：与 `@` 同形，但 `#` 本身不算 token 内容。 */
 const AGENT_TOKEN_BEFORE = /(^|\s)#([^\s#@\\/:~]*)$/;
-/** 行内扫描已键入的技能引用（粘贴 / 改写结果回填时用）。 */
-const TOKEN_INLINE = new RegExp(SKILL_TOKEN_INLINE_SOURCE, 'g');
-
 export function ComposerEditor(props: ComposerEditorProps) {
   let editorEl!: HTMLDivElement;
+  /** 最近一次编辑器内的光标/选区快照：失焦上传、文件选择器、拖放等入口都从它取插入点。 */
+  let lastCaret: ComposerAnchor | null = null;
 
   function makeChip(skill: ComposerSkill): HTMLSpanElement {
     const chip = document.createElement('span');
@@ -128,6 +171,155 @@ export function ComposerEditor(props: ComposerEditorProps) {
     );
   }
 
+  function isAttachmentChip(node: Node | null): node is HTMLElement {
+    return (
+      !!node &&
+      node.nodeType === Node.ELEMENT_NODE &&
+      !!(node as HTMLElement).dataset?.attachmentId
+    );
+  }
+
+  /** 插入点容器是否合法：在编辑器内、是文本/元素节点，且不落在胶囊内部。 */
+  function isEditorPoint(node: Node | null | undefined): node is Node {
+    if (!node || !editorEl || !editorEl.contains(node)) return false;
+    if (node.nodeType !== Node.TEXT_NODE && node.nodeType !== Node.ELEMENT_NODE) return false;
+    const element = node.nodeType === Node.ELEMENT_NODE ? (node as Element) : node.parentElement;
+    return !element?.closest('[data-chip-id], [data-attachment-id]');
+  }
+
+  /** 文本节点按字符长度、元素节点按子节点数量取最大合法偏移。 */
+  function maxOffsetOf(node: Node): number {
+    return node.nodeType === Node.TEXT_NODE ? (node as Text).data.length : node.childNodes.length;
+  }
+
+  function clampOffset(node: Node, offset: number): number {
+    const safe = Number.isFinite(offset) ? Math.trunc(offset) : 0;
+    return Math.max(0, Math.min(safe, maxOffsetOf(node)));
+  }
+
+  function snapshotRange(range: Range): ComposerAnchor {
+    return {
+      startContainer: range.startContainer,
+      startOffset: range.startOffset,
+      endContainer: range.endContainer,
+      endOffset: range.endOffset,
+    };
+  }
+
+  /** 当前选区在编辑器内且落点合法时返回快照，否则 null。 */
+  function currentAnchor(): ComposerAnchor | null {
+    const selection = window.getSelection();
+    if (!selection || selection.rangeCount === 0) return null;
+    const range = selection.getRangeAt(0);
+    if (!isEditorPoint(range.startContainer) || !isEditorPoint(range.endContainer)) return null;
+    return snapshotRange(range);
+  }
+
+  /** 把不可变快照还原成 Range；节点已脱离编辑器/文档时返回 null。 */
+  function rangeFromAnchor(anchor: ComposerAnchor): Range | null {
+    if (!isEditorPoint(anchor.startContainer) || !isEditorPoint(anchor.endContainer)) return null;
+    if (!anchor.startContainer.isConnected || !anchor.endContainer.isConnected) return null;
+    const range = document.createRange();
+    try {
+      range.setStart(anchor.startContainer, clampOffset(anchor.startContainer, anchor.startOffset));
+      range.setEnd(anchor.endContainer, clampOffset(anchor.endContainer, anchor.endOffset));
+    } catch {
+      return null;
+    }
+    return range;
+  }
+
+  /** 插入点解析顺序：显式锚点 → 当前选区 → 最近光标 → 文末兜底。 */
+  function resolveInsertionRange(anchor?: ComposerAnchor | null): Range {
+    for (const candidate of [anchor, currentAnchor(), lastCaret]) {
+      if (!candidate) continue;
+      const range = rangeFromAnchor(candidate);
+      if (range) return range;
+    }
+    const fallback = document.createRange();
+    fallback.setStart(editorEl, editorEl.childNodes.length);
+    fallback.collapse(true);
+    return fallback;
+  }
+
+  function captureAnchor(): ComposerAnchor | null {
+    const direct = currentAnchor();
+    if (direct) return direct;
+    if (lastCaret && rangeFromAnchor(lastCaret)) return lastCaret;
+    return null;
+  }
+
+  /** 光标/选区变化时刷新「最近光标」（只在选区位于编辑器内时更新，失焦后保留最后一次）。 */
+  function trackSelection(): void {
+    const anchor = currentAnchor();
+    if (anchor) lastCaret = anchor;
+  }
+
+  function attachmentSrc(item: ComposerAttachment): string {
+    return item.previewUrl || item.previewSrc || '';
+  }
+
+  /** 附件胶囊：`@技能` 胶囊同款不可编辑节点，内部 16×16 缩略图 + 文件名 + 删除按钮。 */
+  function makeAttachmentChip(item: ComposerAttachment): HTMLSpanElement {
+    const chip = document.createElement('span');
+    chip.className = 'mention-chip inline-attachment-chip';
+    chip.contentEditable = 'false';
+    chip.dataset.attachmentId = item.id;
+    chip.title = item.fileName;
+    chip.classList.toggle('uploading', item.status === 'uploading');
+    chip.classList.toggle('error', item.status === 'error');
+
+    const thumb = document.createElement('img');
+    thumb.className = 'attachment-thumb';
+    thumb.src = attachmentSrc(item);
+    thumb.alt = '';
+
+    const name = document.createElement('span');
+    name.className = 'chip-name';
+    name.textContent = item.fileName;
+
+    const remove = document.createElement('button');
+    remove.type = 'button';
+    remove.className = 'chip-x';
+    remove.tabIndex = -1;
+    remove.title = t('common.remove');
+    remove.textContent = '×';
+    remove.addEventListener('mousedown', (event) => event.preventDefault());
+    remove.addEventListener('click', (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      removeInlineChip(chip);
+    });
+
+    chip.appendChild(thumb);
+    chip.appendChild(name);
+    chip.appendChild(remove);
+    chip.addEventListener('mousedown', (event) => event.preventDefault());
+    chip.addEventListener('click', (event) => {
+      event.preventDefault();
+      editorEl.focus();
+      placeCaretAfter(chip);
+      notifyCaret();
+      const id = chip.dataset.attachmentId;
+      if (id) props.onOpenAttachment?.(id);
+    });
+    return chip;
+  }
+
+  /**
+   * 在 parent 内按节点类型夹取偏移后插入 fragment：
+   * 文本节点拆字符（偏移按字符长度），元素节点按子节点下标。
+   */
+  function insertFragmentAt(parent: Node, offset: number, fragment: DocumentFragment): void {
+    const at = clampOffset(parent, offset);
+    if (parent.nodeType === Node.TEXT_NODE) {
+      const rest = (parent as Text).splitText(at);
+      parent.parentNode?.insertBefore(fragment, rest);
+      return;
+    }
+    parent.insertBefore(fragment, parent.childNodes[at] ?? null);
+  }
+
   function placeCaretAfter(node: Node): void {
     const parent = node.parentNode;
     if (!parent) return;
@@ -136,18 +328,23 @@ export function ComposerEditor(props: ComposerEditorProps) {
   }
 
   function collapseCaretTo(node: Node, offset: number): void {
-    const max = node.nodeType === Node.TEXT_NODE ? (node.nodeValue ?? '').length : Number.MAX_SAFE_INTEGER;
+    const safe = clampOffset(node, offset);
     const range = document.createRange();
-    range.setStart(node, Math.min(offset, max));
+    range.setStart(node, safe);
     range.collapse(true);
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+    // 程序化移动光标同步记为「最近光标」，不依赖异步的 selectionchange
+    if (isEditorPoint(node)) {
+      lastCaret = { startContainer: node, startOffset: safe, endContainer: node, endOffset: safe };
+    }
   }
 
-  function removeChip(chip: HTMLElement): void {
+  function removeInlineChip(chip: HTMLElement): void {
     const parent = chip.parentNode;
     if (!parent) return;
+    const attachmentId = chip.dataset.attachmentId;
     const next = chip.nextSibling;
     // 胶囊后自动补了一个空格：删除时一并吞掉，避免留下两个空格
     if (next && next.nodeType === Node.TEXT_NODE) {
@@ -162,12 +359,19 @@ export function ComposerEditor(props: ComposerEditorProps) {
     } else {
       collapseCaretTo(parent, Math.max(0, Math.min(index, parent.childNodes.length)));
     }
+    if (attachmentId) props.onRemoveAttachment?.(attachmentId);
     emitInput();
   }
 
-  /** 序列化：文本取原文，`<br>` / 块级元素还原成换行，胶囊还原成 `@id`。 */
+  /** 保留技能胶囊的旧调用入口。 */
+  function removeChip(chip: HTMLElement): void {
+    removeInlineChip(chip);
+  }
+
+  /** 序列化：文本取原文，`<br>` / 块级元素还原成换行，技能胶囊还原成 `@id`，附件胶囊还原成 `[[img:N]]`。 */
   function serialize(): string {
     const out: string[] = [];
+    let imageOrdinal = 0;
     const walk = (node: Node): void => {
       for (const child of Array.from(node.childNodes)) {
         if (child.nodeType === Node.TEXT_NODE) {
@@ -182,6 +386,14 @@ export function ComposerEditor(props: ComposerEditorProps) {
         const element = child as HTMLElement;
         if (element.dataset.chipId) {
           out.push(`@${element.dataset.chipId}`);
+          continue;
+        }
+        if (element.dataset.attachmentId) {
+          // 与 attachmentIds() 同口径：无效（如上传失败）附件不参与编号，
+          // 否则 [[img:N]] 的 N 会与实际发送的 pending 数组错位
+          if (props.isAttachmentValid?.(element.dataset.attachmentId) ?? true) {
+            out.push(`[[img:${++imageOrdinal}]]`);
+          }
           continue;
         }
         // 粘贴/回车可能留下 div/p：当作换行，避免多行被粘成一行
@@ -304,24 +516,33 @@ export function ComposerEditor(props: ComposerEditorProps) {
     emitInput();
   }
 
-  /** 一行纯文本按 `@id` 拆开：能解析的技能落成胶囊，其余保持文本。 */
+  /** 一行纯文本按 `@id` / `[[img:N]]` 拆开：能解析的落成胶囊，其余保持文本。 */
   function appendInline(line: string, parent: Node, hydrate: boolean): void {
-    let last = 0;
-    TOKEN_INLINE.lastIndex = 0;
-    let match: RegExpExecArray | null;
-    while ((match = TOKEN_INLINE.exec(line))) {
-      const tokenStart = match.index + match[1].length;
-      const skill = hydrate ? props.resolveSkill?.(match[2]) ?? null : null;
-      if (!skill) continue;
-      parent.appendChild(document.createTextNode(line.slice(last, tokenStart)));
-      parent.appendChild(makeChip(skill));
-      last = tokenStart + match[2].length + 1;
+    if (!hydrate) {
+      parent.appendChild(document.createTextNode(line));
+      return;
     }
-    parent.appendChild(document.createTextNode(line.slice(last)));
+    const segments = splitInlineContent(
+      line,
+      (id) => props.resolveSkill?.(id) ?? null,
+      () => true,
+    );
+    for (const segment of segments) {
+      if (segment.kind === 'text') {
+        parent.appendChild(document.createTextNode(segment.text));
+      } else if (segment.kind === 'skill' && segment.skill) {
+        parent.appendChild(makeChip(segment.skill));
+      } else if (segment.kind === 'image' && segment.attachmentIndex) {
+        const item = props.resolveAttachment?.(segment.attachmentIndex) ?? null;
+        if (item) parent.appendChild(makeAttachmentChip(item));
+        else parent.appendChild(document.createTextNode(`[[img:${segment.attachmentIndex}]]`));
+      }
+    }
   }
 
   function setText(text: string, hydrate = true): void {
     editorEl.replaceChildren();
+    lastCaret = null;
     const lines = text.split('\n');
     lines.forEach((line, index) => {
       if (index > 0) editorEl.appendChild(document.createElement('br'));
@@ -336,12 +557,14 @@ export function ComposerEditor(props: ComposerEditorProps) {
 
   function focus(): void {
     editorEl.focus();
+    const end = editorEl.childNodes.length;
     const range = document.createRange();
-    range.selectNodeContents(editorEl);
-    range.collapse(false);
+    range.setStart(editorEl, end);
+    range.collapse(true);
     const selection = window.getSelection();
     selection?.removeAllRanges();
     selection?.addRange(range);
+    lastCaret = { startContainer: editorEl, startOffset: end, endContainer: editorEl, endOffset: end };
   }
 
   /** 光标紧邻胶囊（或胶囊后那个空格）时，退格整体删掉胶囊。 */
@@ -358,9 +581,11 @@ export function ComposerEditor(props: ComposerEditorProps) {
     } else {
       prev = container.childNodes[offset - 1] ?? null;
     }
-    if (!isChip(prev)) return false;
-    removeChip(prev);
-    return true;
+    if (isChip(prev) || isAttachmentChip(prev)) {
+      removeInlineChip(prev);
+      return true;
+    }
+    return false;
   }
 
   /** 空格处把已完整键入的 `@id` 落成胶囊；返回 true 表示已消费这次按键。 */
@@ -437,10 +662,95 @@ export function ComposerEditor(props: ComposerEditorProps) {
     }
   }
 
+  /**
+   * 在插入点处追加附件胶囊：显式锚点 → 当前选区 → 最近光标 → 文末兜底。
+   * 非折叠选区会被替换，选区里被删掉的附件胶囊同步通知外部队列。
+   * 返回插入内容之后的锚点，批量追加时逐枚接续，保证顺序且始终排在上一个后面。
+   */
+  function insertAttachments(items: ComposerAttachment[], anchor?: ComposerAnchor): ComposerAnchor | undefined {
+    if (!props.attachmentsEnabled || items.length === 0) return anchor;
+    const range = resolveInsertionRange(anchor);
+
+    // 选区替换：先整体删掉选中内容；其中包含的附件胶囊要通知外部移除，避免队列残留
+    const removedIds: string[] = [];
+    if (!range.collapsed) {
+      range.cloneContents().querySelectorAll<HTMLElement>('[data-attachment-id]').forEach((chip) => {
+        const id = chip.dataset.attachmentId;
+        if (id) removedIds.push(id);
+      });
+      range.deleteContents();
+      range.collapse(true);
+    }
+
+    const fragment = document.createDocumentFragment();
+    for (const item of items) fragment.appendChild(makeAttachmentChip(item));
+    const filler = document.createTextNode('\u200b');
+    fragment.appendChild(filler);
+    insertFragmentAt(range.startContainer, range.startOffset, fragment);
+
+    editorEl.focus();
+    const caretOffset = (filler as Text).data.length;
+    collapseCaretTo(filler, caretOffset);
+    for (const id of removedIds) props.onRemoveAttachment?.(id);
+    emitInput();
+
+    return {
+      startContainer: filler,
+      startOffset: caretOffset,
+      endContainer: filler,
+      endOffset: caretOffset,
+    };
+  }
+
+  function removeAttachment(id: string): void {
+    const chip = Array.from(editorEl.querySelectorAll<HTMLElement>('[data-attachment-id]')).find(
+      (node) => node.dataset.attachmentId === id,
+    );
+    if (chip) removeInlineChip(chip);
+  }
+
+  /** 外部状态变化后对齐 DOM；返回是否真的改过（供调用方避免 effect 循环）。 */
+  function syncAttachments(items: ComposerAttachment[]): boolean {
+    let changed = false;
+    const byId = new Map(items.map((item) => [item.id, item]));
+    const chips = Array.from(editorEl.querySelectorAll<HTMLElement>('[data-attachment-id]'));
+    for (const chip of chips) {
+      const id = chip.dataset.attachmentId;
+      const item = id ? byId.get(id) : undefined;
+      if (!item) {
+        chip.remove();
+        changed = true;
+        continue;
+      }
+      const thumb = chip.querySelector<HTMLImageElement>('.attachment-thumb');
+      const src = attachmentSrc(item);
+      // 比较 attribute 而非 .src：后者会被浏览器补成绝对 URL，相对路径会永远判为变化
+      if (thumb && thumb.getAttribute('src') !== src) {
+        thumb.setAttribute('src', src);
+        changed = true;
+      }
+      const uploading = item.status === 'uploading';
+      const error = item.status === 'error';
+      if (chip.classList.contains('uploading') !== uploading || chip.classList.contains('error') !== error) {
+        chip.classList.toggle('uploading', uploading);
+        chip.classList.toggle('error', error);
+        changed = true;
+      }
+    }
+    if (changed) emitInput();
+    return changed;
+  }
+
+  function attachmentIds(): string[] {
+    return Array.from(editorEl.querySelectorAll<HTMLElement>('[data-attachment-id]'))
+      .map((chip) => chip.dataset.attachmentId ?? '')
+      .filter((id) => !!id && (props.isAttachmentValid?.(id) ?? true));
+  }
+
   function handlePaste(event: ClipboardEvent): void {
     const files = Array.from(event.clipboardData?.files ?? []);
     if (files.length > 0) {
-      props.onPaste?.(event);
+      props.onPaste?.(event, captureAnchor() ?? undefined);
       return;
     }
     // 只收纯文本：富文本粘贴会把外部样式塞进输入区
@@ -454,6 +764,14 @@ export function ComposerEditor(props: ComposerEditorProps) {
     editorEl.contentEditable = props.disabled ? 'false' : 'true';
   });
 
+  onMount(() => {
+    // 用户拖动选区、点选光标都会触发；只记录落在编辑器内的位置，失焦后仍保留最后一次
+    document.addEventListener('selectionchange', trackSelection);
+  });
+  onCleanup(() => {
+    document.removeEventListener('selectionchange', trackSelection);
+  });
+
   const handle: ComposerEditorHandle = {
     text: serialize,
     setText,
@@ -464,6 +782,11 @@ export function ComposerEditor(props: ComposerEditorProps) {
     removeToken,
     caretAtFirstLine,
     applyToken,
+    insertAttachments,
+    captureAnchor,
+    removeAttachment,
+    syncAttachments,
+    attachmentIds,
   };
   props.api?.(handle);
 

@@ -9,6 +9,7 @@
     "dev": "vite",
     "build": "vite build",
     "preview": "vite preview",
+    "test:unit": "node --experimental-strip-types --test src/lib/inlineContent.test.ts",
     "i18n:check": "node src/i18n/check.mjs"
   },
   "dependencies": {
