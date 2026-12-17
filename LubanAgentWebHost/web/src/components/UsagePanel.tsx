@@ -351,6 +351,34 @@ export function UsagePanel(props: {
     return hasBreakdown() && summary().input > 0 ? `${cacheRate().toFixed(0)}%` : '';
   }
 
+  /**
+   * 数字胶囊：给汇总卡、上下文和明细行里的数字统一 chip 外观。
+   *
+   * tone 决定语义配色，与所在行的语义一致；mini 用于增长率等后缀小标签。
+   */
+  function NumChip(props: {
+    value: string;
+    tone?: 'ok' | 'muted' | 'total' | 'accent';
+    mini?: boolean;
+    title?: string;
+  }) {
+    return (
+      <span
+        class="usage-num-chip"
+        classList={{
+          ok: props.tone === 'ok',
+          muted: props.tone === 'muted',
+          total: props.tone === 'total',
+          accent: props.tone === 'accent',
+          mini: props.mini === true,
+        }}
+        title={props.title}
+      >
+        {props.value}
+      </span>
+    );
+  }
+
   function TurnRow(row: { turn: SessionTurnUsage; index: number }) {
     const turn = () => row.turn;
     const [subAgentsOpen, setSubAgentsOpen] = createSignal(false);
@@ -371,42 +399,36 @@ export function UsagePanel(props: {
         <div class="ws-usage-turn-metrics">
           <div class="ws-usage-cell">
             <span class="k">{t('usage.input')}</span>
-            <span class="v" title={metricTitle(turn().inputTokens)}>{metric(turn().inputTokens)}</span>
+            <span class="v"><NumChip value={metric(turn().inputTokens)} title={metricTitle(turn().inputTokens)} /></span>
           </div>
-          <div class="ws-usage-cell">
+          <div class="ws-usage-cell tone-ok">
             <span class="k">
               {t('usage.cachedInput')}
-              {rate() ? ` ${rate()}%` : ''}
+              <Show when={rate()}>{(value) => <NumChip value={`${value()}%`} tone="ok" mini />}</Show>
             </span>
-            <span class="v ok" title={metricTitle(turn().cachedInputTokens)}>
-              {metric(turn().cachedInputTokens)}
-            </span>
+            <span class="v"><NumChip value={metric(turn().cachedInputTokens)} tone="ok" title={metricTitle(turn().cachedInputTokens)} /></span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.reasoning')}</span>
-            <span class="v" title={metricTitle(turn().reasoningTokens)}>{metric(turn().reasoningTokens)}</span>
+            <span class="v"><NumChip value={metric(turn().reasoningTokens)} title={metricTitle(turn().reasoningTokens)} /></span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.output')}</span>
-            <span class="v" title={metricTitle(turn().outputTokens)}>{metric(turn().outputTokens)}</span>
+            <span class="v"><NumChip value={metric(turn().outputTokens)} title={metricTitle(turn().outputTokens)} /></span>
           </div>
-          <div class="ws-usage-cell">
+          <div class="ws-usage-cell tone-muted">
             <span class="k">{t('usage.cachedOutput')}</span>
-            <span class="v muted" title={metricTitle(turn().cachedOutputTokens)}>
-              {metric(turn().cachedOutputTokens)}
-            </span>
+            <span class="v"><NumChip value={metric(turn().cachedOutputTokens)} tone="muted" title={metricTitle(turn().cachedOutputTokens)} /></span>
           </div>
           <div class="ws-usage-cell">
             <span class="k">{t('usage.effectiveCost')}</span>
             <span class="v">
-              {costValue(effectiveCost(turn().inputTokens, turn().cachedInputTokens, turn().outputTokens))}
+              <NumChip value={costValue(effectiveCost(turn().inputTokens, turn().cachedInputTokens, turn().outputTokens))} />
             </span>
           </div>
-          <div class="ws-usage-cell">
+          <div class="ws-usage-cell tone-total">
             <span class="k">{t('usage.total')}</span>
-            <span class="v total" title={formatNumber(turn().totalTokens)}>
-              {formatTokenCompact(turn().totalTokens)}
-            </span>
+            <span class="v"><NumChip value={formatTokenCompact(turn().totalTokens)} tone="total" title={formatNumber(turn().totalTokens)} /></span>
           </div>
         </div>
         <div class="ws-usage-turn-meta">
@@ -448,25 +470,23 @@ export function UsagePanel(props: {
                     <div class="ws-usage-turn-metrics">
                       <div class="ws-usage-cell">
                         <span class="k">{t('usage.input')}</span>
-                        <span class="v" title={metricTitle(sub.inputTokens)}>{metric(sub.inputTokens)}</span>
+                        <span class="v"><NumChip value={metric(sub.inputTokens)} title={metricTitle(sub.inputTokens)} /></span>
                       </div>
-                      <div class="ws-usage-cell">
+                      <div class="ws-usage-cell tone-ok">
                         <span class="k">{t('usage.cachedInput')}</span>
-                        <span class="v ok" title={metricTitle(sub.cachedInputTokens)}>{metric(sub.cachedInputTokens)}</span>
+                        <span class="v"><NumChip value={metric(sub.cachedInputTokens)} tone="ok" title={metricTitle(sub.cachedInputTokens)} /></span>
                       </div>
                       <div class="ws-usage-cell">
                         <span class="k">{t('usage.reasoning')}</span>
-                        <span class="v" title={metricTitle(sub.reasoningTokens)}>{metric(sub.reasoningTokens)}</span>
+                        <span class="v"><NumChip value={metric(sub.reasoningTokens)} title={metricTitle(sub.reasoningTokens)} /></span>
                       </div>
                       <div class="ws-usage-cell">
                         <span class="k">{t('usage.output')}</span>
-                        <span class="v" title={metricTitle(sub.outputTokens)}>{metric(sub.outputTokens)}</span>
+                        <span class="v"><NumChip value={metric(sub.outputTokens)} title={metricTitle(sub.outputTokens)} /></span>
                       </div>
-                      <div class="ws-usage-cell">
+                      <div class="ws-usage-cell tone-total">
                         <span class="k">{t('usage.total')}</span>
-                        <span class="v total" title={sub.totalTokens != null ? formatNumber(sub.totalTokens) : undefined}>
-                          {metric(sub.totalTokens)}
-                        </span>
+                        <span class="v"><NumChip value={metric(sub.totalTokens)} tone="total" title={sub.totalTokens != null ? formatNumber(sub.totalTokens) : undefined} /></span>
                       </div>
                     </div>
                   </div>
@@ -496,28 +516,26 @@ export function UsagePanel(props: {
         <div class="ws-usage-summary">
           <div class="box">
             <span class="k">{t('usage.total')}</span>
-            <span class="v">{formatTokenCompact(summary().total)}</span>
+            <span class="v"><NumChip value={formatTokenCompact(summary().total)} tone="total" /></span>
           </div>
           <div class="box">
             <span class="k">{t('usage.input')}</span>
-            <span class="v">{summaryValue(summary().input)}</span>
+            <span class="v"><NumChip value={summaryValue(summary().input)} /></span>
           </div>
-          <div class="box">
+          <div class="box tone-ok">
             <span class="k">{t('usage.cachedInput')}</span>
-            <span class="v ok">
-              {summaryValue(summary().cached)}
-              <Show when={cachePercent()}>
-                <small>{cachePercent()}</small>
-              </Show>
+            <span class="v">
+              <NumChip value={summaryValue(summary().cached)} tone="ok" />
+              <Show when={cachePercent()}>{(value) => <NumChip value={value()} tone="ok" mini />}</Show>
             </span>
           </div>
           <div class="box">
             <span class="k">{t('usage.output')}</span>
-            <span class="v">{summaryValue(summary().output)}</span>
+            <span class="v"><NumChip value={summaryValue(summary().output)} /></span>
           </div>
           <div class="box">
             <span class="k">{t('usage.effectiveCost')}</span>
-            <span class="v">{costValue(summary().cost)}</span>
+            <span class="v"><NumChip value={costValue(summary().cost)} /></span>
           </div>
         </div>
         <div class="ws-usage-hint">{t('usage.inputHint')}</div>
@@ -574,32 +592,30 @@ export function UsagePanel(props: {
         <div class="ws-usage-summary has-total">
           <div class="box">
             <span class="k">{t('usage.total')}</span>
-            <span class="v">{formatTokenCompact(summary().total)}</span>
+            <span class="v"><NumChip value={formatTokenCompact(summary().total)} tone="total" /></span>
           </div>
           <div class="box">
             <span class="k">{t('usage.input')}</span>
-            <span class="v">{summaryValue(summary().input)}</span>
+            <span class="v"><NumChip value={summaryValue(summary().input)} /></span>
           </div>
-          <div class="box">
+          <div class="box tone-ok">
             <span class="k">{t('usage.cachedInput')}</span>
-            <span class="v ok">
-              {summaryValue(summary().cached)}
-              <Show when={cachePercent()}>
-                <small>{cachePercent()}</small>
-              </Show>
+            <span class="v">
+              <NumChip value={summaryValue(summary().cached)} tone="ok" />
+              <Show when={cachePercent()}>{(value) => <NumChip value={value()} tone="ok" mini />}</Show>
             </span>
           </div>
           <div class="box">
             <span class="k">{t('usage.reasoning')}</span>
-            <span class="v">{summaryValue(summary().reasoning)}</span>
+            <span class="v"><NumChip value={summaryValue(summary().reasoning)} /></span>
           </div>
           <div class="box">
             <span class="k">{t('usage.output')}</span>
-            <span class="v">{summaryValue(summary().output)}</span>
+            <span class="v"><NumChip value={summaryValue(summary().output)} /></span>
           </div>
           <div class="box">
             <span class="k">{t('usage.effectiveCost')}</span>
-            <span class="v">{costValue(summary().cost)}</span>
+            <span class="v"><NumChip value={costValue(summary().cost)} /></span>
           </div>
         </div>
         <div class="ws-usage-hint">{t('usage.inputHint')}</div>
@@ -610,14 +626,16 @@ export function UsagePanel(props: {
         >
           <div class="ws-usage-context-top">
             <span class="ctx-label">{t('usage.currentContext')}</span>
-            <b class="ctx-pct" title={contextTitle()}>
-              {contextPercent() == null ? '—' : `${Math.round(contextPercent()!)}%`}
-            </b>
-            <span class="ctx-num" title={contextTitle()}>
-              {latestContextTokens() == null ? '—' : formatTokenCompact(latestContextTokens()!)}
-              {' / '}
-              {contextLimit() > 0 ? formatTokenCompact(contextLimit()) : '—'}
-            </span>
+            <span class="ctx-pct"><NumChip
+              value={contextPercent() == null ? '—' : `${Math.round(contextPercent()!)}%`}
+              title={contextTitle()}
+            /></span>
+            <span class="ctx-num"><NumChip
+              value={`${latestContextTokens() == null ? '—' : formatTokenCompact(latestContextTokens()!)} / ${contextLimit() > 0 ? formatTokenCompact(contextLimit()) : '—'}`}
+              tone="muted"
+              mini
+              title={contextTitle()}
+            /></span>
             <span class="grow" />
             <button
               type="button"

@@ -4,7 +4,7 @@ import { Dynamic } from 'solid-js/web';
 import { ApiError } from '../lib/api';
 import { beginDragSort } from '../lib/dragSort';
 import { filePreviewName, fileReadUrl, isImagePath, loadFilePreview, parseSvgViewBox, type FilePreviewContent } from '../lib/filePreview';
-import { formatServerDateTime } from '../lib/format';
+import { formatServerDateTime, formatSizeCompact } from '../lib/format';
 import { listGitRepos } from '../lib/gitPanel';
 import {
   activateTab,
@@ -358,6 +358,27 @@ export function WorkspacePanel(props: {
   const showingSource = () => activeView()?.showingSource ?? false;
   const edit = () => activeView()?.edit ?? null;
   const conflictDetail = () => activeView()?.conflictDetail ?? null;
+
+  /**
+   * 选项卡标题用的文件字节数。
+   *
+   * 优先取目录树 listing 里的 size（任意文件类型都有，且是磁盘上的真实大小）；
+   * 目录尚未展开 / 搜索结果等没有条目时，退回预览内容里的字节数（图片、SVG 有；文本按 UTF-8 编码估算）。
+   * 返回 null 表示暂时拿不到大小，标题里不显示尺寸段。
+   */
+  function tabBytesOf(path: string): number | null {
+    // 扫描已加载的目录，找到该路径的文件条目
+    for (const state of Object.values(dirs())) {
+      const entry = state.entries.find((item) => item.path === path && item.type === 'file');
+      if (entry && entry.size != null) return entry.size;
+    }
+    // 兜底：预览内容自报的字节数
+    const value = views()[path]?.content;
+    if (!value) return null;
+    if ('bytes' in value) return value.bytes;
+    if ('text' in value) return new TextEncoder().encode(value.text).length;
+    return null;
+  }
 
   /** 写入指定选项卡的视图状态：切换选项卡时各自保留，互不覆盖。 */
   function patchView(path: string, patch: Partial<TabView>): void {
@@ -1881,7 +1902,13 @@ export function WorkspacePanel(props: {
                             aria-selected={tabPath === path()}
                             onClick={() => activateTab(props.sessionId, tabPath)}
                           >
+                            <span class={`ws-glyph ${fileKindClass(filePreviewName(tabPath))}`}>
+                              {fileGlyph(filePreviewName(tabPath))}
+                            </span>
                             <span class="ws-tab-name">{filePreviewName(tabPath)}</span>
+                            <Show when={tabBytesOf(tabPath)}>
+                              {(bytes) => <span class="ws-tab-size">{formatSizeCompact(bytes())}</span>}
+                            </Show>
                             <Show when={dirtyOf(tabPath)}>
                               <span class="ws-dirty-dot" title={t('workspacePanel.dirty')} aria-hidden="true" />
                             </Show>

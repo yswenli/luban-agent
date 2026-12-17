@@ -227,6 +227,26 @@ export function formatBytes(bytes: number | null | undefined): string {
 }
 
 /**
+ * 紧凑文件尺寸：k / m / g / t（1024 进制，整数或一位小数）。
+ *
+ * 与 `formatBytes` 的「128 KB」不同，这里追求极短标签，用于选项卡标题等窄空间：
+ * 512B、1.5k、128k、11m、6g、2t。小于 10 保留一位小数，大于等于 10 取整，末尾的 `.0` 去掉。
+ */
+export function formatSizeCompact(bytes: number | null | undefined): string {
+  if (!bytes || bytes <= 0) return '0B';
+  const units = ['B', 'k', 'm', 'g', 't', 'p'];
+  let value = bytes;
+  let unit = 0;
+  while (value >= 1024 && unit < units.length - 1) {
+    value /= 1024;
+    unit += 1;
+  }
+  if (unit === 0) return `${Math.round(value)}B`;
+  const text = value >= 10 ? String(Math.round(value)) : value.toFixed(1).replace(/\.0$/, '');
+  return `${text}${units[unit]}`;
+}
+
+/**
  * 词元数量紧凑格式：全语言统一按十进制 K/M/B/T/Q，固定两位小数（32120 → 32.12K）。
  * 不足 1000 显示原整数；四舍五入进位到下一单位时同步升档（999999 → 1.00M）。
  */
