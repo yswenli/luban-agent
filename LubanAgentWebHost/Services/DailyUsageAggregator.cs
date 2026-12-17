@@ -40,10 +40,91 @@ public sealed record UsageMessage(
     int OutputTokens = 0);
 
 /// <summary>
+/// 用量时间区间。由接口的 <c>range</c> 参数解析而来。
+/// </summary>
+/// <param name="Days">窗口天数；<see cref="All"/> 为 true 或未指定时为 null。</param>
+/// <param name="All">是否统计全部历史。</param>
+public readonly record struct UsageRange(int? Days, bool All)
+{
+    /// <summary>是否仅今日。</summary>
+    public bool IsToday => Days == 1;
+
+    /// <summary>是否无下界（全部或未指定天数）。</summary>
+    public bool IsUnbounded => All || Days is null;
+
+    /// <summary>窗口起点（含）；无下界时返回 null。</summary>
+    /// <param name="today">当天（取日期部分）。</param>
+    public DateTime? Since(DateTime today)
+        => Days is > 0 ? today.Date.AddDays(-(Days.Value - 1)) : null;
+}
+
+/// <summary>
 /// 用量按天聚合。纯函数，不接触数据库，便于验证趋势图数据口径。
 /// </summary>
 public static class DailyUsageAggregator
 {
+    /// <summary>
+    /// 解析接口 <c>range</c> 参数：today / 7d / 30d / all（忽略大小写与首尾空白）。
+    /// 缺省、空白或非法值返回 null，由调用方回落到旧 <c>days</c> / 全历史口径。
+    /// </summary>
+    /// <param name="range">原始参数。</param>
+    public static UsageRange? ParseRange(string? range)
+    {
+        if (string.IsNullOrWhiteSpace(range))
+        {
+            return null;
+        }
+
+        return range.Trim().ToLowerInvariant() switch
+        {
+            "today" => new UsageRange(1, false),
+            "7d" => new UsageRange(7, false),
+            "30d" => new UsageRange(30, false),
+            "all" => new UsageRange(null, true),
+            _ => null
+        };
+    }
+
+    /// <summary>
+    /// 「全部」范围的逐日用量点：无任何消息时返回空列表；
+    /// 否则从最早消息所在自然日补零到今天，保证折线连续。
+    /// </summary>
+    /// <param name="messages">用量消息。</param>
+    /// <param name="today">当天，用于确定窗口终点。</param>
+    public static List<DailyUsagePoint> BuildAllPoints(IEnumerable<UsageMessage> messages, DateTime today)
+    {
+        var list = messages as IReadOnlyList<UsageMessage> ?? messages.ToList();
+        if (list.Count == 0)
+        {
+            return [];
+        }
+
+        var earliest = list.Min(message => message.When).Date;
+        var end = today.Date < earliest ? earliest : today.Date;
+        var span = (end - earliest).Days + 1;
+        return BuildPoints(list, span, end);
+    }
+
+    /// <summary>
+    /// 按轮次起点裁剪轮次列表：<paramref name="since"/> 为 null 时原样返回，
+    /// 否则只保留 <c>StartedAt &gt;= since</c> 的轮次（含边界）。
+    /// 会话合计 Token 由调用方按剩余轮次重新求和。
+    /// </summary>
+    /// <param name="turns">时间正序的轮次。</param>
+    /// <param name="since">窗口起点；null 表示不过滤。</param>
+    public static List<SessionTurnUsageDto> FilterTurns(
+        IReadOnlyList<SessionTurnUsageDto> turns,
+        DateTime? since)
+    {
+        if (since is null)
+        {
+            return turns.ToList();
+        }
+
+        var from = since.Value;
+        return turns.Where(turn => turn.StartedAt >= from).ToList();
+    }
+
     /// <summary>
     /// 把天数参数限制在 1-365，缺省 30。
     /// </summary>

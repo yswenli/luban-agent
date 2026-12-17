@@ -17,6 +17,8 @@ export interface ProfileSummary {
   skillCount: number;
   mcpCount: number;
   credentialCount: number;
+  lockedUntil: string | null;
+  failedLoginCount: number;
 }
 
 /**

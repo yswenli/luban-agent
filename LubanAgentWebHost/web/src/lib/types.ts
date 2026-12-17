@@ -17,6 +17,10 @@ export interface Workspace {
   isAuthorized: boolean;
   /** 工作区根目录下是否存在 `.git`（Git 仓库）；后端未返回时按无处理。 */
   hasGit?: boolean;
+  /** 可见性：private / public（普通工作区来自 ai_workspace，知识库来自元数据）。 */
+  visibility?: 'private' | 'public';
+  /** 本次读取是否为他人共享/公共的只读工作区（运行期标记，不持久化）。 */
+  isReadOnly?: boolean;
 }
 
 export interface ProviderSummary {
@@ -259,6 +263,8 @@ export interface SessionUsageOverview {
   sessions: SessionUsage[];
   /** 按项目汇总的辅助调用用量；无记录时为空。 */
   auxUsages?: WorkspaceAuxUsage[] | null;
+  /** 统计区间（today|7d|30d|all）；未传 range 时为 null。 */
+  range?: string | null;
 }
 
 /** 能力类别：规则 / 技能 / MCP。 */
@@ -331,6 +337,8 @@ export interface UsageDaily {
   points: DailyUsagePoint[];
   /** 按模型汇总，用量降序。 */
   models: ModelUsageSlice[];
+  /** 统计区间（today|7d|30d|all）；未传 range 时为 null。 */
+  range?: string | null;
 }
 
 /** 会话待办项（`/session/history` 首屏随附的权威快照条目）。 */
@@ -866,4 +874,63 @@ export interface AgentDraftChat {
 export interface AgentDraftFinish {
   agentId: string;
   warnings: string[];
+}
+
+/* ── 连接器实例 ─────────────────────────────────────────────────────── */
+
+/** 连接器已保存的凭据键（只回键名与掩码，不含明文）。 */
+export interface ConnectorCredentialInfo {
+  key: string;
+  masked: string;
+}
+
+/** 连接器实例列表项（/connector/list）。 */
+export interface ConnectorItem {
+  id: number;
+  name: string;
+  provider: string;
+  providerDisplayName: string;
+  description?: string | null;
+  enabled: boolean;
+  visibility: CapabilityVisibilityValue;
+  ownerUserId: string;
+  ownerUserName?: string | null;
+  canWrite: boolean;
+  settings: Record<string, string | null>;
+  credentialKeys: ConnectorCredentialInfo[];
+}
+
+/** 连接器提供方选项（/connector/providers）。 */
+export interface ConnectorProviderOption {
+  key: string;
+  displayName: string;
+}
+
+/** 保存连接器实例请求（/connector/save）。 */
+export interface ConnectorSaveRequest {
+  id: number;
+  name: string;
+  provider: string;
+  description?: string | null;
+  enabled: boolean;
+  visibility: CapabilityVisibilityValue;
+  ownerUserId?: string | null;
+  settings?: Record<string, string | null> | null;
+  credentials?: Record<string, string | null> | null;
+}
+
+/** 测试连接请求（/connector/test）：id 优先，草稿模式仅在资产行已存在时可用。 */
+export interface ConnectorTestRequest {
+  id?: number;
+  name?: string | null;
+  provider?: string | null;
+  ownerUserId?: string | null;
+  settings?: Record<string, string | null> | null;
+}
+
+/** 测试连接结果。 */
+export interface ConnectorTestResult {
+  ok: boolean;
+  mcpCount: number;
+  message: string;
 }

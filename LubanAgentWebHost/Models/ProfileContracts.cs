@@ -34,6 +34,8 @@ namespace LubanAgentWebHost.Models;
 /// <param name="SkillCount">技能条目数。</param>
 /// <param name="McpCount">MCP 条目数。</param>
 /// <param name="CredentialCount">Git 凭据数。</param>
+/// <param name="LockedUntil">账号锁定到期时间（UTC）；为空表示未锁定。</param>
+/// <param name="FailedLoginCount">连续登录失败次数。</param>
 public sealed record ProfileSummaryDto(
     string UserId,
     string UserName,
@@ -49,4 +51,6 @@ public sealed record ProfileSummaryDto(
     int RuleCount,
     int SkillCount,
     int McpCount,
-    int CredentialCount);
+    int CredentialCount,
+    DateTime? LockedUntil = null,
+    int FailedLoginCount = 0);

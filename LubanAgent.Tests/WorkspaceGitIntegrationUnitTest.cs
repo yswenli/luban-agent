@@ -56,6 +56,7 @@ public class WorkspaceGitIntegrationUnitTest
     private IGitRunner _originalRunner = null!;
     private Func<string, Task<string?>> _originalResolver = null!;
     private Func<string, string, string?, CancellationToken, Task<GitCommitMessageResult?>>? _originalGenerator = null!;
+    private Func<string, Task<ActionResult?>>? _originalWriteGuard = null!;
 
     /// <summary>环境是否具备 git（<c>git --version</c> 探测结果）。</summary>
     private bool _gitAvailable;
@@ -70,10 +71,13 @@ public class WorkspaceGitIntegrationUnitTest
         _originalRunner = WorkspaceGitService.Runner;
         _originalResolver = WorkspaceGitService.WorkspaceRootResolver;
         _originalGenerator = WorkspaceGitService.MessageGenerator;
+        _originalWriteGuard = WorkspaceGitService.WorkspaceWriteGuard;
 
         WorkspaceGitService.Runner = new GitRunner();
         WorkspaceGitService.WorkspaceRootResolver = _ => Task.FromResult<string?>(_root);
         WorkspaceGitService.MessageGenerator = null;
+        // 集成冒烟直调 Core 方法且无 WebApi 请求上下文：关闭默认写守卫（否则每个写用例都会触发 403）
+        WorkspaceGitService.WorkspaceWriteGuard = null;
 
         _gitAvailable = ProbeGit();
     }
@@ -81,10 +85,11 @@ public class WorkspaceGitIntegrationUnitTest
     [TestCleanup]
     public void Cleanup()
     {
-        // 三个静态钩子逐个复位（含 MessageGenerator 恢复原默认实现），避免与其它用例串扰
+        // 静态钩子逐个复位（含 MessageGenerator 恢复原默认实现），避免与其它用例串扰
         WorkspaceGitService.Runner = _originalRunner;
         WorkspaceGitService.WorkspaceRootResolver = _originalResolver;
         WorkspaceGitService.MessageGenerator = _originalGenerator;
+        WorkspaceGitService.WorkspaceWriteGuard = _originalWriteGuard;
 
         DeleteTempRoot(_root);
     }

@@ -2,7 +2,7 @@ import { createEffect, createMemo, createResource, For, on, onCleanup, onMount, 
 
 import { Icon } from '../../components/Icons';
 import { SideResizer, type ResizeTarget } from '../../components/SideResizer';
-import { t } from '../../i18n';
+import { t, type MessageKey } from '../../i18n';
 import {
   PROFILE_NAV_MIN_WIDTH,
   PROFILE_USERS_MIN_WIDTH,
@@ -25,7 +25,6 @@ import {
 } from '../../lib/profileLayout';
 import { profileViewUserId, setProfileViewUserId } from '../../lib/profileView';
 import { openSessions } from '../../lib/router';
-import { projectWorkspaces } from '../../stores/app';
 import { currentUser, listUsers } from '../../stores/auth';
 import { DataTab } from '../settings/DataTab';
 import { DeskPetTab } from '../settings/DeskPetTab';
@@ -38,13 +37,17 @@ import { ProviderTab } from '../settings/ProviderTab';
 import { RootsTab } from '../settings/RootsTab';
 import { RuleTab } from '../settings/RuleTab';
 import { SkillTab } from '../settings/SkillTab';
-import { UsersTab } from '../settings/UsersTab';
-import { WorkspaceTab } from '../settings/WorkspaceTab';
 import { AccountInfoTab } from './AccountInfoTab';
 import { ConnectorTab } from './ConnectorTab';
 import { isCapabilityTab, profileGroups, profileTabs } from './tabs';
 import { UsageTab } from './UsageTab';
 import { UserListPane } from './UserListPane';
+
+/** 非能力类页签的专属副标题；未命中时回落通用副标题。 */
+const TAB_SUBTITLE_KEYS: Partial<Record<string, MessageKey>> = {
+  invites: 'profile.subtitle.invites',
+  roots: 'profile.subtitle.roots',
+};
 
 /**
  * 个人中心：设置类页面的唯一入口，作为独立视图渲染在主壳内。
@@ -82,32 +85,10 @@ export function Profile(props: { tab: string }) {
   /** 管理员在用户维度页签才显示第二栏用户列表；系统级页签自动收成两栏。 */
   const showUsersColumn = () => isAdmin() && activeTab().userScoped === true;
 
-  /** 当前选中用户的展示名：列表未加载完时回落用户标识。 */
-  const selectedUserLabel = () => {
-    const id = profileViewUserId();
-    if (!id) return '';
-    const matched = (users() ?? []).find((user) => user.userId === id);
-    return matched ? matched.displayName?.trim() || matched.userName : id;
-  };
-
   const usersError = (): string | null => {
     const error = users.error;
     if (!error) return null;
     return error instanceof Error ? error.message : t('profile.users.loadError');
-  };
-
-  /** 用户下的项目工作区（不含知识库），顺序沿用首页拖动结果。 */
-  const projects = () => projectWorkspaces();
-
-  /** 需要工作区才能渲染表单，但当前一个都没有。 */
-  const needWorkspace = () => !!activeTab().requiresWorkspace && projects().length === 0;
-
-  /** 工作区类页签的作用域值；能力类页签不使用它。 */
-  const workspaceScope = () => projects()[0]?.workspaceId ?? '';
-
-  const workspaceLabel = (workspaceId: string): string => {
-    const workspace = projects().find((item) => item.workspaceId === workspaceId);
-    return workspace?.name || workspace?.rootPath || workspaceId;
   };
 
   const subtitle = () => {
@@ -115,10 +96,8 @@ export function Profile(props: { tab: string }) {
     if (isCapabilityTab(tab.id)) {
       return t('profile.capabilityHint');
     }
-    if (tab.requiresWorkspace && workspaceScope()) {
-      return workspaceLabel(workspaceScope());
-    }
-    return t('profile.subtitle');
+    const key = TAB_SUBTITLE_KEYS[tab.id];
+    return key ? t(key) : t('profile.subtitle');
   };
 
   let layoutRef: HTMLDivElement | undefined;
@@ -238,76 +217,52 @@ export function Profile(props: { tab: string }) {
               <div class="dialog-title">{t(activeTab().labelKey)}</div>
               <div class="dialog-sub">{subtitle()}</div>
             </div>
-            <Show when={showUsersColumn() && (profileViewUserId() || activeTab().id !== 'account')}>
-              <div class="profile-view-target">
-                <Show when={profileViewUserId()} fallback={<span>{t('profile.users.allUsersView')}</span>}>
-                  <span>{t('profile.viewAs.prefix')}</span>
-                  <b>{selectedUserLabel()}</b>
-                </Show>
-              </div>
-            </Show>
           </div>
 
-          <Show
-            when={!needWorkspace()}
-            fallback={
-              <div class="notice warn">
-                <Icon name="alert" size={16} />
-                <span>{t('settings.noWorkspace')}</span>
-              </div>
-            }
-          >
-            <Switch>
-              <Match when={activeTab().id === 'provider'}>
-                <ProviderTab />
-              </Match>
-              <Match when={activeTab().id === 'model'}>
-                <ModelTab />
-              </Match>
-              <Match when={activeTab().id === 'account'}>
-                <AccountInfoTab />
-              </Match>
-              <Match when={activeTab().id === 'usage'}>
-                <UsageTab />
-              </Match>
-              <Match when={activeTab().id === 'git-credentials'}>
-                <GitCredentialsTab />
-              </Match>
-              <Match when={activeTab().id === 'connector'}>
-                <ConnectorTab />
-              </Match>
-              <Match when={activeTab().id === 'rule'}>
-                <RuleTab />
-              </Match>
-              <Match when={activeTab().id === 'skill'}>
-                <SkillTab />
-              </Match>
-              <Match when={activeTab().id === 'mcp'}>
-                <McpTab />
-              </Match>
-              <Match when={activeTab().id === 'workspace'}>
-                <WorkspaceTab workspaceId={workspaceScope()} />
-              </Match>
-              <Match when={activeTab().id === 'notify'}>
-                <NotifyTab />
-              </Match>
-              <Match when={activeTab().id === 'desk-pet'}>
-                <DeskPetTab />
-              </Match>
-              <Match when={activeTab().id === 'data'}>
-                <DataTab />
-              </Match>
-              <Match when={activeTab().id === 'users'}>
-                <UsersTab />
-              </Match>
-              <Match when={activeTab().id === 'invites'}>
-                <InviteTab />
-              </Match>
-              <Match when={activeTab().id === 'roots'}>
-                <RootsTab />
-              </Match>
-            </Switch>
-          </Show>
+          <Switch>
+            <Match when={activeTab().id === 'provider'}>
+              <ProviderTab />
+            </Match>
+            <Match when={activeTab().id === 'model'}>
+              <ModelTab />
+            </Match>
+            <Match when={activeTab().id === 'account'}>
+              <AccountInfoTab onUsersChanged={() => void refetchUsers()} />
+            </Match>
+            <Match when={activeTab().id === 'usage'}>
+              <UsageTab />
+            </Match>
+            <Match when={activeTab().id === 'git-credentials'}>
+              <GitCredentialsTab />
+            </Match>
+            <Match when={activeTab().id === 'connector'}>
+              <ConnectorTab />
+            </Match>
+            <Match when={activeTab().id === 'rule'}>
+              <RuleTab />
+            </Match>
+            <Match when={activeTab().id === 'skill'}>
+              <SkillTab />
+            </Match>
+            <Match when={activeTab().id === 'mcp'}>
+              <McpTab />
+            </Match>
+            <Match when={activeTab().id === 'notify'}>
+              <NotifyTab />
+            </Match>
+            <Match when={activeTab().id === 'desk-pet'}>
+              <DeskPetTab />
+            </Match>
+            <Match when={activeTab().id === 'data'}>
+              <DataTab />
+            </Match>
+            <Match when={activeTab().id === 'invites'}>
+              <InviteTab />
+            </Match>
+            <Match when={activeTab().id === 'roots'}>
+              <RootsTab />
+            </Match>
+          </Switch>
         </div>
       </div>
     </div>

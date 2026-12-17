@@ -51,6 +51,31 @@ public static class WebProfileService
         => isAdmin && string.IsNullOrWhiteSpace(requestedOwner);
 
     /// <summary>
+    /// 解析代管目标用户并校验用户存在：管理员且目标非本人时查库，不存在返回 404 失败结果。
+    /// </summary>
+    /// <remarks>
+    /// 供按用户隔离的配置类服务（供应商、模型、连接器等）复用：
+    /// 非管理员传入的 owner 被忽略、归一到本人；管理员指向不存在的用户时提前失败，避免为脏 id 写入配置。
+    /// </remarks>
+    /// <param name="requestedOwner">请求指定的归属用户；可空。</param>
+    /// <returns>失败结果（如有）与归一后的目标用户标识。</returns>
+    public static async Task<(ActionResult? Failure, string TargetUserId)> ResolveOwnerAsync(string? requestedOwner)
+    {
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+        var targetUserId = ResolveTargetUserId(WebApi.UserId, isAdmin, requestedOwner);
+        if (isAdmin && !string.Equals(targetUserId, WebApi.UserId, StringComparison.Ordinal))
+        {
+            var user = await new AgentUserRepository().GetByUserIdAsync(targetUserId).ConfigureAwait(false);
+            if (user is null)
+            {
+                return (WebApi.FailJson(404, "用户不存在"), targetUserId);
+            }
+        }
+
+        return (null, targetUserId);
+    }
+
+    /// <summary>
     /// 读取账号概览。
     /// </summary>
     /// <param name="owner">管理员视角下的归属用户；非管理员忽略。</param>
@@ -97,7 +122,9 @@ public static class WebProfileService
             ruleCount,
             skillCount,
             mcpCount,
-            credentialCount);
+            credentialCount,
+            user.LockedUntil,
+            user.FailedLoginCount);
 
         return WebApi.OkJson(summary);
     });

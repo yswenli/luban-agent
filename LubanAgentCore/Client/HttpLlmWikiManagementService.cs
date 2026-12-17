@@ -163,6 +163,8 @@ public sealed class HttpLlmWikiManagementService(AgentServerClient client) : ILl
         UserId = workspace.UserId,
         ConfigPath = workspace.ConfigPath,
         LastActiveAt = workspace.LastActiveAt,
-        IsAuthorized = workspace.IsAuthorized
+        IsAuthorized = workspace.IsAuthorized,
+        Visibility = string.IsNullOrWhiteSpace(workspace.Visibility) ? WorkspaceVisibility.Private : workspace.Visibility,
+        IsReadOnly = workspace.IsReadOnly
     };
 }

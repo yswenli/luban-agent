@@ -27,10 +27,17 @@ public static class WebModelService
 {
     /// <summary>按供应商列出模型清单。</summary>
     /// <param name="providerId">供应商名；缺省返回全部供应商。</param>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns>按供应商分组的模型清单。</returns>
-    public static Task<ActionResult> ListAsync(string? providerId) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> ListAsync(string? providerId, string? owner = null) => WebApi.RunGuardedAsync(async () =>
     {
-        await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(owner).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var requestScope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var service = requestScope.GetRequiredService<IProviderModelManagementService>();
         var (selectedProvider, selectedModel) = service.GetSelection();
 
@@ -76,7 +83,13 @@ public static class WebModelService
             return WebApi.FailJson(400, "providerId / modelId 不能为空");
         }
 
-        await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(input.OwnerUserId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var requestScope = WebApi.Runtime.CreateRequestScope(targetUserId);
         await requestScope.GetRequiredService<IProviderModelManagementService>()
             .AddModelAsync(input.ProviderId.Trim(), input.ModelId.Trim())
             .ConfigureAwait(false);
@@ -100,7 +113,13 @@ public static class WebModelService
             return WebApi.FailJson(400, "providerId / oldModelId / newModelId 不能为空");
         }
 
-        await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(input.OwnerUserId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var requestScope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var service = requestScope.GetRequiredService<IProviderModelManagementService>();
         await service.UpdateModelAsync(input.ProviderId.Trim(), input.OldModelId.Trim(), input.NewModelId.Trim())
             .ConfigureAwait(false);
@@ -116,8 +135,9 @@ public static class WebModelService
     /// <summary>读取模型能力档案。</summary>
     /// <param name="providerId">供应商标识。</param>
     /// <param name="modelId">模型标识。</param>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns>档案、派生档位与是否已有用户登记。</returns>
-    public static Task<ActionResult> GetProfileAsync(string? providerId, string? modelId) =>
+    public static Task<ActionResult> GetProfileAsync(string? providerId, string? modelId, string? owner = null) =>
         WebApi.RunGuardedAsync(async () =>
         {
             if (string.IsNullOrWhiteSpace(providerId) || string.IsNullOrWhiteSpace(modelId))
@@ -128,7 +148,13 @@ public static class WebModelService
             var provider = providerId.Trim();
             var model = modelId.Trim();
 
-            await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+            var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(owner).ConfigureAwait(false);
+            if (failure is not null)
+            {
+                return failure;
+            }
+
+            await using var requestScope = WebApi.Runtime.CreateRequestScope(targetUserId);
             var profile = await requestScope.GetRequiredService<IProviderModelManagementService>()
                 .GetModelProfileAsync(provider, model)
                 .ConfigureAwait(false);
@@ -173,7 +199,13 @@ public static class WebModelService
         var provider = input.ProviderId.Trim();
         var model = input.ModelId.Trim();
 
-        await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(input.OwnerUserId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var requestScope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var service = requestScope.GetRequiredService<IProviderModelManagementService>();
 
         await service.SetModelProfileAsync(
@@ -230,7 +262,13 @@ public static class WebModelService
             return WebApi.FailJson(400, "providerId / modelId 不能为空");
         }
 
-        await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(input.OwnerUserId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var requestScope = WebApi.Runtime.CreateRequestScope(targetUserId);
         await requestScope.GetRequiredService<IProviderModelManagementService>()
             .DeleteModelAsync(input.ProviderId.Trim(), input.ModelId.Trim())
             .ConfigureAwait(false);

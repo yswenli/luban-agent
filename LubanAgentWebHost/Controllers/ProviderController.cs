@@ -38,9 +38,10 @@ public sealed class ProviderController : Controller
     // ── 全局模型选择 ──────────────────────────────────────────────────────
 
     /// <summary>读取全局模型选择。</summary>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns><c>{ providerId, modelId }</c>；未设置时两者为 null。</returns>
     [HttpGet]
-    public Task<ActionResult> Selection() => WebProviderService.SelectionAsync();
+    public Task<ActionResult> Selection(string? owner = null) => WebProviderService.SelectionAsync(owner);
 
     /// <summary>切换全局模型选择。</summary>
     /// <param name="payload">包装后的 <see cref="ModelSelectRequest"/> JSON。</param>
@@ -56,9 +57,10 @@ public sealed class ProviderController : Controller
     /// 没有只读缓存接口可用，所以首屏 bootstrap 拿到的模型可能是空的（缓存未建），由前端在需要时调用本接口补齐。
     /// </remarks>
     /// <param name="providerId">供应商名（即 <c>ProviderConfig.Name</c>）。</param>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns><c>{ providerId, models }</c>。</returns>
     [HttpGet]
-    public Task<ActionResult> Models(string? providerId) => WebProviderService.ModelsAsync(providerId);
+    public Task<ActionResult> Models(string? providerId, string? owner = null) => WebProviderService.ModelsAsync(providerId, owner);
 
     // ── 供应商维护 ────────────────────────────────────────────────────────
 
@@ -68,9 +70,10 @@ public sealed class ProviderController : Controller
     public Task<ActionResult> Presets() => WebProviderService.PresetsAsync();
 
     /// <summary>列出供应商（API Key 掩码）。</summary>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns>供应商清单。</returns>
     [HttpGet]
-    public Task<ActionResult> List() => WebProviderService.ListAsync();
+    public Task<ActionResult> List(string? owner = null) => WebProviderService.ListAsync(owner);
 
     /// <summary>
     /// 新建或更新供应商。
@@ -95,17 +98,19 @@ public sealed class ProviderController : Controller
 
     /// <summary>按供应商列出模型清单。</summary>
     /// <param name="providerId">供应商名；缺省返回全部供应商。</param>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns>按供应商分组的模型清单。</returns>
     [HttpGet("provider/model/list")]
-    public Task<ActionResult> ModelList(string? providerId) => WebModelService.ListAsync(providerId);
+    public Task<ActionResult> ModelList(string? providerId, string? owner = null) => WebModelService.ListAsync(providerId, owner);
 
     /// <summary>读取模型能力档案（档位与上下文窗口）。</summary>
     /// <param name="providerId">供应商标识。</param>
     /// <param name="modelId">模型标识。</param>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns>档案与派生档位。</returns>
     [HttpGet("provider/model/profile")]
-    public Task<ActionResult> Profile(string? providerId, string? modelId)
-        => WebModelService.GetProfileAsync(providerId, modelId);
+    public Task<ActionResult> Profile(string? providerId, string? modelId, string? owner = null)
+        => WebModelService.GetProfileAsync(providerId, modelId, owner);
 
     /// <summary>写入模型能力档案；<c>reset=true</c> 时删除用户登记，恢复内置默认。</summary>
     /// <param name="payload">包装后的 <see cref="ModelProfileSaveRequest"/> JSON。</param>

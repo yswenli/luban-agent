@@ -142,6 +142,12 @@ public static class WebFileEditService
             return WebApi.FailJson(404, "工作区不存在或已被删除");
         }
 
+        if (await WebWorkspaceWriteGuard.EnsureWritableAsync(workspace!, WebWorkspaceWriteGuard.SharedViewOnlyMessage)
+                .ConfigureAwait(false) is { } deniedWrite)
+        {
+            return deniedWrite;
+        }
+
         if (!WebFilePath.TryResolve(workspace.RootPath, input.Path.Trim(), out var fullPath) || !File.Exists(fullPath))
         {
             return WebApi.FailJson(404, "文件不存在");

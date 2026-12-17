@@ -69,4 +69,10 @@ public class DbWorkspace : EntityBase
     /// </summary>
     [SugarColumn(ColumnDescription = "已授权", IsNullable = false)]
     public bool IsAuthorized { get; set; } = false;
+
+    /// <summary>
+    /// 可见性（仅普通工作区使用）：private | public
+    /// </summary>
+    [SugarColumn(ColumnDescription = "可见性", Length = 16, IsNullable = false)]
+    public string Visibility { get; set; } = WorkspaceVisibility.Private;
 }

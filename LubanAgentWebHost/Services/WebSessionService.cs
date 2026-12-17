@@ -208,12 +208,12 @@ public static class WebSessionService
             return WebApi.FailJson(400, "workspaceId 不能为空");
         }
 
-        // 本人工作区，或他人已公共的知识库（只读会话）；其余一律 404。
+        // 本人工作区、他人共享的普通工作区，或他人已公共的知识库（只读会话）；其余一律 404。
+        // 共享只读工作区允许新建会话（会话归属当前用户，不写创建者登记行）。
         var workspace = await scope.GetRequiredService<IWorkspaceManager>()
             .GetVisibleWorkspaceAsync(workspaceId)
             .ConfigureAwait(false);
-        if (workspace is null
-            || (workspace.IsReadOnly && !string.Equals(workspace.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal)))
+        if (workspace is null)
         {
             return WebApi.FailJson(404, "工作区不存在");
         }
@@ -584,6 +584,11 @@ public static class WebSessionService
     /// <returns>全局统计。</returns>
     public static Task<ActionResult> GlobalStatsAsync(string? days) => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "仅管理员可访问");
+        }
+
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         int? span = int.TryParse(days, out var parsed) && parsed > 0 ? parsed : null;
         var stats = await scope.GetRequiredService<ISessionManager>()
@@ -626,8 +631,9 @@ public static class WebSessionService
     /// <summary>全部会话的 Token 用量总览（按最近更新时间倒序）。</summary>
     /// <param name="limit">最多返回的会话数；缺省 200。</param>
     /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>
+    /// <param name="range">时间区间：today / 7d / 30d / all；缺省或 all 时保持全历史口径（兼容对话页用量面板）。</param>
     /// <returns>总览与逐会话轮次列表。</returns>
-    public static Task<ActionResult> UsageOverviewAsync(string? limit, string? owner = null) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> UsageOverviewAsync(string? limit, string? owner = null, string? range = null) => WebApi.RunGuardedAsync(async () =>
     {
         var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
         var allUsers = WebProfileService.IsAllOwnerScope(isAdmin, owner);
@@ -635,11 +641,26 @@ public static class WebSessionService
         await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var take = int.TryParse(limit, out var parsed) && parsed > 0 ? Math.Min(parsed, 500) : 200;
 
+        // 仅在显式指定非 all 区间时才过滤；缺省与 all 都不过滤（UsagePanel 依赖全历史口径）。
+        var parsedRange = DailyUsageAggregator.ParseRange(range);
+        DateTime? since = parsedRange is { All: false, Days: { } rangeDays }
+            ? DateTime.Today.AddDays(-(rangeDays - 1))
+            : null;
+
         var sessionRepo = scope.GetRequiredService<SessionRepository>();
         var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
-        var sessions = (allUsers
+        var sessions = allUsers
                 ? await sessionRepo.GetAllSessionsAsync().ConfigureAwait(false)
-                : await sessionRepo.GetUserSessionsAsync(targetUserId).ConfigureAwait(false))
+                : await sessionRepo.GetUserSessionsAsync(targetUserId).ConfigureAwait(false);
+        if (since is { } from)
+        {
+            // 先按最近活跃时间过滤会话，避免旧会话挤占 Take 名额
+            sessions = sessions
+                .Where(s => (s.UpdateTime ?? s.CreateTime) >= from)
+                .ToList();
+        }
+
+        sessions = sessions
             .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
             .Take(take)
             .ToList();
@@ -648,7 +669,13 @@ public static class WebSessionService
         foreach (var session in sessions)
         {
             var messages = await messageRepo.GetSessionMessagesAsync(session.SessionId).ConfigureAwait(false);
-            usages.Add(ToSessionUsage(session, messages));
+            var usage = ToSessionUsage(session, messages, since);
+            if (since is not null && usage.Turns.Count == 0)
+            {
+                continue;
+            }
+
+            usages.Add(usage);
         }
 
         long input = 0, cached = 0, reasoning = 0, output = 0, total = 0;
@@ -668,7 +695,7 @@ public static class WebSessionService
 
         // 项目级辅助调用（如提交信息生成）单独记账，并入总览合计与按项目展示
         var auxRows = await new AuxUsageRepository()
-            .GetAsync(allUsers ? null : targetUserId)
+            .GetAsync(allUsers ? null : targetUserId, since)
             .ConfigureAwait(false);
         var auxUsages = DailyUsageAggregator.BuildWorkspaceAuxSlices(auxRows);
         foreach (var aux in auxUsages)
@@ -681,20 +708,25 @@ public static class WebSessionService
         }
 
         return WebApi.OkJson(new SessionUsageOverviewDto(
-            usages.Count, turns, input, cached, reasoning, output, total, usages, auxUsages));
+            usages.Count, turns, input, cached, reasoning, output, total, usages, auxUsages,
+            parsedRange is null ? null : range!.Trim().ToLowerInvariant()));
     });
 
     /// <summary>按天聚合的 Token 用量趋势。</summary>
-    /// <param name="days">统计天数，1-365，缺省 30。</param>
+    /// <param name="days">统计天数，1-365，缺省 30；仅在未传 range 或缺省时生效。</param>
     /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>
+    /// <param name="range">时间区间：today / 7d / 30d / all；缺省时回落到旧 days 语义。</param>
     /// <returns>逐日用量点与按模型汇总。</returns>
-    public static Task<ActionResult> UsageDailyAsync(string? days, string? owner = null) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> UsageDailyAsync(string? days, string? owner = null, string? range = null) => WebApi.RunGuardedAsync(async () =>
     {
         var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
         var allUsers = WebProfileService.IsAllOwnerScope(isAdmin, owner);
         var targetUserId = WebProfileService.ResolveTargetUserId(WebApi.UserId, isAdmin, owner);
         await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
-        var span = DailyUsageAggregator.NormalizeDays(days);
+        var parsedRange = DailyUsageAggregator.ParseRange(range);
+        var all = parsedRange is { All: true };
+        var span = all ? 0 : parsedRange?.Days ?? DailyUsageAggregator.NormalizeDays(days);
+        DateTime? since = all ? null : DateTime.Today.AddDays(-(span - 1));
 
         var sessionRepo = scope.GetRequiredService<SessionRepository>();
         var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
@@ -703,8 +735,7 @@ public static class WebSessionService
             : await sessionRepo.GetUserSessionsAsync(targetUserId).ConfigureAwait(false);
 
         // 按统计窗口截断，避免取回全部历史消息；一次批量查询覆盖所有会话，
-        // 不再逐会话往返。窗口起点按自然日左移，保证首日数据完整。
-        var since = DateTime.Today.AddDays(-(span - 1));
+        // 不再逐会话往返。窗口起点按自然日左移，保证首日数据完整；range=all 时 since 为 null。
         var sessionById = sessions.ToDictionary(s => s.SessionId, StringComparer.Ordinal);
         var rows = await messageRepo
             .GetUsageMessagesAsync(sessionById.Keys.ToList(), since)
@@ -748,10 +779,14 @@ public static class WebSessionService
                 row.OutputTokens ?? 0));
         }
 
-        var points = DailyUsageAggregator.BuildPoints(messages, span, DateTime.Now);
+        var points = all
+            ? DailyUsageAggregator.BuildAllPoints(messages, DateTime.Now)
+            : DailyUsageAggregator.BuildPoints(messages, span, DateTime.Now);
         var models = DailyUsageAggregator.BuildModelSlices(messages);
+        var daysField = all ? points.Count : span;
+        var rangeKey = parsedRange is null ? null : range!.Trim().ToLowerInvariant();
 
-        return WebApi.OkJson(new UsageDailyDto(span, points, models));
+        return WebApi.OkJson(new UsageDailyDto(daysField, points, models, rangeKey));
     });
 
     /// <summary>手动压缩会话上下文（摘要 + 归档）。</summary>
@@ -866,16 +901,18 @@ public static class WebSessionService
     /// <summary>把会话与消息投影成用量视图。</summary>
     /// <param name="session">会话行。</param>
     /// <param name="messages">该会话的消息（时间正序）。</param>
+    /// <param name="since">轮次起点下限；null 表示不过滤。</param>
     /// <returns>会话用量。</returns>
-    private static SessionUsageDto ToSessionUsage(DbSession session, IReadOnlyList<DbSessionMessage> messages)
+    private static SessionUsageDto ToSessionUsage(DbSession session, IReadOnlyList<DbSessionMessage> messages, DateTime? since = null)
     {
-        var turns = BuildTurns(messages);
+        var turns = DailyUsageAggregator.FilterTurns(BuildTurns(messages), since);
         return new(
             session.SessionId,
             session.Title,
             session.TitleTokens,
             // 面板的「会话合计」按真实轮次用量求和：不用 DbSession.TotalTokens，
-            // 避免旧库把用户消息估算重复计入（历史迁移后会一致，但这里不依赖迁移结果）。
+            // 避免旧库把用户消息估算重复计入（历史迁移后会一致，但这里不依赖迁移结果）；
+            // 按区间过滤轮次后同样按剩余轮次重算，保证合计与列表口径一致。
             turns.Sum(turn => turn.TotalTokens),
             session.UpdateTime,
             session.WorkspaceId,
@@ -1077,6 +1114,11 @@ public static class WebSessionService
     /// <returns>清空结果。</returns>
     public static Task<ActionResult> ClearAllAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "仅管理员可访问");
+        }
+
         var input = WebApi.TryReadPayload<SessionClearAllRequest>(payload, out var parsed) ? parsed : null;
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);

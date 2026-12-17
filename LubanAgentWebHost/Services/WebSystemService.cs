@@ -50,7 +50,7 @@ public static class WebSystemService
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
 
         var workspaceManager = scope.GetRequiredService<IWorkspaceManager>();
-        var workspaces = await workspaceManager.GetUserWorkspacesAsync().ConfigureAwait(false);
+        var workspaces = await workspaceManager.GetListedWorkspacesAsync().ConfigureAwait(false);
 
         var providerService = scope.GetRequiredService<IProviderModelManagementService>();
         var providers = new List<ProviderSummaryDto>();

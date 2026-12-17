@@ -1,14 +1,36 @@
 import { get, post } from './api';
 import type { SessionUsage, SessionUsageOverview, UsageDaily } from './types';
 
+/** 用量时间范围取值：今日 / 7 天 / 30 天 / 全部。 */
+export type UsageRangeValue = 'today' | '7d' | '30d' | 'all';
+
+/** 范围对应的天数：today=1、7d=7、30d=30、all=0（全历史）。 */
+export function rangeDays(range: UsageRangeValue): number {
+  switch (range) {
+    case 'today':
+      return 1;
+    case '7d':
+      return 7;
+    case '30d':
+      return 30;
+    case 'all':
+      return 0;
+  }
+}
+
 /**
  * 按天聚合的 Token 用量趋势（/session/usageDaily）。
  *
  * @param days 统计天数，1-365，缺省 30。
  * @param owner 管理员视角下指定查看的用户；不传时管理员为全部用户、普通用户为自己。
+ * @param range 时间范围；缺省不传时行为与旧接口一致（按 days 窗口）。
  */
-export function loadUsageDaily(days = 30, owner?: string | null): Promise<UsageDaily> {
-  return get<UsageDaily>('/session/usageDaily', { days, ...(owner ? { owner } : {}) });
+export function loadUsageDaily(days = 30, owner?: string | null, range?: UsageRangeValue | null): Promise<UsageDaily> {
+  return get<UsageDaily>('/session/usageDaily', {
+    days,
+    ...(owner ? { owner } : {}),
+    ...(range ? { range } : {}),
+  });
 }
 
 /** 单个会话的逐轮 Token 用量（/session/usage）。 */
@@ -21,9 +43,18 @@ export function loadSessionUsage(sessionId: string): Promise<SessionUsage> {
  *
  * @param limit 最多返回的会话数，缺省 200。
  * @param owner 管理员视角下指定查看的用户；不传时管理员为全部用户、普通用户为自己。
+ * @param range 时间范围；缺省不传时行为与旧接口一致（全历史）。
  */
-export function loadUsageOverview(limit = 200, owner?: string | null): Promise<SessionUsageOverview> {
-  return get<SessionUsageOverview>('/session/usageOverview', { limit, ...(owner ? { owner } : {}) });
+export function loadUsageOverview(
+  limit = 200,
+  owner?: string | null,
+  range?: UsageRangeValue | null,
+): Promise<SessionUsageOverview> {
+  return get<SessionUsageOverview>('/session/usageOverview', {
+    limit,
+    ...(owner ? { owner } : {}),
+    ...(range ? { range } : {}),
+  });
 }
 
 /** 未压缩时给出的原因。 */

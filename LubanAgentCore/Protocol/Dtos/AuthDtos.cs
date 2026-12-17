@@ -152,6 +152,13 @@ public sealed record UnlockAccountRequest
     public string UserId { get; init; } = "";
 }
 
+/// <summary>管理员手动锁定账号入参。</summary>
+public sealed record LockAccountRequest
+{
+    /// <summary>被锁定的用户标识。</summary>
+    public string UserId { get; init; } = "";
+}
+
 /// <summary>内置管理员分配角色入参。</summary>
 public sealed record SetRoleRequest
 {

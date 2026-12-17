@@ -10,6 +10,7 @@ import { ProjectSidebar } from '../components/ProjectSidebar';
 import { createSessionActions } from '../components/SessionActions';
 import { SideResizer, type ResizeTarget } from '../components/SideResizer';
 import { WorkspacePanel } from '../components/WorkspacePanel';
+import { WorkspaceInfoPanel } from '../components/WorkspaceInfoPanel';
 import type { DayBucket } from '../lib/format';
 import { dayBucket, formatAbsoluteTime, formatNumber, formatSessionTime, formatTokenCompact, localDayKey, truncate } from '../lib/format';
 import { openSession } from '../lib/router';
@@ -529,6 +530,10 @@ export function SessionListPage(props: { main?: JSX.Element }) {
             </div>
 
             <div class="home-scroll" ref={(el) => (scrollEl = el)}>
+              <Show when={searchActive() ? null : project()}>
+                {(ws) => <WorkspaceInfoPanel workspaceId={ws().workspaceId} />}
+              </Show>
+
               <Show when={searchActive()}>
                 <div class="session-search-results" classList={{ loading: searchLoading() }}>
                   <Show when={searchError()}>

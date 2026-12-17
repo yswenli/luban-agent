@@ -73,6 +73,7 @@ public static class DatabaseInitializer
         EnsureSettingTables();
         EnsureAgentTables();
         EnsureCapabilityTables();
+        EnsureWorkspaceColumns();
 
         return messages;
     }
@@ -479,11 +480,37 @@ public static class DatabaseInitializer
     {
         try
         {
-            new ManagedAgentRepository().Context.CodeFirst.InitTables<DbCapabilityRule, DbCapabilitySkill, DbCapabilitySkillFile, DbCapabilityMcp>();
+            new ManagedAgentRepository().Context.CodeFirst.InitTables<DbCapabilityRule, DbCapabilitySkill, DbCapabilitySkillFile, DbCapabilityMcp, DbCapabilityConnector>();
         }
         catch (Exception ex)
         {
             Logger.Error("创建能力资产表失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保工作区表存在「可见性」列（普通工作区共享用）。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，新列不会被自动补上，故此处显式补列（幂等）。
+    /// </summary>
+    private static void EnsureWorkspaceColumns()
+    {
+        const string table = "ai_workspace";
+        try
+        {
+            var context = new WorkspaceRepository().Context;
+            var existing = context.Ado.SqlQuery<string>($"SELECT name FROM pragma_table_info('{table}')");
+            // 表还不存在：交给 CodeFirst 按实体建表，无需补列
+            if (existing.Count == 0)
+            {
+                return;
+            }
+
+            var names = ResolveColumnNames(context, typeof(DbWorkspace), table);
+            EnsureColumn(context, table, existing, names, nameof(DbWorkspace.Visibility), "TEXT NOT NULL DEFAULT 'private'");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"为 {table} 补充可见性列失败", ex);
         }
     }
 

@@ -26,6 +26,8 @@ namespace LubanAgentCore.Protocol.Dtos;
 /// <param name="LastActiveAt">最后活跃时间。</param>
 /// <param name="IsAuthorized">是否已授权访问根目录。</param>
 /// <param name="HasGit">工作区根目录下是否存在 <c>.git</c>（目录或 worktree/submodule 的文件形态）。</param>
+/// <param name="Visibility">可见性：private / public（普通工作区来自 ai_workspace，知识库来自元数据）。</param>
+/// <param name="IsReadOnly">本次读取是否为他人共享/公共的只读工作区（运行期标记，不持久化）。</param>
 public sealed record WorkspaceDto(
     string WorkspaceId,
     string Name,
@@ -35,7 +37,9 @@ public sealed record WorkspaceDto(
     string? ConfigPath,
     DateTime? LastActiveAt,
     bool IsAuthorized,
-    bool HasGit);
+    bool HasGit,
+    string? Visibility = null,
+    bool IsReadOnly = false);
 
 /// <summary>根目录占用查询结果（跨用户判重，只回布尔值，不暴露他人工作区细节）。</summary>
 /// <param name="Used">是否已被任一用户登记为工作区。</param>
@@ -219,4 +223,14 @@ public sealed record WorkspaceRenameRequest
 
     /// <summary>新显示名。</summary>
     public string Name { get; init; } = "";
+}
+
+/// <summary>切换普通工作区共享可见性。</summary>
+public sealed record WorkspaceVisibilityRequest
+{
+    /// <summary>工作区标识。</summary>
+    public string WorkspaceId { get; init; } = "";
+
+    /// <summary>true 设为公开共享，false 设为私有。</summary>
+    public bool IsPublic { get; init; }
 }

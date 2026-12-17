@@ -38,5 +38,7 @@ public static class WorkspaceMapping
         workspace.ConfigPath,
         workspace.LastActiveAt,
         workspace.IsAuthorized,
-        WorkspaceGit.IsRepository(workspace.RootPath));
+        WorkspaceGit.IsRepository(workspace.RootPath),
+        string.IsNullOrWhiteSpace(workspace.Visibility) ? WorkspaceVisibility.Private : workspace.Visibility,
+        workspace.IsReadOnly);
 }

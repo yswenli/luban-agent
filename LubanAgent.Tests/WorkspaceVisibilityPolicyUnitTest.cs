@@ -51,4 +51,67 @@ public class WorkspaceVisibilityPolicyUnitTest
             new DbWorkspace { WorkspaceId = "w", UserId = "owner", Type = WorkspaceTypes.Normal, RootPath = @"C:\p" },
             new DbLlmWikiMeta { WorkspaceId = "w", Visibility = WorkspaceVisibility.Public },
             "viewer"));
+
+    private static DbWorkspace Normal(string userId, string visibility) => new()
+    {
+        WorkspaceId = "w",
+        UserId = userId,
+        Type = WorkspaceTypes.Normal,
+        Visibility = visibility,
+        RootPath = @"C:\p"
+    };
+
+    [TestMethod]
+    public void 他人公开普通工作区_可读()
+        => Assert.IsTrue(WorkspaceManager.CanReadSharedNormalWorkspace(
+            Normal("owner", WorkspaceVisibility.Public), "viewer"));
+
+    [TestMethod]
+    public void 他人私有普通工作区_不可读()
+        => Assert.IsFalse(WorkspaceManager.CanReadSharedNormalWorkspace(
+            Normal("owner", WorkspaceVisibility.Private), "viewer"));
+
+    [TestMethod]
+    public void 本人公开普通工作区_不按共享判定()
+        => Assert.IsFalse(WorkspaceManager.CanReadSharedNormalWorkspace(
+            Normal("owner", WorkspaceVisibility.Public), "owner"));
+
+    [TestMethod]
+    public void 他人公开知识库_不按普通工作区共享判定()
+        => Assert.IsFalse(WorkspaceManager.CanReadSharedNormalWorkspace(
+            new DbWorkspace
+            {
+                WorkspaceId = "w",
+                UserId = "owner",
+                Type = WorkspaceTypes.LlmWiki,
+                Visibility = WorkspaceVisibility.Public,
+                RootPath = @"C:\kb"
+            },
+            "viewer"));
+
+    [TestMethod]
+    public void WorkspaceDto_默认可见性私有且只读为否()
+    {
+        var dto = new WorkspaceDto("w", "n", @"C:\p", "Normal", "u", null, null, true, false);
+
+        Assert.IsNull(dto.Visibility);
+        Assert.IsFalse(dto.IsReadOnly);
+    }
+
+    [TestMethod]
+    public void WorkspaceVisibilityRequest_字段往返()
+    {
+        var request = new WorkspaceVisibilityRequest { WorkspaceId = "w", IsPublic = true };
+
+        Assert.AreEqual("w", request.WorkspaceId);
+        Assert.IsTrue(request.IsPublic);
+        Assert.IsFalse(new WorkspaceVisibilityRequest().IsPublic);
+    }
+
+    [TestMethod]
+    public void 写守卫文案_与设计一致()
+    {
+        Assert.AreEqual("共享工作区仅创建者或管理员可修改", LubanAgentWebHost.Services.WebWorkspaceWriteGuard.SharedReadOnlyMessage);
+        Assert.AreEqual("共享工作区仅可查看", LubanAgentWebHost.Services.WebWorkspaceWriteGuard.SharedViewOnlyMessage);
+    }
 }

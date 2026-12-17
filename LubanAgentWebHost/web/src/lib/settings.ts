@@ -3,6 +3,11 @@ import type {
   AgentsMdInfo,
   AgentsMdResult,
   AvailableSkill,
+  ConnectorItem,
+  ConnectorProviderOption,
+  ConnectorSaveRequest,
+  ConnectorTestRequest,
+  ConnectorTestResult,
   GlobalSessionStats,
   McpFile,
   ModelItem,
@@ -35,49 +40,64 @@ export interface ProviderSaveRequest {
   displayName?: string | null;
   networkTimeoutSeconds?: number | null;
   customModels?: string[];
+  /** 管理员代管时指定归属用户；非管理员传入会被服务端忽略。 */
+  ownerUserId?: string | null;
 }
 
 interface ListResponse<T> {
   items: T[];
 }
 
+/** 把管理员代管视角的 owner 拼成查询参数（未选用户时不带）。 */
+const ownerQuery = (owner?: string | null): { owner?: string } => (owner ? { owner } : {});
+
+/** 把管理员代管视角的 owner 写进 POST 请求体（未选用户时不带）。 */
+const ownerBody = (owner?: string | null): { ownerUserId?: string } => (owner ? { ownerUserId: owner } : {});
+
 export const settingsApi = {
   listAvailableSkills: async (sessionId?: string, workspaceId?: string): Promise<AvailableSkill[]> =>
     (await get<ListResponse<AvailableSkill>>('/skill/loaded', { sessionId, workspaceId }))?.items ?? [],
-  listProviders: async (): Promise<ProviderListItem[]> =>
-    (await get<ListResponse<ProviderListItem>>('/provider/list'))?.items ?? [],
+  listProviders: async (owner?: string | null): Promise<ProviderListItem[]> =>
+    (await get<ListResponse<ProviderListItem>>('/provider/list', ownerQuery(owner)))?.items ?? [],
   listProviderPresets: async (): Promise<ProviderPreset[]> =>
     (await get<ListResponse<ProviderPreset>>('/provider/presets'))?.items ?? [],
-  saveProvider: (body: ProviderSaveRequest): Promise<ProviderListItem> =>
-    post<ProviderListItem>('/provider/save', body),
-  deleteProvider: (name: string): Promise<void> => post<void>('/provider/delete', { name }),
+  saveProvider: (body: ProviderSaveRequest, owner?: string | null): Promise<ProviderListItem> =>
+    post<ProviderListItem>('/provider/save', { ...body, ...ownerBody(owner) }),
+  deleteProvider: (name: string, owner?: string | null): Promise<void> =>
+    post<void>('/provider/delete', { name, ...ownerBody(owner) }),
+  /** 读取当前（或指定用户的）全局模型选择。 */
+  getSelection: (owner?: string | null): Promise<{ providerId: string | null; modelId: string | null }> =>
+    get<{ providerId: string | null; modelId: string | null }>('/provider/selection', ownerQuery(owner)),
 
   /* ── 模型 ── */
-  listModels: async (providerId?: string): Promise<ProviderModels[]> =>
-    (await get<{ providers: ProviderModels[] }>('/provider/model/list', { providerId }))?.providers ?? [],
-  refreshModels: (providerId: string): Promise<{ providerId: string; models: string[] }> =>
-    get<{ providerId: string; models: string[] }>('/provider/models', { providerId }),
-  addModel: (providerId: string, modelId: string): Promise<ModelItem> =>
-    post<ModelItem>('/provider/model/add', { providerId, modelId }),
-  renameModel: (providerId: string, oldModelId: string, newModelId: string): Promise<ModelItem> =>
-    post<ModelItem>('/provider/model/rename', { providerId, oldModelId, newModelId }),
-  deleteModel: (providerId: string, modelId: string): Promise<void> =>
-    post<void>('/provider/model/delete', { providerId, modelId }),
+  listModels: async (providerId?: string, owner?: string | null): Promise<ProviderModels[]> =>
+    (await get<{ providers: ProviderModels[] }>('/provider/model/list', { providerId, ...ownerQuery(owner) }))?.providers ?? [],
+  refreshModels: (providerId: string, owner?: string | null): Promise<{ providerId: string; models: string[] }> =>
+    get<{ providerId: string; models: string[] }>('/provider/models', { providerId, ...ownerQuery(owner) }),
+  addModel: (providerId: string, modelId: string, owner?: string | null): Promise<ModelItem> =>
+    post<ModelItem>('/provider/model/add', { providerId, modelId, ...ownerBody(owner) }),
+  renameModel: (providerId: string, oldModelId: string, newModelId: string, owner?: string | null): Promise<ModelItem> =>
+    post<ModelItem>('/provider/model/rename', { providerId, oldModelId, newModelId, ...ownerBody(owner) }),
+  deleteModel: (providerId: string, modelId: string, owner?: string | null): Promise<void> =>
+    post<void>('/provider/model/delete', { providerId, modelId, ...ownerBody(owner) }),
   /** 读取模型能力档案（档位与上下文窗口）。 */
-  getModelProfile: (providerId: string, modelId: string): Promise<ModelProfile> =>
-    get<ModelProfile>('/provider/model/profile', { providerId, modelId }),
+  getModelProfile: (providerId: string, modelId: string, owner?: string | null): Promise<ModelProfile> =>
+    get<ModelProfile>('/provider/model/profile', { providerId, modelId, ...ownerQuery(owner) }),
   /** 写入模型能力档案；`reset` 为 true 时删除用户登记、恢复内置默认。 */
-  saveModelProfile: (body: {
-    providerId: string;
-    modelId: string;
-    reasoningEfforts?: string[] | null;
-    contextWindow?: number | null;
-    /** `null` / 省略 = 清除图片登记（回到未知）；布尔值 = 登记该能力。 */
-    supportsImage?: boolean | null;
-    reset?: boolean;
-  }): Promise<ModelProfile> => post<ModelProfile>('/provider/model/saveProfile', body),
-  selectModel: (providerId: string, modelId: string): Promise<void> =>
-    post<void>('/provider/select', { providerId, modelId }),
+  saveModelProfile: (
+    body: {
+      providerId: string;
+      modelId: string;
+      reasoningEfforts?: string[] | null;
+      contextWindow?: number | null;
+      /** `null` / 省略 = 清除图片登记（回到未知）；布尔值 = 登记该能力。 */
+      supportsImage?: boolean | null;
+      reset?: boolean;
+    },
+    owner?: string | null,
+  ): Promise<ModelProfile> => post<ModelProfile>('/provider/model/saveProfile', { ...body, ...ownerBody(owner) }),
+  selectModel: (providerId: string, modelId: string, owner?: string | null): Promise<void> =>
+    post<void>('/provider/select', { providerId, modelId, ...ownerBody(owner) }),
 
   /* ── 用户级设置（通知 / 桌宠 / 数据清理等偏好） ── */
   getUserSettings: async (): Promise<Record<string, string>> => {
@@ -97,6 +117,21 @@ export const settingsApi = {
     post<Workspace>('/workspace/authorize', { workspaceId }),
   ensureWorkspaceConfig: (workspaceId: string): Promise<Workspace> =>
     post<Workspace>('/workspace/ensureConfig', { workspaceId }),
+  /** 切换普通工作区共享可见性（创建者双向；管理员仅可取消他人共享）。 */
+  setWorkspaceVisibility: (workspaceId: string, isPublic: boolean): Promise<Workspace> =>
+    post<Workspace>('/workspace/visibility', { workspaceId, isPublic }),
+
+  /* ── 连接器实例 ── */
+  listConnectors: async (owner?: string | null): Promise<ConnectorItem[]> =>
+    (await get<ListResponse<ConnectorItem>>('/connector/list', ownerQuery(owner)))?.items ?? [],
+  connectorProviders: async (): Promise<ConnectorProviderOption[]> =>
+    (await get<ListResponse<ConnectorProviderOption>>('/connector/providers'))?.items ?? [],
+  saveConnector: (body: ConnectorSaveRequest): Promise<ConnectorItem> =>
+    post<ConnectorItem>('/connector/save', body),
+  deleteConnector: (id: number, owner?: string | null): Promise<void> =>
+    post<void>('/connector/delete', { id, ...ownerBody(owner) }),
+  testConnector: (body: ConnectorTestRequest): Promise<ConnectorTestResult> =>
+    post<ConnectorTestResult>('/connector/test', body),
 
   /* ── 工作区根目录（机器级；仅管理员可改） ── */
   listWorkspaceRoots: async (): Promise<string[]> =>

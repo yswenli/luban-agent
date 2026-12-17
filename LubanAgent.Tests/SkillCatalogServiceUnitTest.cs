@@ -168,6 +168,11 @@ public class SkillCatalogServiceUnitTest
 
         public Task<IEnumerable<WorkspaceInfo>> GetUserWorkspacesAsync() => throw new NotSupportedException();
 
+        public Task<IReadOnlyList<WorkspaceInfo>> GetListedWorkspacesAsync() => throw new NotSupportedException();
+
+        public Task<WorkspaceInfo?> SetWorkspaceVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+            => throw new NotSupportedException();
+
         public Task<WorkspaceInfo?> GetByRootPathAsync(string rootPath) => throw new NotSupportedException();
 
         public Task<bool> IsRootPathUsedByAnyUserAsync(string rootPath) => throw new NotSupportedException();

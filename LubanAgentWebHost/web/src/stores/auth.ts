@@ -209,6 +209,16 @@ export async function unlockUser(userId: string): Promise<boolean> {
   return result?.unlocked ?? false;
 }
 
+/** 锁定指定用户（仅管理员，人工长期锁定）；成功返回 null，失败返回可展示的错误文案。 */
+export async function lockUser(userId: string): Promise<string | null> {
+  try {
+    await post<{ locked: boolean }>('/auth/lock', { userId });
+    return null;
+  } catch (error) {
+    return (error as Error).message;
+  }
+}
+
 /** 删除指定用户（仅管理员）：内置管理员与自己不可删。 */
 export async function deleteUser(userId: string): Promise<void> {
   await post<void>('/auth/deleteUser', { userId });

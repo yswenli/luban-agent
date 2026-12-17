@@ -165,6 +165,97 @@ public class CapabilityConfigReaderTests
     private static Dictionary<string, object?> Extra(params (string Key, object? Value)[] pairs)
         => pairs.ToDictionary(x => x.Key, x => x.Value);
 
+    /// <summary>
+    /// 未注入连接器资产存储时，连接器集合原样沿用内层声明。
+    /// </summary>
+    [TestMethod]
+    public void 未注入连接器资产时沿用内层声明()
+    {
+        var inner = new FakeInnerReader();
+        var reader = new CapabilityConfigReader(inner, new FakeCapabilityStore(), "alice", false);
+
+        Assert.AreEqual(inner.Connectors.Count, reader.Connectors.Count);
+        Assert.AreEqual("Shared", reader.Connectors[0].Name);
+    }
+
+    /// <summary>
+    /// 连接器资产合并：以资产行为准覆盖同名声明，并补齐内层没有的条目；只取当前用户可见的启用条目。
+    /// </summary>
+    [TestMethod]
+    public void 连接器资产合并覆盖同名并补齐()
+    {
+        var inner = new FakeInnerReader();
+        var connectors = new FakeConnectorStore
+        {
+            VisibleConfigs =
+            {
+                new ConnectorConfig
+                {
+                    Name = "Shared",
+                    Provider = "aliyunDevOps",
+                    Enabled = true,
+                    Settings = new Dictionary<string, string?> { ["organizationId"] = "org-asset" }
+                },
+                new ConnectorConfig
+                {
+                    Name = "extra",
+                    Provider = "aliyunDevOps",
+                    Enabled = true
+                }
+            }
+        };
+
+        var reader = new CapabilityConfigReader(inner, new FakeCapabilityStore(), "alice", false, connectors);
+        var merged = reader.Connectors;
+
+        Assert.AreEqual("alice", connectors.LastUserId);
+        Assert.AreEqual(3, merged.Count);
+        Assert.AreEqual(1, merged.Count(x => string.Equals(x.Name, "fileconn", StringComparison.OrdinalIgnoreCase)));
+        var shared = merged.Single(x => string.Equals(x.Name, "Shared", StringComparison.OrdinalIgnoreCase));
+        Assert.AreEqual("aliyunDevOps", shared.Provider);
+        Assert.AreEqual("org-asset", shared.Settings["organizationId"]);
+        Assert.IsTrue(merged.Any(x => x.Name == "extra"));
+    }
+
+    /// <summary>
+    /// 资产存储返回空时原样返回内层声明（不改变既有行为）。
+    /// </summary>
+    [TestMethod]
+    public void 连接器资产为空时原样返回内层声明()
+    {
+        var inner = new FakeInnerReader();
+        var reader = new CapabilityConfigReader(inner, new FakeCapabilityStore(), "alice", false, new FakeConnectorStore());
+
+        Assert.AreEqual(inner.Connectors.Count, reader.Connectors.Count);
+        Assert.AreEqual("Shared", reader.Connectors[0].Name);
+    }
+
+    private sealed class FakeConnectorStore : IConnectorAssetStore
+    {
+        public List<ConnectorConfig> VisibleConfigs { get; } = [];
+
+        /// <summary>最近一次装配可见配置时传入的用户 id。</summary>
+        public string? LastUserId { get; private set; }
+
+        public List<ConnectorConfig> ListVisibleConfigs(string currentUserId)
+        {
+            LastUserId = currentUserId;
+            return VisibleConfigs;
+        }
+
+        public Task<List<ConnectorAssetItem>> ListAsync(string currentUserId, bool isAdmin, string? ownerFilter, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<ConnectorAssetItem?> GetAsync(long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<ConnectorAssetItem> SaveAsync(ConnectorAssetSaveRequest request, string currentUserId, bool isAdmin, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task DeleteAsync(long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
+            => throw new NotSupportedException();
+    }
+
     private sealed class FakeCapabilityStore : ICapabilityStore
     {
         public List<CapabilityListItem> Items { get; } = [];
@@ -208,6 +299,23 @@ public class CapabilityConfigReaderTests
         public List<CustomRuleConfig> CustomRules => [];
 
         public List<McpServerConfig> McpServers => [];
+
+        public List<ConnectorConfig> Connectors { get; } =
+        [
+            new ConnectorConfig
+            {
+                Name = "Shared",
+                Provider = "fileProvider",
+                Enabled = true,
+                Settings = new Dictionary<string, string?> { ["organizationId"] = "org-file" }
+            },
+            new ConnectorConfig
+            {
+                Name = "fileconn",
+                Provider = "p1",
+                Enabled = true
+            }
+        ];
 
         public List<string> DisabledBuiltinSkills => ["a"];
 

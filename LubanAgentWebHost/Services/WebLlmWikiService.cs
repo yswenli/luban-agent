@@ -222,10 +222,7 @@ public static class WebLlmWikiService
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
 
-        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
-            .GetWorkspaceAsync(workspaceId)
-            .ConfigureAwait(false);
-        if (workspace is null)
+        if (!await OwnsWorkspaceAsync(scope, workspaceId).ConfigureAwait(false))
         {
             return WebApi.FailJson(404, "工作区不存在");
         }
@@ -620,11 +617,16 @@ public static class WebLlmWikiService
         return true;
     }
 
-    /// <summary>工作区必须属于当前用户（用户作用域查询已含 owner/私有路径过滤）。</summary>
+    /// <summary>写操作要求工作区为当前用户自有的知识库（共享只读工作区与普通工作区均视为不存在）。</summary>
     private static async Task<bool> OwnsWorkspaceAsync(DiContainer scope, string workspaceId)
-        => await scope.GetRequiredService<IWorkspaceManager>()
+    {
+        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
             .GetWorkspaceAsync(workspaceId.Trim())
-            .ConfigureAwait(false) is not null;
+            .ConfigureAwait(false);
+        return workspace is not null
+            && !workspace.IsReadOnly
+            && string.Equals(workspace.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal);
+    }
 
     private static string? NormalizeGlob(string? glob)
         => string.IsNullOrWhiteSpace(glob) ? null : glob.Trim();

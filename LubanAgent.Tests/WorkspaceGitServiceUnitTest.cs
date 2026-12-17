@@ -18,6 +18,7 @@ using System.Net;
 using System.Runtime.InteropServices;
 using System.Text;
 using LubanAgentWebHost.Services.Git;
+using SAEA.MVC;
 using SAEA.MVC.Results;
 
 namespace LubanAgent.Tests;
@@ -30,6 +31,7 @@ public class WorkspaceGitServiceUnitTest
     private IGitRunner _originalRunner = null!;
     private Func<string, Task<string?>> _originalResolver = null!;
     private Func<string, string, string?, CancellationToken, Task<GitCommitMessageResult?>>? _originalGenerator = null!;
+    private Func<string, Task<ActionResult?>>? _originalWriteGuard = null!;
     private Func<string, Task<GitRemoteCredential?>>? _originalCredentials = null!;
 
     [TestInitialize]
@@ -41,9 +43,12 @@ public class WorkspaceGitServiceUnitTest
         _originalRunner = WorkspaceGitService.Runner;
         _originalResolver = WorkspaceGitService.WorkspaceRootResolver;
         _originalGenerator = WorkspaceGitService.MessageGenerator;
+        _originalWriteGuard = WorkspaceGitService.WorkspaceWriteGuard;
         _originalCredentials = WorkspaceGitService.RemoteCredentials;
         WorkspaceGitService.Runner = _runner;
         WorkspaceGitService.WorkspaceRootResolver = _ => Task.FromResult<string?>(_root);
+        // 默认关闭写守卫：本夹具直调 Core 方法且无 WebApi 请求上下文；守卫用例单独注入
+        WorkspaceGitService.WorkspaceWriteGuard = null;
         // 默认关闭凭据解析：避免每个用例多一条 remote get-url 调用；凭据用例单独注入
         WorkspaceGitService.RemoteCredentials = null;
     }
@@ -55,6 +60,7 @@ public class WorkspaceGitServiceUnitTest
         WorkspaceGitService.Runner = _originalRunner;
         WorkspaceGitService.WorkspaceRootResolver = _originalResolver;
         WorkspaceGitService.MessageGenerator = _originalGenerator;
+        WorkspaceGitService.WorkspaceWriteGuard = _originalWriteGuard;
         WorkspaceGitService.RemoteCredentials = _originalCredentials;
         try
         {
@@ -1223,6 +1229,62 @@ public class WorkspaceGitServiceUnitTest
         DataOf<GitDiffDto>(await WorkspaceGitService.DiffCoreAsync("ws", "repo1", "a.txt", staged: false, baseRef: "head"));
 
         CollectionAssert.AreEqual(new[] { "diff", "HEAD", "--", "a.txt" }, _runner.Calls[1].Args);
+    }
+
+    // ---- 写守卫：共享只读工作区拒绝写、读不受限 ----
+
+    [TestMethod]
+    public async Task WriteCore_WorkspaceWriteGuardRejects_ReturnsGuardFailure()
+    {
+        CreateRepo("repo1");
+        WorkspaceGitService.WorkspaceWriteGuard = _ => Task.FromResult<ActionResult?>(
+            LubanAgentWebHost.Hosting.WebApi.FailJson(
+                403, LubanAgentWebHost.Services.WebWorkspaceWriteGuard.SharedReadOnlyMessage));
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.CommitCoreAsync(
+            Payload(new GitCommitRequest("ws", "repo1", "feat: x", new[] { "a.txt" }))));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(403, envelope.Code);
+        StringAssert.Contains(envelope.Message!, "共享工作区仅创建者或管理员可修改");
+        Assert.AreEqual(0, _runner.Calls.Count);
+    }
+
+    [TestMethod]
+    public async Task WriteCore_WorkspaceWriteGuardReceivesTrimmedWorkspaceId()
+    {
+        CreateRepo("repo1");
+        string? seen = null;
+        WorkspaceGitService.WorkspaceWriteGuard = id =>
+        {
+            seen = id;
+            return Task.FromResult<ActionResult?>(null);
+        };
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "status" => new GitRunResult(0, "M  a.txt\n", "", false),
+            _ => new GitRunResult(0, "", "", false),
+        };
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.CommitCoreAsync(
+            Payload(new GitCommitRequest(" ws ", "repo1", "feat: x", new[] { "a.txt" }))));
+
+        Assert.IsTrue(envelope.Success, envelope.Message);
+        Assert.AreEqual("ws", seen);
+    }
+
+    [TestMethod]
+    public async Task ReadCore_WorkspaceWriteGuardNotConsulted()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args.SequenceEqual(new[] { "status", "--porcelain" })
+            ? new GitRunResult(0, "M  a.txt\n", "", false)
+            : throw new InvalidOperationException("意外的命令：" + string.Join(' ', args));
+        WorkspaceGitService.WorkspaceWriteGuard = _ => throw new InvalidOperationException("读操作不应触发写守卫");
+
+        var dto = DataOf<GitStatusDto>(await WorkspaceGitService.StatusCoreAsync("ws", "repo1"));
+
+        Assert.AreEqual(1, dto.Staged.Count);
     }
 
     // ---- 辅助 ----

@@ -49,6 +49,11 @@ public static class SettingsScope
             return (null, WebApi.FailJson(404, "工作区不存在"));
         }
 
+        if (workspace.IsReadOnly)
+        {
+            return (null, WebApi.FailJson(403, WebWorkspaceWriteGuard.SharedViewOnlyMessage));
+        }
+
         return (workspace.RootPath, null);
     }
 }

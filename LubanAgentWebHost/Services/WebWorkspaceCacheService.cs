@@ -41,6 +41,11 @@ public static class WebWorkspaceCacheService
     /// <returns>各工作区分类统计。</returns>
     public static Task<ActionResult> ScanAsync() => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "仅管理员可访问");
+        }
+
         var keepDays = NormalizeKeepDays(WebApi.QueryInt("keepDays"));
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
@@ -72,6 +77,11 @@ public static class WebWorkspaceCacheService
     /// <returns>清理结果。</returns>
     public static Task<ActionResult> CleanAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "仅管理员可访问");
+        }
+
         if (!WebApi.TryReadPayload<WorkspaceCacheCleanRequest>(payload, out var input) || input is null)
         {
             return WebApi.FailJson(400, "请求体无效");

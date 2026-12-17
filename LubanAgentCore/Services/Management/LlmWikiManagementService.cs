@@ -337,9 +337,19 @@ public sealed class LlmWikiManagementService : ILlmWikiManagementService
         await _chunks.DeleteByWorkspaceAsync(workspace.WorkspaceId);
     }
 
+    /// <summary>写操作要求工作区为当前用户自有的知识库（共享只读工作区与普通工作区均拒绝）。</summary>
     private async Task<WorkspaceInfo> RequireWorkspaceAsync(string workspaceId)
-        => await _workspaces.GetWorkspaceAsync(workspaceId)
-           ?? throw new InvalidOperationException($"找不到工作区: {workspaceId}");
+    {
+        var workspace = await _workspaces.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
+        if (workspace is null
+            || workspace.IsReadOnly
+            || !string.Equals(workspace.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal))
+        {
+            throw new InvalidOperationException($"找不到工作区: {workspaceId}");
+        }
+
+        return workspace;
+    }
 
     /// <summary>读操作允许本人工作区或他人公共知识库。</summary>
     private async Task<WorkspaceInfo> RequireReadableWorkspaceAsync(string workspaceId)

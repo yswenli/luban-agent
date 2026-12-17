@@ -151,6 +151,38 @@ public class WorkspaceRepository : AgentRepository<DbWorkspace>
     }
 
     /// <summary>
+    /// 更新工作区可见性（只更新该用户自己的登记行）。
+    /// </summary>
+    /// <param name="workspaceId">工作区ID。</param>
+    /// <param name="visibility">目标可见性：private | public。</param>
+    /// <param name="userId">登记用户。</param>
+    /// <returns>受影响行数大于 0 返回 true。</returns>
+    public Task<bool> UpdateVisibilityAsync(string workspaceId, string visibility, string userId)
+        => UpdateAsync(w => new DbWorkspace { Visibility = visibility, UpdateTime = DateTime.Now },
+            w => w.WorkspaceId == workspaceId && w.UserId == userId);
+
+    /// <summary>
+    /// 取他人已公开的普通工作区（可按用户排除本人登记）。
+    /// </summary>
+    /// <param name="excludeUserId">排除的归属用户；为空表示不排除。</param>
+    /// <returns>公开的普通工作区记录，按最近活跃倒序。</returns>
+    public async Task<List<DbWorkspace>> GetPublicNormalWorkspacesAsync(string? excludeUserId)
+    {
+        var query = AsQueryable()
+            .Where(w => !w.IsDelete
+                && w.Type == WorkspaceTypes.Normal
+                && w.Visibility == WorkspaceVisibility.Public);
+        if (!string.IsNullOrWhiteSpace(excludeUserId))
+        {
+            query = query.Where(w => w.UserId != excludeUserId);
+        }
+
+        return await query
+            .OrderByDescending(w => w.LastActiveAt)
+            .ToListAsync();
+    }
+
+    /// <summary>
     /// 更新最后活跃时间
     /// </summary>
     public async Task UpdateLastActiveAtAsync(string workspaceId, string userId)

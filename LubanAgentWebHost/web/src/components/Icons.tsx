@@ -451,6 +451,30 @@ const paths: Record<string, () => JSX.Element> = {
       <path d="M18.4 14.8c0 .7-.6 1.1-1.2 1.1" />
     </>
   ),
+  connector: () => (
+    <>
+      <path d="M9.6 14.4 14.4 9.6" />
+      <path d="M7.4 11.6 6 13a3.2 3.2 0 0 0 4.5 4.5l1.4-1.4" />
+      <path d="M16.6 12.4 18 11a3.2 3.2 0 0 0-4.5-4.5l-1.4 1.4" />
+    </>
+  ),
+  mcp: () => (
+    <>
+      <path d="M4.6 14.4a7.4 7.4 0 0 1 14.8 0" />
+      <text
+        x="12"
+        y="17.6"
+        text-anchor="middle"
+        font-size="5.6"
+        font-weight="700"
+        fill="currentColor"
+        stroke="none"
+        font-family="ui-sans-serif, system-ui, sans-serif"
+      >
+        MCP
+      </text>
+    </>
+  ),
 };
 
 export type IconName = keyof typeof paths | string;

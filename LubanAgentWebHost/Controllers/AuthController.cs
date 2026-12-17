@@ -115,6 +115,12 @@ public sealed class AuthController : Controller
     [HttpPost]
     public Task<ActionResult> SetRole(string payload) => WebAuthService.SetRoleAsync(payload);
 
+    /// <summary>手动锁定指定用户（仅管理员；不能锁定自己）。</summary>
+    /// <param name="payload">包装后的 <see cref="LockAccountRequest"/> JSON。</param>
+    /// <returns>成功壳。</returns>
+    [HttpPost]
+    public Task<ActionResult> Lock(string payload) => WebAuthService.LockAsync(payload);
+
     /// <summary>解锁指定用户（仅管理员）。</summary>
     /// <param name="payload">包装后的 <see cref="UnlockAccountRequest"/> JSON。</param>
     /// <returns>是否清除了锁定状态。</returns>

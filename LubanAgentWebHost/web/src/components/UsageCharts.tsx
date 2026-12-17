@@ -69,8 +69,10 @@ export function UsageTrendChart(props: {
 
   return (
     <div class="usage-chart">
+      <div class="usage-chart-scroll">
       <svg
         viewBox={`0 0 ${width} ${height()}`}
+        style={{ 'min-width': `${props.points.length * 14}px` }}
         preserveAspectRatio="xMidYMid meet"
         role="img"
         aria-label={t('usage.chart.trendAria')}
@@ -142,6 +144,7 @@ export function UsageTrendChart(props: {
           )}
         </For>
       </svg>
+      </div>
 
       <Show when={isEmpty()}>
         <p class="usage-chart-empty">{t('usage.chart.emptyTrend')}</p>

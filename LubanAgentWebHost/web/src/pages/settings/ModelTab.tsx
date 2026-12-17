@@ -1,10 +1,13 @@
-import { createEffect, createSignal, For, Show } from 'solid-js';
+import { createEffect, createSignal, For, on, Show } from 'solid-js';
 
 import { Modal } from '../../components/Dialog';
+import { Icon } from '../../components/Icons';
+import { profileViewUserId } from '../../lib/profileView';
 import { resetAgent, settingsApi } from '../../lib/settings';
 import type { ModelItem, ModelProfile, ProviderListItem } from '../../lib/types';
 import { WINDOW_PRESETS } from '../../lib/modelWindow';
-import { reloadSessionGenerations, selectModel, selection, showToast } from '../../stores/app';
+import { reloadSessionGenerations, selectModel, showToast } from '../../stores/app';
+import { currentUser } from '../../stores/auth';
 import { FormActions, SettingsPane, TextField } from './Shared';
 import { t, type MessageKey } from '../../i18n';
 
@@ -33,6 +36,13 @@ export function ModelTab() {
   const [newModel, setNewModel] = createSignal('');
   const [busy, setBusy] = createSignal(false);
 
+  const admin = () => currentUser()?.isAdmin === true;
+  const owner = () => profileViewUserId();
+  /** 管理员未选用户：不请求列表，显示统一空态。 */
+  const awaitingSelection = () => admin() && owner() === null;
+  /** 正在代管他人（管理员选中了非本人用户）：选择默认模型走 API，不污染全局 selection 信号。 */
+  const viewingOther = () => !!owner() && owner() !== currentUser()?.userId;
+
   /** 能力档案弹窗：目标模型 + 服务端回读结果 + 编辑中的档位与窗口。 */
   const [profileTarget, setProfileTarget] = createSignal<ModelItem | null>(null);
   const [profile, setProfile] = createSignal<ModelProfile | null>(null);
@@ -52,7 +62,7 @@ export function ModelTab() {
     const seq = ++loadSeq;
     const stale = () => seq !== loadSeq || providerId !== active();
 
-    const group = (await settingsApi.listModels(providerId)).find((item) => item.providerId === providerId);
+    const group = (await settingsApi.listModels(providerId, owner())).find((item) => item.providerId === providerId);
     if (stale()) return;
     if (group && group.models.length > 0) {
       setModels(group.models);
@@ -60,10 +70,12 @@ export function ModelTab() {
     }
 
     // 本机清单只有自定义模型；内置/远端模型来自进程内缓存，缓存未建立时先拉一次。
-    const refreshed = await settingsApi.refreshModels(providerId);
+    const refreshed = await settingsApi.refreshModels(providerId, owner());
     if (stale()) return;
     const custom = new Set(providers().find((item) => item.name === providerId)?.customModels ?? []);
-    const current = selection();
+    // 选择态以服务端为准（按当前视角解析），不依赖本页 app-store 的 selection()
+    const current = await settingsApi.getSelection(owner());
+    if (stale()) return;
     setModels(
       (refreshed?.models ?? []).map((modelId) => ({
         modelId,
@@ -75,7 +87,7 @@ export function ModelTab() {
 
   const reload = async (keep?: string | null) => {
     try {
-      const list = await settingsApi.listProviders();
+      const list = await settingsApi.listProviders(owner());
       setProviders(list);
       // 已经选中的供应商优先：首次加载期间的异步回填不能把用户刚点的供应商覆盖掉。
       const preferred = active() ?? keep ?? null;
@@ -92,9 +104,25 @@ export function ModelTab() {
     }
   };
 
-  createEffect(() => {
-    void reload(null);
-  });
+  const resetView = () => {
+    loadSeq += 1;
+    setProviders([]);
+    setActive(null);
+    setModels([]);
+    setNewModel('');
+    setProfileTarget(null);
+  };
+
+  // 管理员切换第二栏用户时按新视角重载；未选用户则清空并等选择
+  createEffect(
+    on(owner, (value) => {
+      if (admin() && !value) {
+        resetView();
+        return;
+      }
+      void reload(null);
+    }),
+  );
 
   const select = async (providerId: string) => {
     setActive(providerId);
@@ -111,7 +139,7 @@ export function ModelTab() {
 
     setBusy(true);
     try {
-      await settingsApi.refreshModels(providerId);
+      await settingsApi.refreshModels(providerId, owner());
       await loadModels(providerId);
       showToast(t('model.refreshed'), 'success');
     } catch (error) {
@@ -124,6 +152,20 @@ export function ModelTab() {
   const setCurrent = async (modelId: string) => {
     const providerId = active();
     if (!providerId) return;
+
+    if (viewingOther()) {
+      // 代管他人：只写目标用户的默认模型，不更新本页全局 selection 信号
+      setBusy(true);
+      try {
+        await settingsApi.selectModel(providerId, modelId, owner());
+        await loadModels(providerId);
+      } catch (error) {
+        showToast((error as Error).message, 'error');
+      } finally {
+        setBusy(false);
+      }
+      return;
+    }
 
     await selectModel(providerId, modelId);
     try {
@@ -140,7 +182,7 @@ export function ModelTab() {
 
     setBusy(true);
     try {
-      await settingsApi.addModel(providerId, modelId);
+      await settingsApi.addModel(providerId, modelId, owner());
       setNewModel('');
       await loadModels(providerId);
       showToast(t('model.added'), 'success');
@@ -160,7 +202,7 @@ export function ModelTab() {
 
     setBusy(true);
     try {
-      await settingsApi.renameModel(providerId, model.modelId, next.trim());
+      await settingsApi.renameModel(providerId, model.modelId, next.trim(), owner());
       await loadModels(providerId);
       showToast(t('model.renamed'), 'success');
     } catch (error) {
@@ -177,7 +219,7 @@ export function ModelTab() {
 
     setBusy(true);
     try {
-      await settingsApi.deleteModel(providerId, model.modelId);
+      await settingsApi.deleteModel(providerId, model.modelId, owner());
       await loadModels(providerId);
       showToast(t('model.deleted'), 'success');
     } catch (error) {
@@ -222,7 +264,7 @@ export function ModelTab() {
     setProfileWindowMode('follow');
     setProfileBusy(true);
     try {
-      const info = await settingsApi.getModelProfile(providerId, model.modelId);
+      const info = await settingsApi.getModelProfile(providerId, model.modelId, owner());
       applyProfile(info);
     } catch (error) {
       showToast((error as Error).message, 'error');
@@ -302,7 +344,7 @@ export function ModelTab() {
         reasoningEfforts: reset ? undefined : effortsForSave(),
         contextWindow: reset ? undefined : window,
         reset,
-      });
+      }, owner());
       applyProfile(info);
       // 配置已落盘；重建 Agent 让下一次对话立刻按新档位下发
       await resetAgent();
@@ -317,6 +359,18 @@ export function ModelTab() {
   };
 
   return (
+    <Show
+      when={!awaitingSelection()}
+      fallback={
+        <div class="profile-empty">
+          <div class="profile-empty-icon">
+            <Icon name="brain" size={26} />
+          </div>
+          <div class="profile-empty-title">{t('profile.selectUser.title')}</div>
+          <div class="profile-empty-sub">{t('profile.selectUser.sub')}</div>
+        </div>
+      }
+    >
     <SettingsPane
       title={t('model.title')}
       items={providers().map((item) => item.name)}
@@ -505,5 +559,6 @@ export function ModelTab() {
         )}
       </Show>
     </SettingsPane>
+    </Show>
   );
 }

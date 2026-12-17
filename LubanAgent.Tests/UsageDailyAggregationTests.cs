@@ -16,6 +16,7 @@
 
 namespace LubanAgent.Tests;
 
+using LubanAgentWebHost.Models;
 using LubanAgentWebHost.Services;
 
 /// <summary>
@@ -203,4 +204,132 @@ public class UsageDailyAggregationTests
         Assert.AreEqual("ws-b", slices[1].WorkspaceId);
         Assert.AreEqual(30L, slices[1].TotalTokens);
     }
+
+    /// <summary>
+    /// range 参数只认 today/7d/30d/all（忽略大小写与首尾空白）；
+    /// 缺省、空白或非法值一律返回 null，由调用方回落到旧 days / 全历史口径。
+    /// </summary>
+    [TestMethod]
+    public void Range解析只认四档与缺省()
+    {
+        Assert.IsNull(DailyUsageAggregator.ParseRange(null));
+        Assert.IsNull(DailyUsageAggregator.ParseRange("   "));
+        Assert.IsNull(DailyUsageAggregator.ParseRange("abc"));
+        Assert.IsNull(DailyUsageAggregator.ParseRange("5d"));
+        Assert.IsNull(DailyUsageAggregator.ParseRange("365d"));
+
+        var today = DailyUsageAggregator.ParseRange("today");
+        Assert.IsTrue(today.HasValue);
+        Assert.AreEqual(new UsageRange(1, false), today!.Value);
+        Assert.IsTrue(today.Value.IsToday);
+        Assert.IsFalse(today.Value.IsUnbounded);
+
+        var week = DailyUsageAggregator.ParseRange(" 7D ");
+        Assert.AreEqual(new UsageRange(7, false), week);
+
+        var month = DailyUsageAggregator.ParseRange("30d");
+        Assert.AreEqual(new UsageRange(30, false), month);
+
+        var all = DailyUsageAggregator.ParseRange("all");
+        Assert.AreEqual(new UsageRange(null, true), all);
+        Assert.IsTrue(all!.Value.IsUnbounded);
+        Assert.IsFalse(all.Value.IsToday);
+    }
+
+    /// <summary>
+    /// 范围窗口起点：today 从今日零点起；N 天从 (N-1) 天前零点起；all/缺省为无下界。
+    /// </summary>
+    [TestMethod]
+    public void Range窗口起点计算()
+    {
+        var now = new DateTime(2026, 12, 16, 10, 30, 0);
+
+        Assert.AreEqual(new DateTime(2026, 12, 16), new UsageRange(1, false).Since(now));
+        Assert.AreEqual(new DateTime(2026, 12, 10), new UsageRange(7, false).Since(now));
+        Assert.AreEqual(new DateTime(2026, 11, 17), new UsageRange(30, false).Since(now));
+        Assert.IsNull(new UsageRange(null, true).Since(now));
+        Assert.IsTrue(new UsageRange(null, false).IsUnbounded);
+        Assert.IsNull(new UsageRange(null, false).Since(now));
+    }
+
+    /// <summary>
+    /// 「全部」范围下没有任何用量时返回空列表，而不是补零出一堆空点。
+    /// </summary>
+    [TestMethod]
+    public void 全部范围无数据返回空列表()
+    {
+        var points = DailyUsageAggregator.BuildAllPoints([], Today);
+
+        Assert.AreEqual(0, points.Count);
+    }
+
+    /// <summary>
+    /// 「全部」范围从最早消息所在自然日补零到今天，日期连续、用量口径与按天聚合一致。
+    /// </summary>
+    [TestMethod]
+    public void 全部范围从最早消息补零到今天()
+    {
+        var messages = new[]
+        {
+            new UsageMessage(Today.AddDays(-3), 120, "m1", "openai", 80, 20, 5, 15),
+            new UsageMessage(Today.AddDays(-1), 300, "m1", "openai", 200, 50, 10, 40),
+            new UsageMessage(Today, 50, "m1", "openai", 30, 10, 0, 20)
+        };
+
+        var points = DailyUsageAggregator.BuildAllPoints(messages, Today);
+
+        Assert.AreEqual(4, points.Count);
+        Assert.AreEqual("2026-12-13", points[0].Date);
+        Assert.AreEqual("2026-12-16", points[^1].Date);
+        Assert.AreEqual(120, points[0].TotalTokens);
+        Assert.AreEqual(0, points[1].TotalTokens);
+        Assert.AreEqual(300, points[2].TotalTokens);
+        Assert.AreEqual(50, points[3].TotalTokens);
+        Assert.AreEqual(470L, points.Sum(x => x.TotalTokens));
+    }
+
+    /// <summary>
+    /// 轮次范围过滤：since 为 null 原样返回；否则只保留 StartedAt 不早于 since 的轮次（含边界）。
+    /// </summary>
+    [TestMethod]
+    public void 轮次过滤按起点裁剪并保留边界()
+    {
+        var since = new DateTime(2026, 12, 10);
+        var turns = new[]
+        {
+            Turn(since.AddSeconds(-1), 100),
+            Turn(since, 200),
+            Turn(since.AddDays(2), 300)
+        };
+
+        var all = DailyUsageAggregator.FilterTurns(turns, null);
+        Assert.AreEqual(3, all.Count);
+        Assert.AreEqual(600, all.Sum(t => t.TotalTokens));
+
+        var filtered = DailyUsageAggregator.FilterTurns(turns, since);
+        Assert.AreEqual(2, filtered.Count);
+        Assert.AreEqual(500, filtered.Sum(t => t.TotalTokens));
+    }
+
+    /// <summary>
+    /// 响应 DTO 末尾追加的 Range 字段必须可省略，保证旧调用方与旧断言不受影响。
+    /// </summary>
+    [TestMethod]
+    public void 响应区间字段可省略()
+    {
+        var daily = new UsageDailyDto(7, [], []);
+        Assert.IsNull(daily.Range);
+
+        var withRange = new UsageDailyDto(7, [], [], "7d");
+        Assert.AreEqual("7d", withRange.Range);
+
+        var overview = new SessionUsageOverviewDto(0, 0, 0, 0, 0, 0, 0, []);
+        Assert.IsNull(overview.Range);
+
+        var overviewWithRange = new SessionUsageOverviewDto(0, 0, 0, 0, 0, 0, 0, [], null, "all");
+        Assert.AreEqual("all", overviewWithRange.Range);
+    }
+
+    private static SessionTurnUsageDto Turn(DateTime startedAt, int totalTokens)
+        => new("轮次", null, null, null, null, null, totalTokens, null, null, startedAt);
 }

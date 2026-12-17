@@ -103,6 +103,11 @@ public static class WebAgentsMdService
             return WebApi.FailJson(404, "工作区不存在");
         }
 
+        if (await WebWorkspaceWriteGuard.EnsureWritableAsync(workspace).ConfigureAwait(false) is { } deniedWrite)
+        {
+            return deniedWrite;
+        }
+
         var initializer = scope.GetRequiredService<IAgentsMdInitializer>();
         var targetPath = initializer.GetTargetPath(workspace);
         if (WorkspaceRootsStore.IsDeniedPath(targetPath, WebApi.UserId))
@@ -238,6 +243,11 @@ public static class WebAgentsMdService
         if (workspace is null)
         {
             return WebApi.FailJson(404, "工作区不存在");
+        }
+
+        if (await WebWorkspaceWriteGuard.EnsureWritableAsync(workspace).ConfigureAwait(false) is { } deniedWrite)
+        {
+            return deniedWrite;
         }
 
         var initializer = scope.GetRequiredService<IAgentsMdInitializer>();

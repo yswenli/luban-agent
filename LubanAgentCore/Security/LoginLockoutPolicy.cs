@@ -34,6 +34,24 @@ public static class LoginLockoutPolicy
     /// <summary>凭据错误时的统一文案（不区分用户名不存在与密码错误）。</summary>
     public const string InvalidCredentialsMessage = "用户名或密码错误";
 
+    /// <summary>管理员人工锁定的提示文案。</summary>
+    public const string ManualLockedMessage = "账号已被管理员锁定，请联系管理员解锁";
+
+    /// <summary>人工锁定写入的到期时间：远晚于自动锁定时长，用于与自动锁定区分。</summary>
+    /// <param name="nowUtc">当前时间（UTC）。</param>
+    /// <returns>100 年后的到期时间。</returns>
+    public static DateTime ManualLockUntil(DateTime nowUtc) => nowUtc.AddYears(100);
+
+    /// <summary>
+    /// 账号是否处于管理员人工锁定。
+    /// </summary>
+    /// <remarks>自动锁定最长 <see cref="LockoutDuration"/>；到期时间超过「当前时间 + 锁定时长」即判定为人工锁定。</remarks>
+    /// <param name="lockedUntil">锁定到期时间（UTC）；为空表示未锁定。</param>
+    /// <param name="nowUtc">当前时间（UTC）。</param>
+    /// <returns>属于人工锁定返回 true。</returns>
+    public static bool IsManuallyLocked(DateTime? lockedUntil, DateTime nowUtc)
+        => lockedUntil is { } until && until > nowUtc.Add(LockoutDuration);
+
     /// <summary>账号是否处于锁定期内。</summary>
     /// <param name="lockedUntil">锁定到期时间（UTC）；为空表示未锁定。</param>
     /// <param name="nowUtc">当前时间（UTC）。</param>
@@ -74,12 +92,17 @@ public static class LoginLockoutPolicy
         return failedCount == MaxFailedAttempts ? nowUtc + LockoutDuration : null;
     }
 
-    /// <summary>锁定期的提示文案，含剩余分钟数。</summary>
+    /// <summary>锁定期的提示文案：人工锁定给出专用文案，自动锁定含剩余分钟数。</summary>
     /// <param name="lockedUntil">锁定到期时间（UTC）。</param>
     /// <param name="nowUtc">当前时间（UTC）。</param>
     /// <returns>可直接展示给用户的文案。</returns>
     public static string BuildLockedMessage(DateTime? lockedUntil, DateTime nowUtc)
     {
+        if (IsManuallyLocked(lockedUntil, nowUtc))
+        {
+            return ManualLockedMessage;
+        }
+
         var minutes = Math.Max(1, RemainingMinutes(lockedUntil, nowUtc));
         return $"密码错误次数过多，账号已锁定，请在 {minutes} 分钟后重试，或联系管理员解锁";
     }

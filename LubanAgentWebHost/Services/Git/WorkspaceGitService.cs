@@ -72,6 +72,13 @@ public static class WorkspaceGitService
     internal static Func<string, Task<string?>> WorkspaceRootResolver { get; set; } = ResolveWorkspaceRootAsync;
 
     /// <summary>
+    /// 写操作权限守卫委托（入参为已 Trim 的 workspaceId，可写返回 null，拒绝返回失败壳）。
+    /// 默认走 <see cref="WebWorkspaceWriteGuard.EnsureWritableAsync(string)"/>（共享只读工作区对非管理员 403）；
+    /// <b>仅测试用</b>替换或置 null（置 null 时不做写守卫）。
+    /// </summary>
+    internal static Func<string, Task<ActionResult?>>? WorkspaceWriteGuard { get; set; } = DefaultEnsureWritableAsync;
+
+    /// <summary>
     /// 提交信息生成委托（入参：diff 摘要、工作区标识、仓库相对路径、取消令牌；返回提交信息与本次调用用量）。
     /// 默认接线到 <see cref="DefaultGenerateMessageAsync"/>（请求作用域里的 <see cref="GitCommitMessageGenerator"/>，并把用量记入项目辅助用量）；
     /// <b>仅测试用</b>替换或置 null——置 null 时 <see cref="GenerateMessageAsync"/> 回 503。
@@ -413,7 +420,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "请求参数不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -473,7 +480,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "请求参数不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -503,7 +510,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "请求参数不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -645,7 +652,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "分支名不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -689,7 +696,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "请求参数不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -743,7 +750,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "请求参数不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -874,7 +881,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "请求参数不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -980,7 +987,7 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "请求参数不合法");
         }
 
-        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo).ConfigureAwait(false);
+        var (repoRoot, failure) = await ResolveRepoAsync(request!.WorkspaceId, request.Repo, write: true).ConfigureAwait(false);
         if (failure is not null)
         {
             return failure;
@@ -1121,12 +1128,21 @@ public static class WorkspaceGitService
     /// <summary>
     /// 解析工作区根并定位仓库根：任一环失败回对应失败壳。
     /// </summary>
-    private static async Task<(string RepoRoot, ActionResult? Failure)> ResolveRepoAsync(string? workspaceId, string? repo)
+    private static async Task<(string RepoRoot, ActionResult? Failure)> ResolveRepoAsync(string? workspaceId, string? repo, bool write = false)
     {
         var (root, failure) = await ResolveRootAsync(workspaceId).ConfigureAwait(false);
         if (failure is not null)
         {
             return (string.Empty, failure);
+        }
+
+        if (write && WorkspaceWriteGuard is { } guard)
+        {
+            var denied = await guard(workspaceId!.Trim()).ConfigureAwait(false);
+            if (denied is not null)
+            {
+                return (string.Empty, denied);
+            }
         }
 
         return GitPathGuard.TryResolveRepo(root, repo, out var repoRoot)
@@ -1373,6 +1389,12 @@ public static class WorkspaceGitService
             .ConfigureAwait(false);
         return string.IsNullOrWhiteSpace(workspace?.RootPath) ? null : workspace.RootPath;
     }
+
+    /// <summary>
+    /// 默认写权限守卫：委托 <see cref="WebWorkspaceWriteGuard.EnsureWritableAsync(string)"/>。
+    /// </summary>
+    private static Task<ActionResult?> DefaultEnsureWritableAsync(string workspaceId)
+        => WebWorkspaceWriteGuard.EnsureWritableAsync(workspaceId);
 
     /// <summary>
     /// 默认提交信息生成：在请求作用域里构造 <see cref="GitCommitMessageGenerator"/> 调模型（该类型从作用域解析

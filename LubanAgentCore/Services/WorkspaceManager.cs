@@ -69,7 +69,7 @@ public class WorkspaceInfo
     public string GroupName { get; set; } = "";
 
     /// <summary>
-    /// 知识库可见性：private / public。非知识库恒为 private。
+    /// 可见性：private / public。普通工作区来自 <c>ai_workspace.Visibility</c>，知识库来自元数据。
     /// </summary>
     public string Visibility { get; set; } = WorkspaceVisibility.Private;
 
@@ -117,6 +117,20 @@ public interface IWorkspaceManager
     /// 获取当前用户的全部工作区
     /// </summary>
     Task<IEnumerable<WorkspaceInfo>> GetUserWorkspacesAsync();
+
+    /// <summary>
+    /// 当前用户可见的工作区列表：本人可访问 + 他人公开的普通工作区（<see cref="WorkspaceInfo.IsReadOnly"/> = true）。
+    /// </summary>
+    Task<IReadOnlyList<WorkspaceInfo>> GetListedWorkspacesAsync();
+
+    /// <summary>
+    /// 切换普通工作区共享可见性：创建者双向；管理员仅可取消他人已公开的共享；其余返回 null。
+    /// </summary>
+    /// <param name="workspaceId">工作区ID。</param>
+    /// <param name="isPublic">true 设为公开共享，false 设为私有。</param>
+    /// <param name="isAdmin">当前用户是否管理员。</param>
+    /// <returns>更新后的工作区；无权或不存在时返回 null。</returns>
+    Task<WorkspaceInfo?> SetWorkspaceVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin);
 
     /// <summary>
     /// 按工作区ID获取工作区信息（用于按会话自身绑定的工作区解析，避免依赖进程级“当前工作区”）。
@@ -261,6 +275,17 @@ public class WorkspaceManager : IWorkspaceManager
     internal static bool CanReadPublicLlmWiki(DbWorkspace ws, DbLlmWikiMeta? meta, string userId)
         => string.Equals(ws.Type, WorkspaceTypes.LlmWiki, StringComparison.Ordinal)
            && meta is { Visibility: WorkspaceVisibility.Public }
+           && !string.Equals(ws.UserId, userId, StringComparison.Ordinal);
+
+    /// <summary>
+    /// 判断一条工作区记录是否可作为「他人共享的普通工作区」被当前用户只读访问。
+    /// </summary>
+    /// <param name="ws">工作区记录。</param>
+    /// <param name="userId">当前用户。</param>
+    /// <returns>可读返回 true。</returns>
+    internal static bool CanReadSharedNormalWorkspace(DbWorkspace ws, string userId)
+        => string.Equals(ws.Type, WorkspaceTypes.Normal, StringComparison.Ordinal)
+           && string.Equals(ws.Visibility, WorkspaceVisibility.Public, StringComparison.Ordinal)
            && !string.Equals(ws.UserId, userId, StringComparison.Ordinal);
 
     /// <summary>
@@ -523,6 +548,36 @@ public class WorkspaceManager : IWorkspaceManager
     }
 
     /// <summary>
+    /// 当前用户可见的工作区列表：本人可访问 + 他人公开的普通工作区（只读）。
+    /// </summary>
+    /// <remarks>
+    /// 共享只读条目只用于列表展示与只读访问，不改变 <see cref="GetUserWorkspacesAsync"/> 的「仅本人」语义。
+    /// </remarks>
+    /// <returns>按最近活跃时间倒序的可见工作区。</returns>
+    public async Task<IReadOnlyList<WorkspaceInfo>> GetListedWorkspacesAsync()
+    {
+        var own = (await GetUserWorkspacesAsync().ConfigureAwait(false)).ToList();
+        var result = new List<WorkspaceInfo>(own);
+        var ids = own.Select(ws => ws.WorkspaceId).ToHashSet(StringComparer.Ordinal);
+
+        var sharedRows = await _repo.GetPublicNormalWorkspacesAsync(_userId).ConfigureAwait(false);
+        foreach (var ws in sharedRows)
+        {
+            if (!ids.Add(ws.WorkspaceId)) continue;
+            if (!CanReadSharedNormalWorkspace(ws, _userId)) continue;
+            if (WorkspaceRootsStore.IsDeniedPath(ws.RootPath, _userId)) continue;
+
+            var info = ToWorkspaceInfo(ws);
+            info.IsReadOnly = true;
+            result.Add(info);
+        }
+
+        return result
+            .OrderByDescending(ws => ws.LastActiveAt ?? DateTime.MinValue)
+            .ToList();
+    }
+
+    /// <summary>
     /// 按工作区ID获取工作区信息（用于按会话自身绑定的工作区解析，避免依赖进程级“当前工作区”）。
     /// </summary>
     /// <param name="workspaceId">工作区ID</param>
@@ -531,8 +586,16 @@ public class WorkspaceManager : IWorkspaceManager
     {
         if (string.IsNullOrWhiteSpace(workspaceId)) return null;
         var ws = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId);
-        if (ws is null || !await IsAccessibleAsync(ws)) return null;
-        return ToWorkspaceInfo(ws);
+        if (ws is not null && await IsAccessibleAsync(ws)) return ToWorkspaceInfo(ws);
+
+        // 未命中本人登记时回退「他人公开的普通工作区」（只读）；不回退知识库（知识库走 GetVisibleWorkspaceAsync）
+        var owner = await _repo.GetOwnerRecordAsync(workspaceId).ConfigureAwait(false);
+        if (owner is null || !CanReadSharedNormalWorkspace(owner, _userId)) return null;
+        if (WorkspaceRootsStore.IsDeniedPath(owner.RootPath, _userId)) return null;
+
+        var shared = ToWorkspaceInfo(owner);
+        shared.IsReadOnly = true;
+        return shared;
     }
 
     /// <summary>
@@ -788,6 +851,15 @@ public class WorkspaceManager : IWorkspaceManager
         var owner = await _repo.GetOwnerRecordAsync(workspaceId).ConfigureAwait(false);
         if (owner is null) return null;
 
+        // 他人共享的普通工作区（只读）
+        if (CanReadSharedNormalWorkspace(owner, _userId))
+        {
+            if (WorkspaceRootsStore.IsDeniedPath(owner.RootPath, _userId)) return null;
+            var shared = ToWorkspaceInfo(owner);
+            shared.IsReadOnly = true;
+            return shared;
+        }
+
         var meta = await _meta.GetByWorkspaceIdAsync(workspaceId).ConfigureAwait(false);
         if (!CanReadPublicLlmWiki(owner, meta, _userId)) return null;
         if (WorkspaceRootsStore.IsDeniedPath(owner.RootPath, _userId)) return null;
@@ -923,6 +995,46 @@ public class WorkspaceManager : IWorkspaceManager
         return info;
     }
 
+    /// <summary>
+    /// 切换普通工作区共享可见性：创建者双向；管理员仅可取消他人已公开的共享；其余返回 null。
+    /// </summary>
+    /// <param name="workspaceId">工作区ID。</param>
+    /// <param name="isPublic">true 设为公开共享，false 设为私有。</param>
+    /// <param name="isAdmin">当前用户是否管理员。</param>
+    /// <returns>更新后的工作区；无权或不存在时返回 null。</returns>
+    public async Task<WorkspaceInfo?> SetWorkspaceVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId)) return null;
+
+        var own = await _repo.GetByWorkspaceIdAsync(workspaceId, _userId).ConfigureAwait(false);
+        if (own is not null
+            && string.Equals(own.Type, WorkspaceTypes.Normal, StringComparison.Ordinal)
+            && await IsAccessibleAsync(own).ConfigureAwait(false))
+        {
+            var visibility = isPublic ? WorkspaceVisibility.Public : WorkspaceVisibility.Private;
+            await _repo.UpdateVisibilityAsync(own.WorkspaceId, visibility, _userId).ConfigureAwait(false);
+            own.Visibility = visibility;
+            return ToWorkspaceInfo(own);
+        }
+
+        // 管理员只能取消他人已公开的共享，不能把他人私有项设为公开。
+        if (!isAdmin || isPublic) return null;
+
+        var owner = await _repo.GetOwnerRecordAsync(workspaceId).ConfigureAwait(false);
+        if (owner is null
+            || !string.Equals(owner.Type, WorkspaceTypes.Normal, StringComparison.Ordinal)
+            || !string.Equals(owner.Visibility, WorkspaceVisibility.Public, StringComparison.Ordinal)
+            || string.IsNullOrWhiteSpace(owner.UserId))
+        {
+            return null;
+        }
+
+        await _repo.UpdateVisibilityAsync(owner.WorkspaceId, WorkspaceVisibility.Private, owner.UserId)
+            .ConfigureAwait(false);
+        owner.Visibility = WorkspaceVisibility.Private;
+        return ToWorkspaceInfo(owner);
+    }
+
     /// <summary>重命名本人知识库分组。</summary>
     /// <param name="fromGroup">原分组名。</param>
     /// <param name="toGroup">目标分组名；空串表示未分组。</param>
@@ -975,7 +1087,8 @@ public class WorkspaceManager : IWorkspaceManager
             UserId = ws.UserId,
             ConfigPath = ws.ConfigPath,
             LastActiveAt = ws.LastActiveAt,
-            IsAuthorized = ws.IsAuthorized
+            IsAuthorized = ws.IsAuthorized,
+            Visibility = string.IsNullOrWhiteSpace(ws.Visibility) ? WorkspaceVisibility.Private : ws.Visibility
         };
     }
 

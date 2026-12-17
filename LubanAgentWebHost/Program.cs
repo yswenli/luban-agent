@@ -186,6 +186,7 @@ public static class Program
                 services.AddSingleton<ISettingStore>(settingStore);
                 // C28：可写凭据存储覆盖框架默认只读实现（ConfigurationCredentialStore.SetAsync 抛 NotSupportedException）；
                 // 云效设置服务供 YunxiaoController 的工作台服务使用。
+                services.AddSingleton<LubanAgentCore.Security.ConnectorAssetOwnerLookup>();
                 services.AddSingleton<LubanAgentCore.Security.CredentialStore>();
                 services.ReplaceSingleton<ICredentialStore>(d => d.GetRequiredService<LubanAgentCore.Security.CredentialStore>());
                 services.AddSingleton<LubanAgentCore.Connectors.AliyunDevOps.YunxiaoSettingsService>();

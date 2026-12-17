@@ -574,11 +574,11 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     /// </summary>
     /// <remarks>
     /// 用于用量趋势聚合：一次查询覆盖全部会话，避免逐会话往返。
-    /// 调用方须先按用户过滤出会话标识再传入。
+    /// 调用方须先按用户过滤出会话标识再传入。<paramref name="since"/> 为 null 时不限时间（全历史）。
     /// </remarks>
     public async Task<List<DbSessionMessage>> GetUsageMessagesAsync(
         IReadOnlyCollection<string> sessionIds,
-        DateTime since)
+        DateTime? since)
     {
         if (sessionIds.Count == 0) return [];
 
@@ -586,13 +586,16 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
         foreach (var chunk in sessionIds.Chunk(500))
         {
             var ids = chunk.ToList();
-            var rows = await Context.Queryable<DbSessionMessage>()
+            var query = Context.Queryable<DbSessionMessage>()
                 .Where(m => ids.Contains(m.SessionId)
                     && !m.IsDelete
-                    && m.CreateTime >= since
-                    && m.Role == "assistant")
-                .ToListAsync()
-                .ConfigureAwait(false);
+                    && m.Role == "assistant");
+            if (since is { } from)
+            {
+                query = query.Where(m => m.CreateTime >= from);
+            }
+
+            var rows = await query.ToListAsync().ConfigureAwait(false);
             result.AddRange(rows);
         }
 

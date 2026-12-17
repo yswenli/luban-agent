@@ -24,10 +24,17 @@ namespace LubanAgentWebHost.Services;
 public static class WebProviderService
 {
     /// <summary>读取全局模型选择。</summary>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns><c>{ providerId, modelId }</c>；未设置时两者为 null。</returns>
-    public static Task<ActionResult> SelectionAsync() => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> SelectionAsync(string? owner = null) => WebApi.RunGuardedAsync(async () =>
     {
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(owner).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var (providerId, modelId) = scope.GetRequiredService<IProviderModelManagementService>().GetSelection();
         return WebApi.OkJson(new ModelSelectionDto(providerId, modelId));
     });
@@ -40,15 +47,22 @@ public static class WebProviderService
     /// 没有只读缓存接口可用，所以首屏 bootstrap 拿到的模型可能是空的（缓存未建），由前端在需要时调用本接口补齐。
     /// </remarks>
     /// <param name="providerId">供应商名（即 <c>ProviderConfig.Name</c>）。</param>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns><c>{ providerId, models }</c>。</returns>
-    public static Task<ActionResult> ModelsAsync(string? providerId) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> ModelsAsync(string? providerId, string? owner = null) => WebApi.RunGuardedAsync(async () =>
     {
         if (string.IsNullOrWhiteSpace(providerId))
         {
             return WebApi.FailJson(400, "providerId 不能为空");
         }
 
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(owner).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var models = await scope.GetRequiredService<IProviderModelManagementService>()
             .RefreshModelsAsync(providerId.Trim())
             .ConfigureAwait(false);
@@ -70,7 +84,14 @@ public static class WebProviderService
             return WebApi.FailJson(400, "providerId / modelId 不能为空");
         }
 
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        // 管理员代管他人时写入目标用户的默认选择，不能改到管理员自己的 selection()
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(input.OwnerUserId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var service = scope.GetRequiredService<IProviderModelManagementService>();
         await service.SetSelectionAsync(input.ProviderId.Trim(), input.ModelId.Trim()).ConfigureAwait(false);
         var (providerId, modelId) = service.GetSelection();
@@ -133,10 +154,17 @@ public static class WebProviderService
     /// <summary>
     /// 列出供应商（API Key 掩码）。
     /// </summary>
+    /// <param name="owner">管理员代管时指定查看的用户；普通用户或本人留空。</param>
     /// <returns>供应商清单。</returns>
-    public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> ListAsync(string? owner = null) => WebApi.RunGuardedAsync(async () =>
     {
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(owner).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var service = scope.GetRequiredService<IProviderModelManagementService>();
         var (selectedProvider, _) = service.GetSelection();
         var providers = await service.GetProvidersAsync().ConfigureAwait(false);
@@ -184,7 +212,13 @@ public static class WebProviderService
         var apiKey = input.ApiKey?.Trim() ?? string.Empty;
         var baseUrl = string.IsNullOrWhiteSpace(input.BaseUrl) ? null : input.BaseUrl.Trim();
 
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(input.OwnerUserId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         var config = scope.GetRequiredService<ConfigManager>();
 
         // 标识改动即重命名：按前端带来的原标识定位现有供应商，避免被当成「新建」而误判 API Key 必填。
@@ -264,7 +298,13 @@ public static class WebProviderService
             return WebApi.FailJson(400, "Name 不能为空");
         }
 
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var (failure, targetUserId) = await WebProfileService.ResolveOwnerAsync(input.OwnerUserId).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
         await scope.GetRequiredService<IProviderModelManagementService>()
             .DeleteProviderAsync(input.Name.Trim().ToLowerInvariant())
             .ConfigureAwait(false);

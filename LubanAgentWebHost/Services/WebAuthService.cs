@@ -443,6 +443,44 @@ public static class WebAuthService
         ensureUser: false);
 
     /// <summary>
+    /// 手动锁定指定用户（仅管理员）：写入人工锁定并立即作废其登录状态；不能锁定自己。
+    /// </summary>
+    /// <param name="payload">包装后的 <see cref="LockAccountRequest"/> JSON。</param>
+    /// <returns>成功壳。</returns>
+    public static Task<ActionResult> LockAsync(string payload) => WebApi.RunGuardedAsync(
+        async () =>
+        {
+            if (await EnsureAdminAsync().ConfigureAwait(false) is { } denied)
+            {
+                return denied;
+            }
+
+            if (!WebApi.TryReadPayload<LockAccountRequest>(payload, out var request)
+                || string.IsNullOrWhiteSpace(request?.UserId))
+            {
+                return WebApi.FailJson(400, "用户标识不能为空");
+            }
+
+            var userId = request!.UserId.Trim();
+
+            if (string.Equals(userId, WebApi.UserId, StringComparison.Ordinal))
+            {
+                return WebApi.FailJson(400, "不能锁定自己");
+            }
+
+            try
+            {
+                await WebApi.Runtime.Auth.LockAsync(userId).ConfigureAwait(false);
+                return WebApi.OkJson(new { locked = true });
+            }
+            catch (AuthException ex)
+            {
+                return WebApi.FailJson(ex.Code, ex.Message);
+            }
+        },
+        ensureUser: false);
+
+    /// <summary>
     /// 解锁指定用户（仅管理员）：清零失败计数并清除锁定。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="UnlockAccountRequest"/> JSON。</param>

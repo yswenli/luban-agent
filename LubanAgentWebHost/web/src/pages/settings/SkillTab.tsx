@@ -3,9 +3,9 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { capabilityApi } from '../../lib/capability';
-import { profileViewUserId } from '../../lib/profileView';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
+import { OwnerBadge } from './OwnerBadge';
 import { VisibilityBadge } from './VisibilityBadge';
 
 /** 技能编辑表单的可编辑字段。 */
@@ -51,10 +51,7 @@ export function SkillTab() {
   const [error, setError] = createSignal('');
   const [reloadKey, setReloadKey] = createSignal(0);
 
-  const [list, { refetch }] = createResource(
-    () => ({ key: reloadKey(), owner: profileViewUserId() }),
-    (input) => capabilityApi.list('skill', input.owner),
-  );
+  const [list, { refetch }] = createResource(() => reloadKey(), () => capabilityApi.list('skill'));
 
   const [owners] = createResource(async () => (list()?.isAdmin ? capabilityApi.owners() : []));
 
@@ -69,7 +66,7 @@ export function SkillTab() {
 
   const openCreate = () => {
     setEditingId(0);
-    setDraft({ ...emptyDraft(), ownerUserId: profileViewUserId() ?? '' });
+    setDraft(emptyDraft());
     setError('');
   };
 
@@ -176,7 +173,9 @@ export function SkillTab() {
               </span>
               <span>{String(item.extra.category ?? '—')}</span>
               <span>{fileCount(item)}</span>
-              <span>{item.ownerUserName || item.ownerUserId}</span>
+              <span>
+                <OwnerBadge item={item} />
+              </span>
               <span>
                 <VisibilityBadge value={item.visibility} />
               </span>

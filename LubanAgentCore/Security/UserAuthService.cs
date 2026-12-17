@@ -446,7 +446,8 @@ public sealed class UserAuthService
         ArgumentNullException.ThrowIfNull(claims);
 
         var user = await _users.GetByUserIdAsync(claims.UserId).ConfigureAwait(false);
-        if (user is null || user.Disabled || user.TokenVersion != claims.Version)
+        if (user is null || user.Disabled || user.TokenVersion != claims.Version
+            || LoginLockoutPolicy.IsManuallyLocked(user.LockedUntil, _time.GetUtcNow().UtcDateTime))
         {
             return null;
         }
@@ -658,6 +659,33 @@ public sealed class UserAuthService
         await _users.ClearLoginFailureAsync(user.UserId).ConfigureAwait(false);
         user.FailedLoginCount = 0;
         user.LockedUntil = null;
+        return true;
+    }
+
+    /// <summary>
+    /// 管理员手动锁定账号：写入人工锁定并立即作废已有令牌。
+    /// </summary>
+    /// <remarks>
+    /// 写入 <see cref="LoginLockoutPolicy.MaxFailedAttempts"/> 与远晚于自动锁定的到期时间，
+    /// 因此已有 <see cref="UnlockAsync"/> 可直接清除人工锁定，无需另写解锁方法。
+    /// </remarks>
+    /// <param name="targetUserId">目标用户标识。</param>
+    /// <returns>锁定成功返回 true。</returns>
+    /// <exception cref="AuthException">用户不存在，或目标是内置管理员。</exception>
+    public async Task<bool> LockAsync(string targetUserId)
+    {
+        var user = await _users.GetByUserIdAsync(targetUserId).ConfigureAwait(false)
+                   ?? throw new AuthException(404, "用户不存在");
+
+        if (user.IsBuiltIn)
+        {
+            throw new AuthException(400, "内置管理员不可锁定");
+        }
+
+        await _users.SetLoginLockAsync(
+            user.UserId,
+            LoginLockoutPolicy.MaxFailedAttempts,
+            LoginLockoutPolicy.ManualLockUntil(_time.GetUtcNow().UtcDateTime)).ConfigureAwait(false);
         return true;
     }
 

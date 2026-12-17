@@ -170,16 +170,18 @@ public sealed class SessionController : Controller
     /// <summary>全部会话的 Token 用量总览。</summary>
     /// <param name="limit">最多返回的会话数；缺省 200。</param>
     /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>
+    /// <param name="range">时间区间：today / 7d / 30d / all；缺省或 all 保持全历史口径。</param>
     /// <returns>总览与逐会话轮次列表。</returns>
     [HttpGet]
-    public Task<ActionResult> UsageOverview(string? limit, string? owner = null) => WebSessionService.UsageOverviewAsync(limit, owner);
+    public Task<ActionResult> UsageOverview(string? limit, string? owner = null, string? range = null) => WebSessionService.UsageOverviewAsync(limit, owner, range);
 
     /// <summary>按天聚合的 Token 用量趋势，供个人中心图表使用。</summary>
-    /// <param name="days">统计天数，1-365，缺省 30。</param>
+    /// <param name="days">统计天数，1-365，缺省 30；未传 range 时生效。</param>
     /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>
+    /// <param name="range">时间区间：today / 7d / 30d / all。</param>
     /// <returns>逐日用量点与按模型汇总。</returns>
     [HttpGet]
-    public Task<ActionResult> UsageDaily(string? days, string? owner = null) => WebSessionService.UsageDailyAsync(days, owner);
+    public Task<ActionResult> UsageDaily(string? days, string? owner = null, string? range = null) => WebSessionService.UsageDailyAsync(days, owner, range);
 
     /// <summary>手动压缩会话上下文（摘要 + 归档）。</summary>
     /// <param name="payload">包装后的 <see cref="SessionIdRequest"/> JSON。</param>

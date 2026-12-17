@@ -58,4 +58,20 @@ public class ProfileSummaryUnitTest
         Assert.IsFalse(LubanAgentWebHost.Services.WebProfileService.IsAllOwnerScope(false, null));
         Assert.IsFalse(LubanAgentWebHost.Services.WebProfileService.IsAllOwnerScope(false, "bob"));
     }
+
+    [TestMethod]
+    public void 概览末尾追加锁定字段且可省略()
+    {
+        var summary = new LubanAgentWebHost.Models.ProfileSummaryDto(
+            "u1", "alice", null, false, false, null, DateTime.UtcNow, null, true,
+            0, 0, 0, 0, 0, 0);
+
+        Assert.IsNull(summary.LockedUntil);
+        Assert.AreEqual(0, summary.FailedLoginCount);
+
+        var lockedUntil = DateTime.UtcNow.AddYears(100);
+        var locked = summary with { LockedUntil = lockedUntil, FailedLoginCount = 5 };
+        Assert.AreEqual(lockedUntil, locked.LockedUntil);
+        Assert.AreEqual(5, locked.FailedLoginCount);
+    }
 }

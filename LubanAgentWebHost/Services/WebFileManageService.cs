@@ -84,6 +84,11 @@ public static class WebFileManageService
             return WebApi.FailJson(404, "工作区不存在或已被删除");
         }
 
+        if (ws.IsReadOnly && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, WebWorkspaceWriteGuard.SharedViewOnlyMessage);
+        }
+
         if (!WebFilePath.TryResolveEntry(ws.Root, requestPath, out var sourceFull, out var isDirectory))
         {
             return WebApi.FailJson(404, "文件或目录不存在");
@@ -163,6 +168,11 @@ public static class WebFileManageService
             return WebApi.FailJson(404, "工作区不存在或已被删除");
         }
 
+        if (ws.IsReadOnly && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, WebWorkspaceWriteGuard.SharedViewOnlyMessage);
+        }
+
         if (!WebFilePath.TryResolveEntry(ws.Root, requestPath, out var sourceFull, out var isDirectory))
         {
             return WebApi.FailJson(404, "文件或目录不存在");
@@ -231,6 +241,11 @@ public static class WebFileManageService
             return WebApi.FailJson(404, "工作区不存在或已被删除");
         }
 
+        if (ws.IsReadOnly && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, WebWorkspaceWriteGuard.SharedViewOnlyMessage);
+        }
+
         if (!WebFilePath.TryResolveEntry(ws.Root, requestPath, out var sourceFull, out var isDirectory))
         {
             return WebApi.FailJson(404, "文件或目录不存在");
@@ -297,6 +312,11 @@ public static class WebFileManageService
         if (workspace is not { } ws)
         {
             return WebApi.FailJson(404, "工作区不存在或已被删除");
+        }
+
+        if (ws.IsReadOnly && !await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, WebWorkspaceWriteGuard.SharedViewOnlyMessage);
         }
 
         if (!WebFilePath.TryResolveForWrite(ws.Root, targetRelative, out var targetFull))
@@ -449,8 +469,8 @@ public static class WebFileManageService
         target = targetDirRelative,
     };
 
-    /// <summary>工作区根、其真实路径（根本身可能是符号链接）与配置目录。</summary>
-    private readonly record struct WorkspacePaths(string Root, string RealRoot, string Config);
+    /// <summary>工作区根、其真实路径（根本身可能是符号链接）、配置目录与是否共享只读。</summary>
+    private readonly record struct WorkspacePaths(string Root, string RealRoot, string Config, bool IsReadOnly);
 
     /// <summary>取工作区根目录与配置目录；工作区不存在时返回 null。</summary>
     private static async Task<WorkspacePaths?> ResolveWorkspaceAsync(string workspaceId)
@@ -473,7 +493,7 @@ public static class WebFileManageService
         var config = string.IsNullOrWhiteSpace(workspace.ConfigPath)
             ? WebFileTrash.DefaultConfigDirectory
             : workspace.ConfigPath!.Trim();
-        return new WorkspacePaths(workspace.RootPath!, realRoot, config);
+        return new WorkspacePaths(workspace.RootPath!, realRoot, config, workspace.IsReadOnly);
     }
 
     /// <summary>工作区根、配置目录与其下的 <c>.git</c> 不允许改名 / 移动 / 删除。</summary>

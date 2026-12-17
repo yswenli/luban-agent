@@ -232,6 +232,7 @@ public class ManagementServiceUnitTest
     [TestMethod]
     public async Task 写方法_拒绝仅可见公共工作区()
     {
+        var calls = new List<string>();
         var workspaces = new FakeWorkspaceManager();
         workspaces.AddVisible(new WorkspaceInfo
         {
@@ -240,19 +241,15 @@ public class ManagementServiceUnitTest
             Type = WorkspaceTypes.LlmWiki,
             IsReadOnly = true
         });
-        var svc = NewWikiService(workspaces: workspaces);
+        var svc = new LlmWikiManagementService(
+            workspaces,
+            new FakeLlmWikiFileStore(calls),
+            new FakeLlmWikiChunkStore(calls));
 
-        var threw = false;
-        try
-        {
-            await svc.ClearAsync("w");
-        }
-        catch (InvalidOperationException)
-        {
-            threw = true;
-        }
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => svc.ClearAsync("w"));
 
-        Assert.IsTrue(threw, "仅可见的公共工作区不应允许清空索引");
+        Assert.IsTrue(ex.Message.Contains("找不到工作区"), ex.Message);
+        Assert.AreEqual(0, calls.Count, "仅可见的只读工作区不应删除文件与切块索引");
     }
 
     [TestMethod]
@@ -315,7 +312,18 @@ public class ManagementServiceUnitTest
         var files = new FakeLlmWikiFileStore(calls);
         var chunks = new FakeLlmWikiChunkStore(calls);
         var svc = new LlmWikiManagementService(
-            new FakeWorkspaceManager { ById = { ["ws-1"] = new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = Path.GetTempPath() } } },
+            new FakeWorkspaceManager
+            {
+                ById =
+                {
+                    ["ws-1"] = new WorkspaceInfo
+                    {
+                        WorkspaceId = "ws-1",
+                        RootPath = Path.GetTempPath(),
+                        Type = WorkspaceTypes.LlmWiki
+                    }
+                }
+            },
             files,
             chunks);
 
@@ -461,7 +469,12 @@ public class ManagementServiceUnitTest
     {
         var retrieval = new FakeRetrievalService();
         var workspaces = new FakeWorkspaceManager();
-        workspaces.ById["ws-1"] = new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = @"D:\kb" };
+        workspaces.ById["ws-1"] = new WorkspaceInfo
+        {
+            WorkspaceId = "ws-1",
+            RootPath = @"D:\kb",
+            Type = WorkspaceTypes.LlmWiki
+        };
         var svc = new LlmWikiManagementService(workspaces, new FakeLlmWikiFileStore(new List<string>()), new FakeLlmWikiChunkStore(new List<string>()), retrieval: retrieval);
 
         await svc.IndexFilesAsync("ws-1", "**/*.md");
@@ -497,6 +510,7 @@ public class ManagementServiceUnitTest
                 RootPath = root,
                 ConfigPath = ".luban-agent",
                 UserId = "u1",
+                Type = WorkspaceTypes.LlmWiki,
             };
             var svc = new LlmWikiManagementService(workspaces, new FakeLlmWikiFileStore(new List<string>()), new FakeLlmWikiChunkStore(new List<string>()));
             var progress = new RecordingProgress();
@@ -530,7 +544,12 @@ public class ManagementServiceUnitTest
         try
         {
             var workspaces = new FakeWorkspaceManager();
-            workspaces.ById["ws-1"] = new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = root };
+            workspaces.ById["ws-1"] = new WorkspaceInfo
+            {
+                WorkspaceId = "ws-1",
+                RootPath = root,
+                Type = WorkspaceTypes.LlmWiki
+            };
             var svc = new LlmWikiManagementService(workspaces, new FakeLlmWikiFileStore(new List<string>()), new FakeLlmWikiChunkStore(new List<string>()));
 
             var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
@@ -545,6 +564,60 @@ public class ManagementServiceUnitTest
         }
     }
 
+    [TestMethod]
+    public async Task LlmWiki_PrepareIngestAsync_SharedReadOnlyWorkspace_ThrowsWithoutWriting()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "luban-ingest-shared-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            await File.WriteAllTextAsync(Path.Combine(root, "note.md"), "# 共享\n\n只读内容。");
+            var workspaces = new FakeWorkspaceManager();
+            workspaces.AddVisible(new WorkspaceInfo
+            {
+                WorkspaceId = "shared-ws",
+                RootPath = root,
+                Type = WorkspaceTypes.Normal,
+                Visibility = WorkspaceVisibility.Public,
+                IsReadOnly = true,
+                UserId = "owner"
+            });
+            var svc = new LlmWikiManagementService(
+                workspaces,
+                new FakeLlmWikiFileStore(new List<string>()),
+                new FakeLlmWikiChunkStore(new List<string>()));
+
+            var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+                () => svc.PrepareIngestAsync("shared-ws", "note.md"));
+
+            Assert.IsTrue(ex.Message.Contains("找不到工作区"), ex.Message);
+            Assert.IsFalse(Directory.Exists(Path.Combine(root, ".luban-agent")), "不得向他人共享只读工作区写入 temp 草稿");
+        }
+        finally
+        {
+            try { Directory.Delete(root, recursive: true); } catch (IOException) { }
+        }
+    }
+
+    [TestMethod]
+    public async Task LlmWiki_ClearAsync_NormalWorkspace_Throws()
+    {
+        var calls = new List<string>();
+        var workspaces = new FakeWorkspaceManager
+        {
+            ById = { ["p-1"] = new WorkspaceInfo { WorkspaceId = "p-1", RootPath = @"D:\p", Type = WorkspaceTypes.Normal } }
+        };
+        var svc = new LlmWikiManagementService(
+            workspaces,
+            new FakeLlmWikiFileStore(calls),
+            new FakeLlmWikiChunkStore(calls));
+
+        var ex = await Assert.ThrowsExactlyAsync<InvalidOperationException>(() => svc.ClearAsync("p-1"));
+
+        Assert.IsTrue(ex.Message.Contains("找不到工作区"), ex.Message);
+        Assert.AreEqual(0, calls.Count, "普通工作区不应走知识库清空索引");
+    }
+
     // ---------------- 装配辅助 ----------------
 
     private static LlmWikiManagementService NewWikiService(
@@ -553,7 +626,7 @@ public class ManagementServiceUnitTest
         FakeWorkspaceManager? workspaces = null)
     {
         workspaces ??= new FakeWorkspaceManager();
-        workspaces.ById.TryAdd("ws-1", new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = Path.GetTempPath() });
+        workspaces.ById.TryAdd("ws-1", new WorkspaceInfo { WorkspaceId = "ws-1", RootPath = Path.GetTempPath(), Type = WorkspaceTypes.LlmWiki });
         return new LlmWikiManagementService(
             workspaces,
             new FakeLlmWikiFileStore(new List<string>()),
@@ -617,8 +690,19 @@ public class ManagementServiceUnitTest
         public Task<IEnumerable<WorkspaceInfo>> GetUserWorkspacesAsync()
             => Task.FromResult<IEnumerable<WorkspaceInfo>>(Workspaces);
 
+        public Task<IReadOnlyList<WorkspaceInfo>> GetListedWorkspacesAsync()
+            => Task.FromResult<IReadOnlyList<WorkspaceInfo>>(Workspaces);
+
+        public Task<WorkspaceInfo?> SetWorkspaceVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+            => Task.FromResult<WorkspaceInfo?>(null);
+
         public Task<WorkspaceInfo?> GetWorkspaceAsync(string workspaceId)
-            => Task.FromResult(ById.TryGetValue(workspaceId, out var ws) ? ws : null);
+        {
+            if (ById.TryGetValue(workspaceId, out var own)) return Task.FromResult<WorkspaceInfo?>(own);
+            // 模拟真实实现：本人未命中时回退他人共享的只读工作区
+            return Task.FromResult<WorkspaceInfo?>(
+                Visible.TryGetValue(workspaceId, out var shared) && shared.IsReadOnly ? shared : null);
+        }
 
         public Task<WorkspaceInfo?> GetByRootPathAsync(string rootPath)
             => Task.FromResult(Workspaces.FirstOrDefault(w =>

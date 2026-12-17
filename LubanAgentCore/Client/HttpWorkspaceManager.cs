@@ -86,6 +86,15 @@ public sealed class HttpWorkspaceManager(AgentServerClient client) : IWorkspaceM
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<WorkspaceInfo>> GetListedWorkspacesAsync()
+        => (await GetUserWorkspacesAsync().ConfigureAwait(false)).ToList();
+
+    /// <inheritdoc />
+    /// <remarks>远程客户端不支持切换工作区共享状态，统一返回 null。</remarks>
+    public Task<WorkspaceInfo?> SetWorkspaceVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
+        => Task.FromResult<WorkspaceInfo?>(null);
+
+    /// <inheritdoc />
     public async Task<WorkspaceInfo?> GetWorkspaceAsync(string workspaceId)
     {
         if (string.IsNullOrWhiteSpace(workspaceId))
@@ -295,6 +304,8 @@ public sealed class HttpWorkspaceManager(AgentServerClient client) : IWorkspaceM
         UserId = workspace.UserId,
         ConfigPath = workspace.ConfigPath,
         LastActiveAt = workspace.LastActiveAt,
-        IsAuthorized = workspace.IsAuthorized
+        IsAuthorized = workspace.IsAuthorized,
+        Visibility = string.IsNullOrWhiteSpace(workspace.Visibility) ? WorkspaceVisibility.Private : workspace.Visibility,
+        IsReadOnly = workspace.IsReadOnly
     };
 }

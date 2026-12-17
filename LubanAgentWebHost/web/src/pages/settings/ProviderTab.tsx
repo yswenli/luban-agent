@@ -1,10 +1,13 @@
-import { createSignal, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, on, Show } from 'solid-js';
 
+import { Icon } from '../../components/Icons';
+import { t } from '../../i18n';
+import { profileViewUserId } from '../../lib/profileView';
 import { resetAgent, settingsApi } from '../../lib/settings';
 import type { ProviderListItem, ProviderPreset } from '../../lib/types';
 import { refreshProviders, showToast } from '../../stores/app';
+import { currentUser } from '../../stores/auth';
 import { AreaField, FormActions, SelectField, SettingsPane, TextField } from './Shared';
-import { t } from '../../i18n';
 
 interface ProviderForm {
   name: string;
@@ -41,6 +44,11 @@ export function ProviderTab() {
   const [active, setActive] = createSignal<string | null>(null);
   const [form, setForm] = createSignal<ProviderForm>(empty());
   const [busy, setBusy] = createSignal(false);
+
+  const admin = () => currentUser()?.isAdmin === true;
+  const owner = () => profileViewUserId();
+  /** 管理员未选用户：不请求列表，显示统一空态。 */
+  const awaitingSelection = () => admin() && owner() === null;
 
   const masked = () => items().find((item) => item.name === active())?.apiKeyMask ?? '';
 
@@ -101,7 +109,7 @@ export function ProviderTab() {
   const reload = async (keep?: string | null) => {
     try {
       await loadPresets();
-      const list = await settingsApi.listProviders();
+      const list = await settingsApi.listProviders(owner());
       setItems(list);
       const next = keep ?? active();
       const matched = next ? list.find((item) => item.name === next) : undefined;
@@ -119,9 +127,23 @@ export function ProviderTab() {
     }
   };
 
-  onMount(() => {
-    void reload(null);
-  });
+  const resetView = () => {
+    setItems([]);
+    setActive(null);
+    setPresetKey('custom');
+    setForm(empty());
+  };
+
+  // 管理员切换第二栏用户时按新视角重载；未选用户则清空并等选择
+  createEffect(
+    on(owner, (value) => {
+      if (admin() && !value) {
+        resetView();
+        return;
+      }
+      void reload(null);
+    }),
+  );
 
   const patch = <K extends keyof ProviderForm>(key: K, value: ProviderForm[K]) =>
     setForm((current) => ({ ...current, [key]: value }));
@@ -178,7 +200,7 @@ export function ProviderTab() {
         displayName: form().displayName.trim() || null,
         networkTimeoutSeconds: Number.parseInt(form().timeout, 10) || null,
         customModels: form().customModels,
-      });
+      }, owner());
       await resetAgent();
       await refreshProviders();
       showToast(t('provider.saved'), 'success');
@@ -197,7 +219,7 @@ export function ProviderTab() {
 
     setBusy(true);
     try {
-      await settingsApi.deleteProvider(name);
+      await settingsApi.deleteProvider(name, owner());
       await resetAgent();
       await refreshProviders();
       showToast(t('provider.deleted'), 'success');
@@ -213,6 +235,18 @@ export function ProviderTab() {
   };
 
   return (
+    <Show
+      when={!awaitingSelection()}
+      fallback={
+        <div class="profile-empty">
+          <div class="profile-empty-icon">
+            <Icon name="folder" size={26} />
+          </div>
+          <div class="profile-empty-title">{t('profile.selectUser.title')}</div>
+          <div class="profile-empty-sub">{t('profile.selectUser.sub')}</div>
+        </div>
+      }
+    >
     <SettingsPane
       title={t('provider.title')}
       items={items().map((item) => item.name)}
@@ -295,5 +329,6 @@ export function ProviderTab() {
         </Show>
       </FormActions>
     </SettingsPane>
+    </Show>
   );
 }

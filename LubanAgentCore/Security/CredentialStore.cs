@@ -33,29 +33,61 @@ namespace LubanAgentCore.Security;
 /// </remarks>
 public sealed class CredentialStore : ICredentialStore
 {
-    private readonly UserContextRegistry _users;
     private readonly ICredentialKeyAliases _aliases;
+    private readonly ConnectorAssetOwnerLookup? _owners;
+    private readonly Func<string, ConfigManager> _configResolver;
 
     /// <summary>
     /// 创建凭据存储。
     /// </summary>
     /// <param name="users">用户状态注册表（单例）。</param>
     /// <param name="aliases">凭据键别名（宿主注册的云效别名表；未注入时回落产品默认实现）。</param>
-    public CredentialStore(UserContextRegistry users, ICredentialKeyAliases? aliases = null)
+    /// <param name="owners">连接器资产归属查询（单例）；未注入时全部凭据按默认用户读写。</param>
+    public CredentialStore(
+        UserContextRegistry users,
+        ICredentialKeyAliases? aliases = null,
+        ConnectorAssetOwnerLookup? owners = null)
+        : this(users, aliases, owners, null)
     {
-        _users = users ?? throw new ArgumentNullException(nameof(users));
+    }
+
+    /// <summary>
+    /// 测试接缝：允许以外部解析器替代 <see cref="UserContextRegistry"/> 取目标用户配置（避免触盘）。
+    /// </summary>
+    internal CredentialStore(
+        UserContextRegistry users,
+        ICredentialKeyAliases? aliases,
+        ConnectorAssetOwnerLookup? owners,
+        Func<string, ConfigManager>? configResolver)
+    {
+        var registry = users ?? throw new ArgumentNullException(nameof(users));
         _aliases = aliases ?? AliyunCredentialKeyAliases.Instance;
+        _owners = owners;
+        _configResolver = configResolver ?? (userId => registry.GetOrCreate(userId).Config);
     }
 
     /// <summary>当前用户的配置管理器（桌面端为单用户，固定默认用户）。</summary>
-    private ConfigManager Config => _users.GetOrCreate(LocalUserDefaults.DefaultUserId).Config;
+    private ConfigManager Config => _configResolver(LocalUserDefaults.DefaultUserId);
+
+    /// <summary>
+    /// 按凭据键解析归属用户的配置管理器：<c>connector:&lt;实例名&gt;:*</c> 路由到连接器资产归属用户；
+    /// 查不到资产行（旧文件式连接器、非连接器键）回落默认用户。
+    /// </summary>
+    /// <param name="normalizedKey">归一化后的凭据键。</param>
+    /// <returns>归属用户的配置管理器。</returns>
+    private ConfigManager ConfigFor(string normalizedKey)
+    {
+        var owner = _owners?.FindOwnerByKey(normalizedKey);
+        return _configResolver(string.IsNullOrWhiteSpace(owner) ? LocalUserDefaults.DefaultUserId : owner);
+    }
 
     /// <inheritdoc />
     public Task<string?> GetAsync(string key, CancellationToken cancellationToken = default)
     {
         var normalized = _aliases.Resolve(key);
+        var config = ConfigFor(normalized);
 
-        var configured = Config.GetIntegration(normalized) ?? ReadLegacyIntegration(normalized);
+        var configured = config.GetIntegration(normalized) ?? ReadLegacyIntegration(normalized, config);
         if (!string.IsNullOrWhiteSpace(configured))
             return Task.FromResult<string?>(configured);
 
@@ -63,11 +95,11 @@ public sealed class CredentialStore : ICredentialStore
     }
 
     /// <inheritdoc />
-    /// <remarks>值按归一化键写入全局 config.json；<c>null</c>/空表示删除该键。</remarks>
+    /// <remarks>值按归一化键写入归属用户的 config.json；<c>null</c>/空表示删除该键。</remarks>
     public Task SetAsync(string key, string? value, CancellationToken cancellationToken = default)
     {
         var normalized = _aliases.Resolve(key);
-        Config.SetIntegration(normalized, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
+        ConfigFor(normalized).SetIntegration(normalized, string.IsNullOrWhiteSpace(value) ? null : value.Trim());
         return Task.CompletedTask;
     }
 
@@ -75,8 +107,9 @@ public sealed class CredentialStore : ICredentialStore
     public bool Contains(string key)
     {
         var normalized = _aliases.Resolve(key);
-        return !string.IsNullOrWhiteSpace(Config.GetIntegration(normalized)) ||
-               !string.IsNullOrWhiteSpace(ReadLegacyIntegration(normalized)) ||
+        var config = ConfigFor(normalized);
+        return !string.IsNullOrWhiteSpace(config.GetIntegration(normalized)) ||
+               !string.IsNullOrWhiteSpace(ReadLegacyIntegration(normalized, config)) ||
                !string.IsNullOrWhiteSpace(ReadEnvironment(normalized));
     }
 
@@ -92,12 +125,13 @@ public sealed class CredentialStore : ICredentialStore
     /// 这里保证旧键（如 <c>yunxiao_pat</c>）写入的凭据仍能被读到。
     /// </remarks>
     /// <param name="normalizedKey">归一化后的规范键。</param>
+    /// <param name="config">该键归属用户的配置管理器。</param>
     /// <returns>历史键上的值；均未命中时返回 <c>null</c>。</returns>
-    private string? ReadLegacyIntegration(string normalizedKey)
+    private string? ReadLegacyIntegration(string normalizedKey, ConfigManager config)
     {
         foreach (var alias in _aliases.GetLegacyAliases(normalizedKey))
         {
-            var value = Config.GetIntegration(alias);
+            var value = config.GetIntegration(alias);
             if (!string.IsNullOrWhiteSpace(value))
                 return value;
         }

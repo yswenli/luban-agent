@@ -180,13 +180,13 @@ public static class WebWorkspaceService
         }
     }
 
-    /// <summary>当前用户的工作区列表。</summary>
+    /// <summary>当前用户可见的工作区列表（含他人共享的只读普通工作区）。</summary>
     /// <returns>工作区列表。</returns>
     public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
     {
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var workspaces = await scope.GetRequiredService<IWorkspaceManager>()
-            .GetUserWorkspacesAsync()
+            .GetListedWorkspacesAsync()
             .ConfigureAwait(false);
         return WebApi.OkJson(workspaces.Select(WorkspaceMapping.ToDto).ToList());
     });
@@ -270,6 +270,12 @@ public static class WebWorkspaceService
         if (workspace is null)
         {
             return WebApi.FailJson(404, "工作区不存在");
+        }
+
+        // 共享只读工作区不写创建者的最近活跃记录（TouchAsync 只按本人登记行更新）
+        if (workspace.IsReadOnly)
+        {
+            return WebApi.OkJson(new { touched = true });
         }
 
         await manager.TouchAsync(workspace.WorkspaceId).ConfigureAwait(false);
@@ -503,8 +509,9 @@ public static class WebWorkspaceService
         var manager = scope.GetRequiredService<IWorkspaceManager>();
 
         // ① 规范化命中既有工作区 → 直接复用（ensure 幂等，S2d §13.2）
-        var existing = (await manager.GetUserWorkspacesAsync().ConfigureAwait(false))
-            .FirstOrDefault(w => WorkspaceIdGenerator.IsSameRoot(w.RootPath, rootPath));
+        var listed = await manager.GetListedWorkspacesAsync().ConfigureAwait(false);
+        var existing = listed
+            .FirstOrDefault(w => !w.IsReadOnly && WorkspaceIdGenerator.IsSameRoot(w.RootPath, rootPath));
         if (existing is not null)
         {
             if (!string.Equals(existing.Type, normalizedType, StringComparison.Ordinal))
@@ -518,17 +525,26 @@ public static class WebWorkspaceService
             return WebApi.OkJson(WithReusedFlag(existing, reused: true));
         }
 
+        // ①' 命中他人共享给你的只读工作区 → 直接使用，不重复登记
+        if (listed.Any(w => w.IsReadOnly && WorkspaceIdGenerator.IsSameRoot(w.RootPath, rootPath)))
+        {
+            return WebApi.FailJson(
+                409,
+                "该工作区已由其他用户共享给你，请直接在项目列表中使用",
+                new { reason = "shared" });
+        }
+
         if (RejectIfOutsideRoots(rootPath) is { } denied)
         {
             return denied;
         }
 
-        // 目录已被其他用户登记：当前版本不支持共享，直接拒绝。
+        // 目录已被其他用户登记：请创建者共享该工作区，不静默重复登记。
         if (await manager.IsRootPathUsedByAnyUserAsync(rootPath).ConfigureAwait(false))
         {
             return WebApi.FailJson(
                 409,
-                "该工作区已被其他用户登记；当前版本不支持共享工作区",
+                "该工作区已被其他用户登记；如需共用，请让创建者共享该工作区",
                 new { reason = "in-use" });
         }
 
@@ -846,6 +862,8 @@ public static class WebWorkspaceService
             dto.LastActiveAt,
             dto.IsAuthorized,
             dto.HasGit,
+            dto.Visibility,
+            dto.IsReadOnly,
             Reused = reused,
         };
     }
@@ -1581,6 +1599,37 @@ public static class WebWorkspaceService
     });
 
     /// <summary>
+    /// 切换普通工作区共享可见性：创建者可双向切换；管理员仅可取消他人已公开的共享。
+    /// </summary>
+    /// <param name="payload">包装后的 <see cref="WorkspaceVisibilityRequest"/> JSON。</param>
+    /// <returns>更新后的工作区。</returns>
+    public static Task<ActionResult> SetVisibilityAsync(string payload) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!WebApi.TryReadPayload<WorkspaceVisibilityRequest>(payload, out var input)
+            || string.IsNullOrWhiteSpace(input?.WorkspaceId))
+        {
+            return WebApi.FailJson(400, "workspaceId 不能为空");
+        }
+
+        var workspaceId = input!.WorkspaceId.Trim();
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var manager = scope.GetRequiredService<IWorkspaceManager>();
+        var updated = await manager
+            .SetWorkspaceVisibilityAsync(workspaceId, input.IsPublic, isAdmin)
+            .ConfigureAwait(false);
+        if (updated is null)
+        {
+            var existing = await manager.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
+            return existing is null
+                ? WebApi.FailJson(404, "工作区不存在")
+                : WebApi.FailJson(403, "无权修改该工作区的共享状态");
+        }
+
+        return WebApi.OkJson(WorkspaceMapping.ToDto(updated));
+    });
+
+    /// <summary>
     /// 确认并持久化工作区授权。
     /// </summary>
     /// <remarks>
@@ -1603,6 +1652,11 @@ public static class WebWorkspaceService
         if (workspace is null)
         {
             return WebApi.FailJson(404, "工作区不存在");
+        }
+
+        if (await WebWorkspaceWriteGuard.EnsureWritableAsync(workspace).ConfigureAwait(false) is { } deniedWrite)
+        {
+            return deniedWrite;
         }
 
         if (manager is WorkspaceManager concrete)
@@ -1633,6 +1687,11 @@ public static class WebWorkspaceService
         if (workspace is null)
         {
             return WebApi.FailJson(404, "工作区不存在");
+        }
+
+        if (await WebWorkspaceWriteGuard.EnsureWritableAsync(workspace).ConfigureAwait(false) is { } deniedWrite)
+        {
+            return deniedWrite;
         }
 
         await manager.EnsureConfigDirectoryAsync(workspace).ConfigureAwait(false);

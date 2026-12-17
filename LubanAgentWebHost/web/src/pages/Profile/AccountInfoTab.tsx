@@ -1,13 +1,25 @@
 import { createResource, createSignal, Show } from 'solid-js';
 
-import { Modal } from '../../components/Dialog';
+import { ConfirmActionDialog, Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { LocaleMenu } from '../../components/LocaleMenu';
 import { t } from '../../i18n';
-import { formatNumber, formatServerDateTime } from '../../lib/format';
+import { copyText } from '../../lib/copyText';
+import { formatNumber, formatServerDateTime, parseServerUtc } from '../../lib/format';
 import { profileViewUserId, setProfileViewUserId } from '../../lib/profileView';
 import { showToast } from '../../stores/app';
-import { changePassword, currentUser, deleteAccount, updateDisplayName, userLabel } from '../../stores/auth';
+import {
+  changePassword,
+  currentUser,
+  deleteAccount,
+  deleteUser,
+  lockUser,
+  resetPassword,
+  setUserRole,
+  unlockUser,
+  updateDisplayName,
+  userLabel,
+} from '../../stores/auth';
 import { Field, FormActions, TextField } from '../settings/Shared';
 import { loadProfileSummary, type ProfileSummary } from './account';
 
@@ -15,13 +27,13 @@ import { loadProfileSummary, type ProfileSummary } from './account';
 const NO_SELECTION = '__none__';
 
 /**
- * 账号信息页：账号概览 + 本人资料维护。
+ * 账号信息页：账号概览 + 本人资料维护 + 管理员对他人账号的管理操作。
  *
  * 概览数据来自 `/profile/summary`，查看对象由第二栏用户列表选择（profileViewUserId）；
- * 普通用户恒看自己。管理员选中他人时只展示只读资料，改名 / 改密 / 注销入口不渲染——
- * 现有账号接口只作用于当前登录用户，不能在前端伪装成「正在改他人」。
+ * 普通用户恒看自己。管理员选中他人时可重置密码、锁定/解锁、设角色与删除该账号；
+ * 自己恒走本人改密/注销入口（不渲染管理操作区）。
  */
-export function AccountInfoTab() {
+export function AccountInfoTab(props: { onUsersChanged?: () => void }) {
   const isAdmin = () => currentUser()?.isAdmin ?? false;
   const selectedUserId = () => profileViewUserId();
 
@@ -31,7 +43,7 @@ export function AccountInfoTab() {
   /** 当前应展示的用户标识：用于丢弃切换用户瞬间残留的上一份概览数据。 */
   const expectedUserId = () => (isAdmin() ? selectedUserId() ?? '' : currentUser()?.userId ?? '');
 
-  const [summary] = createResource(
+  const [summary, { refetch: refetchSummary }] = createResource(
     () => (isAdmin() ? selectedUserId() ?? NO_SELECTION : ''),
     (key) => (key === NO_SELECTION ? Promise.resolve(null) : loadProfileSummary(key === '' ? null : key)),
   );
@@ -44,6 +56,11 @@ export function AccountInfoTab() {
   const [deleteOpen, setDeleteOpen] = createSignal(false);
   const [deletePassword, setDeletePassword] = createSignal('');
   const [deleting, setDeleting] = createSignal(false);
+  const [resetOpen, setResetOpen] = createSignal(false);
+  const [resetResultOpen, setResetResultOpen] = createSignal(false);
+  const [resetPasswordValue, setResetPasswordValue] = createSignal('');
+  const [lockOpen, setLockOpen] = createSignal(false);
+  const [deleteUserOpen, setDeleteUserOpen] = createSignal(false);
 
   const info = () => {
     const data = summary();
@@ -150,6 +167,96 @@ export function AccountInfoTab() {
   const displayLabel = (value: ProfileSummary): string => value.displayName?.trim() || value.userName;
   const initial = (value: ProfileSummary): string => displayLabel(value).slice(0, 1).toUpperCase();
 
+  /** 目标账号是否处于锁定状态（服务端 UTC 时间需按 UTC 解析）。 */
+  const isLocked = (value: ProfileSummary): boolean => {
+    const until = parseServerUtc(value.lockedUntil)?.getTime() ?? 0;
+    return until > Date.now();
+  };
+
+  /** 管理操作成功后统一刷新概览与第二栏用户列表。 */
+  const afterManaged = async (): Promise<void> => {
+    await refetchSummary();
+    props.onUsersChanged?.();
+  };
+
+  const doResetPassword = async (userId: string): Promise<void> => {
+    setResetOpen(false);
+    setBusy(true);
+    try {
+      const password = await resetPassword(userId);
+      setResetPasswordValue(password);
+      setResetResultOpen(true);
+      showToast(t('profile.account.actionDone'), 'success');
+      await afterManaged();
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doLock = async (userId: string): Promise<void> => {
+    setLockOpen(false);
+    setBusy(true);
+    try {
+      const error = await lockUser(userId);
+      if (error) {
+        showToast(error, 'error');
+        return;
+      }
+      showToast(t('profile.account.actionDone'), 'success');
+      await afterManaged();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doUnlock = async (userId: string): Promise<void> => {
+    setBusy(true);
+    try {
+      await unlockUser(userId);
+      showToast(t('profile.account.actionDone'), 'success');
+      await afterManaged();
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doToggleRole = async (userId: string, isAdminUser: boolean): Promise<void> => {
+    setBusy(true);
+    try {
+      await setUserRole(userId, !isAdminUser);
+      showToast(t('profile.account.actionDone'), 'success');
+      await afterManaged();
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const doDeleteUser = async (userId: string): Promise<void> => {
+    setDeleteUserOpen(false);
+    setBusy(true);
+    try {
+      await deleteUser(userId);
+      setProfileViewUserId(null);
+      showToast(t('profile.account.actionDone'), 'success');
+      props.onUsersChanged?.();
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const closeResetResult = (): void => {
+    setResetResultOpen(false);
+    setResetPasswordValue('');
+  };
+
   return (
     <div class="settings-section">
       <Show when={awaitingSelection()}>
@@ -229,6 +336,46 @@ export function AccountInfoTab() {
             <Show when={!data().isSelf}>
               <div class="notice warn" style={{ 'margin-top': '14px' }}>
                 {t('profile.account.otherReadOnly')}
+              </div>
+              <div class="settings-form" style={{ 'margin-top': '14px' }}>
+                <div class="settings-form-head">
+                  <span class="field-label">{t('profile.account.manageTitle')}</span>
+                </div>
+                <div class="field-hint" style={{ margin: '0 0 12px' }}>
+                  {isLocked(data())
+                    ? t('users.lockedUntil', { time: formatServerDateTime(data().lockedUntil) })
+                    : t('users.normal')}
+                </div>
+                <div class="settings-actions">
+                  <Show when={!data().isBuiltIn}>
+                    <button class="btn" disabled={busy()} onClick={() => setResetOpen(true)}>
+                      {t('profile.account.resetPassword')}
+                    </button>
+                    <button
+                      class="btn"
+                      disabled={busy()}
+                      onClick={() => (isLocked(data()) ? void doUnlock(data().userId) : setLockOpen(true))}
+                    >
+                      {isLocked(data()) ? t('profile.account.unlock') : t('profile.account.lock')}
+                    </button>
+                    <Show when={currentUser()?.isBuiltIn}>
+                      <button
+                        class="btn"
+                        disabled={busy()}
+                        onClick={() => void doToggleRole(data().userId, data().isAdmin)}
+                      >
+                        {data().isAdmin ? t('profile.account.setNormal') : t('profile.account.setAdmin')}
+                      </button>
+                    </Show>
+                    <button
+                      class="btn danger"
+                      disabled={busy()}
+                      onClick={() => setDeleteUserOpen(true)}
+                    >
+                      {t('profile.account.delete')}
+                    </button>
+                  </Show>
+                </div>
               </div>
             </Show>
 
@@ -386,6 +533,56 @@ export function AccountInfoTab() {
             autocomplete="current-password"
             onInput={(value) => setDeletePassword(value)}
           />
+        </Modal>
+      </Show>
+
+      <Show when={resetOpen() && info()}>
+        <ConfirmActionDialog
+          title={t('profile.account.resetPassword')}
+          message={t('profile.account.resetConfirm', { name: displayLabel(info()!) })}
+          confirmText={t('profile.account.resetPassword')}
+          onConfirm={() => void doResetPassword(info()!.userId)}
+          onClose={() => setResetOpen(false)}
+        />
+      </Show>
+
+      <Show when={lockOpen() && info()}>
+        <ConfirmActionDialog
+          title={t('profile.account.lock')}
+          message={t('profile.account.lockConfirm', { name: displayLabel(info()!) })}
+          confirmText={t('profile.account.lock')}
+          onConfirm={() => void doLock(info()!.userId)}
+          onClose={() => setLockOpen(false)}
+        />
+      </Show>
+
+      <Show when={deleteUserOpen() && info()}>
+        <ConfirmActionDialog
+          title={t('profile.account.delete')}
+          message={t('profile.account.deleteConfirm', { name: displayLabel(info()!) })}
+          confirmText={t('common.confirmDelete')}
+          onConfirm={() => void doDeleteUser(info()!.userId)}
+          onClose={() => setDeleteUserOpen(false)}
+        />
+      </Show>
+
+      <Show when={resetResultOpen()}>
+        <Modal
+          title={t('profile.account.resetResultTitle')}
+          onClose={closeResetResult}
+          footer={
+            <>
+              <button class="btn" onClick={() => void copyText(resetPasswordValue())}>
+                {t('common.copy')}
+              </button>
+              <button class="btn primary" onClick={closeResetResult}>
+                {t('common.close')}
+              </button>
+            </>
+          }
+        >
+          <p style={{ margin: '0 0 10px' }}>{t('profile.account.resetResultHint')}</p>
+          <input class="text-input" type="text" readOnly value={resetPasswordValue()} />
         </Modal>
       </Show>
     </div>

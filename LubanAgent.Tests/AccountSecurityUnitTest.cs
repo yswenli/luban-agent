@@ -272,4 +272,34 @@ public class AccountSecurityUnitTest
         Assert.IsFalse(UserAuthService.ToDto(code, expiresAt.AddSeconds(-1)).Expired);
         Assert.IsTrue(UserAuthService.ToDto(code, expiresAt).Expired, "到达过期时刻即视为过期");
     }
+
+    [TestMethod]
+    public void 人工锁定与自动锁定可区分()
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var auto = now.Add(LoginLockoutPolicy.LockoutDuration);
+        var manual = LoginLockoutPolicy.ManualLockUntil(now);
+
+        Assert.IsFalse(LoginLockoutPolicy.IsManuallyLocked(null, now));
+        Assert.IsFalse(LoginLockoutPolicy.IsManuallyLocked(auto, now), "自动锁定到期时间不超过 now+锁定时长");
+        Assert.IsTrue(LoginLockoutPolicy.IsManuallyLocked(manual, now));
+        Assert.IsTrue(LoginLockoutPolicy.IsLocked(manual, now));
+
+        StringAssert.Contains(LoginLockoutPolicy.BuildLockedMessage(auto, now), "30 分钟");
+        Assert.AreEqual(
+            LoginLockoutPolicy.ManualLockedMessage,
+            LoginLockoutPolicy.BuildLockedMessage(manual, now));
+        StringAssert.Contains(LoginLockoutPolicy.BuildLockedMessage(manual, now), "管理员");
+    }
+
+    [TestMethod]
+    public void 人工锁定远晚于自动锁定窗口()
+    {
+        var now = new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var manual = LoginLockoutPolicy.ManualLockUntil(now);
+
+        Assert.AreEqual(now.AddYears(100), manual);
+        Assert.IsTrue(LoginLockoutPolicy.IsManuallyLocked(manual, now.AddYears(99)));
+        Assert.IsFalse(LoginLockoutPolicy.IsManuallyLocked(manual, manual.AddSeconds(1)));
+    }
 }

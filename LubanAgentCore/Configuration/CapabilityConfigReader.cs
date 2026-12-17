@@ -26,6 +26,7 @@ public class CapabilityConfigReader : IAppConfigReader
     private readonly ICapabilityStore _store;
     private readonly string _currentUserId;
     private readonly bool _isAdmin;
+    private readonly IConnectorAssetStore? _connectors;
 
     /// <summary>
     /// 构造装饰器。
@@ -34,12 +35,19 @@ public class CapabilityConfigReader : IAppConfigReader
     /// <param name="store">能力存储。</param>
     /// <param name="currentUserId">当前用户 id。</param>
     /// <param name="isAdmin">当前用户是否管理员。</param>
-    public CapabilityConfigReader(IAppConfigReader inner, ICapabilityStore store, string currentUserId, bool isAdmin)
+    /// <param name="connectors">连接器资产存储；未注入时沿用内层声明。</param>
+    public CapabilityConfigReader(
+        IAppConfigReader inner,
+        ICapabilityStore store,
+        string currentUserId,
+        bool isAdmin,
+        IConnectorAssetStore? connectors = null)
     {
         _inner = inner;
         _store = store;
         _currentUserId = currentUserId;
         _isAdmin = isAdmin;
+        _connectors = connectors;
     }
 
     /// <inheritdoc />
@@ -64,7 +72,37 @@ public class CapabilityConfigReader : IAppConfigReader
         ToMcpConfig);
 
     /// <inheritdoc />
-    public List<ConnectorConfig> Connectors => _inner.Connectors;
+    /// <remarks>
+    /// 以内层声明为基（兼容既有每用户 config.json 声明），合并数据库里对当前用户可见的启用连接器资产；
+    /// 同名以资产行为准（覆盖 / 补齐）。
+    /// </remarks>
+    public List<ConnectorConfig> Connectors => MergeConnectors(
+        _inner.Connectors,
+        _connectors?.ListVisibleConfigs(_currentUserId) ?? []);
+
+    private static List<ConnectorConfig> MergeConnectors(List<ConnectorConfig> inner, List<ConnectorConfig> assets)
+    {
+        if (assets.Count == 0)
+        {
+            return inner;
+        }
+
+        var merged = new List<ConnectorConfig>(inner);
+        foreach (var asset in assets)
+        {
+            var index = merged.FindIndex(x => string.Equals(x.Name, asset.Name, StringComparison.OrdinalIgnoreCase));
+            if (index >= 0)
+            {
+                merged[index] = asset;
+            }
+            else
+            {
+                merged.Add(asset);
+            }
+        }
+
+        return merged;
+    }
 
     /// <inheritdoc />
     public List<string> DisabledBuiltinSkills => _inner.DisabledBuiltinSkills;

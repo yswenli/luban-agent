@@ -24,6 +24,9 @@ public sealed record ModelSelectRequest
 
     /// <summary>模型标识。</summary>
     public string ModelId { get; init; } = string.Empty;
+
+    /// <summary>管理员代管时指定的目标用户；普通用户或本人操作留空。</summary>
+    public string? OwnerUserId { get; init; }
 }
 
 /// <summary>供应商设置项。</summary>
@@ -81,6 +84,9 @@ public sealed record ProviderSaveRequest
 
     /// <summary>自定义模型清单（按表单当前值做增量更新）。</summary>
     public IReadOnlyList<string>? CustomModels { get; init; }
+
+    /// <summary>管理员代管时指定的目标用户；普通用户或本人操作留空。</summary>
+    public string? OwnerUserId { get; init; }
 }
 
 /// <summary>供应商设置项删除请求。</summary>
@@ -88,6 +94,9 @@ public sealed record ProviderDeleteRequest
 {
     /// <summary>供应商标识。</summary>
     public string Name { get; init; } = string.Empty;
+
+    /// <summary>管理员代管时指定的目标用户；普通用户或本人操作留空。</summary>
+    public string? OwnerUserId { get; init; }
 }
 
 /// <summary>单个模型条目。</summary>
@@ -113,6 +122,9 @@ public sealed record ModelTargetRequest
 
     /// <summary>模型标识。</summary>
     public string ModelId { get; init; } = string.Empty;
+
+    /// <summary>管理员代管时指定的目标用户；普通用户或本人操作留空。</summary>
+    public string? OwnerUserId { get; init; }
 }
 
 /// <summary>新增模型。</summary>
@@ -123,6 +135,9 @@ public sealed record ModelAddRequest
 
     /// <summary>模型标识。</summary>
     public string ModelId { get; init; } = string.Empty;
+
+    /// <summary>管理员代管时指定的目标用户；普通用户或本人操作留空。</summary>
+    public string? OwnerUserId { get; init; }
 }
 
 /// <summary>模型能力档案（档位 + 上下文窗口）。</summary>
@@ -164,6 +179,9 @@ public sealed record ModelProfileSaveRequest
 
     /// <summary>为 <c>true</c> 时删除用户登记，恢复内置默认。</summary>
     public bool Reset { get; init; }
+
+    /// <summary>管理员代管时指定的目标用户；普通用户或本人操作留空。</summary>
+    public string? OwnerUserId { get; init; }
 }
 
 /// <summary>重命名模型。</summary>
@@ -177,4 +195,7 @@ public sealed record ModelRenameRequest
 
     /// <summary>新模型标识。</summary>
     public string NewModelId { get; init; } = string.Empty;
+
+    /// <summary>管理员代管时指定的目标用户；普通用户或本人操作留空。</summary>
+    public string? OwnerUserId { get; init; }
 }

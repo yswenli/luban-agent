@@ -130,6 +130,12 @@ public sealed class WorkspaceController : Controller
     [HttpPost]
     public Task<ActionResult> Rename(string payload) => WebWorkspaceService.RenameAsync(payload);
 
+    /// <summary>切换工作区共享可见性（创建者双向；管理员仅可取消他人已公开的共享）。</summary>
+    /// <param name="payload">包装后的 <see cref="WorkspaceVisibilityRequest"/> JSON。</param>
+    /// <returns>更新后的工作区。</returns>
+    [HttpPost]
+    public Task<ActionResult> Visibility(string payload) => WebWorkspaceService.SetVisibilityAsync(payload);
+
     /// <summary>
     /// 确认并持久化工作区授权。
     /// </summary>

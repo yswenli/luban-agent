@@ -106,6 +106,7 @@ public sealed record WorkspaceAuxUsageDto(
 /// <param name="TotalTokens">总用量（含项目辅助调用）。</param>
 /// <param name="Sessions">按最近更新时间倒序的会话用量。</param>
 /// <param name="AuxUsages">按项目汇总的辅助调用用量（如提交信息生成）；无记录时为 null。</param>
+/// <param name="Range">生效的时间区间（today / 7d / 30d / all）；未传 range 时为 null（全历史）。</param>
 public sealed record SessionUsageOverviewDto(
     int TotalSessions,
     int TotalTurns,
@@ -115,7 +116,8 @@ public sealed record SessionUsageOverviewDto(
     long OutputTokens,
     long TotalTokens,
     IReadOnlyList<SessionUsageDto> Sessions,
-    IReadOnlyList<WorkspaceAuxUsageDto>? AuxUsages = null);
+    IReadOnlyList<WorkspaceAuxUsageDto>? AuxUsages = null,
+    string? Range = null);
 
 /// <summary>单日 Token 用量点。</summary>
 /// <param name="Date">日期，格式 yyyy-MM-dd。</param>
@@ -138,10 +140,12 @@ public sealed record DailyUsagePoint(
 public sealed record ModelUsageSlice(string Model, long TotalTokens);
 
 /// <summary>按天聚合的用量趋势。</summary>
-/// <param name="Days">统计天数。</param>
+/// <param name="Days">统计天数；range=all 时为实际点数（无数据为 0）。</param>
 /// <param name="Points">逐日用量点，日期升序、无缺口。</param>
 /// <param name="Models">按模型汇总，用量降序。</param>
+/// <param name="Range">生效的时间区间（today / 7d / 30d / all）；未传 range 时为 null（走旧 days 语义）。</param>
 public sealed record UsageDailyDto(
     int Days,
     List<DailyUsagePoint> Points,
-    List<ModelUsageSlice> Models);
+    List<ModelUsageSlice> Models,
+    string? Range = null);

@@ -11234,6 +11234,10 @@ a.nav-item {
   width: 100%;
 }
 
+.usage-chart-scroll {
+  overflow-x: auto;
+}
+
 .usage-chart svg {
   display: block;
   width: 100%;
@@ -11467,4 +11471,153 @@ a.nav-item {
   align-items: center;
   gap: 6px;
   font-size: 12px;
+}
+
+/* ===== 个人中心：用量工具条 / 空态 / 会话表 / 归属徽标 ===== */
+.usage-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.usage-toolbar-label {
+  font-size: 12px;
+  color: var(--text-secondary, var(--text));
+}
+
+.usage-toolbar .btn {
+  min-width: 64px;
+}
+
+.usage-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 48px 16px;
+  color: var(--text-secondary, var(--text));
+  text-align: center;
+}
+
+.usage-empty-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.usage-empty-sub {
+  font-size: 12px;
+  opacity: 0.8;
+}
+
+.usage-session-table .usage-session-row {
+  grid-template-columns: minmax(0, 1fr) 64px 112px 148px;
+}
+
+.usage-session-table .usage-session-row > :nth-child(2),
+.usage-session-table .usage-session-row > :nth-child(3) {
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.usage-session-table .usage-session-row > :nth-child(4) {
+  color: var(--text-secondary, var(--text));
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.tag-owner-builtin,
+.tag-owner-user {
+  display: inline-block;
+  padding: 1px 7px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.tag-owner-builtin {
+  color: var(--text-secondary, var(--text));
+}
+
+.tag-owner-user {
+  border-color: var(--accent-border, var(--border));
+  color: var(--accent);
+}
+
+/* 连接器参数 / 凭据键值行 */
+.connector-kv-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+  margin-bottom: 8px;
+}
+
+/* ===== 会话列表顶部：工作区信息与设置面板 ===== */
+.ws-info-panel {
+  margin: 0 0 12px;
+  padding: 8px 12px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm, 10px);
+  background: var(--surface-2);
+}
+
+.ws-info-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ws-info-title {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.ws-info-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 8px;
+  border-radius: 999px;
+  border: 1px solid var(--border);
+  font-size: 11px;
+  color: var(--text-secondary, var(--text));
+  white-space: nowrap;
+}
+
+.ws-info-chip.ok {
+  border-color: var(--ok-border, var(--accent-border, var(--border)));
+  color: var(--ok, var(--accent));
+}
+
+.ws-info-chip.accent {
+  border-color: var(--accent-border, var(--border));
+  color: var(--accent);
+}
+
+.ws-info-chip.warn {
+  border-color: var(--warn-border, var(--border));
+  color: var(--warn, var(--text));
+}
+
+.ws-info-body {
+  margin-top: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--border);
+}
+
+.ws-info-actions {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  margin-top: 12px;
 }
