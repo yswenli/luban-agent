@@ -95,6 +95,8 @@ public interface IWorkspaceManager
     /// <param name="rootPath">根目录路径</param>
     /// <param name="name">显示名（可选；空白时普通工作区取目录名，LLM Wiki 取 <see cref="WorkspaceManager.DefaultLlmWikiName"/>）</param>
     /// <param name="type">工作区类型：Normal | LlmWiki</param>
+    /// <param name="groupName">知识库分组名（仅 LlmWiki 生效）</param>
+    /// <param name="isPublic">是否公共（仅 LlmWiki 生效；普通工作区恒创建为私有，创建后经 <see cref="SetWorkspaceVisibilityAsync"/> 共享）</param>
     /// <returns>工作区信息</returns>
     Task<WorkspaceInfo> CreateWorkspaceAsync(
         string rootPath,
@@ -365,6 +367,8 @@ public class WorkspaceManager : IWorkspaceManager
     /// <summary>
     /// 创建工作区（内部含路径唯一性校验，避免 TOCTOU 竞态）
     /// </summary>
+    /// <remarks><paramref name="isPublic"/> 仅对 <see cref="WorkspaceTypes.LlmWiki"/> 生效（写入知识库元数据）；
+    /// 普通工作区创建时恒为私有，共享需在创建后经 <see cref="SetWorkspaceVisibilityAsync"/> 由创建者切换。</remarks>
     public async Task<WorkspaceInfo> CreateWorkspaceAsync(
         string rootPath,
         string? name = null,

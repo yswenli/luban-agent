@@ -635,6 +635,7 @@ public static class WebWorkspaceService
         // 差异仅在磁盘副作用（Directory.Exists 为真时不会重建目录），无需分支。
         try
         {
+            // isPublic 仅知识库生效（见 WorkspaceCreateRequest.IsPublic）；普通工作区创建后经 /workspace/visibility 由创建者共享
             var created = await manager
                 .CreateWorkspaceAsync(rootPath, name, normalizedType, input.GroupName, input.IsPublic)
                 .ConfigureAwait(false);

@@ -14,6 +14,8 @@
 *
 *****************************************************************************/
 
+using System.Collections.Concurrent;
+
 namespace LubanAgentCore.Security;
 
 /// <summary>
@@ -27,10 +29,16 @@ namespace LubanAgentCore.Security;
 /// </para>
 /// <para>
 /// 凭据读取是同步路径，这里刻意用同步查询，不在读取路径上 <c>.GetAwaiter().GetResult()</c>。
+/// 查询结果按实例名（忽略大小写）缓存在进程内，资产保存/删除后由 <c>ConnectorAssetStore</c>
+/// 调用 <see cref="Invalidate"/> 失效；查库失败的结果不缓存，下次调用重试。
 /// </para>
 /// </remarks>
 public class ConnectorAssetOwnerLookup
 {
+    /// <summary>无归属用户（无资产行或归属为空）的缓存哨兵，区分「未命中」与「命中但为空」。</summary>
+    private const string EmptyOwner = "";
+
+    private readonly ConcurrentDictionary<string, string> _cache = new(StringComparer.OrdinalIgnoreCase);
     private CapabilityConnectorRepository? _connectors;
 
     /// <summary>延迟创建仓储：构造查询器本身不触达数据库，仅在真正查询时才解析 ORM。</summary>
@@ -67,7 +75,7 @@ public class ConnectorAssetOwnerLookup
             : null;
 
     /// <summary>
-    /// 按连接器实例名查归属用户（忽略大小写）。
+    /// 按连接器实例名查归属用户（忽略大小写，命中后缓存）。
     /// </summary>
     /// <param name="connectorName">实例名。</param>
     /// <returns>归属用户 id；无资产行时返回 <c>null</c>。</returns>
@@ -79,20 +87,52 @@ public class ConnectorAssetOwnerLookup
         }
 
         var name = connectorName.Trim();
+        if (_cache.TryGetValue(name, out var cached))
+        {
+            return cached == EmptyOwner ? null : cached;
+        }
+
         try
         {
-            // 实例名可在资产里保留大小写，而凭据键已归一化为小写，故在内存做忽略大小写匹配
-            var rows = Connectors.Context.Queryable<DbCapabilityConnector>()
-                .Where(x => !x.IsDelete)
-                .ToList();
-            var row = rows.FirstOrDefault(x => string.Equals(x.Name, name, StringComparison.OrdinalIgnoreCase));
-            return string.IsNullOrWhiteSpace(row?.OwnerUserId) ? null : row!.OwnerUserId;
+            var owner = QueryOwner(name);
+            _cache[name] = owner ?? EmptyOwner;
+            return owner;
         }
         catch (Exception ex)
         {
-            // 资产表不可用（未初始化/测试环境）时回落默认用户，不阻断凭据读取
+            // 资产表不可用（未初始化/测试环境）时回落默认用户，不阻断凭据读取；失败结果不缓存
             Logger.Debug($"查询连接器资产归属失败，回落默认用户：{name}", ex);
             return null;
         }
+    }
+
+    /// <summary>
+    /// 查库解析实例名的归属用户（忽略大小写）。
+    /// </summary>
+    /// <param name="connectorName">实例名（已去空白）。</param>
+    /// <returns>归属用户 id；无资产行或归属为空时返回 <c>null</c>。</returns>
+    protected virtual string? QueryOwner(string connectorName)
+    {
+        // 只取判断所需的两列，避免把整行实体读进内存；实例名允许的字符均为 ASCII，忽略大小写匹配在内存完成
+        var rows = Connectors.Context.Queryable<DbCapabilityConnector>()
+            .Where(x => !x.IsDelete)
+            .Select(x => new { x.Name, x.OwnerUserId })
+            .ToList();
+        var row = rows.FirstOrDefault(x => string.Equals(x.Name, connectorName, StringComparison.OrdinalIgnoreCase));
+        return string.IsNullOrWhiteSpace(row?.OwnerUserId) ? null : row!.OwnerUserId;
+    }
+
+    /// <summary>
+    /// 失效指定实例名的归属缓存；资产保存/删除后调用。
+    /// </summary>
+    /// <param name="connectorName">实例名；空白忽略。</param>
+    public virtual void Invalidate(string? connectorName)
+    {
+        if (string.IsNullOrWhiteSpace(connectorName))
+        {
+            return;
+        }
+
+        _cache.TryRemove(connectorName.Trim(), out _);
     }
 }

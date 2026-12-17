@@ -16,6 +16,8 @@
 
 using LuBan.AIAgent.Connectors;
 
+using LubanAgentCore.Security;
+
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -249,8 +251,9 @@ public static class WebConnectorService
         }
         catch (Exception ex)
         {
+            // 原始异常可能含连接串、路径等内部细节：只写日志，回传端用安全文案
             AgentWebRuntime.Log($"连接器测试失败（{asset.Name}）：{ex}");
-            return WebApi.OkJson(new ConnectorTestResultDto(false, 0, ex.Message));
+            return WebApi.OkJson(new ConnectorTestResultDto(false, 0, WebApi.SafeErrorMessage(ex)));
         }
         finally
         {
@@ -274,7 +277,8 @@ public static class WebConnectorService
     private static ConnectorAssetStore CreateStore()
         => new(
             Factories,
-            WebApi.Runtime.GetRequiredSingleton<UserContextRegistry>());
+            WebApi.Runtime.GetRequiredSingleton<UserContextRegistry>(),
+            WebApi.Runtime.GetRequiredSingleton<ConnectorAssetOwnerLookup>());
 
     private static string ResolveDisplayName(ConnectorFactoryRegistry factories, string providerKey)
         => factories.TryGet(providerKey, out var registration) && !string.IsNullOrWhiteSpace(registration.DisplayName)

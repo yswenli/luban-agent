@@ -3,7 +3,7 @@ import { createResource, createSignal, For, Show } from 'solid-js';
 import { UsageModelChart, UsageTrendChart } from '../../components/UsageCharts';
 import { Icon } from '../../components/Icons';
 import { t, type MessageKey } from '../../i18n';
-import { formatServerDateTime, formatTokenCompact } from '../../lib/format';
+import { formatAbsoluteTime, formatTokenCompact } from '../../lib/format';
 import { profileViewUserId } from '../../lib/profileView';
 import { loadUsageDaily, loadUsageOverview, rangeDays, type UsageRangeValue } from '../../lib/usage';
 
@@ -53,6 +53,7 @@ export function UsageTab() {
     !daily.loading &&
     !overview.loading &&
     !daily.error &&
+    !overview.error &&
     totals().total === 0 &&
     (overview()?.sessions?.length ?? 0) === 0;
 
@@ -75,7 +76,7 @@ export function UsageTab() {
         </div>
       </div>
 
-      <Show when={daily.error}>
+      <Show when={daily.error || overview.error}>
         <div class="notice warn">{t('usage.trend.error')}</div>
       </Show>
 
@@ -151,7 +152,7 @@ export function UsageTab() {
                 </span>
                 <span>{session.turns.length}</span>
                 <span>{formatTokenCompact(session.totalTokens)}</span>
-                <span>{formatServerDateTime(session.updatedAt) || '—'}</span>
+                <span>{formatAbsoluteTime(session.updatedAt) || '—'}</span>
               </div>
             )}
           </For>

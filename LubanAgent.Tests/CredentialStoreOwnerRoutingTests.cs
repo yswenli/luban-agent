@@ -152,6 +152,30 @@ public class CredentialStoreOwnerRoutingTests
     }
 
     [TestMethod]
+    public void 归属查询按实例名缓存且失效后重查()
+    {
+        var lookup = new FakeQueryOwnerLookup(("MyConn", "alice"));
+
+        Assert.AreEqual("alice", lookup.FindOwnerByKey("connector:myconn:token"));
+        Assert.AreEqual("alice", lookup.FindOwnerByKey("connector:MYCONN:other"));
+        Assert.AreEqual(1, lookup.QueryCount);
+
+        lookup.Invalidate("myconn");
+        Assert.AreEqual("alice", lookup.FindOwnerByName("MyConn"));
+        Assert.AreEqual(2, lookup.QueryCount);
+    }
+
+    [TestMethod]
+    public void 归属查询无资产行的空结果也缓存()
+    {
+        var lookup = new FakeQueryOwnerLookup();
+
+        Assert.IsNull(lookup.FindOwnerByName("demo"));
+        Assert.IsNull(lookup.FindOwnerByKey("connector:demo:token"));
+        Assert.AreEqual(1, lookup.QueryCount);
+    }
+
+    [TestMethod]
     public void 容器可解析带归属查询的凭据存储()
     {
         var services = new DiContainer();
@@ -179,5 +203,27 @@ public class CredentialStoreOwnerRoutingTests
 
         public override string? FindOwnerByName(string? connectorName)
             => connectorName is not null && _owners.TryGetValue(connectorName, out var owner) ? owner : null;
+    }
+
+    /// <summary>
+    /// 覆盖查库缝的假归属查询：记录真实查询次数，用于验证缓存命中与失效。
+    /// </summary>
+    private sealed class FakeQueryOwnerLookup : ConnectorAssetOwnerLookup
+    {
+        private readonly Dictionary<string, string> _owners;
+
+        public FakeQueryOwnerLookup(params (string Name, string Owner)[] pairs)
+        {
+            _owners = pairs.ToDictionary(x => x.Name, x => x.Owner, StringComparer.OrdinalIgnoreCase);
+        }
+
+        /// <summary>查库次数。</summary>
+        public int QueryCount { get; private set; }
+
+        protected override string? QueryOwner(string connectorName)
+        {
+            QueryCount++;
+            return _owners.TryGetValue(connectorName, out var owner) ? owner : null;
+        }
     }
 }

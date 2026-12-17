@@ -16,6 +16,8 @@
 
 using System.Text.RegularExpressions;
 
+using LubanAgentCore.Security;
+
 namespace LubanAgentCore.Services.Management;
 
 /// <summary>
@@ -29,6 +31,7 @@ public class ConnectorAssetStore : IConnectorAssetStore
 
     private readonly ConnectorFactoryRegistry _factories;
     private readonly UserContextRegistry _users;
+    private readonly ConnectorAssetOwnerLookup? _owners;
     private readonly CapabilityConnectorRepository _connectors = new();
     private readonly AgentUserRepository _agentUsers = new();
 
@@ -37,10 +40,15 @@ public class ConnectorAssetStore : IConnectorAssetStore
     /// </summary>
     /// <param name="factories">连接器工厂表（单例），用于校验提供方已注册。</param>
     /// <param name="users">用户状态注册表（单例），按归属用户读写凭据。</param>
-    public ConnectorAssetStore(ConnectorFactoryRegistry factories, UserContextRegistry users)
+    /// <param name="owners">连接器归属查询（单例，可空）：保存/删除后失效其归属缓存；未注入时不失效。</param>
+    public ConnectorAssetStore(
+        ConnectorFactoryRegistry factories,
+        UserContextRegistry users,
+        ConnectorAssetOwnerLookup? owners = null)
     {
         _factories = factories ?? throw new ArgumentNullException(nameof(factories));
         _users = users ?? throw new ArgumentNullException(nameof(users));
+        _owners = owners;
     }
 
     /// <inheritdoc />
@@ -168,6 +176,7 @@ public class ConnectorAssetStore : IConnectorAssetStore
         }
 
         WriteCredentials(owner, name, request.Credentials);
+        _owners?.Invalidate(name);
         return (await GetAsync(entity.Id, currentUserId, isAdmin, ct).ConfigureAwait(false))!;
     }
 
@@ -187,6 +196,7 @@ public class ConnectorAssetStore : IConnectorAssetStore
             .IsLogic()
             .ExecuteCommandAsync()
             .ConfigureAwait(false);
+        _owners?.Invalidate(existing.Name);
 
         var config = _users.GetOrCreate(existing.OwnerUserId).Config;
         var prefix = ConnectorPrefix(existing.Name);
