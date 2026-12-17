@@ -12,7 +12,16 @@
 *创建时间：2026/12/16
 *描述：能力资产迁移器，把旧文件/配置迁移进数据表
 *
+*=================================================
+*修改标记
+*修改时间：2026/12/16
+*修改人： yswenli
+*版本号： V1.0.0.0
+*描述：内置技能目录保留在文件系统，迁移阶段跳过，避免删除阶段误删内置能力
+*
 *****************************************************************************/
+
+using LubanAgentCore.Skills;
 
 namespace LubanAgentCore.Services.Management;
 
@@ -437,6 +446,16 @@ public class CapabilityMigrator
         var list = new List<SkillDirSource>();
         foreach (var dir in Directory.EnumerateDirectories(skillsDir))
         {
+            var name = Path.GetFileName(dir);
+
+            // 内置技能由 BuiltinSkillPack 按文件播种并在运行期始终从目录加载，
+            // 不能迁入数据表，更不能在删除阶段移除，否则内置能力会消失。
+            if (BuiltinSkillPack.SkillIds.Contains(name))
+            {
+                result.Skipped.Add($"内置技能保留在文件系统，未迁移：{dir}");
+                continue;
+            }
+
             if (Directory.EnumerateFiles(dir, "*", SearchOption.AllDirectories).Any())
             {
                 list.Add(new SkillDirSource { Path = dir });

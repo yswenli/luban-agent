@@ -16,6 +16,7 @@
 
 using System.IO.Compression;
 using System.Text.Json.Nodes;
+using LubanAgentCore.Skills;
 
 namespace LubanAgent.Tests;
 
@@ -166,6 +167,35 @@ public class CapabilityMigratorTests
         Assert.IsTrue(store.Saved.Count > 0);
         Assert.IsTrue(store.Saved.All(x => x.OwnerUserId == "yswenli"));
         Assert.IsTrue(store.Saved.All(x => x.Visibility == CapabilityVisibility.System));
+    }
+
+    /// <summary>
+    /// 内置技能由文件播种并在运行期始终从目录加载，迁移必须跳过它们，
+    /// 且实际执行时不得删除其目录，否则内置能力会从产品里消失。
+    /// </summary>
+    [TestMethod]
+    public async Task 内置技能目录不迁移也不删除()
+    {
+        var (_, skillDir) = ArrangeSources();
+
+        var builtinId = BuiltinSkillPack.SkillIds.First();
+        var builtinDir = Path.Combine(_root, "skills", builtinId);
+        Directory.CreateDirectory(builtinDir);
+        File.WriteAllText(Path.Combine(builtinDir, "SKILL.md"), "# builtin");
+
+        var result = await new CapabilityMigrator(new FakeStore()).RunAsync(new CapabilityMigrationOptions
+        {
+            GlobalConfigRoot = _root,
+            DeleteSource = true,
+            SystemOwnerUserId = "yswenli"
+        });
+
+        // 仍然只有配置技能 + file-skill 两条，内置技能不进表
+        Assert.AreEqual(2, result.SkillsWritten);
+        Assert.IsTrue(result.Skipped.Any(x => x.Contains(builtinId)), "跳过原因应记录内置技能目录");
+
+        Assert.IsTrue(Directory.Exists(builtinDir), "实际执行后内置技能目录必须保留");
+        Assert.IsFalse(Directory.Exists(skillDir), "普通技能目录仍应被删除");
     }
 
     private (string ConfigPath, string SkillDir) ArrangeSources()
