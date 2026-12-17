@@ -9,6 +9,7 @@ import {
 } from '../lib/sidebar';
 import type { Bootstrap, LlmWikiBase, PermissionMode, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
 import { wikiApi } from '../lib/wiki';
+import { openDraftSession } from '../lib/router';
 import { peekChat } from './chats';
 import { forgetSession, pruneSessions } from './tabs';
 import { t, type MessageKey } from '../i18n';
@@ -356,13 +357,19 @@ export async function deleteWorkspace(workspaceId: string): Promise<boolean> {
   return true;
 }
 
-export async function createSession(title?: string): Promise<string | null> {
-  const workspaceId = activeProjectId();
-  if (!workspaceId) {
+/**
+ * 打开新建会话草稿：不立即请求服务端创建空会话，首次发送消息时才创建。
+ *
+ * 未传 `workspaceId` 时取当前选中项目；未选中项目按原口径提示。
+ */
+export function startNewSession(workspaceId?: string | null): boolean {
+  const target = workspaceId ?? activeProjectId();
+  if (!target) {
     showToast(t('sidebar.selectProjectFirst'), 'info');
-    return null;
+    return false;
   }
-  return createSessionInWorkspace(workspaceId, title);
+  openDraftSession(target);
+  return true;
 }
 
 /**

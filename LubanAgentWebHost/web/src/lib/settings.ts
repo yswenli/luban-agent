@@ -42,8 +42,8 @@ interface ListResponse<T> {
 }
 
 export const settingsApi = {
-  listAvailableSkills: async (sessionId?: string): Promise<AvailableSkill[]> =>
-    (await get<ListResponse<AvailableSkill>>('/skill/loaded', { sessionId }))?.items ?? [],
+  listAvailableSkills: async (sessionId?: string, workspaceId?: string): Promise<AvailableSkill[]> =>
+    (await get<ListResponse<AvailableSkill>>('/skill/loaded', { sessionId, workspaceId }))?.items ?? [],
   listProviders: async (): Promise<ProviderListItem[]> =>
     (await get<ListResponse<ProviderListItem>>('/provider/list'))?.items ?? [],
   listProviderPresets: async (): Promise<ProviderPreset[]> =>

@@ -1,5 +1,7 @@
 import { createSignal, onCleanup } from 'solid-js';
 
+import { createDraftSessionId, isDraftSessionId } from './draftSession';
+
 export type Route =
   | { name: 'sessions' }
   | { name: 'chat'; sessionId: string }
@@ -76,6 +78,11 @@ export function navigate(path: string): void {
 
 export function openSession(sessionId: string): void {
   navigate(`#/s/${encodeURIComponent(sessionId)}`);
+}
+
+/** 打开草稿会话：不立即创建服务端会话，首次发送时才创建真实会话。 */
+export function openDraftSession(workspaceId: string): void {
+  openSession(createDraftSessionId(workspaceId));
 }
 
 export function openSessions(): void {
@@ -156,10 +163,14 @@ export function closePlugins(): void {
 export function pruneSessionView(existing: Iterable<string>): void {
   const keep = new Set(existing);
   const view = lastView();
-  if (view.name === 'chat' && !keep.has(view.sessionId)) setLastView({ name: 'sessions' });
+  if (view.name === 'chat' && !isDraftSessionId(view.sessionId) && !keep.has(view.sessionId)) {
+    setLastView({ name: 'sessions' });
+  }
 
   const current = parseHash(window.location.hash);
-  if (current.name === 'chat' && !keep.has(current.sessionId)) navigate('#/');
+  if (current.name === 'chat' && !isDraftSessionId(current.sessionId) && !keep.has(current.sessionId)) {
+    navigate('#/');
+  }
 }
 
 function closeOverlay(): void {

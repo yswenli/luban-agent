@@ -5,7 +5,7 @@ import { beginDragSort } from '../lib/dragSort';
 import { openSession, openSessions, openProfile, openLogs } from '../lib/router';
 import { setThemePreference, themePreference, type ThemePreference } from '../lib/theme';
 import { t, type MessageKey } from '../i18n';
-import { activeProjectId, createSession, selectProject, showToast, workspaceName } from '../stores/app';
+import { activeProjectId, selectProject, showToast, startNewSession, workspaceName } from '../stores/app';
 import { authStatus, currentUser, logout, shareInvite, userLabel } from '../stores/auth';
 import { dropChat } from '../stores/chats';
 import { closeSessions, moveSession, openSessionIds } from '../stores/tabs';
@@ -30,7 +30,6 @@ const THEME_OPTIONS: { value: ThemePreference; label: MessageKey; icon: string }
  * 进行中的回合在标签上显示活动点（SSE 由全局会话池持有，不随页面卸载中断）。
  */
 export function TopBar(props: { activeSessionId: string | null }) {
-  const [creating, setCreating] = createSignal(false);
   const [themeMenu, setThemeMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [userMenu, setUserMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [tabMenu, setTabMenu] = createSignal<{ x: number; y: number; sessionId: string } | null>(null);
@@ -73,15 +72,8 @@ export function TopBar(props: { activeSessionId: string | null }) {
     event.preventDefault();
   }
 
-  async function createTab(): Promise<void> {
-    if (creating()) return;
-    setCreating(true);
-    try {
-      const sessionId = await createSession();
-      if (sessionId) openSession(sessionId);
-    } finally {
-      setCreating(false);
-    }
+  function createTab(): void {
+    startNewSession();
   }
 
   /** 关闭一批标签：一次持久化 + 逐个销毁本地实例；关掉当前标签时回落到相邻标签。 */
@@ -228,7 +220,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
 
       {/* 新建会话必须有归属项目：没选中项目（首页全部会话、知识库、设置等）就不提供入口 */}
       <Show when={activeProjectId()}>
-        <button class="icon-btn" title={t('topbar.newSession')} disabled={creating()} onClick={() => void createTab()}>
+        <button class="icon-btn" title={t('topbar.newSession')} onClick={createTab}>
           <Icon name="plus" size={17} />
         </button>
       </Show>

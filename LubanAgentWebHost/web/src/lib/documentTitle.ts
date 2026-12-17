@@ -2,6 +2,7 @@ import { createEffect } from 'solid-js';
 
 import { t } from '../i18n';
 import { sessionTitle, sessions, workspaceName } from '../stores/app';
+import { draftWorkspaceId } from './draftSession';
 import type { Route } from './router';
 
 /**
@@ -35,7 +36,7 @@ export function useDocumentTitle(view: () => Route): void {
 /** 会话存在时取「工作区 / 标题」，会话尚未加载到时两侧都回落占位文案。 */
 function sessionTitleOf(sessionId: string): string {
   const session = sessions().find((item) => item.sessionId === sessionId);
-  const project = workspaceName(session?.workspaceId) || t('topbar.unnamedProject');
+  const project = workspaceName(session?.workspaceId ?? draftWorkspaceId(sessionId)) || t('topbar.unnamedProject');
   const title = session ? sessionTitle(session) : t('topbar.unnamedSession');
   return `${project}${TITLE_SEPARATOR}${title}`;
 }

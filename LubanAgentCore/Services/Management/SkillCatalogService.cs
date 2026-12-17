@@ -40,11 +40,12 @@ public sealed class SkillCatalogService(
     /// <inheritdoc />
     public async Task<IReadOnlyList<AvailableSkillItem>> ListAvailableAsync(
         string? sessionId = null,
+        string? workspaceId = null,
         CancellationToken ct = default)
     {
         ct.ThrowIfCancellationRequested();
 
-        var workspaceRoot = await ResolveWorkspaceRootAsync(sessionId, ct).ConfigureAwait(false);
+        var workspaceRoot = await ResolveWorkspaceRootAsync(sessionId, workspaceId, ct).ConfigureAwait(false);
 
         // 无工作区时只保留 config 自定义 + 内置技能（与 SkillRegistry 构造后的初始状态一致）
         if (!string.IsNullOrWhiteSpace(workspaceRoot))
@@ -67,21 +68,31 @@ public sealed class SkillCatalogService(
     }
 
     /// <summary>
-    /// 解析本次查询应使用的工作区根目录：只认会话绑定的工作区，未绑定时返回 null（只保留全局来源）。
+    /// 解析本次查询应使用的工作区根目录：草稿态按显式工作区，其余只认会话绑定的工作区，解析不到返回 null（只保留全局来源）。
     /// </summary>
-    private async Task<string?> ResolveWorkspaceRootAsync(string? sessionId, CancellationToken ct)
+    private async Task<string?> ResolveWorkspaceRootAsync(string? sessionId, string? workspaceId, CancellationToken ct)
     {
+        // 草稿会话服务端尚不存在：优先按显式工作区（仅本人可见且非只读）解析根目录
+        if (!string.IsNullOrWhiteSpace(workspaceId))
+        {
+            var visible = await workspaces.GetVisibleWorkspaceAsync(workspaceId.Trim()).ConfigureAwait(false);
+            if (visible is not null && !visible.IsReadOnly && !string.IsNullOrWhiteSpace(visible.RootPath))
+            {
+                return visible.RootPath;
+            }
+        }
+
         if (!string.IsNullOrWhiteSpace(sessionId))
         {
             try
             {
-                var workspaceId = await sessionWorkspaceQuery
+                var boundWorkspaceId = await sessionWorkspaceQuery
                     .GetSessionWorkspaceIdAsync(sessionId.Trim(), userContext.ResolveUserKey())
                     .ConfigureAwait(false);
 
-                if (!string.IsNullOrWhiteSpace(workspaceId))
+                if (!string.IsNullOrWhiteSpace(boundWorkspaceId))
                 {
-                    var workspace = await workspaces.GetWorkspaceAsync(workspaceId).ConfigureAwait(false);
+                    var workspace = await workspaces.GetWorkspaceAsync(boundWorkspaceId).ConfigureAwait(false);
                     if (!string.IsNullOrWhiteSpace(workspace?.RootPath))
                     {
                         return workspace.RootPath;

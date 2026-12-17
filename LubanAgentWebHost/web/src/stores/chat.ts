@@ -17,6 +17,7 @@ import type {
   StoredToolCall,
 } from '../lib/types';
 import { joinWorkspacePath, type WorkspaceDropEntry } from '../lib/workspaceDrag';
+import { draftWorkspaceId, isDraftSessionId } from '../lib/draftSession';
 
 import { bootstrap, refreshSessions, showToast } from './app';
 import { t } from '../i18n';
@@ -715,10 +716,14 @@ interface DeltaEntry {
 }
 
 /** 单个会话的对话状态；实例由 `stores/chats.ts` 的会话池长期持有，只有销毁会话时才中止在途流。 */
-export function createChat(sessionId: string) {
+export function createChat(initialSessionId: string) {
+  /** 当前会话标识；草稿态首次发送创建真实会话后通过 `rebind` 迁移，无需重建实例。 */
+  let sessionId = initialSessionId;
+  /** 草稿会话：本地占位，无服务端历史与活跃轮次可查。 */
+  let draft = isDraftSessionId(initialSessionId);
   const [items, setItems] = createSignal<ChatItem[]>([]);
-  const [loadingHistory, setLoadingHistory] = createSignal(true);
-  const [historyLoaded, setHistoryLoaded] = createSignal(false);
+  const [loadingHistory, setLoadingHistory] = createSignal(!draft);
+  const [historyLoaded, setHistoryLoaded] = createSignal(draft);
   const [historyError, setHistoryError] = createSignal<string | null>(null);
   /** 是否还有更早消息（/session/history 的 hasMore）。 */
   const [hasMoreHistory, setHasMoreHistory] = createSignal(false);
@@ -860,6 +865,8 @@ export function createChat(sessionId: string) {
    * 清空消息等需要重新拉取时传 `force = true`。
    */
   async function loadHistory(force = false): Promise<void> {
+    // 草稿会话尚无服务端记录：不拉历史，也不让回读覆盖本地消息
+    if (draft) return;
     if (!force && (historyLoaded() || streaming())) return;
     setLoadingHistory(true);
     setHistoryError(null);
@@ -1639,6 +1646,8 @@ export function createChat(sessionId: string) {
 
   /** 探活：null = 请求失败（网络未恢复，状态未知）。 */
   async function probeActive(): Promise<ActiveRunProbe | null> {
+    // 草稿会话在服务端尚不存在：直接视为没有活跃轮次
+    if (draft) return { active: false };
     try {
       const state = await post<{ active?: boolean; runId?: string; startedAt?: string }>(
         '/agent/active',
@@ -2388,10 +2397,14 @@ export function createChat(sessionId: string) {
 
       try {
         const contentBase64 = await fileToBase64(upload);
-        const result = await post<AttachmentUploadResult>('/file/upload', {
-          sessionId,
-          files: [{ fileName: upload.name, contentBase64 }],
-        });
+        // 草稿会话服务端尚不存在：按工作区落到同一暂存目录，首次发送前同样可预上传
+        const workspaceId = draft ? draftWorkspaceId(sessionId) : null;
+        const result = await post<AttachmentUploadResult>(
+          '/file/upload',
+          workspaceId
+            ? { workspaceId, files: [{ fileName: upload.name, contentBase64 }] }
+            : { sessionId, files: [{ fileName: upload.name, contentBase64 }] },
+        );
 
         const uploaded = result?.accepted?.[0];
         const rejected = result?.rejected?.[0];
@@ -2561,6 +2574,12 @@ export function createChat(sessionId: string) {
     ]);
   }
 
+  /** 草稿会话首次发送创建真实会话后，把实例绑定迁到真实会话标识（调用方同步迁移会话池键）。 */
+  function rebind(nextSessionId: string): void {
+    sessionId = nextSessionId;
+    draft = false;
+  }
+
   function dispose(): void {
     // 销毁前写回最后一批增量，避免残留缓冲随实例一起丢掉
     flushDeltas();
@@ -2574,7 +2593,9 @@ export function createChat(sessionId: string) {
   }
 
   return {
-    sessionId,
+    get sessionId(): string {
+      return sessionId;
+    },
     items,
     loadingHistory,
     historyError,
@@ -2617,6 +2638,7 @@ export function createChat(sessionId: string) {
     resetTodos,
     /** 手动压缩成功后向对话流追加「已压缩」分隔条。 */
     appendCompactionDivider,
+    rebind,
     dispose,
   };
 }

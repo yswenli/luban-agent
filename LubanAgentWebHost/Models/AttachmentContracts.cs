@@ -19,8 +19,11 @@ namespace LubanAgentWebHost.Models;
 /// <summary>附件上传请求。</summary>
 public sealed record AttachmentUploadRequest
 {
-    /// <summary>目标会话；必填，为空按 400 拒绝（不回落任何工作区）。</summary>
+    /// <summary>目标会话；草稿会话尚未创建时可不传，改由 <see cref="WorkspaceId"/> 指定落盘工作区。</summary>
     public string? SessionId { get; init; }
+
+    /// <summary>草稿会话所属工作区；<see cref="SessionId"/> 为空时必填（不回落任何默认工作区）。</summary>
+    public string? WorkspaceId { get; init; }
 
     /// <summary>待上传文件。</summary>
     public IReadOnlyList<AttachmentUploadFile>? Files { get; init; }

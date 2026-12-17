@@ -58,6 +58,20 @@ function trimPool(keepId: string): void {
   }
 }
 
+/**
+ * 草稿会话首次发送创建真实会话后，把会话池中的实例从草稿标识迁到真实会话标识。
+ *
+ * 实例本身保留（消息、待发附件、进行中的轮次都不丢），调用方随后把路由与标签切到新标识即可。
+ */
+export function rebindChat(fromSessionId: string, toSessionId: string): boolean {
+  const chat = pool.get(fromSessionId);
+  if (!chat) return false;
+  pool.delete(fromSessionId);
+  chat.rebind(toSessionId);
+  pool.set(toSessionId, chat);
+  return true;
+}
+
 /** 删除会话或主动清理时销毁实例（会中止在途流、回收预览 URL）。 */
 export function dropChat(sessionId: string): void {
   const chat = pool.get(sessionId);

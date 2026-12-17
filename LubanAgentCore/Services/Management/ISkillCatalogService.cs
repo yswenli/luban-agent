@@ -41,7 +41,13 @@ public interface ISkillCatalogService
     /// <param name="sessionId">
     /// 会话标识；非空时按该会话绑定的工作区加载，为空或会话未绑定工作区时回退当前工作区。
     /// </param>
+    /// <param name="workspaceId">
+    /// 草稿会话所属工作区；<paramref name="sessionId"/> 为空时按它解析工作区根目录。
+    /// </param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>已启用技能清单（按注册表合并顺序）。</returns>
-    Task<IReadOnlyList<AvailableSkillItem>> ListAvailableAsync(string? sessionId = null, CancellationToken ct = default);
+    Task<IReadOnlyList<AvailableSkillItem>> ListAvailableAsync(
+        string? sessionId = null,
+        string? workspaceId = null,
+        CancellationToken ct = default);
 }

@@ -65,17 +65,32 @@ public static class WebAttachmentService
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
 
-        if (string.IsNullOrWhiteSpace(input.SessionId))
+        string? workspaceId;
+        if (!string.IsNullOrWhiteSpace(input.SessionId))
+        {
+            workspaceId = await scope.GetRequiredService<ISessionWorkspaceQuery>()
+                .GetSessionWorkspaceIdAsync(input.SessionId.Trim(), WebApi.UserId)
+                .ConfigureAwait(false);
+            if (workspaceId is null)
+            {
+                return WebApi.FailJson(404, "会话不存在或未绑定工作区");
+            }
+        }
+        else if (!string.IsNullOrWhiteSpace(input.WorkspaceId))
+        {
+            // 草稿会话尚未创建：只接受当前用户可见且可写的本人工作区，不静默回落到其他工作区
+            var visible = await scope.GetRequiredService<IWorkspaceManager>()
+                .GetVisibleWorkspaceAsync(input.WorkspaceId.Trim())
+                .ConfigureAwait(false);
+            if (visible is null || visible.IsReadOnly)
+            {
+                return WebApi.FailJson(404, "工作区不存在或已被删除");
+            }
+            workspaceId = visible.WorkspaceId;
+        }
+        else
         {
             return WebApi.FailJson(400, "sessionId 不能为空");
-        }
-
-        var workspaceId = await scope.GetRequiredService<ISessionWorkspaceQuery>()
-            .GetSessionWorkspaceIdAsync(input.SessionId.Trim(), WebApi.UserId)
-            .ConfigureAwait(false);
-        if (workspaceId is null)
-        {
-            return WebApi.FailJson(404, "会话不存在或未绑定工作区");
         }
 
         var workspace = await scope.GetRequiredService<IWorkspaceManager>()

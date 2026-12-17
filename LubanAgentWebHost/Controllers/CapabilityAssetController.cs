@@ -101,10 +101,12 @@ public sealed class CapabilityAssetController : Controller
     };
 
     /// <summary>列出输入 <c>@</c> 时可选的技能（当前会话可用技能）。</summary>
-    /// <param name="sessionId">会话标识；缺省按当前工作区。</param>
+    /// <param name="sessionId">会话标识；草稿会话为空，此时按 <paramref name="workspaceId"/> 或当前工作区解析。</param>
+    /// <param name="workspaceId">草稿会话所属工作区；<paramref name="sessionId"/> 为空时使用。</param>
     /// <returns>已启用技能数组（含内置、自定义与工作区文件技能）。</returns>
     [HttpGet("skill/loaded")]
-    public Task<ActionResult> Loaded(string? sessionId) => WebSkillService.LoadedAsync(sessionId);
+    public Task<ActionResult> Loaded(string? sessionId, string? workspaceId) =>
+        WebSkillService.LoadedAsync(sessionId, workspaceId);
 
     /// <summary>导入技能 ZIP 包。</summary>
     /// <param name="payload">包装后的 <see cref="SkillImportRequest"/> JSON。</param>

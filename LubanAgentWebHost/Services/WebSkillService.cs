@@ -54,13 +54,15 @@ public static class WebSkillService
     });
 
     /// <summary>列出输入 <c>@</c> 时可选的技能（当前会话可用技能）。</summary>
-    /// <param name="sessionId">会话标识；缺省按当前工作区。</param>
+    /// <param name="sessionId">会话标识；草稿会话为空，此时按 <paramref name="workspaceId"/> 或当前工作区解析。</param>
+    /// <param name="workspaceId">草稿会话所属工作区；<paramref name="sessionId"/> 为空时使用。</param>
     /// <returns>已启用技能数组（含内置、自定义与工作区文件技能）。</returns>
-    public static Task<ActionResult> LoadedAsync(string? sessionId) => WebApi.RunGuardedAsync(async () =>
+    public static Task<ActionResult> LoadedAsync(string? sessionId, string? workspaceId = null) =>
+        WebApi.RunGuardedAsync(async () =>
     {
         await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var skills = await requestScope.GetRequiredService<ISkillCatalogService>()
-            .ListAvailableAsync(sessionId, default)
+            .ListAvailableAsync(sessionId, workspaceId, default)
             .ConfigureAwait(false);
 
         var items = skills

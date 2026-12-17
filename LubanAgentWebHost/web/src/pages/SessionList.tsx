@@ -31,7 +31,6 @@ import {
   UNASSIGNED_PROJECT,
   activeProjectId,
   allSessions,
-  createSession,
   createWorkspace,
   projectName,
   projectWorkspaces,
@@ -43,6 +42,7 @@ import {
   sessionsOfProject,
   sessionsError,
   sessionsLoading,
+  startNewSession,
   workspaceName,
 } from '../stores/app';
 import { t } from '../i18n';
@@ -70,7 +70,6 @@ function searchRoleLabel(role: string): string {
  * `main` 有值时用它替换右栏内容（插件页面借同一套侧栏渲染），侧栏入口与项目树保持一致。
  */
 export function SessionListPage(props: { main?: JSX.Element }) {
-  const [creating, setCreating] = createSignal(false);
   const [newProject, setNewProject] = createSignal(false);
   const sessionActions = createSessionActions();
 
@@ -340,15 +339,8 @@ export function SessionListPage(props: { main?: JSX.Element }) {
     ].filter((group) => group.items.length > 0);
   });
 
-  async function onNewSession() {
-    if (creating()) return;
-    setCreating(true);
-    try {
-      const sessionId = await createSession();
-      if (sessionId) openSession(sessionId);
-    } finally {
-      setCreating(false);
-    }
+  function onNewSession() {
+    startNewSession();
   }
 
   return (
@@ -529,7 +521,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                 >
                   <Icon name="panel-right" size={16} />
                 </button>
-                <button class="btn primary" disabled={creating()} onClick={() => void onNewSession()}>
+                <button class="btn primary" onClick={onNewSession}>
                   <Icon name="plus" size={15} />
                   {t('topbar.newSession')}
                 </button>
@@ -673,7 +665,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                       >
                         <h2>{t('sessionList.emptyProjectTitle')}</h2>
                         <p>{t('sessionList.emptyProjectBody')}</p>
-                        <button class="btn primary" disabled={creating()} onClick={() => void onNewSession()}>
+                        <button class="btn primary" onClick={onNewSession}>
                           <Icon name="plus" size={16} />
                           {t('topbar.newSession')}
                         </button>

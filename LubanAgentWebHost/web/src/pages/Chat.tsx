@@ -25,6 +25,7 @@ import {
   type ChatSearchRole,
 } from '../lib/chatSearch';
 import { composerHistory, rememberComposerInput } from '../lib/composerHistory';
+import { draftWorkspaceId, isDraftSessionId } from '../lib/draftSession';
 import {
   formatBytes,
   formatCompactDuration,
@@ -37,10 +38,10 @@ import {
 } from '../lib/format';
 import { collapseFragmentedText } from '../lib/fragments';
 import { WINDOW_PRESETS } from '../lib/modelWindow';
-import { openSettings, openSessions, openWiki } from '../lib/router';
+import { openSession, openSettings, openSessions, openWiki } from '../lib/router';
 import { resetAgent, settingsApi } from '../lib/settings';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
-import type { AgentSummary, AvailableSkill, ModelProfile, StoredAttachment, WebCommand } from '../lib/types';
+import type { AgentSummary, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { hasWorkspaceDrag, readWorkspaceDrag, type WorkspaceDropEntry } from '../lib/workspaceDrag';
 import {
@@ -57,13 +58,15 @@ import {
   workspaceWidth,
 } from '../lib/workspacePanel';
 import type { AssistantBlock, ChatItem, PendingQuestionRequest, ToolCard, UserQuestionAnswer } from '../stores/chat';
-import { getChat } from '../stores/chats';
+import { dropChat, getChat, rebindChat } from '../stores/chats';
 import { openFilePreview } from '../stores/filePreview';
+import { rememberSession } from '../stores/tabs';
 import {
   UNASSIGNED_PROJECT,
   bootstrap,
   clearSessionMessages,
   commands,
+  createSessionInWorkspace,
   cyclePermissionMode,
   loadCommands,
   permissionModeKey,
@@ -77,6 +80,7 @@ import {
   reloadSessionGenerations,
   revealProjectSessions,
   saveSessionGeneration,
+  selectModel,
   selectProject,
   selectSessionModel,
   sessionGeneration,
@@ -217,6 +221,14 @@ function formatTier(tokens: number): string {
 
 export function ChatPage(props: { sessionId: string }) {
   const chat = getChat(props.sessionId);
+  /** 草稿会话所属工作区；非草稿为 null。 */
+  const draftWorkspace = createMemo(() => draftWorkspaceId(props.sessionId));
+  const isDraft = () => draftWorkspaceId(props.sessionId) !== null;
+
+  // 未发送就离开草稿页：直接销毁本地草稿实例，服务端不产生任何记录
+  onCleanup(() => {
+    if (isDraftSessionId(props.sessionId)) dropChat(props.sessionId);
+  });
 
   const [input, setInput] = createSignal(chat.composerDraft());
   const [plusMenu, setPlusMenu] = createSignal<{ x: number; y: number } | null>(null);
@@ -626,7 +638,21 @@ export function ChatPage(props: { sessionId: string }) {
   const [atTop, setAtTop] = createSignal(true);
   const [hasNew, setHasNew] = createSignal(false);
 
-  const session = createMemo(() => sessions().find((item) => item.sessionId === props.sessionId) ?? null);
+  const session = createMemo<SessionSummary | null>(() => {
+    const found = sessions().find((item) => item.sessionId === props.sessionId) ?? null;
+    if (found) return found;
+    const workspaceId = draftWorkspace();
+    if (!workspaceId) return null;
+    // 草稿会话服务端尚未创建：用本地占位会话承载工作区归属与界面展示
+    return {
+      sessionId: props.sessionId,
+      title: null,
+      createdAt: new Date().toISOString(),
+      messageCount: 0,
+      totalTokens: 0,
+      workspaceId,
+    };
+  });
   const title = () => session()?.title || t('chat.untitledSession');
   const totalTokens = () => session()?.totalTokens ?? 0;
   /** 未归属项目的旧会话：没有工作区根，只能看历史与删除，不能发消息或加附件。 */
@@ -639,6 +665,8 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** 本会话生效的生成参数；尚未拉取时为 null，按「跟随模型」处理。 */
   const generation = createMemo(() => sessionGeneration(props.sessionId));
+  /** 草稿会话尚无服务端设置：本地暂存思考强度与上下文档位，首次建会话时一并落库。 */
+  const [draftGeneration, setDraftGeneration] = createSignal<{ effort?: string; tier?: number | null }>({});
 
   /**
    * 圆环分母：模型上下文窗口优先；窗口未知时取上下文预算档位的最大值兜底
@@ -685,7 +713,7 @@ export function ChatPage(props: { sessionId: string }) {
   };
 
   /** 当前思考档位（枚举名）；空串即跟随模型。 */
-  const currentEffort = () => generation()?.reasoningEffort ?? '';
+  const currentEffort = () => (isDraft() ? (draftGeneration().effort ?? '') : (generation()?.reasoningEffort ?? ''));
   /** 权限模式选项：首屏数据下发，服务端按枚举顺序给出。 */
   const permissionModes = () => bootstrap()?.permissionModes ?? [];
   /** 思考档位选项：会话模型档案优先，未拉到时退回首屏数据。 */
@@ -708,10 +736,23 @@ export function ChatPage(props: { sessionId: string }) {
    * 它缺失时按后端默认（末档，即窗口本身）勾选——`contextTier` 是留白后的触发点，不能直接比对。
    */
   const currentTier = () => {
+    if (isDraft()) {
+      const pending = draftGeneration().tier;
+      return pending !== undefined ? pending : followTier();
+    }
     const selected = generation()?.contextBudget;
     if (selected != null) return selected;
     return followTier();
   };
+
+  /** 保存思考强度/上下文档位：草稿会话先本地暂存，首次建会话后再落库。 */
+  function applySessionGeneration(effort: string, tier: number | null): void {
+    if (isDraft()) {
+      setDraftGeneration({ effort, tier });
+      return;
+    }
+    void saveSessionGeneration(props.sessionId, effort, tier);
+  }
   /** 上下文 pill 的展示值：多档显示选中档位，单档（窗口 < 300K）显示窗口本身。 */
   const contextPillValue = () => {
     const tiers = tierOptions();
@@ -1085,6 +1126,7 @@ export function ChatPage(props: { sessionId: string }) {
 
   // 会话切换 / 首次进入时拉取该会话生效的档位；读不到只影响控件展示
   createEffect(() => {
+    if (isDraft()) return;
     void loadSessionGeneration(props.sessionId);
   });
 
@@ -1194,7 +1236,10 @@ export function ChatPage(props: { sessionId: string }) {
     const epoch = skillsEpoch;
     skillsPromise = (async () => {
       try {
-        const items = await settingsApi.listAvailableSkills(props.sessionId);
+        const items = await settingsApi.listAvailableSkills(
+          isDraft() ? undefined : props.sessionId,
+          draftWorkspace() ?? undefined,
+        );
         // 会话已切换：丢弃上一个会话的迟到响应，避免弹层里混入别的工作区的技能
         if (epoch !== skillsEpoch) return;
         setMentionSkills(items);
@@ -1256,6 +1301,8 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** Agent 列表与当前绑定共用的会话代次：切换会话时自增，丢弃上一个会话的迟到响应。 */
   let agentEpoch = 0;
+  /** 草稿会话里选择的 Agent：服务端会话尚未创建，先记本地，建会话时再绑定。 */
+  let draftAgent: AgentSummary | null = null;
   let agentsLoading = false;
   let agentsLoaded = false;
   let agentsFailed = false;
@@ -1282,6 +1329,10 @@ export function ChatPage(props: { sessionId: string }) {
   /** 拉取会话当前绑定的 Agent；失败只影响指示器，静默处理，不打断输入。 */
   async function loadSessionAgent(): Promise<void> {
     const epoch = agentEpoch;
+    if (isDraft()) {
+      setActiveAgent(draftAgent);
+      return;
+    }
     try {
       const agent = await getSessionAgent(props.sessionId);
       if (epoch !== agentEpoch) return;
@@ -1367,6 +1418,13 @@ export function ChatPage(props: { sessionId: string }) {
   /** 落库切换；失败保留原绑定，只提示错误。 */
   async function applyAgent(agent: AgentSummary | null): Promise<void> {
     if (switching()) return;
+    if (isDraft()) {
+      draftAgent = agent;
+      setActiveAgent(agent);
+      if (agent) showToast(t('chat.agentSwitched', { name: agent.name }), 'success');
+      else showToast(t('chat.agentCleared'), 'info');
+      return;
+    }
     const epoch = agentEpoch;
     setSwitching(true);
     try {
@@ -1448,6 +1506,11 @@ export function ChatPage(props: { sessionId: string }) {
   });
 
   async function switchSessionModel(providerId: string, modelId: string): Promise<void> {
+    if (isDraft()) {
+      // 草稿会话尚无会话级设置：先切全局默认模型，建会话后按全局默认生效
+      await selectModel(providerId, modelId);
+      return;
+    }
     const before = currentEffort();
     await selectSessionModel(props.sessionId, providerId, modelId);
     const after = currentEffort();
@@ -1515,6 +1578,8 @@ export function ChatPage(props: { sessionId: string }) {
 
   // 本地模型解析在途标记：避免等待期间重复回车触发多次解析
   let petParsing = false;
+  /** 草稿会话首次发送正在创建真实会话：期间拦住重复提交 */
+  let creatingDraftSession = false;
 
   /** 指令被桌宠消费后清空输入框；等待解析期间用户改了内容则保留新内容。 */
   function clearPetCommand(sent: string): void {
@@ -1601,6 +1666,43 @@ export function ChatPage(props: { sessionId: string }) {
       return;
     }
 
+    // 草稿会话：首次发送才向服务端创建真实会话，再迁移聊天实例与路由
+    if (isDraft()) {
+      if (creatingDraftSession) return;
+      creatingDraftSession = true;
+      try {
+        const workspaceId = draftWorkspace();
+        if (!workspaceId) {
+          showToast(t('sidebar.selectProjectFirst'), 'info');
+          return;
+        }
+        const createdId = await createSessionInWorkspace(workspaceId);
+        if (!createdId) return;
+
+        const pendingGen = draftGeneration();
+        if (pendingGen.effort !== undefined || pendingGen.tier !== undefined) {
+          await saveSessionGeneration(createdId, currentEffort(), currentTier());
+        }
+        if (draftAgent) {
+          try {
+            await attachSessionAgent(createdId, draftAgent.agentId);
+          } catch (error) {
+            showToast(
+              t('chat.agentSwitchFailed', {
+                message: error instanceof Error ? error.message : String(error),
+              }),
+              'error',
+            );
+          }
+        }
+        if (!rebindChat(props.sessionId, createdId)) return;
+        rememberSession(createdId);
+        openSession(createdId);
+      } finally {
+        creatingDraftSession = false;
+      }
+    }
+
     rememberComposerInput(text);
     composerApi?.clear();
     closeMention();
@@ -1635,6 +1737,7 @@ export function ChatPage(props: { sessionId: string }) {
 
     switch (action) {
       case 'action:clearMessages':
+        if (isDraft()) return;
         void clearSessionMessages(props.sessionId);
         return;
       case 'action:cyclePermissionMode':
@@ -2020,19 +2123,21 @@ export function ChatPage(props: { sessionId: string }) {
             <Icon name="panel-right" size={18} />
           </button>
         </Show>
-        <button
-          class="icon-btn"
-          title={t('chat.more')}
-          onClick={(event) =>
-            sessionActions.openMenu(event, {
-              sessionId: props.sessionId,
-              title: session()?.title ?? '',
-              messageCount: session()?.messageCount ?? null,
-            })
-          }
-        >
-          <Icon name="more" size={18} />
-        </button>
+        <Show when={!isDraft()}>
+          <button
+            class="icon-btn"
+            title={t('chat.more')}
+            onClick={(event) =>
+              sessionActions.openMenu(event, {
+                sessionId: props.sessionId,
+                title: session()?.title ?? '',
+                messageCount: session()?.messageCount ?? null,
+              })
+            }
+          >
+            <Icon name="more" size={18} />
+          </button>
+        </Show>
       </div>
 
       <div class="chat-scroll-wrap">
@@ -2848,7 +2953,7 @@ export function ChatPage(props: { sessionId: string }) {
                   onClick={() => {
                     setEffortMenu(null);
                     // 档位按整体替换提交：带上当前档位，避免切换思考强度时把它清掉
-                    void saveSessionGeneration(props.sessionId, option, currentTier());
+                    applySessionGeneration(option, currentTier());
                   }}
                 >
                   {effortLabel(option)}
@@ -2912,7 +3017,7 @@ export function ChatPage(props: { sessionId: string }) {
                       onClick={() => {
                         setCtxMenu(null);
                         // 档位按整体替换提交：带上当前思考强度，避免切档位时把它清掉
-                        void saveSessionGeneration(props.sessionId, currentEffort(), tier);
+                        applySessionGeneration(currentEffort(), tier);
                       }}
                     >
                       <span class="tier">

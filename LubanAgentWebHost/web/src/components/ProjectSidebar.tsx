@@ -7,14 +7,13 @@ import { PopMenu, menuAt } from './PopMenu';
 import { createSessionActions } from './SessionActions';
 import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
-import { openAgents, openPlugin, openPlugins, openSession, openSessions, openProfile, openWiki, useRoute } from '../lib/router';
+import { openAgents, openDraftSession, openPlugin, openPlugins, openSession, openSessions, openProfile, openWiki, useRoute } from '../lib/router';
 import { sidebarCollapsed, sideWidth, toggleSidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { SessionSummary, Workspace } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import {
   UNASSIGNED_PROJECT,
   consumeSearchFocus,
-  createSessionInWorkspace,
   createWorkspace,
   deleteWorkspace,
   expandedProjects,
@@ -590,9 +589,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                 setProjectMenu(null);
                 if (!project) return;
                 guarded(() => {
-                  void createSessionInWorkspace(project.workspaceId).then((sessionId) => {
-                    if (sessionId) openSession(sessionId);
-                  });
+                  openDraftSession(project.workspaceId);
                 });
               }}
             >
