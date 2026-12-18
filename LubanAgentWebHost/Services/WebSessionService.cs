@@ -21,6 +21,7 @@ using System.Text.Json;
 using System.Text.Json.Nodes;
 
 using LuBan.AIAgent.Tools.Todo;
+using LuBan.Common.Data;
 
 using System.Globalization;
 
@@ -55,6 +56,22 @@ public static class WebSessionService
         return WebApi.OkJson(sessions.ToList());
     });
 
+    /// <summary>把数据库会话投影成浏览器端摘要（列表与分页共用，避免字段漂移）。</summary>
+    private static SessionSummaryDto ToSummaryDto(DbSession s, IReadOnlyDictionary<string, int> compactionCounts)
+        => new(
+            s.SessionId,
+            s.Title,
+            s.CreateTime,
+            s.UpdateTime,
+            s.MessageCount,
+            s.TotalTokens,
+            s.WorkspaceId,
+            s.Provider,
+            s.ModelName,
+            s.TitleTokens,
+            s.LastInputTokens,
+            compactionCounts.GetValueOrDefault(s.SessionId));
+
     /// <summary>当前用户的会话摘要列表（含工作区与模型，浏览器端会话列表用）。</summary>
     /// <returns>按更新时间倒序的会话摘要。</returns>
     public static Task<ActionResult> ListDetailedAsync() => WebApi.RunGuardedAsync(async () =>
@@ -70,20 +87,47 @@ public static class WebSessionService
 
         return WebApi.OkJson(sessions
             .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
-            .Select(s => new SessionSummaryDto(
-                s.SessionId,
-                s.Title,
-                s.CreateTime,
-                s.UpdateTime,
-                s.MessageCount,
-                s.TotalTokens,
-                s.WorkspaceId,
-                s.Provider,
-                s.ModelName,
-                s.TitleTokens,
-                s.LastInputTokens,
-                compactionCounts.GetValueOrDefault(s.SessionId)))
+            .Select(s => ToSummaryDto(s, compactionCounts))
             .ToList());
+    });
+
+    /// <summary>当前用户的会话摘要分页列表（DB 级分页，浏览器端全部会话页用）。</summary>
+    /// <param name="page">页码，从 1 开始。</param>
+    /// <param name="pageSize">页容量，1..50。</param>
+    public static Task<ActionResult> ListPageAsync(string? page, string? pageSize) => WebApi.RunGuardedAsync(async () =>
+    {
+        var pageNo = 1;
+        if (!string.IsNullOrWhiteSpace(page) && (!int.TryParse(page, out pageNo) || pageNo <= 0))
+        {
+            return WebApi.FailJson(400, "page 必须是正整数");
+        }
+
+        var size = 12;
+        if (!string.IsNullOrWhiteSpace(pageSize) && (!int.TryParse(pageSize, out size) || size <= 0 || size > 50))
+        {
+            return WebApi.FailJson(400, "pageSize 必须是 1..50");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+
+        // 与前端 wikiWorkspaceIds() 同口径：本人 LlmWiki + 他人可见公共知识库
+        var wikiIds = (await scope.GetRequiredService<IWorkspaceManager>()
+            .GetVisibleLlmWikisAsync().ConfigureAwait(false))
+            .Select(w => w.WorkspaceId)
+            .Where(id => !string.IsNullOrWhiteSpace(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+
+        var paged = await scope.GetRequiredService<SessionRepository>()
+            .GetUserSessionPageAsync(WebApi.UserId, pageNo, size, wikiIds)
+            .ConfigureAwait(false);
+
+        var compactionCounts = await scope.GetRequiredService<SessionMessageRepository>()
+            .GetSummaryCountsAsync(paged.Items.Select(s => s.SessionId).ToList())
+            .ConfigureAwait(false);
+
+        var items = paged.Items.Select(s => ToSummaryDto(s, compactionCounts)).ToList();
+        return WebApi.OkJson(items.ToPagedList(paged.Total, pageNo, size));
     });
 
     /// <summary>指定工作区下的会话列表（更新时间倒序）。</summary>

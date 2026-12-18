@@ -36,6 +36,14 @@ public sealed class SessionController : Controller
     [HttpGet]
     public Task<ActionResult> ListDetailed() => WebSessionService.ListDetailedAsync();
 
+    /// <summary>当前用户的会话摘要分页列表（页码从 1 开始）。</summary>
+    /// <param name="page">页码；缺省 1。</param>
+    /// <param name="pageSize">页容量；缺省 12，上限 50。</param>
+    /// <returns>会话摘要分页结果。</returns>
+    [HttpGet]
+    public Task<ActionResult> ListPage(string? page, string? pageSize)
+        => WebSessionService.ListPageAsync(page, pageSize);
+
     /// <summary>指定工作区下的会话列表（更新时间倒序）。</summary>
     /// <param name="workspaceId">工作区标识。</param>
     /// <returns>会话列表。</returns>

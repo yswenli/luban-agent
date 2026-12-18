@@ -356,6 +356,16 @@ const paths: Record<string, () => JSX.Element> = {
       <path d="M12 11v5m-2.5-2.5h5" />
     </>
   ),
+  // 项目栏标题图标：四宫格 + 右下角折线与圆点（区别于通用 grid）
+  projects: () => (
+    <>
+      <rect x="3" y="3" width="7" height="7" rx="1.5" />
+      <rect x="14" y="3" width="7" height="7" rx="1.5" />
+      <rect x="3" y="14" width="7" height="7" rx="1.5" />
+      <path d="M14 14h7v7" />
+      <circle cx="17.5" cy="17.5" r="1.1" fill="currentColor" stroke="none" />
+    </>
+  ),
   // 项目行的 Git 仓库标记：两个上游节点 + 左下节点，右侧分支向下再向左汇入
   git: () => (
     <>

@@ -723,9 +723,61 @@ body:has(.side-resizer.dragging) * {
   padding: 0 2px 8px 8px;
 }
 
-/* 项目标题与右侧动作分居两端：中间留出「项目」标签，开关按钮固定在左端 */
+/* 项目标题与右侧动作分居两端；右侧动作顺序：搜索 → 新建项目 → 展开收起 */
 .side-head .side-actions {
   margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+}
+
+/* 项目标题图标 */
+.side-head .side-head-mark {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+/* 搜索框在「项目」当前行内展开：非搜索态隐藏，搜索态占满整行、标题与动作让位 */
+.side-head .side-head-search,
+.side-head .side-search-back {
+  display: none;
+}
+
+.side-head.searching .section-label,
+.side-head.searching .side-head-mark,
+.side-head.searching .side-actions {
+  display: none;
+}
+
+.side-head.searching .side-head-search {
+  display: block;
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 28px;
+  padding: 0 8px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 12.5px;
+  outline: none;
+}
+
+.side-head.searching .side-head-search:focus {
+  border-color: var(--accent);
+}
+
+.side-head.searching .side-head-search::placeholder {
+  color: var(--text-faint);
+}
+
+.side-head.searching .side-head-search::-webkit-search-cancel-button {
+  display: none;
+}
+
+.side-head.searching .side-search-back {
+  display: inline-flex;
+  flex: 0 0 auto;
 }
 
 .side-list {
@@ -1159,7 +1211,7 @@ body:has(.side-resizer.dragging) * {
   margin-left: 0;
 }
 
-/* 竖排顺序：开关 → 新建项目（DOM 顺序即如此） */
+/* 竖排顺序：搜索 → 新建项目 → 展开收起（DOM 顺序即如此） */
 .home-side.collapsed .side-head .icon-btn {
   width: 34px;
   height: 34px;
@@ -2061,6 +2113,70 @@ html[data-theme='dark'] .session-search-results mark {
 .loading-line {
   padding: 24px 4px;
   color: var(--text-faint);
+}
+
+/* 会话列表底部：加载更多 / 到底了，居中且不做成显眼按钮 */
+.session-list-foot {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 16px 0 8px;
+}
+
+.more-line,
+.end-line {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  border: 0;
+  background: transparent;
+  color: var(--text-faint);
+  font-size: 11.5px;
+  line-height: 1.6;
+  cursor: pointer;
+  transition: color 0.13s ease;
+}
+
+.more-line::before,
+.more-line::after,
+.end-line::before,
+.end-line::after {
+  content: '';
+  width: 46px;
+  height: 1px;
+  background: var(--border);
+  transition: background 0.13s ease;
+}
+
+.more-line:hover {
+  color: var(--text-dim);
+}
+
+.more-line:hover::before,
+.more-line:hover::after {
+  background: var(--border-strong);
+}
+
+.more-line.error {
+  color: var(--danger, #ff7b72);
+}
+
+.end-line {
+  cursor: default;
+  opacity: 0.75;
+}
+
+.busy-line {
+  color: var(--text-faint);
+  font-size: 11.5px;
+}
+
+/* IntersectionObserver 哨兵：1px 透明占位，不占据视觉空间 */
+.load-sentinel {
+  width: 100%;
+  height: 1px;
 }
 
 /* 历史分页：向上加载更早消息 */

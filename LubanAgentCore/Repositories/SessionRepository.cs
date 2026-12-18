@@ -14,6 +14,8 @@
 *
 *****************************************************************************/
 
+using LuBan.Common.Data;
+
 namespace LubanAgentCore.Repositories;
 
 /// <summary>
@@ -112,6 +114,30 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
             .Where(s => s.UserId == userId && !s.IsDelete)
             .OrderByDescending(s => s.CreateTime)
             .ToListAsync();
+    }
+
+    /// <summary>
+    /// 当前用户可见会话的分页列表（DB 级 LIMIT/OFFSET + COUNT）。
+    /// </summary>
+    /// <param name="userId">用户标识。</param>
+    /// <param name="page">页码，从 1 开始。</param>
+    /// <param name="pageSize">页容量。</param>
+    /// <param name="excludedWorkspaceIds">要排除的知识库工作区标识；用具体数组类型便于 SqlSugar 翻译 IN。</param>
+    public async Task<PagedList<DbSession>> GetUserSessionPageAsync(
+        string userId, int page, int pageSize, string[] excludedWorkspaceIds)
+    {
+        var query = AsQueryable()
+            .Where(s => s.UserId == userId && !s.IsDelete);
+
+        if (excludedWorkspaceIds.Length > 0)
+        {
+            query = query.Where(s => s.WorkspaceId == null || !excludedWorkspaceIds.Contains(s.WorkspaceId));
+        }
+
+        return await query
+            .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
+            .OrderBy(s => s.SessionId, OrderByType.Asc)
+            .ToPagedListAsync(page, pageSize);
     }
 
     /// <summary>

@@ -32,7 +32,17 @@ import {
   UNASSIGNED_PROJECT,
   activeProjectId,
   allSessions,
+  bootstrap,
   createWorkspace,
+  loadFirstPage,
+  loadMorePage,
+  pageAppending,
+  pageError,
+  pageLoading,
+  pagedHasNext,
+  pagedPage,
+  pagedSessions,
+  pagedTotal,
   projectName,
   projectWorkspaces,
   refreshSessions,
@@ -40,6 +50,7 @@ import {
   selectedProject,
   selectedProjectId,
   sessionTitle,
+  sessions,
   sessionsOfProject,
   sessionsError,
   sessionsLoading,
@@ -75,6 +86,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
   const sessionActions = createSessionActions();
 
   let scrollEl: HTMLDivElement | undefined;
+  let sentinelEl: HTMLDivElement | undefined;
 
   // 时间标签含「秒前」，需要定时推进；分组用的日期键只在跨日时推进，避免每 10 秒白重排一次列表。
   const [now, setNow] = createSignal(Date.now());
@@ -88,9 +100,16 @@ export function SessionListPage(props: { main?: JSX.Element }) {
   const unassigned = () => selectedProjectId() === UNASSIGNED_PROJECT;
   /** 既没选中项目、也不在「未归属」：右栏展示全部会话（首页默认形态）。 */
   const browsing = () => !project() && !unassigned();
-  const items = () => (browsing() ? allSessions() : sessionsOfProject(activeProjectId()));
-  /** 页头合计：当前列表内所有会话的累计 Token（全部会话视图下即全部）。 */
-  const listedTokens = () => items().reduce((sum, session) => sum + (session.totalTokens ?? 0), 0);
+  /** 全部会话视图用服务端分页数据；单项目视图仍取全量 store 的过滤结果。 */
+  const items = () => (browsing() ? pagedSessions() : sessionsOfProject(activeProjectId()));
+  /** bootstrap 未就绪时 wikiWorkspaceIds() 不完整，全量口径会含知识库会话；此时回退到已加载项。 */
+  const fullCountsReady = () => bootstrap() !== null && sessions().length > 0;
+  /** 页头合计：bootstrap 就绪后用全量口径（数字稳定），否则用当前已加载项。 */
+  const listedTokens = () =>
+    (browsing() && fullCountsReady() ? allSessions() : items()).reduce(
+      (sum, session) => sum + (session.totalTokens ?? 0),
+      0,
+    );
   const hasProjects = () => projectWorkspaces().length > 0;
 
   // ── 会话搜索（全宽模式：名称 + 消息正文） ─────────────────────────────
@@ -272,9 +291,11 @@ export function SessionListPage(props: { main?: JSX.Element }) {
     }
   }
 
-  // 换项目后旧搜索的过滤条件已不成立：退出搜索并恢复列表
+  // 换项目后旧搜索的过滤条件已不成立：退出搜索并恢复列表；切回「全部会话」时分页重置。
   createEffect(on(() => selectedProjectId(), () => {
     if (searchMode()) closeSearch();
+    // 插件路由用 props.main 顶替右栏，不展示会话列表；项目视图也不消费分页，无需拉取
+    if (!props.main && browsing()) void loadFirstPage();
   }, { defer: true }));
 
   onCleanup(() => {
@@ -311,6 +332,8 @@ export function SessionListPage(props: { main?: JSX.Element }) {
 
   onMount(() => {
     void refreshSessions();
+    // 右栏「全部会话」首屏走 DB 分页；左栏仍用全量数据，互不覆盖（项目视图 / 插件路由不拉）
+    if (!props.main && browsing()) void loadFirstPage();
     const timer = window.setInterval(() => {
       const value = Date.now();
       setNow(value);
@@ -326,17 +349,42 @@ export function SessionListPage(props: { main?: JSX.Element }) {
     scrollEl?.scrollTo({ top: 0 });
   });
 
+  // 滚动到底自动追加下一页；root 用会话区滚动容器，loading 去重由 store 内的 loadMorePage 负责。
+  // 哨兵只在 browsing 视图渲染，故用 createEffect 跟随 browsing 变化重建 observer；
+  // 同时读取已加载条数与 hasNext：追加完成后重建观察器，屏幕较高、哨兵始终在视口内时也能继续加载。
+  createEffect(() => {
+    if (!browsing()) return;
+    pagedSessions().length;
+    pagedHasNext();
+    pagedPage();
+    const target = sentinelEl;
+    const root = scrollEl;
+    if (!target || !root) return;
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) void loadMorePage();
+      },
+      { root, rootMargin: '0px 0px 40px 0px' },
+    );
+    observer.observe(target);
+    onCleanup(() => observer.disconnect());
+  });
+
   const groups = createMemo(() => {
     void todayKey(); // 跨过午夜要重新分组，否则「今天」标题下会挂着标签写着「昨天」的行
     const list = items();
+    // 分组头计数用全量口径（分页时数字稳定）；bootstrap 未就绪时回退到已加载项。
+    const counts = browsing() && fullCountsReady() ? allSessions() : list;
+    const countOf = (bucket: DayBucket): number => counts.filter((s) => dayBucket(sessionTime(s)) === bucket).length;
     return [
-      { key: 'today' as const, title: t('sessionList.today'), items: list.filter((s) => dayBucket(sessionTime(s)) === 'today') },
+      { key: 'today' as const, title: t('sessionList.today'), count: countOf('today'), items: list.filter((s) => dayBucket(sessionTime(s)) === 'today') },
       {
         key: 'yesterday' as const,
         title: t('sessionList.yesterday'),
+        count: countOf('yesterday'),
         items: list.filter((s) => dayBucket(sessionTime(s)) === 'yesterday'),
       },
-      { key: 'earlier' as const, title: t('sessionList.earlier'), items: list.filter((s) => dayBucket(sessionTime(s)) === 'earlier') },
+      { key: 'earlier' as const, title: t('sessionList.earlier'), count: countOf('earlier'), items: list.filter((s) => dayBucket(sessionTime(s)) === 'earlier') },
     ].filter((group) => group.items.length > 0);
   });
 
@@ -354,7 +402,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
       <Show when={!props.main} fallback={props.main}>
         <div class="home-main">
           <Show
-            when={project() || unassigned() || hasProjects() || items().length > 0}
+            when={project() || unassigned() || hasProjects() || items().length > 0 || pageLoading() || (browsing() && pagedTotal() > 0)}
             fallback={
               <div class="home-empty">
                 <div class="empty">
@@ -499,7 +547,9 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                   </Show>
                 </div>
               </div>
-              <span class="tag project-count">{t('sessionList.projectSessions', { count: items().length })}</span>
+              <span class="tag project-count">
+                {t('sessionList.projectSessions', { count: browsing() ? pagedTotal() : items().length })}
+              </span>
               <Show when={listedTokens() > 0}>
                 <span
                   class="tag project-usage"
@@ -653,29 +703,31 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                   </div>
                 </Show>
 
-                <Show when={!sessionsLoading()} fallback={<div class="loading-line">{t('sessionList.loading')}</div>}>
+                <Show when={!sessionsLoading() && !(browsing() && pageLoading())} fallback={<div class="loading-line">{t('sessionList.loading')}</div>}>
                 <Show
                   when={items().length > 0}
                   fallback={
-                    <div class="empty">
-                      <Icon name="message" size={30} />
-                      <Show
-                        when={project()}
-                        fallback={
-                          <Show when={browsing()} fallback={<p>{t('sessionList.unassignedHint')}</p>}>
-                            <h2>{t('sessionList.allSessionsEmpty')}</h2>
-                            <p>{t('sessionList.allSessionsEmptyHint')}</p>
-                          </Show>
-                        }
-                      >
-                        <h2>{t('sessionList.emptyProjectTitle')}</h2>
-                        <p>{t('sessionList.emptyProjectBody')}</p>
-                        <button class="btn primary" onClick={onNewSession}>
-                          <Icon name="plus" size={16} />
-                          {t('topbar.newSession')}
-                        </button>
-                      </Show>
-                    </div>
+                    <Show when={!(browsing() && pageError())}>
+                      <div class="empty">
+                        <Icon name="message" size={30} />
+                        <Show
+                          when={project()}
+                          fallback={
+                            <Show when={browsing()} fallback={<p>{t('sessionList.unassignedHint')}</p>}>
+                              <h2>{t('sessionList.allSessionsEmpty')}</h2>
+                              <p>{t('sessionList.allSessionsEmptyHint')}</p>
+                            </Show>
+                          }
+                        >
+                          <h2>{t('sessionList.emptyProjectTitle')}</h2>
+                          <p>{t('sessionList.emptyProjectBody')}</p>
+                          <button class="btn primary" onClick={onNewSession}>
+                            <Icon name="plus" size={16} />
+                            {t('topbar.newSession')}
+                          </button>
+                        </Show>
+                      </div>
+                    </Show>
                   }
                 >
                   <For each={groups()}>
@@ -684,7 +736,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                         <div class="group-head">
                           <span class="group-title">{group.title}</span>
                           <span class="group-count">
-                            {t('sessionList.projectSessions', { count: group.items.length })}
+                            {t('sessionList.projectSessions', { count: group.count })}
                           </span>
                         </div>
                         <For each={group.items}>
@@ -704,6 +756,36 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                   </For>
                 </Show>
               </Show>
+                <Show when={browsing()}>
+                  <div class="session-list-foot">
+                    <Show when={pageError()}>
+                      <button
+                        type="button"
+                        class="more-line error"
+                        onClick={() => void (pagedHasNext() ? loadMorePage() : loadFirstPage())}
+                      >
+                        {t('sessionList.loadFailedRetry')}
+                      </button>
+                    </Show>
+                    <Show when={!pageError() && pagedHasNext() && !pageAppending()}>
+                      <button
+                        type="button"
+                        class="more-line"
+                        onClick={() => void loadMorePage()}
+                      >
+                        {t('sessionList.loadMore')}
+                        <Icon name="chevron-down" size={12} />
+                      </button>
+                    </Show>
+                    <Show when={!pageError() && !pagedHasNext() && !pageLoading() && !pageAppending() && items().length > 0}>
+                      <span class="end-line">{t('sessionList.allLoaded')}</span>
+                    </Show>
+                    <Show when={pageAppending() && !pageLoading()}>
+                      <span class="busy-line">{t('sessionList.loading')}</span>
+                    </Show>
+                    <div ref={sentinelEl} class="load-sentinel" aria-hidden="true" />
+                  </div>
+                </Show>
               </div>
             </div>
           </Show>

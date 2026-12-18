@@ -128,6 +128,9 @@ public static class AgentApiRoutes
         /// <summary>会话摘要列表（含工作区与模型，浏览器端首屏用）。</summary>
         public const string ListDetailed = "/session/listDetailed";
 
+        /// <summary>当前用户的会话摘要分页列表（浏览器端全部会话页用）。</summary>
+        public const string ListPage = "/session/listPage";
+
         /// <summary>导出会话（Markdown 文件流下载）。</summary>
         public const string Export = "/session/export";
     }

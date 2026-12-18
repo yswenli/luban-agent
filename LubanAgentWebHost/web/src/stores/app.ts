@@ -7,7 +7,7 @@ import {
   readExpandedProjects,
   readSelectedProject,
 } from '../lib/sidebar';
-import type { Bootstrap, LlmWikiBase, PermissionMode, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
+import type { Bootstrap, LlmWikiBase, PermissionMode, PagedSessionSummaries, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
 import { wikiApi } from '../lib/wiki';
 import { openDraftSession } from '../lib/router';
 import { peekChat } from './chats';
@@ -162,6 +162,98 @@ export async function refreshSessions(): Promise<void> {
     setSessionsLoading(false);
   }
 }
+
+/* ── 「全部会话」右栏分页（与左栏全量 sessions 分开，互不覆盖） ────────── */
+
+const PAGE_SIZE = 12;
+const [pagedSessions, setPagedSessions] = createSignal<SessionSummary[]>([]);
+const [pagedTotal, setPagedTotal] = createSignal(0);
+const [pagedPage, setPagedPage] = createSignal(1);
+const [pagedHasNext, setPagedHasNext] = createSignal(false);
+/** 首屏 / 重置加载：列表整体让位给加载提示。 */
+const [pageLoading, setPageLoading] = createSignal(false);
+/** 追加下一页：保留已加载列表，仅在底部显示加载中。 */
+const [pageAppending, setPageAppending] = createSignal(false);
+const [pageError, setPageError] = createSignal<string | null>(null);
+let pageSeq = 0;
+
+/** 追加一页：按 sessionId 去重；出现重复说明页码已错位，交由调用方收敛回第 1 页。 */
+function mergePage(current: SessionSummary[], incoming: SessionSummary[]): { items: SessionSummary[]; repeated: boolean } {
+  const seen = new Set(current.map((session) => session.sessionId));
+  const items = [...current];
+  let repeated = false;
+  for (const session of incoming) {
+    if (seen.has(session.sessionId)) {
+      repeated = true;
+      continue;
+    }
+    seen.add(session.sessionId);
+    items.push(session);
+  }
+  return { items, repeated };
+}
+
+async function loadPage(page: number, replace: boolean): Promise<void> {
+  const seq = ++pageSeq;
+  if (replace) {
+    setPageLoading(true);
+    setPageAppending(false);
+  } else {
+    setPageAppending(true);
+  }
+  setPageError(null);
+  try {
+    const data = await get<PagedSessionSummaries>('/session/listPage', { page, pageSize: PAGE_SIZE });
+    if (seq !== pageSeq) return;
+    if (!replace && page > 1) {
+      const merged = mergePage(pagedSessions(), data.items);
+      // 页码式分页在翻页期间有会话更新会位移；检测到重复即收敛回第 1 页，避免后续页持续漏条
+      if (merged.repeated) {
+        setPageAppending(false);
+        void loadFirstPage();
+        return;
+      }
+      setPagedSessions(merged.items);
+    } else {
+      setPagedSessions(data.items);
+    }
+    setPagedTotal(data.total);
+    setPagedPage(data.page);
+    setPagedHasNext(data.hasNextPage);
+  } catch (error) {
+    if (seq !== pageSeq) return;
+    // 失败只写错误，不改 hasNext，避免误显示「到底了」
+    setPageError((error as Error).message);
+  } finally {
+    if (seq === pageSeq) {
+      setPageLoading(false);
+      setPageAppending(false);
+    }
+  }
+}
+
+/** 重新从第 1 页加载「全部会话」列表。 */
+export async function loadFirstPage(): Promise<void> {
+  setPagedPage(1);
+  setPagedHasNext(false);
+  await loadPage(1, true);
+}
+
+/** 追加下一页；无更多或正在加载时为空操作。 */
+export async function loadMorePage(): Promise<void> {
+  if (pageLoading() || pageAppending() || !pagedHasNext()) return;
+  await loadPage(pagedPage() + 1, false);
+}
+
+export {
+  pagedSessions,
+  pagedTotal,
+  pagedPage,
+  pagedHasNext,
+  pageLoading,
+  pageAppending,
+  pageError,
+};
 
 export async function loadCommands(): Promise<void> {
   if (commands().length > 0) return;

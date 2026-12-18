@@ -88,6 +88,25 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
   const searching = () => projectQuery().trim().length > 0;
   const unassigned = createMemo(() => visibleUnassigned());
 
+  /** 搜索框在「项目」当前行内展开；关闭时清空关键词恢复项目树。 */
+  const [sideSearching, setSideSearching] = createSignal(projectQuery().trim().length > 0);
+  function openSideSearch(): void {
+    // 收起态没有输入行，先展开侧栏再进入搜索
+    if (!narrow() && sidebarCollapsed()) toggleSidebarCollapsed();
+    setSideSearching(true);
+    queueMicrotask(() => searchEl?.focus());
+  }
+  function closeSideSearch(): void {
+    setSideSearching(false);
+    setProjectQuery('');
+    searchEl?.blur();
+  }
+
+  // 收起态不保留搜索态：否则展开后只剩被过滤的项目树、看不到搜索框
+  createEffect(() => {
+    if (collapsed()) closeSideSearch();
+  });
+
   /** 搜索期间所有命中项目临时展开，但不写进用户的展开集合；清空搜索即恢复原状。 */
   const isExpanded = (projectId: string): boolean =>
     !collapsed() && !narrow() && (searching() || expandedProjects().includes(projectId));
@@ -102,6 +121,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
   createEffect(() => {
     if (!props.searchFocus || !consumeSearchFocus()) return;
     if (!narrow() && sidebarCollapsed()) toggleSidebarCollapsed();
+    setSideSearching(true);
     queueMicrotask(() => searchEl?.focus());
   });
 
@@ -246,51 +266,69 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
         classList={{ collapsed: collapsed() }}
         style={narrow() || collapsed() ? undefined : { 'flex-basis': `${sideWidth()}px` }}
       >
-        <div class="side-head">
-          <Show when={!narrow()}>
-            <button
-              class="icon-btn side-toggle"
-              title={collapsed() ? t('sidebar.expand') : t('sidebar.collapse')}
-              aria-label={collapsed() ? t('sidebar.expand') : t('sidebar.collapse')}
-              aria-expanded={!collapsed()}
-              onClick={() => toggleSidebarCollapsed()}
-            >
-              <Icon name="panel-left" size={17} />
-            </button>
-          </Show>
+        <div
+          class="side-head"
+          classList={{ searching: sideSearching() }}
+          onClick={(event) => {
+            if (sideSearching()) return;
+            if ((event.target as HTMLElement).closest('button')) return;
+            openSideSearch();
+          }}
+        >
           <Show when={!collapsed()}>
+            <Icon name="projects" size={15} class="side-head-mark" />
             <span class="section-label">{t('sidebar.projects')}</span>
           </Show>
+          <input
+            ref={searchEl}
+            class="side-head-search"
+            type="search"
+            placeholder={t('sidebar.searchProjects')}
+            aria-label={t('sidebar.searchProjects')}
+            value={projectQuery()}
+            onInput={(event) => setProjectQuery(event.currentTarget.value)}
+            onKeyDown={(event) => {
+              if (event.key === 'Escape') {
+                setProjectQuery('');
+                closeSideSearch();
+              }
+            }}
+          />
+          <button
+            class="icon-btn side-search-back"
+            type="button"
+            title={t('sidebar.searchBack')}
+            aria-label={t('sidebar.searchBack')}
+            onClick={closeSideSearch}
+          >
+            <Icon name="arrow-left" size={15} />
+          </button>
           <div class="side-actions">
+            <button
+              class="icon-btn side-search-toggle"
+              type="button"
+              title={t('sidebar.searchProjects')}
+              aria-label={t('sidebar.searchProjects')}
+              onClick={openSideSearch}
+            >
+              <Icon name="search" size={17} />
+            </button>
             <button class="icon-btn side-new-project" title={t('sidebar.newProject')} onClick={() => setNewProject(true)}>
               <Icon name="new-project" size={17} />
             </button>
-          </div>
-        </div>
-
-        <Show when={!collapsed()}>
-          <div class="side-search">
-            <input
-              ref={searchEl}
-              type="search"
-              placeholder={t('sidebar.searchProjects')}
-              aria-label={t('sidebar.searchProjects')}
-              value={projectQuery()}
-              onInput={(event) => setProjectQuery(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.key === 'Escape') {
-                  setProjectQuery('');
-                  event.currentTarget.blur();
-                }
-              }}
-            />
-            <Show when={searching()}>
-              <button class="icon-btn" title={t('sidebar.clearSearch')} onClick={() => setProjectQuery('')}>
-                <Icon name="close" size={13} />
+            <Show when={!narrow()}>
+              <button
+                class="icon-btn side-toggle"
+                title={collapsed() ? t('sidebar.expand') : t('sidebar.collapse')}
+                aria-label={collapsed() ? t('sidebar.expand') : t('sidebar.collapse')}
+                aria-expanded={!collapsed()}
+                onClick={() => toggleSidebarCollapsed()}
+              >
+                <Icon name="panel-left" size={17} />
               </button>
             </Show>
           </div>
-        </Show>
+        </div>
 
         <div class="side-list" ref={(el) => (listEl = el)} data-axis={narrow() ? 'x' : 'y'}>
           <For each={visibleProjects()}>

@@ -165,6 +165,17 @@ export interface SessionSearchResult {
   sessions: SessionSearchSession[];
 }
 
+/** 会话摘要分页结果（对应服务端 LuBan.Common.Data.PagedList，JSON 走 camelCase）。 */
+export interface PagedSessionSummaries {
+  page: number;
+  pageSize: number;
+  total: number;
+  totalPages: number;
+  items: SessionSummary[];
+  hasPrevPage: boolean;
+  hasNextPage: boolean;
+}
+
 export interface SessionMessage {
   id: number;
   sessionId: string;
