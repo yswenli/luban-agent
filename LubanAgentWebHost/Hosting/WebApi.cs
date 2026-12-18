@@ -16,6 +16,8 @@
 
 namespace LubanAgentWebHost.Hosting;
 
+using LubanAgentWebHost.I18n;
+
 /// <summary>
 /// 控制器公共能力：令牌校验、用户初始化与 JSON 响应壳。
 /// </summary>
@@ -180,15 +182,16 @@ public static class WebApi
     {
         if (FindApiError(ex) is { } apiError)
         {
-            return apiError.Error.FriendlyMessage;
+            // 框架自带的可操作文案：登记过就按请求语言渲染，未登记（框架内部细节）原样回传
+            return Localizer.T(apiError.Error.FriendlyMessage);
         }
 
         if (FindConfigError(ex) is { } configError && !string.IsNullOrWhiteSpace(configError.Message))
         {
-            return configError.Message;
+            return Localizer.T(configError.Message);
         }
 
-        return ex switch
+        return Localizer.T(ex switch
         {
             OperationCanceledException => "请求已取消",
             TimeoutException => "操作超时",
@@ -198,7 +201,7 @@ public static class WebApi
             HttpRequestException => "外部服务调用失败",
             IOException => "本地文件读写失败",
             _ => "服务端处理失败，请查看服务端日志"
-        };
+        });
     }
 
     /// <summary>沿内层链查找已分类的 LLM/API 异常（外层可能被 AggregateException 等包装过）。</summary>
@@ -300,12 +303,26 @@ public static class WebApi
         => new JsonResult(AgentApiJson.Serialize(ApiEnvelope.Ok(data)), HttpStatusCode.OK);
 
     /// <summary>失败响应。</summary>
+    /// <remarks>
+    /// <paramref name="message"/> 既可以是词表键（<c>err.*</c>），也可以是简体中文源文：
+    /// 统一经 <see cref="Localizer.Render(string,string,out string?)"/> 按请求语言渲染，
+    /// 未登记的命令输出、第三方错误等原样返回。因此调用点写中文即可，无需逐处改键。
+    /// </remarks>
     /// <param name="code">HTTP 状态码，同时写入响应壳。</param>
-    /// <param name="message">失败原因。</param>
+    /// <param name="message">失败原因（键或中文源文）。</param>
     /// <param name="data">附加数据（如冲突类型），客户端可按需读取。</param>
     /// <returns>JSON 结果。</returns>
     public static ActionResult FailJson(int code, string message, object? data = null)
-        => new JsonResult(AgentApiJson.Serialize(ApiEnvelope.Fail(code, message, data)), (HttpStatusCode)code);
+    {
+        var text = Localizer.Render(message, Localizer.Locale, out var key);
+        return new JsonResult(AgentApiJson.Serialize(ApiEnvelope.Fail(code, text, data, key)), (HttpStatusCode)code);
+    }
+
+    /// <summary>按当前请求语言取文案（带 <c>{name}</c> 占位符实参）。</summary>
+    /// <param name="keyOrSource">词表键或简体中文源文。</param>
+    /// <param name="args">占位符实参，顺序与模板中占位符出现顺序一致。</param>
+    /// <returns>渲染后的文案。</returns>
+    public static string L(string keyOrSource, params object?[] args) => Localizer.T(keyOrSource, args);
 
     /// <summary>取查询串参数；缺失时返回 null。</summary>
     /// <param name="name">参数名。</param>

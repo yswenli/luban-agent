@@ -18,9 +18,6 @@
 *
 *****************************************************************************/
 
-using System.Text.Json;
-using System.Text.Json.Serialization;
-
 namespace LubanAgentWebHost.Services.Init;
 
 /// <summary>单库复制状态（wire 值：pending / cloning / renaming / pushing / done / failed）。</summary>

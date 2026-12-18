@@ -43,7 +43,7 @@ internal static class WebWorkspacePathGuard
             {
                 return WebApi.FailJson(
                     403,
-                    $"请在工作区根目录下新建子目录，不能直接把根目录作为工作区：{path}");
+                    WebApi.L("err.workspace.rootAsWorkspace", path));
             }
 
             return null;
@@ -51,8 +51,7 @@ internal static class WebWorkspacePathGuard
 
         return WebApi.FailJson(
             403,
-            $"目录不在允许的工作区根目录内，或包含宿主私有数据：{path}。"
-            + $"允许的根目录：{string.Join('、', roots)}");
+            WebApi.L("err.workspace.outsideAllowedRoots", path, string.Join('、', roots)));
     }
 
     private static bool IsExactConfiguredRoot(string path, IReadOnlyList<string> roots)

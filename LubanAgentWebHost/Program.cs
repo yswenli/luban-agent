@@ -16,6 +16,8 @@
 
 namespace LubanAgentWebHost;
 
+using LubanAgentWebHost.I18n;
+
 
 
 /// <summary>
@@ -347,7 +349,9 @@ public static class Program
                 StartedAt = DateTimeOffset.Now
             });
 
-            var entry = await runtime.Auth.CreateEntryTokenAsync(runtime.UserId).ConfigureAwait(false);
+            // 入口地址由终端/二维码持有人取得，按「保持登录」签发：否则浏览器一休眠
+            // （系统睡眠、标签冻结）就没有请求续期，15 分钟短令牌会直接过期
+            var entry = await runtime.Auth.CreateEntryTokenAsync(runtime.UserId, rememberMe: true).ConfigureAwait(false);
             var entryCode = runtime.EntryLinks.Register(entry.Token, entry.ExpiresAt);
             var lanEntryUrls = WebHostAccess.BuildLanCodeEntryUrls(
                 settings.Port,
@@ -364,7 +368,8 @@ public static class Program
 
             Report($"   本机入口：  {WebHostAccess.BuildLocalCodeEntryUrl(settings.Port, entryCode, settings.UseHttps)}");
             Report($"   浏览器登录令牌每 {settings.SessionTokenMinutes:0.##} 分钟自动续期（未勾选保持登录）；"
-                + $"勾选「保持登录」后，关闭页面/浏览器 {runtime.Auth.RememberLifetime.TotalHours:0.##} 小时内仍免登录（每次活动顺延）。");
+                + $"勾选「保持登录」后，关闭页面/浏览器 {runtime.Auth.RememberLifetime.TotalHours:0.##} 小时内仍免登录（每次活动顺延）；"
+                + "终端入口与二维码默认按「保持登录」签发。");
 
             // 二维码只能编码一个地址：取排序第一的局域网入口，其余网卡地址只以文本打印
             PrintEntryQr(lanEntryUrls[0]);
@@ -649,7 +654,8 @@ public static class Program
         }
         catch (AuthException ex)
         {
-            Console.Error.WriteLine($"[LubanAgent] 重置失败：{ex.Message}");
+            // AuthException 的消息是带占位符的模板（{min}/{limit}/{minutes}），终端要先把实参填进去
+            Console.Error.WriteLine($"[LubanAgent] 重置失败：{Localizer.T(ex.Message, ex.Args)}");
             return 2;
         }
         catch (Exception ex)
@@ -952,7 +958,14 @@ public static class Program
         var config = new Dictionary<string, object?>
         {
             ["userId"] = runtime.UserId,
-            ["port"] = runtime.Settings.Port
+            ["port"] = runtime.Settings.Port,
+            // 语言清单随启动写入：首屏内联脚本要靠它在样式表之前定下 <html lang>，
+            // 前端随后从 /i18n/locales 取同一份数据（此处只是让首屏不必等接口）。
+            ["defaultLocale"] = SupportedLanguages.Default,
+            ["localeVersion"] = I18nCatalog.Version,
+            ["locales"] = SupportedLanguages.Items
+                .Select(item => new { code = item.Code, label = item.Label, flag = item.Flag })
+                .ToArray()
         };
 
         var content = $"window.__LUBAN__ = {AgentApiJson.Serialize(config)};\n";

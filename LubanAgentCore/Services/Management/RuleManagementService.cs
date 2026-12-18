@@ -127,7 +127,7 @@ public sealed class RuleManagementService : IRuleManagementService
 
         var id = rule.Id?.Trim().ToLowerInvariant() ?? "";
         if (string.IsNullOrEmpty(id))
-            throw new ArgumentException("规则 ID 不能为空", nameof(rule));
+            throw new ArgumentException("规则 Id 不能为空", nameof(rule));
 
         if (string.IsNullOrWhiteSpace(rule.Name))
             throw new ArgumentException("规则名称不能为空", nameof(rule));
@@ -243,7 +243,7 @@ public sealed class RuleManagementService : IRuleManagementService
 
         var id = EnsureSafeName(rule.Id, nameof(rule));
         if (string.IsNullOrEmpty(id))
-            throw new ArgumentException("规则的 Id 不能为空", nameof(rule));
+            throw new ArgumentException("规则 Id 不能为空", nameof(rule));
 
         rule.Id = id;
         rule.Action = NormalizeAction(rule.Action, nameof(rule));

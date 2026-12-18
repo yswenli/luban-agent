@@ -1,6 +1,6 @@
 import { blockForAuth } from '../stores/session';
 import type { ApiEnvelope } from './types';
-import { t } from '../i18n';
+import { locale, t } from '../i18n';
 
 export class ApiError extends Error {
   constructor(
@@ -30,9 +30,13 @@ export function runtimeConfig(): RuntimeConfig {
  *
  * 访问令牌不落前端：宿主把地址栏 `?t=` 换成 HttpOnly Cookie，浏览器之后的同源请求自动携带，
  * JS 读不到也无需读。`Authorization` 只给 CLI / Codex / 插件用。
+ *
+ * `X-Luban-Locale` 让服务端按界面语言渲染提示：账号语言在库里的、本次请求可能还没读，
+ * 前端知道当前语言就直接带上，服务端不必为一句提示多查一次用户表。
  */
 function authHeaders(): Record<string, string> {
-  return { Accept: 'application/json' };
+  const current = locale();
+  return current ? { Accept: 'application/json', 'X-Luban-Locale': current } : { Accept: 'application/json' };
 }
 
 function buildQuery(params?: Record<string, string | number | boolean | null | undefined>): string {

@@ -16,7 +16,7 @@
 
 namespace LubanAgentWebHost.Services.Git;
 
-using LuBan.AIAgent.Tools.Git;
+
 
 /// <summary>
 /// 为 Agent 的 git 网络命令提供当前会话用户的 HTTPS 凭据（一次性 <c>GIT_CONFIG_GLOBAL</c>）。

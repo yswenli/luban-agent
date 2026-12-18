@@ -19,10 +19,6 @@
 *
 *****************************************************************************/
 
-using System.Text.Json;
-
-using LuBan.AIAgent.Tools.Todo;
-
 namespace LubanAgentWebHost.Services.Init;
 
 /// <summary>
@@ -144,14 +140,14 @@ public sealed class SessionGateway : ISessionGateway
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
-            receipt.Add(AgentSseFrame.ForError("本轮已取消"));
+            receipt.Add(AgentSseFrame.ForError(Localizer.T("本轮已取消")));
             _receipts[sid] = receipt.Build();
             throw;
         }
         catch (Exception ex)
         {
             // 不向调用方抛出：失败细节进回执（脱敏），由调用方按回执失败该库
-            receipt.Add(AgentSseFrame.ForError(WebApi.SafeErrorMessage(ex)));
+            receipt.Add(AgentSseFrame.ForError(Localizer.T(WebApi.SafeErrorMessage(ex))));
         }
 
         _receipts[sid] = receipt.Build();

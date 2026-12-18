@@ -114,7 +114,7 @@ public sealed class UserAuthService
         var password = generated ? CreateRandomPassword() : configuredPassword!.Trim();
         if (password.Length < MinPasswordLength)
         {
-            throw new AuthException(400, $"管理员密码至少 {MinPasswordLength} 位");
+            throw new AuthException(400, "管理员密码至少 {min} 位", MinPasswordLength);
         }
 
         if (existing is not null)
@@ -181,7 +181,7 @@ public sealed class UserAuthService
 
         if (LoginLockoutPolicy.IsLocked(user.LockedUntil, nowUtc))
         {
-            throw new AuthException(429, LoginLockoutPolicy.BuildLockedMessage(user.LockedUntil, nowUtc));
+            throw new AuthException(429, LoginLockoutPolicy.BuildLockedTemplate(user.LockedUntil, nowUtc, out var lockArgs), lockArgs);
         }
 
         // 上次锁定已到期：从零重新计数，避免「到期后再错一次又锁 30 分钟」
@@ -204,7 +204,7 @@ public sealed class UserAuthService
 
             if (LoginLockoutPolicy.IsLocked(lockedUntil, nowUtc))
             {
-                throw new AuthException(429, LoginLockoutPolicy.BuildLockedMessage(lockedUntil, nowUtc));
+                throw new AuthException(429, LoginLockoutPolicy.BuildLockedTemplate(lockedUntil, nowUtc, out var lockArgs), lockArgs);
             }
 
             throw new AuthException(401, LoginLockoutPolicy.InvalidCredentialsMessage);
@@ -932,7 +932,7 @@ public sealed class UserAuthService
 
         if (trimmed.Length > MaxDisplayNameLength)
         {
-            throw new AuthException(400, $"显示名最多 {MaxDisplayNameLength} 个字符");
+            throw new AuthException(400, "显示名最多 {limit} 个字符", MaxDisplayNameLength);
         }
 
         return trimmed;
@@ -946,7 +946,7 @@ public sealed class UserAuthService
         var value = password ?? string.Empty;
         if (value.Length < MinPasswordLength)
         {
-            throw new AuthException(400, $"密码至少 {MinPasswordLength} 位");
+            throw new AuthException(400, "密码至少 {min} 位", MinPasswordLength);
         }
 
         return value;

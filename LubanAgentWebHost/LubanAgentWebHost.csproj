@@ -60,6 +60,9 @@
 		<!-- 浏览器端「帮助」弹窗展示仓库 README：拷到输出根目录，由 /system/readme 读取 -->
 		<Content Include="..\README.md" Link="README.md" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<Content Include="favicon.ico" />
+		<!-- 多国语言词表：后端是唯一真源，随程序发布到输出目录的 I18n/locales，
+		     由 I18nCatalog 装载、/i18n/locale 下发（不进 wwwroot，避免被 Vite 的 emptyOutDir 清掉） -->
+		<Content Include="I18n\locales\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<!-- 401 页把图标内联成 data URI，需要一份固定文件名的源文件（Vite 产物带内容哈希） -->
 		<Content Include="web\src\asserts\favicon.ico" Link="wwwroot\favicon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<!-- README 的预览图用根目录相对路径，随站点一起放进 wwwroot（帮助弹窗直接渲染 README，缺图会 404） -->

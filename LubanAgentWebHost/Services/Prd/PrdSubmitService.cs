@@ -14,10 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Security.Cryptography;
-using System.Text;
-using LubanAgentCore.Connectors.AliyunDevOps;
-
 namespace LubanAgentWebHost.Services.Prd;
 
 /// <summary>

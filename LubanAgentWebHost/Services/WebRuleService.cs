@@ -16,9 +16,7 @@
 
 namespace LubanAgentWebHost.Services;
 
-using LubanAgentCore.Infrastructure.Settings;
 
-using Microsoft.Extensions.DependencyInjection;
 
 /// <summary>
 /// 规则设置业务。

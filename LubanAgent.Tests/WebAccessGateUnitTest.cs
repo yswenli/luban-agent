@@ -34,6 +34,9 @@ public class WebAccessGateUnitTest
     [DataRow("/auth/register", "POST")]
     [DataRow("/auth/logout", "POST")]
     [DataRow("/system/health", "GET")]
+    [DataRow("/i18n/locales", "GET")]
+    [DataRow("/i18n/locale", "GET")]
+    [DataRow("/i18n/locale?lang=en", "GET")]
     public void IsPublic_AllowsLoginShellAndAuthEndpoints(string url, string method)
         => Assert.IsTrue(WebAccessGate.IsPublic(url, method));
 
@@ -45,6 +48,14 @@ public class WebAccessGateUnitTest
     [DataRow("/auth/invites", "GET")]
     public void IsPublic_RequiresCredentialForBusinessEndpoints(string url, string method)
         => Assert.IsFalse(WebAccessGate.IsPublic(url, method));
+
+    [TestMethod]
+    public void IsPublic_LocaleEndpointsOnlyAllowRead()
+    {
+        // 词表只在登录页加载时读：写方法不能借公开名单绕到业务接口
+        Assert.IsFalse(WebAccessGate.IsPublic("/i18n/locale", "POST"));
+        Assert.IsFalse(WebAccessGate.IsPublic("/i18n/locales", "PUT"));
+    }
 
     [TestMethod]
     public void IsPublic_StaticShellOnlyAllowsReadMethods()

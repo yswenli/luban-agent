@@ -14,11 +14,6 @@
 *
 *****************************************************************************/
 
-using LubanAgentCore.Entities;
-using LubanAgentCore.Repositories;
-using LubanAgentCore.Services.Agents;
-using LubanAgentCore.Services.Management.Models;
-
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -465,8 +460,8 @@ public static class WebAgentManagementService
     /// <returns>面向用户的提示。</returns>
     private static string DescribeSessionError(string errorCode) => errorCode switch
     {
-        AgentSessionStartPlan.WorkspaceLlmWiki => "知识库项目不支持 Agent 会话，请选择其他项目",
-        AgentSessionStartPlan.WorkspaceNotFound => "选中的项目不存在或无权访问，请重新选择",
-        _ => "请先选择要打开的项目"
+        AgentSessionStartPlan.WorkspaceLlmWiki => WebApi.L("err.session.workspaceLlmWiki"),
+        AgentSessionStartPlan.WorkspaceNotFound => WebApi.L("err.session.workspaceNotFound"),
+        _ => WebApi.L("err.session.workspaceRequired")
     };
 }

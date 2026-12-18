@@ -150,7 +150,7 @@ public sealed class VisualCompanionRegistry : IVisualCompanionServer, IDisposabl
         if (string.IsNullOrWhiteSpace(sessionKey)) sessionKey = "(default)";
         if (string.IsNullOrWhiteSpace(assetDirectory) || string.IsNullOrWhiteSpace(brainstormDirectory))
         {
-            throw new InvalidOperationException("无法确定视觉伴侣的工作目录（会话上下文缺失）。");
+            throw new InvalidOperationException("无法确定视觉伴侣的工作目录（会话上下文缺失）");
         }
 
         var gate = _startGates.GetOrAdd(sessionKey, _ => new SemaphoreSlim(1, 1));
@@ -166,7 +166,7 @@ public sealed class VisualCompanionRegistry : IVisualCompanionServer, IDisposabl
             {
                 if (_disposed)
                 {
-                    throw new InvalidOperationException("宿主正在退出，无法启动视觉伴侣。");
+                    throw new InvalidOperationException("宿主正在退出，无法启动视觉伴侣");
                 }
 
                 if (_instances.TryGetValue(sessionKey, out var existing))
@@ -223,7 +223,7 @@ public sealed class VisualCompanionRegistry : IVisualCompanionServer, IDisposabl
                     {
                         // 等待期间宿主开始退出：不登记、不留孤儿进程
                         instance.Dispose();
-                        throw new InvalidOperationException("宿主正在退出，无法启动视觉伴侣。");
+                        throw new InvalidOperationException("宿主正在退出，无法启动视觉伴侣");
                     }
 
                     Logger.Info($"视觉伴侣已启动: {info.Url} pid={info.Pid} 会话={sessionKey}");

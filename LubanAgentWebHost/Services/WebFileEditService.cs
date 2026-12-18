@@ -76,7 +76,7 @@ public static class WebFileEditService
         var length = new FileInfo(fullPath).Length;
         if (length > WebFileKinds.MaxTextBytes)
         {
-            return WebApi.FailJson(413, $"文件超过 {WebFileKinds.MaxTextBytes / (1024 * 1024)} MB，不支持在线编辑");
+            return WebApi.FailJson(413, WebApi.L("err.file.tooLargeToEdit", WebFileKinds.MaxTextBytes / (1024 * 1024)));
         }
 
         byte[] bytes;
@@ -202,12 +202,12 @@ public static class WebFileEditService
         }
         catch (EncoderFallbackException)
         {
-            return WebApi.FailJson(400, "正文包含该编码（" + snapshot.EncodingName + "）无法保存的字符，请改用其它工具编辑");
+            return WebApi.FailJson(400, WebApi.L("err.arg.bodyContainsEncoding", snapshot.EncodingName));
         }
 
         if (output.LongLength > WebFileKinds.MaxTextBytes)
         {
-            return WebApi.FailJson(413, $"保存后超过 {WebFileKinds.MaxTextBytes / (1024 * 1024)} MB，请精简内容");
+            return WebApi.FailJson(413, WebApi.L("err.file.tooLargeAfterSave", WebFileKinds.MaxTextBytes / (1024 * 1024)));
         }
 
         try

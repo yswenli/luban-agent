@@ -14,8 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Text;
-
 namespace LubanAgentWebHost.Services.Git;
 
 /// <summary>

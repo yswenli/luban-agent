@@ -56,7 +56,7 @@ public static class DirectoryCleaner
     public static void DeleteForce(string path)
     {
         if (string.IsNullOrWhiteSpace(path))
-            throw new ArgumentException("目录路径不能为空。", nameof(path));
+            throw new ArgumentException("目录路径不能为空", nameof(path));
 
         Exception? lastError = null;
         for (var attempt = 1; attempt <= MaxAttempts; attempt++)

@@ -126,20 +126,19 @@ public static class WebPluginService
 
             if (manager.GetPlugin(id) is not null)
             {
-                return WebApi.FailJson(400, $"插件 {id} 已存在，请改用「升级」。");
+                return WebApi.FailJson(400, WebApi.L("err.plugin.exists", id));
             }
 
             if (Directory.Exists(target) && !File.Exists(Path.Combine(target, WebPluginPaths.ManifestFileName)))
             {
                 return WebApi.FailJson(
                     400,
-                    $"Web 插件目录里有插件 {id} 的上次卸载残留（缺少 plugin.json），"
-                    + "请重启宿主让其自动清理后再安装，或手动删除：" + target);
+                    WebApi.L("err.plugin.leftoverDir", id, target));
             }
 
             if (Directory.Exists(target))
             {
-                return WebApi.FailJson(400, $"插件 {id} 已存在，请改用「升级」。");
+                return WebApi.FailJson(400, WebApi.L("err.plugin.exists", id));
             }
 
             if (!WebPluginPaths.IsUnder(target, webRoot))
@@ -245,7 +244,7 @@ public static class WebPluginService
             {
                 return WebApi.FailJson(
                     400,
-                    $"包内插件标识（{prepared.Manifest.Id}）与要升级的插件（{id}）不一致。");
+                    WebApi.L("err.plugin.idMismatch", prepared.Manifest.Id, id));
             }
 
             // 框架升级是「先删旧目录、再拷新包」，已加载的程序集文件仍被占用时删除会中途失败，
@@ -278,8 +277,8 @@ public static class WebPluginService
                         : WebApi.FailJson(
                             400,
                             restored > 0
-                                ? "升级失败：旧版本文件仍被占用，已恢复插件目录；请重启宿主后再升级。"
-                                : "升级失败：新包未通过校验或复制出错，请检查后重试。");
+                                ? WebApi.L("err.plugin.upgradeLocked")
+                                : WebApi.L("err.plugin.upgradeInvalid"));
                 }
 
                 RebuildMirror(loader, manager, webRoot, id);
@@ -863,7 +862,7 @@ public static class WebPluginService
     }
 
     private static string DesktopConflictMessage(string pluginId)
-        => $"插件 {pluginId} 已在桌面端（Codex）插件目录中，Web 端不能重复安装同一标识。";
+        => WebApi.L("err.plugin.desktopConflict", pluginId);
 
     private static IReadOnlyList<string> PluginRoots(string webRoot)
         => new[] { webRoot, DesktopRoot() }

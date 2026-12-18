@@ -337,7 +337,7 @@ public static class WebFileManageService
             // 新建不做覆盖：同名文件被清空、同名目录「建了等于没建」都不是用户想要的语义
             return WebApi.FailJson(
                 409,
-                existsAsDirectory ? "目标位置已有同名目录，请换一个名字" : "目标位置已有同名文件，请换一个名字");
+                existsAsDirectory ? WebApi.L("err.file.targetDirExists") : WebApi.L("err.file.targetFileExists"));
         }
 
         try
@@ -415,7 +415,7 @@ public static class WebFileManageService
                 {
                     return WebApi.FailJson(
                         409,
-                        $"目标目录里已有 {conflicts.Count} 个同名文件，覆盖会替换它们的内容",
+                        WebApi.L("err.file.overwriteConflicts", conflicts.Count),
                         ConflictPayload(targetDirRelative, conflicts.Select(path => new FileConflictDto(JoinRelative(targetDirRelative, path), "file")).ToList()));
                 }
 
@@ -441,7 +441,7 @@ public static class WebFileManageService
             // 文件 ↔ 目录：类型不同，覆盖没有安全语义
             return WebApi.FailJson(
                 409,
-                targetIsDirectory ? "目标位置已有同名目录，请改用其它名字" : "目标位置已有同名文件，请改用其它名字",
+                targetIsDirectory ? WebApi.L("err.file.targetDirExists") : WebApi.L("err.file.targetFileExists"),
                 ConflictPayload(targetDirRelative, [new FileConflictDto(targetRelative, targetIsDirectory ? "dir" : "file")]));
         }
         catch (InvalidOperationException ex)

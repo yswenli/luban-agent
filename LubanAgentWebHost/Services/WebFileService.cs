@@ -226,7 +226,7 @@ public static class WebFileService
         var requested = path?.Trim() ?? string.Empty;
         if (!WebFilePath.TryResolveDirectory(workspace.RootPath, requested, out var directory))
         {
-            return WebApi.FailJson(404, string.IsNullOrEmpty(requested) ? "工作区根目录不存在" : "目录不存在或不在工作区内");
+            return WebApi.FailJson(404, string.IsNullOrEmpty(requested) ? WebApi.L("err.workspace.rootMissing") : WebApi.L("err.dir.notInWorkspace"));
         }
 
         if (WorkspaceRootsStore.IsDeniedPath(directory, WebApi.UserId))
@@ -275,7 +275,7 @@ public static class WebFileService
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
         {
             AgentWebRuntime.Log($"工作区目录列举失败：{directory}：{ex}");
-            return WebApi.FailJson(500, $"目录读取失败：{ex.Message}");
+            return WebApi.FailJson(500, WebApi.L("err.dir.readFailedWithDetail", ex.Message));
         }
     });
 

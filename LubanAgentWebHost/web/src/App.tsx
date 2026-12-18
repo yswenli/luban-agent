@@ -24,11 +24,14 @@ import { SessionListPage } from './pages/SessionList';
 import { Profile } from './pages/Profile';
 import { bootstrap, bootError, booting, loadBootstrap, markBootSkipped } from './stores/app';
 import { authError, authStatus, currentUser, loadAuthStatus } from './stores/auth';
-import { authBlocked } from './stores/session';
+import { authBlocked, clearAuthBlock } from './stores/session';
 import { rememberSession } from './stores/tabs';
 
-/** 会话心跳间隔：远小于令牌有效期（默认 15 分钟），页面开着就不会因为闲置而过期。 */
+/** 会话心跳间隔：远小于令牌有效期（默认 15 分钟），页面有请求期间不会因为闲置而过期。 */
 const SESSION_HEARTBEAT_MS = 60_000;
+
+/** 唤醒补续期的节流：visibilitychange / focus / pageshow / online 常常接连到达，避免连发。 */
+const SESSION_RESUME_THROTTLE_MS = 5_000;
 
 export function App() {
   const route = useRoute();
@@ -64,15 +67,62 @@ export function App() {
     if (bootstrap()!.providers.length === 0 && route().name !== 'profile') openProfile('provider');
   });
 
+  /** 定时心跳：只让门禁续期令牌，失败留给下一次（401 已由 api 层置位整页提示）。 */
+  function renewSession(): void {
+    if (!currentUser() || bootError() || authBlocked()) return;
+    void get('/system/session').catch(() => undefined);
+  }
+
+  /**
+   * 页面被唤醒（切回前台、恢复焦点、从往返缓存恢复、网络恢复）时补一次续期。
+   *
+   * 令牌续期只在真的有请求时发生，而定时器在系统睡眠与标签休眠期间会停摆；
+   * 这里醒来先问一次，避免要等到下一次心跳才想起续期。
+   */
+  let lastResumeAt = 0;
+  async function resumeSession(): Promise<void> {
+    const now = Date.now();
+    if (now - lastResumeAt < SESSION_RESUME_THROTTLE_MS) return;
+    lastResumeAt = now;
+
+    if (!authBlocked()) {
+      renewSession();
+      return;
+    }
+
+    // 已被判过期：Cookie 可能仍然有效（例如整页停在前台但机器睡眠过），
+    // 先重问状态，能自愈就直接回到主界面，不必让用户重新登录
+    if (bootError()) return;
+    const status = await loadAuthStatus();
+    if (!status?.user) return;
+    clearAuthBlock();
+    void loadBootstrap();
+  }
+
   onMount(() => {
     void start();
 
     // 心跳只做一件事：让门禁把续期后的令牌滑回 Cookie（真正的过期由 401 转成登录页）
-    const timer = window.setInterval(() => {
-      if (!currentUser() || bootError() || authBlocked()) return;
-      void get('/system/session').catch(() => undefined);
-    }, SESSION_HEARTBEAT_MS);
-    onCleanup(() => window.clearInterval(timer));
+    const timer = window.setInterval(renewSession, SESSION_HEARTBEAT_MS);
+
+    // 系统睡眠与标签休眠/冻结期间定时器不会运行，等它到点往往已经过期；
+    // 页面重新可见时立刻补一次，并允许一次「曾被判过期」的自动恢复
+    const onWake = () => void resumeSession();
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') onWake();
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onWake);
+    window.addEventListener('pageshow', onWake);
+    window.addEventListener('online', onWake);
+
+    onCleanup(() => {
+      window.clearInterval(timer);
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onWake);
+      window.removeEventListener('pageshow', onWake);
+      window.removeEventListener('online', onWake);
+    });
   });
 
   // 插件管理是浮层，个人中心是独立页：只有前者需要在下方保留打开前的视图

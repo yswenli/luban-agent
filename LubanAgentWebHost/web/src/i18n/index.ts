@@ -1,106 +1,81 @@
 import { createSignal } from 'solid-js';
 
-import az from './locales/az';
-import en from './locales/en';
-import es from './locales/es';
-import id from './locales/id';
-import it from './locales/it';
-import ja from './locales/ja';
-import ko from './locales/ko';
-import pl from './locales/pl';
-import pt from './locales/pt';
-import ru from './locales/ru';
-import th from './locales/th';
-import tr from './locales/tr';
-import zhCN, { type MessageKey } from './locales/zh-CN';
-import zhTW from './locales/zh-TW';
+import type { MessageKey } from './keys.generated';
 
 /**
- * 界面语言。
+ * 界面语言运行时。
  *
- * `zh-CN` 是键与类型的唯一真源：其它语言包缺键会编译失败。新增语言时还要同步
- * `LubanAgentCore/Protocol/SupportedLanguages.cs`（服务端白名单）与本文件 `LOCALES`。
+ * 词表唯一真源在后端（`LubanAgentWebHost/I18n/locales/*.json`），前端不再打包任何语言文件：
+ * 启动时向 `/i18n/locales` 取语言清单与词表版本，再按需下载 `/i18n/locale?lang=xx`，
+ * 存进 localStorage（按版本分键）后由 `t()` 同步渲染。切换语言时按需拉取，拉完再切。
+ *
+ * 语言清单同样来自后端，前端不维护第二份：菜单的顺序、自称、图案标识都读接口。
  */
-export const LOCALES = [
-  'en',
-  'az',
-  'es',
-  'id',
-  'it',
-  'ja',
-  'ko',
-  'pt',
-  'pl',
-  'ru',
-  'th',
-  'tr',
-  'zh-CN',
-  'zh-TW',
-] as const;
-
-export type Locale = (typeof LOCALES)[number];
 export type { MessageKey };
 
-/** 语言菜单展示用的元数据。`flag` 为 `flags.tsx` 里的图案标识。 */
-export const LOCALE_META: Record<Locale, { label: string; flag: string }> = {
-  en: { label: 'English', flag: 'gb' },
-  az: { label: 'Azərbaycan', flag: 'az' },
-  es: { label: 'Español', flag: 'es' },
-  id: { label: 'Bahasa Indonesia', flag: 'id' },
-  it: { label: 'Italiano', flag: 'it' },
-  ja: { label: '日本語', flag: 'ja' },
-  ko: { label: '한국어', flag: 'ko' },
-  pt: { label: 'Português', flag: 'pt' },
-  pl: { label: 'Polski', flag: 'pl' },
-  ru: { label: 'Русский', flag: 'ru' },
-  th: { label: 'ภาษาไทย', flag: 'th' },
-  tr: { label: 'Türkçe', flag: 'tr' },
-  'zh-CN': { label: '简体中文', flag: 'cn' },
-  'zh-TW': { label: '繁體中文', flag: 'tw' },
-};
+/** 语言菜单项（后端 `SupportedLanguages.cs` 的直传）。 */
+export interface LocaleInfo {
+  code: string;
+  label: string;
+  flag: string;
+}
 
-/** 本地缓存键。首次渲染与匿名选择只认它，账号语言在登录后覆盖。 */
+/** 本地缓存的界面语言键。首次渲染与匿名选择只认它，账号语言在登录后覆盖。 */
 export const LOCALE_STORAGE_KEY = 'luban.web.locale';
 
-/** 词表的最小形状：语义键 + 复数键（`基名.one` 这类）。 */
-type Messages = Record<string, string>;
+/** 词表缓存：`luban.i18n.<版本>.<语言>`，版本变化即整体失效。 */
+const CACHE_PREFIX = 'luban.i18n.';
 
-/**
- * 已完成翻译的语言包。
- *
- * 全部静态引入：体积可接受，换来切换零延迟与首屏不闪。`t()` 的兜底链
- * （当前 → 英文 → 简体中文 → 键名）保证个别漏译不会渲染出空白。
- */
-const DICTIONARIES: Record<Locale, Messages> = {
-  en,
-  az,
-  es,
-  id,
-  it,
-  ja,
-  ko,
-  pt,
-  pl,
-  ru,
-  th,
-  tr,
-  'zh-CN': zhCN,
-  'zh-TW': zhTW,
-};
+/** 兜底链：当前语言 → 英文 → 默认语言 → 键名。 */
+const FALLBACK_CODE = 'en';
 
-/** 语言代码归一化：大小写不敏感，`zh-hant` / `zh-HK` 归到 `zh-TW`。 */
-export function normalizeLocale(value: string | null | undefined): Locale | null {
-  const raw = (value ?? '').trim().replace('_', '-');
+/** 所有已下载的词表（按语言代码）。 */
+const dictionaries: Record<string, Record<string, string>> = {};
+
+/** 语言清单（启动时由 `/i18n/locales` 填充）。 */
+const [locales, setLocales] = createSignal<LocaleInfo[]>([]);
+
+/** 后端声明的默认语言（清单到达前为空串）。 */
+let defaultLocale = '';
+
+/** 词表版本，用作缓存键与失效依据。 */
+let catalogVersion = '';
+
+const [locale, setLocaleSignal] = createSignal<string>('');
+
+/** 当前界面语言（响应式）。 */
+export { locale, locales };
+
+/** 浏览器 Intl 使用的语言标签；与界面语言一致。 */
+export function localeTag(): string {
+  return locale();
+}
+
+/** 语言代码归一化：大小写不敏感，`zh-hant` / `zh-HK` 归到 `zh-TW`，其余按主语言匹配。 */
+export function normalizeLocale(value: string | null | undefined): string | null {
+  const raw = (value ?? '').trim().replace(/_/g, '-');
   if (!raw) return null;
+
+  const codes = locales().map((item) => item.code);
+  const exact = codes.find((code) => code.toLowerCase() === raw.toLowerCase());
+  if (exact) return exact;
+
   if (/^zh/i.test(raw)) {
-    return /hant|tw|hk|mo/i.test(raw) ? 'zh-TW' : 'zh-CN';
+    const traditional = /hant|tw|hk|mo/i.test(raw);
+    return codes.find((code) => code === (traditional ? 'zh-TW' : 'zh-CN')) ?? null;
   }
-  const base = raw.split('-')[0].toLowerCase();
-  return (LOCALES as readonly string[]).includes(base) ? (base as Locale) : null;
+
+  const primary = raw.split('-')[0].toLowerCase();
+  return codes.find((code) => code.toLowerCase() === primary) ?? null;
+}
+
+/** 语言菜单项；未知代码回落到代码本身，避免菜单出现空白。 */
+export function localeMeta(code: string): LocaleInfo {
+  return locales().find((item) => item.code === code) ?? { code, label: code, flag: code };
 }
 
 /** 浏览器首选语言里第一个受支持的；一个都命中不了返回 null。 */
-function matchBrowserLocale(): Locale | null {
+function matchBrowserLocale(): string | null {
   if (typeof navigator === 'undefined') return null;
   const list = navigator.languages?.length ? navigator.languages : [navigator.language];
   for (const item of list) {
@@ -110,7 +85,7 @@ function matchBrowserLocale(): Locale | null {
   return null;
 }
 
-function readCachedLocale(): Locale | null {
+function readCachedLocale(): string | null {
   try {
     return normalizeLocale(window.localStorage.getItem(LOCALE_STORAGE_KEY));
   } catch {
@@ -118,7 +93,7 @@ function readCachedLocale(): Locale | null {
   }
 }
 
-function writeCachedLocale(value: Locale): void {
+function writeCachedLocale(value: string): void {
   try {
     window.localStorage.setItem(LOCALE_STORAGE_KEY, value);
   } catch {
@@ -126,23 +101,93 @@ function writeCachedLocale(value: Locale): void {
   }
 }
 
-function syncDocumentLang(value: Locale): void {
-  if (typeof document !== 'undefined') {
+function cacheKey(code: string): string {
+  return `${CACHE_PREFIX}${catalogVersion}.${code}`;
+}
+
+function readCachedDictionary(code: string): Record<string, string> | null {
+  try {
+    const raw = window.localStorage.getItem(cacheKey(code));
+    if (!raw) return null;
+    const parsed = JSON.parse(raw) as Record<string, string>;
+    return parsed && typeof parsed === 'object' ? parsed : null;
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedDictionary(code: string, messages: Record<string, string>): void {
+  try {
+    window.localStorage.setItem(cacheKey(code), JSON.stringify(messages));
+  } catch {
+    // 配额不足（一份词表约 100KB）：只影响下次启动的下载量，不影响本次渲染
+  }
+}
+
+/** 清掉旧版本留下的词表，避免升级几次就把 localStorage 撑满。 */
+function dropStaleDictionaries(): void {
+  try {
+    const store = window.localStorage;
+    const stale: string[] = [];
+    for (let index = 0; index < store.length; index += 1) {
+      const key = store.key(index);
+      if (key?.startsWith(CACHE_PREFIX) && !key.startsWith(cacheKey(''))) stale.push(key);
+    }
+    for (const key of stale) store.removeItem(key);
+  } catch {
+    // 读不到就留着，不影响功能
+  }
+}
+
+function syncDocumentLang(value: string): void {
+  if (value && typeof document !== 'undefined') {
     document.documentElement.lang = value;
   }
 }
 
-const initialLocale = readCachedLocale() ?? matchBrowserLocale() ?? 'zh-CN';
-const [locale, setLocaleSignal] = createSignal<Locale>(initialLocale);
+interface CatalogResponse {
+  defaultLocale: string;
+  version: string;
+  locales: LocaleInfo[];
+}
 
-syncDocumentLang(initialLocale);
+interface LocaleResponse {
+  locale: string;
+  version: string;
+  messages: Record<string, string>;
+}
 
-/** 当前界面语言（响应式）。 */
-export { locale };
+/** 取响应壳里的 `data`；失败时抛错，由启动流程决定怎么退化。 */
+async function fetchData<T>(path: string): Promise<T> {
+  const response = await fetch(path, {
+    headers: { Accept: 'application/json' },
+    credentials: 'same-origin',
+  });
 
-/** 浏览器 Intl 使用的语言标签；与界面语言一致。 */
-export function localeTag(): string {
-  return locale();
+  const text = await response.text();
+  if (!text) throw new Error(`${path}: HTTP ${response.status}`);
+
+  const envelope = JSON.parse(text) as { success?: boolean; message?: string; data?: T };
+  if (!envelope.success || envelope.data === undefined) {
+    throw new Error(envelope.message || `${path}: HTTP ${response.status}`);
+  }
+  return envelope.data;
+}
+
+/** 下载（或读缓存）一种语言的词表。 */
+async function ensureDictionary(code: string): Promise<void> {
+  if (dictionaries[code]) return;
+
+  const cached = readCachedDictionary(code);
+  if (cached) {
+    dictionaries[code] = cached;
+    return;
+  }
+
+  const payload = await fetchData<LocaleResponse>(`/i18n/locale?lang=${encodeURIComponent(code)}`);
+  const key = payload.locale || code;
+  dictionaries[key] = payload.messages ?? {};
+  writeCachedDictionary(key, dictionaries[key]);
 }
 
 /** 把 `{name}` 占位符替换为参数值。 */
@@ -156,32 +201,70 @@ function interpolate(text: string, params?: Record<string, string | number>): st
 }
 
 /**
+ * 启动装载：语言清单 + 当前语言词表。
+ *
+ * 必须在首次 `render` 之前 `await`，否则首帧只能渲染出键名。
+ * 词表接口不可达时保持空词表（界面显示键名），不阻塞应用启动。
+ */
+export async function initI18n(): Promise<void> {
+  const catalog = await fetchData<CatalogResponse>('/i18n/locales');
+  if (!catalog?.locales?.length) throw new Error('i18n catalog is empty');
+
+  catalogVersion = catalog.version || '0';
+  defaultLocale = catalog.defaultLocale || catalog.locales[0].code;
+  setLocales(catalog.locales);
+
+  const initial = readCachedLocale() ?? matchBrowserLocale() ?? defaultLocale;
+  const needed = [...new Set([initial, FALLBACK_CODE, defaultLocale])];
+  await Promise.all(needed.map((code) => ensureDictionary(code)));
+
+  setLocaleSignal(initial);
+  writeCachedLocale(initial);
+  syncDocumentLang(initial);
+  dropStaleDictionaries();
+}
+
+/**
  * 取文案。
  *
- * 缺失时按「当前语言 → 英文 → 简体中文 → 键名」回退，避免个别漏译直接显示空白。
+ * 缺失时按「当前语言 → 英文 → 默认语言 → 键名」回退，避免个别漏译直接显示空白。
+ * 后端提示（`err.*`）与界面文案走同一张表，前端不再为错误码单独维护映射。
  */
 export function t(key: MessageKey, params?: Record<string, string | number>): string {
-  const text = DICTIONARIES[locale()]?.[key] ?? en[key] ?? zhCN[key] ?? key;
+  const code = locale();
+  const text =
+    dictionaries[code]?.[key] ?? dictionaries[FALLBACK_CODE]?.[key] ?? dictionaries[defaultLocale]?.[key] ?? key;
   return interpolate(text, params);
 }
 
 /**
- * 切换到指定语言：只影响本机（界面 + 缓存 + `<html lang>`）。
+ * 切换到指定语言：先确保词表在手，再切界面（避免先切成空词表再回填造成的闪字）。
  *
  * 账号持久化由调用方按登录态决定，避免 i18n 模块反向依赖 auth store。
  */
-export function applyLocale(next: Locale): void {
-  setLocaleSignal(next);
-  writeCachedLocale(next);
-  syncDocumentLang(next);
+export async function applyLocale(next: string): Promise<void> {
+  const target = normalizeLocale(next) ?? defaultLocale;
+  if (!target) return;
+
+  try {
+    await ensureDictionary(target);
+  } catch {
+    // 拉不到就按兜底链渲染：界面留在原语言也好过卡住不动
+    setLocaleSignal(target);
+    return;
+  }
+
+  setLocaleSignal(target);
+  writeCachedLocale(target);
+  syncDocumentLang(target);
 }
 
 /**
  * 用账号里的语言覆盖本地：账号未设置（老用户）时保留浏览器检测结果，不写回账号。
  */
-export function applyAccountLocale(language: string | null | undefined): void {
+export async function applyAccountLocale(language: string | null | undefined): Promise<void> {
   const next = normalizeLocale(language);
-  if (next) applyLocale(next);
+  if (next && next !== locale()) await applyLocale(next);
 }
 
 /**
@@ -189,6 +272,6 @@ export function applyAccountLocale(language: string | null | undefined): void {
  *
  * 账号语言在 `/auth/status` 返回后由 `applyAccountLocale` 覆盖。
  */
-export function preferredLocale(): Locale {
+export function preferredLocale(): string {
   return locale();
 }

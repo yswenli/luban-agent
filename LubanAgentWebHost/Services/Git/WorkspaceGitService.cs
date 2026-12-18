@@ -14,9 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Runtime.InteropServices;
-using System.Text.RegularExpressions;
-
 namespace LubanAgentWebHost.Services.Git;
 
 /// <summary>
@@ -437,7 +434,7 @@ public static class WorkspaceGitService
             var status = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain" }, GitTimeout).ConfigureAwait(false);
             if (status.ExitCode != 0)
             {
-                return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(status.StdErr));
+                return WebApi.FailJson(400, WebApi.L("err.git.statusFailed", TruncateStderr(status.StdErr)));
             }
 
             var entries = GitStatusParser.Parse(status.StdOut);
@@ -460,7 +457,7 @@ public static class WorkspaceGitService
                 var step = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
                 if (step.ExitCode != 0)
                 {
-                    return WebApi.FailJson(400, $"git {args[0]} 失败：{TruncateStderr(step.StdErr)}");
+                    return WebApi.FailJson(400, WebApi.L("err.git.commandFailed", args[0], TruncateStderr(step.StdErr)));
                 }
             }
 
@@ -573,15 +570,15 @@ public static class WorkspaceGitService
     /// <returns>回传前端的文案。</returns>
     private static string RemoteFailureText(string action, string stderr, bool credentialApplied)
     {
-        var text = $"git {action} 失败：{TruncateStderr(stderr)}";
+        var text = WebApi.L("err.git.commandFailed", action, TruncateStderr(stderr));
         if (!NeedsCredentialHint(stderr))
         {
             return text;
         }
 
-        return text + (credentialApplied
-            ? "（该域名保存的 Git 凭据无效或已过期：请在设置 → Git 凭据中更新）"
-            : "（凭据无效或未配置 Git 凭据：请在设置 → Git 凭据中为仓库域名保存用户名与令牌，或在运行环境配置全局 git 凭据）");
+        return text + WebApi.L(credentialApplied
+            ? "err.git.credentialHintApplied"
+            : "err.git.credentialHintMissing");
     }
 
     /// <summary>stderr 是否说明「没有可用凭据，只能交互式要用户名」。</summary>
@@ -668,13 +665,13 @@ public static class WorkspaceGitService
 
             if (!branches!.Any(item => string.Equals(item.Name, branch, StringComparison.Ordinal)))
             {
-                return WebApi.FailJson(400, $"分支不存在：{branch}");
+                return WebApi.FailJson(400, WebApi.L("err.git.branchMissing", branch));
             }
 
             var checkout = await Runner.RunAsync(repoRoot, new[] { "checkout", branch }, GitTimeout).ConfigureAwait(false);
             if (checkout.ExitCode != 0)
             {
-                return WebApi.FailJson(400, "git checkout 失败：" + TruncateStderr(checkout.StdErr));
+                return WebApi.FailJson(400, WebApi.L("err.git.checkoutFailed", TruncateStderr(checkout.StdErr)));
             }
 
             return WebApi.OkJson(new { ok = true });
@@ -785,7 +782,7 @@ public static class WorkspaceGitService
             var result = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
             if (result.ExitCode != 0)
             {
-                return WebApi.FailJson(400, $"git {args[0]} 失败：{TruncateStderr(result.StdErr)}");
+                return WebApi.FailJson(400, WebApi.L("err.git.commandFailed", args[0], TruncateStderr(result.StdErr)));
             }
 
             return WebApi.OkJson(new { ok = true });
@@ -824,7 +821,7 @@ public static class WorkspaceGitService
             var status = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain" }, GitTimeout).ConfigureAwait(false);
             if (status.ExitCode != 0)
             {
-                return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(status.StdErr));
+                return WebApi.FailJson(400, WebApi.L("err.git.statusFailed", TruncateStderr(status.StdErr)));
             }
 
             var entries = GitStatusParser.Parse(status.StdOut);
@@ -844,7 +841,7 @@ public static class WorkspaceGitService
             var unknown = paths.FirstOrDefault(path => !knownPaths.Contains(path));
             if (unknown is not null)
             {
-                return WebApi.FailJson(400, $"路径不在变更列表中：{unknown}");
+                return WebApi.FailJson(400, WebApi.L("err.git.pathNotInChanges", unknown));
             }
 
             var summary = await BuildDiffSummaryAsync(repoRoot, paths, entries).ConfigureAwait(false);
@@ -856,7 +853,7 @@ public static class WorkspaceGitService
             }
             catch (Exception ex)
             {
-                return WebApi.FailJson(502, "生成失败：" + ex.Message);
+                return WebApi.FailJson(502, WebApi.L("err.kb.generateFailed", ex.Message));
             }
 
             var message = generated?.Message;
@@ -908,7 +905,7 @@ public static class WorkspaceGitService
             var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", gitPath }, GitTimeout).ConfigureAwait(false);
             if (probe.ExitCode != 0)
             {
-                return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(probe.StdErr));
+                return WebApi.FailJson(400, WebApi.L("err.git.statusFailed", TruncateStderr(probe.StdErr)));
             }
 
             var entries = GitStatusParser.Parse(probe.StdOut);
@@ -950,7 +947,7 @@ public static class WorkspaceGitService
                 var restore = await Runner.RunAsync(repoRoot, new[] { "restore", "--staged", "--", gitPath }, GitTimeout).ConfigureAwait(false);
                 if (restore.ExitCode != 0)
                 {
-                    return WebApi.FailJson(400, "git restore 失败：" + TruncateStderr(restore.StdErr));
+                    return WebApi.FailJson(400, WebApi.L("err.git.restoreFailed", TruncateStderr(restore.StdErr)));
                 }
 
                 if (File.Exists(fullPath))
@@ -966,7 +963,7 @@ public static class WorkspaceGitService
                 new[] { "restore", "--source=HEAD", "--staged", "--worktree", "--", gitPath },
                 GitTimeout).ConfigureAwait(false);
             return reset.ExitCode != 0
-                ? WebApi.FailJson(400, "git restore 失败：" + TruncateStderr(reset.StdErr))
+                ? WebApi.FailJson(400, WebApi.L("err.git.restoreFailed", TruncateStderr(reset.StdErr)))
                 : WebApi.OkJson(new { ok = true });
         }
         catch (GitNotFoundException ex)
@@ -975,7 +972,7 @@ public static class WorkspaceGitService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return WebApi.FailJson(400, "删除文件失败：" + ex.Message);
+            return WebApi.FailJson(400, WebApi.L("err.file.deleteFailed", ex.Message));
         }
     }
 
@@ -1028,7 +1025,7 @@ public static class WorkspaceGitService
                 var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", gitPath }, GitTimeout).ConfigureAwait(false);
                 if (probe.ExitCode != 0)
                 {
-                    return WebApi.FailJson(400, "git status 失败：" + TruncateStderr(probe.StdErr));
+                    return WebApi.FailJson(400, WebApi.L("err.git.statusFailed", TruncateStderr(probe.StdErr)));
                 }
 
                 foreach (var entry in GitStatusParser.Parse(probe.StdOut))
@@ -1047,7 +1044,7 @@ public static class WorkspaceGitService
                 var lsFiles = await Runner.RunAsync(repoRoot, new[] { "ls-files", "--error-unmatch", "--", gitPath }, GitTimeout).ConfigureAwait(false);
                 if (lsFiles.ExitCode is not (0 or 1))
                 {
-                    return WebApi.FailJson(400, "git ls-files 失败：" + TruncateStderr(lsFiles.StdErr));
+                    return WebApi.FailJson(400, WebApi.L("err.git.lsFilesFailed", TruncateStderr(lsFiles.StdErr)));
                 }
 
                 wasTracked = lsFiles.ExitCode == 0;
@@ -1057,7 +1054,7 @@ public static class WorkspaceGitService
                     var remove = await Runner.RunAsync(repoRoot, new[] { "rm", "--cached", "-f", "--", gitPath }, GitTimeout).ConfigureAwait(false);
                     if (remove.ExitCode != 0)
                     {
-                        return WebApi.FailJson(400, "git rm --cached 失败：" + TruncateStderr(remove.StdErr));
+                        return WebApi.FailJson(400, WebApi.L("err.git.rmCachedFailed", TruncateStderr(remove.StdErr)));
                     }
                 }
             }
@@ -1072,7 +1069,7 @@ public static class WorkspaceGitService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return WebApi.FailJson(400, "写入 .gitignore 失败：" + ex.Message);
+            return WebApi.FailJson(400, WebApi.L("err.git.writeGitignoreFailed", ex.Message));
         }
     }
 
@@ -1109,7 +1106,7 @@ public static class WorkspaceGitService
                 GitTimeout).ConfigureAwait(false);
             if (log.ExitCode != 0)
             {
-                return WebApi.FailJson(400, "git log 失败：" + TruncateStderr(log.StdErr));
+                return WebApi.FailJson(400, WebApi.L("err.git.logFailed", TruncateStderr(log.StdErr)));
             }
 
             var commits = GitLogParser.Parse(log.StdOut)
@@ -1198,7 +1195,7 @@ public static class WorkspaceGitService
         }
 
         return result.ExitCode != 0
-            ? (null, WebApi.FailJson(400, "git branch 失败：" + TruncateStderr(result.StdErr)))
+            ? (null, WebApi.FailJson(400, WebApi.L("err.git.branchFailed", TruncateStderr(result.StdErr))))
             : (ParseBranches(result.StdOut), null);
     }
 

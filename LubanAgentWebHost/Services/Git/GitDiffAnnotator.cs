@@ -14,8 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Text.RegularExpressions;
-
 namespace LubanAgentWebHost.Services.Git;
 
 /// <summary>

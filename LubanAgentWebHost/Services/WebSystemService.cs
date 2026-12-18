@@ -15,6 +15,7 @@
 *****************************************************************************/
 
 using EnumCodeType = LuBan.Common.Models.EnumCodeType;
+using LubanAgentWebHost.I18n;
 
 namespace LubanAgentWebHost.Services;
 
@@ -111,8 +112,21 @@ public static class WebSystemService
             .Where(mode => isAdmin || mode != ToolPermissionMode.BypassPermissions)
             .Select(mode => new PermissionModeDto(
                 PermissionModeRules.ToKey(mode),
-                PermissionModeRules.ToDisplayName(mode)))
+                Localizer.T(DisplayKey(mode))))
             .ToList();
+
+    /// <summary>
+    /// 权限模式的界面文案键：复用前端词表里已有的四组模式标签，不再单开一套。
+    /// </summary>
+    /// <param name="mode">权限模式。</param>
+    /// <returns>词表键。</returns>
+    private static string DisplayKey(ToolPermissionMode mode) => mode switch
+    {
+        ToolPermissionMode.Plan => "permission.planMode",
+        ToolPermissionMode.AcceptEdits => "permission.acceptEditsMode",
+        ToolPermissionMode.BypassPermissions => "permission.bypassMode",
+        _ => "permission.defaultMode"
+    };
 
     /// <summary>
     /// 浏览器端可选思考档位：未知只给「跟随模型」，明确不支持给空集合（不出控件），
@@ -141,9 +155,9 @@ public static class WebSystemService
             .Select(command => new WebCommandDto(
                 command.Name,
                 command.Aliases,
-                command.Description,
-                command.Category,
-                command.Usage,
+                Localizer.T(command.Description),
+                Localizer.T(command.Category),
+                Localizer.T(command.Usage),
                 WebCommandAction(command.Name)))
             .ToList();
 
@@ -190,7 +204,8 @@ public static class WebSystemService
         {
             var runtime = WebApi.Runtime;
             var settings = runtime.Settings;
-            var entry = await runtime.Auth.CreateEntryTokenAsync(WebApi.UserId).ConfigureAwait(false);
+            // 与终端入口一致按「保持登录」签发：扫码后的浏览器休眠超过短令牌寿命也不掉线
+            var entry = await runtime.Auth.CreateEntryTokenAsync(WebApi.UserId, rememberMe: true).ConfigureAwait(false);
             var code = runtime.EntryLinks.Register(entry.Token, entry.ExpiresAt);
             var baseAddress = WebRequestAddress.ResolveForPhone(
                 WebApi.Request,
@@ -262,7 +277,8 @@ public static class WebSystemService
         var settings = runtime.Settings;
         try
         {
-            var entry = await runtime.Auth.CreateEntryTokenAsync(runtime.UserId).ConfigureAwait(false);
+            // 与终端入口一致：入口地址本身就是凭据，按「保持登录」签发，页面休眠也不掉线
+            var entry = await runtime.Auth.CreateEntryTokenAsync(runtime.UserId, rememberMe: true).ConfigureAwait(false);
             var code = runtime.EntryLinks.Register(entry.Token, entry.ExpiresAt);
             var lanUrls = WebHostAccess.BuildLanCodeEntryUrls(settings.Port, code, settings.UseHttps);
             return WebApi.OkJson(new WebEntryUrlDto(
@@ -273,7 +289,7 @@ public static class WebSystemService
         }
         catch (AuthException ex)
         {
-            return WebApi.FailJson(ex.Code, ex.Message);
+            return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
         }
     });
 

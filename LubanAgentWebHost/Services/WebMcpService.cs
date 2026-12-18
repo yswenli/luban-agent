@@ -16,10 +16,6 @@
 
 namespace LubanAgentWebHost.Services;
 
-using LubanAgentCore.Infrastructure.Settings;
-
-using Microsoft.Extensions.DependencyInjection;
-
 /// <summary>
 /// MCP 设置业务。
 /// </summary>

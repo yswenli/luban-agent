@@ -228,7 +228,7 @@ public static class WebConnectorService
         var factories = Factories;
         if (!factories.TryGet(provider, out var registration))
         {
-            return WebApi.FailJson(400, $"未知的连接器提供方：{provider}");
+            return WebApi.FailJson(400, WebApi.L("err.connector.unknownProvider", provider));
         }
 
         var host = WebApi.Runtime.GetRequiredSingleton<ConnectorInstanceHost>();

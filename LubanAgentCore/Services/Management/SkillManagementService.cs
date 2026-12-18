@@ -118,7 +118,7 @@ public sealed class SkillManagementService : ISkillManagementService
 
         var id = skill.Id?.Trim().ToLowerInvariant() ?? "";
         if (string.IsNullOrEmpty(id))
-            throw new ArgumentException("Skill ID 不能为空", nameof(skill));
+            throw new ArgumentException("Skill Id 不能为空", nameof(skill));
 
         if (_registry.Get(id) != null)
             throw new InvalidOperationException($"ID '{id}' 已存在");

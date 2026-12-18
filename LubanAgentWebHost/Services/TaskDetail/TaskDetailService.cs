@@ -14,15 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Net;
-using System.Text;
-using System.Text.Json;
-using System.Text.RegularExpressions;
-using LubanAgentCore.Connectors.AliyunDevOps;
-using LubanAgentWebHost.Services.Board;
-using LubanAgentWebHost.Services.Init;
-using LubanAgentWebHost.Services.Prd;
-
 namespace LubanAgentWebHost.Services.TaskDetail;
 
 /// <summary>任务详情读取与评论服务。</summary>

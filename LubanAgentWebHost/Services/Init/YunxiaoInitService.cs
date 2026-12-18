@@ -19,12 +19,6 @@
 *
 *****************************************************************************/
 
-using System.Collections.Concurrent;
-using System.Net.NetworkInformation;
-using System.Text.RegularExpressions;
-
-using LubanAgentCore.Connectors.AliyunDevOps;
-
 namespace LubanAgentWebHost.Services.Init;
 
 /// <summary>工作区目录条目（manifests 的 <c>workspaces</c> 项）。</summary>

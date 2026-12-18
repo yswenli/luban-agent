@@ -88,10 +88,10 @@ public sealed class ConnectorManagementService : IConnectorManagementService
 
         var name = config.Name?.Trim() ?? "";
         if (string.IsNullOrEmpty(name))
-            throw new ArgumentException("连接器名称不能为空。", nameof(config));
+            throw new ArgumentException("连接器名称不能为空", nameof(config));
 
         if (string.IsNullOrWhiteSpace(config.Provider))
-            throw new ArgumentException("连接器的提供方键不能为空。", nameof(config));
+            throw new ArgumentException("连接器的提供方键不能为空", nameof(config));
 
         if (!_factories.Has(config.Provider))
             throw new InvalidOperationException($"提供方 '{config.Provider}' 未注册，请先安装对应连接器。");
@@ -314,7 +314,7 @@ public sealed class ConnectorManagementService : IConnectorManagementService
     {
         var name = value?.Trim() ?? "";
         if (name.Length == 0)
-            throw new ArgumentException("连接器名称不能为空。", paramName);
+            throw new ArgumentException("连接器名称不能为空", paramName);
         if (name is "." or ".." || name.Contains("..", StringComparison.Ordinal)
             || name.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0
             || name.Contains(Path.DirectorySeparatorChar) || name.Contains(Path.AltDirectorySeparatorChar))

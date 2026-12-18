@@ -10,7 +10,7 @@
     "build": "vite build",
     "preview": "vite preview",
     "test:unit": "node --experimental-strip-types --test src/lib/inlineContent.test.ts",
-    "i18n:check": "node src/i18n/check.mjs"
+    "i18n:check": "node ../I18n/tools/apply-err-messages.mjs --check && node ../I18n/tools/gen-keys.mjs --check"
   },
   "dependencies": {
     "@codemirror/commands": "^6.11.2",

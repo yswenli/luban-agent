@@ -118,7 +118,7 @@ public static class WebAgentsMdService
         var existing = ReadExistingText(targetPath);
         if (existing is not null && !input.Overwrite)
         {
-            return WebApi.FailJson(409, $"{initializer.FileName} 已存在，确认覆盖后重试");
+            return WebApi.FailJson(409, WebApi.L("err.agentsMd.exists", initializer.FileName));
         }
 
         var options = new AgentsMdOptions
@@ -260,7 +260,7 @@ public static class WebAgentsMdService
         var existing = ReadExistingText(targetPath);
         if (existing is not null && !input.Overwrite)
         {
-            return WebApi.FailJson(409, $"{initializer.FileName} 已存在，确认覆盖后重试");
+            return WebApi.FailJson(409, WebApi.L("err.agentsMd.exists", initializer.FileName));
         }
 
         var markdown = initializer.Normalize(input.Markdown);

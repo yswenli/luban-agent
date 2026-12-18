@@ -37,6 +37,9 @@ public static class LoginLockoutPolicy
     /// <summary>管理员人工锁定的提示文案。</summary>
     public const string ManualLockedMessage = "账号已被管理员锁定，请联系管理员解锁";
 
+    /// <summary>自动锁定的提示文案模板（<c>{minutes}</c> 为剩余分钟）。</summary>
+    public const string LockedTemplate = "密码错误次数过多，账号已锁定，请在 {minutes} 分钟后重试，或联系管理员解锁";
+
     /// <summary>人工锁定写入的到期时间：远晚于自动锁定时长，用于与自动锁定区分。</summary>
     /// <param name="nowUtc">当前时间（UTC）。</param>
     /// <returns>100 年后的到期时间。</returns>
@@ -98,12 +101,32 @@ public static class LoginLockoutPolicy
     /// <returns>可直接展示给用户的文案。</returns>
     public static string BuildLockedMessage(DateTime? lockedUntil, DateTime nowUtc)
     {
+        var template = BuildLockedTemplate(lockedUntil, nowUtc, out var args);
+        return args.Length == 0
+            ? template
+            : template.Replace("{minutes}", Convert.ToString(args[0], CultureInfo.InvariantCulture), StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// 锁定期的提示文案模板 + 占位符实参。
+    /// </summary>
+    /// <remarks>
+    /// 数字不进源文：多国语言词表按「中文源文 → 键」匹配，拼好数字的句子对不上词条，
+    /// 这里把模板与分钟数分开交给宿主按请求语言渲染。
+    /// </remarks>
+    /// <param name="lockedUntil">锁定到期时间（UTC）。</param>
+    /// <param name="nowUtc">当前时间（UTC）。</param>
+    /// <param name="args">占位符实参；人工锁定时为空数组。</param>
+    /// <returns>文案模板（人工锁定时为完整文案）。</returns>
+    public static string BuildLockedTemplate(DateTime? lockedUntil, DateTime nowUtc, out object?[] args)
+    {
         if (IsManuallyLocked(lockedUntil, nowUtc))
         {
+            args = [];
             return ManualLockedMessage;
         }
 
-        var minutes = Math.Max(1, RemainingMinutes(lockedUntil, nowUtc));
-        return $"密码错误次数过多，账号已锁定，请在 {minutes} 分钟后重试，或联系管理员解锁";
+        args = [Math.Max(1, RemainingMinutes(lockedUntil, nowUtc))];
+        return LockedTemplate;
     }
 }

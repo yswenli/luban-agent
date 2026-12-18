@@ -21,6 +21,7 @@ using LuBan.AIAgent.Orchestration.Models;
 using LuBan.AIAgent.Tools.Todo;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
+using LubanAgentWebHost.I18n;
 
 namespace LubanAgentWebHost.Services;
 
@@ -239,7 +240,7 @@ public static class WebAgentService
         }
         catch (OperationCanceledException)
         {
-            error = CancelledMessage;
+            error = Localizer.T(CancelledMessage);
         }
         catch (Exception ex)
         {
@@ -564,7 +565,7 @@ public static class WebAgentService
             {
                 // 轮次在「起轮次」与「订阅」之间就已收尾，帧随通道关闭一起消失：
                 // 给出明确信号，否则界面会静默停在半截
-                SsePump.TryWrite(response, connection, AgentSseFrame.ForError("本轮已结束，请重新加载该会话查看结果"));
+                SsePump.TryWrite(response, connection, AgentSseFrame.ForError(Localizer.T("本轮已结束，请重新加载该会话查看结果")));
 
                 // 兜底 done 同样携带会话当前权威待办快照（优先持久化存储，失败降级 handle 内存快照）
                 TodoSnapshot? fallbackSnapshot = run.TodoTruth;
@@ -875,6 +876,9 @@ public static class WebAgentService
     {
         yield return AgentSseFrame.ForSession(resolution.SessionId, resolution.Created, runId);
 
+        // 语言在进入流时定一次：长连接后续的续写不再持有请求上下文
+        var locale = Localizer.Locale;
+
         var heartbeat = TimeSpan.FromSeconds(Math.Max(1, WebApi.Runtime.Settings.HeartbeatSeconds));
         using var timer = new PeriodicTimer(heartbeat);
         var tick = timer.WaitForNextTickAsync(ct).AsTask();
@@ -886,7 +890,7 @@ public static class WebAgentService
             {
                 if (ct.IsCancellationRequested)
                 {
-                    yield return AgentSseFrame.ForError(CancelledMessage);
+                    yield return AgentSseFrame.ForError(Localizer.Render(CancelledMessage, locale));
                     break;
                 }
 
@@ -918,7 +922,7 @@ public static class WebAgentService
                 if (ct.IsCancellationRequested)
                 {
                     // 底层流未响应取消时不再等它：直接收尾，finally 负责释放枚举器
-                    yield return AgentSseFrame.ForError(CancelledMessage);
+                    yield return AgentSseFrame.ForError(Localizer.Render(CancelledMessage, locale));
                     break;
                 }
 
@@ -945,13 +949,13 @@ public static class WebAgentService
 
                 if (cancelled)
                 {
-                    yield return AgentSseFrame.ForError(CancelledMessage);
+                    yield return AgentSseFrame.ForError(Localizer.Render(CancelledMessage, locale));
                     break;
                 }
 
                 if (failure is not null)
                 {
-                    yield return AgentSseFrame.ForError(failure);
+                    yield return AgentSseFrame.ForError(Localizer.Render(failure, locale));
                     break;
                 }
 
@@ -1032,7 +1036,7 @@ public static class WebAgentService
 
         if (prompt.Length > MaxOptimizeChars)
         {
-            return WebApi.FailJson(400, $"待改写的内容不能超过 {MaxOptimizeChars} 字");
+            return WebApi.FailJson(400, WebApi.L("err.rewrite.contentTooLong", MaxOptimizeChars));
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);

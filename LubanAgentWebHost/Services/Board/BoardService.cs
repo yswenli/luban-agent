@@ -14,10 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Globalization;
-using LubanAgentCore.Connectors.AliyunDevOps;
-using LubanAgentWebHost.Services.Prd;
-
 namespace LubanAgentWebHost.Services.Board;
 
 /// <summary>

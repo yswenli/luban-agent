@@ -14,8 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Text;
-
 namespace LubanAgentWebHost.Services.Git;
 
 /// <summary>仓库根 .gitignore 的单条规则写入。</summary>

@@ -412,7 +412,7 @@ public static class WebWorkspaceService
 
                 if (!Directory.Exists(root))
                 {
-                    return WebApi.FailJson(409, $"根目录不存在：{root}", new { reason = "root-missing" });
+                    return WebApi.FailJson(409, WebApi.L("err.workspace.rootPathMissing", root), new { reason = "root-missing" });
                 }
 
                 // 未给子目录时按项目名/仓库名落一层，避免把仓库直接克隆进管理员根目录
@@ -449,7 +449,7 @@ public static class WebWorkspaceService
             {
                 if (!Directory.Exists(root))
                 {
-                    return WebApi.FailJson(409, $"根目录不存在：{root}", new { reason = "root-missing" });
+                    return WebApi.FailJson(409, WebApi.L("err.workspace.rootPathMissing", root), new { reason = "root-missing" });
                 }
 
                 if (!WorkspaceSubPath.TryResolve(root, input.SubPath, out var target, out var pathError))
@@ -566,20 +566,20 @@ public static class WebWorkspaceService
                     case GitTargetState.File:
                         return WebApi.FailJson(
                             409,
-                            $"目标路径已存在同名文件：{rootPath}。请改名或先移走该文件。",
+                            WebApi.L("err.workspace.targetFileExists", rootPath),
                             new { reason = "target-file" });
 
                     case GitTargetState.NonEmptyDirectory:
                         return WebApi.FailJson(
                             409,
-                            $"目标目录非空且不是 git 仓库：{rootPath}。请换一个子目录，或先清空该目录。",
+                            WebApi.L("err.workspace.targetNotEmpty", rootPath),
                             new { reason = "target-not-empty" });
 
                     case GitTargetState.Repository when !input.ReuseExisting:
                         // 不静默复用：目录里可能是别的项目，交给用户确认
                         return WebApi.FailJson(
                             409,
-                            $"目标目录已存在 git 仓库：{rootPath}。是否直接在既有仓库上工作？",
+                            WebApi.L("err.workspace.targetHasGit", rootPath),
                             new { reason = "exists" });
                 }
 
@@ -598,7 +598,7 @@ public static class WebWorkspaceService
                             AgentWebRuntime.Log($"创建克隆目标父目录失败：{parent}：{ex.Message}");
                             return WebApi.FailJson(
                                 409,
-                                $"无法创建目标目录：{rootPath}。请检查根目录与子目录的写入权限。",
+                                WebApi.L("err.workspace.createDirFailed", rootPath),
                                 new { reason = "target-permission" });
                         }
                     }
@@ -692,7 +692,7 @@ public static class WebWorkspaceService
         {
             if (secret!.Length > DbGitCredential.SecretMaxLength)
             {
-                return (null, null, $"密码 / 令牌过长（最多 {DbGitCredential.SecretMaxLength} 个字符）");
+                return (null, null, WebApi.L("err.credential.secretTooLong", DbGitCredential.SecretMaxLength));
             }
 
             return (userName, secret, null);
@@ -789,12 +789,12 @@ public static class WebWorkspaceService
     /// <returns>提示文案。</returns>
     private static string GitErrorMessage(GitFailureKind kind) => kind switch
     {
-        GitFailureKind.Auth => "Git 认证失败：请检查用户名与密码 / 访问令牌，或先在设置页为这个域名保存凭据。",
-        GitFailureKind.Permission => "无法创建或写入目标目录：请检查所选根目录与子目录的权限，或换一个可写的子目录。",
-        GitFailureKind.NotFound => "仓库不存在，或当前账号没有访问权限，请检查地址与权限。",
-        GitFailureKind.Network => "无法连接仓库：请检查网络、代理与证书配置。",
-        GitFailureKind.Timeout => "连接仓库超时，请检查网络或稍后重试。",
-        _ => "访问仓库失败，请检查仓库地址、网络与凭据。",
+        GitFailureKind.Auth => WebApi.L("err.git.authFailed"),
+        GitFailureKind.Permission => WebApi.L("err.git.permissionFailed"),
+        GitFailureKind.NotFound => WebApi.L("err.git.repoNotFound"),
+        GitFailureKind.Network => WebApi.L("err.git.networkFailed"),
+        GitFailureKind.Timeout => WebApi.L("err.git.timeout"),
+        _ => WebApi.L("err.git.accessFailed"),
     };
 
     /// <summary>把 git 失败原因转成前端可分支的响应。</summary>
@@ -1158,7 +1158,7 @@ public static class WebWorkspaceService
         {
             return Task.FromResult(WebApi.FailJson(
                 409,
-                $"根目录不存在：{rootText}",
+                WebApi.L("err.workspace.rootPathMissing", rootText),
                 new { reason = "root-missing" }));
         }
 
@@ -1417,7 +1417,7 @@ public static class WebWorkspaceService
 
         if (request.Secret.Length > DbGitCredential.SecretMaxLength)
         {
-            return WebApi.FailJson(400, $"密码 / 令牌过长（最多 {DbGitCredential.SecretMaxLength} 个字符）");
+            return WebApi.FailJson(400, WebApi.L("err.credential.secretTooLong", DbGitCredential.SecretMaxLength));
         }
 
         string host;

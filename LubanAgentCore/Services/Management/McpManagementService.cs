@@ -296,7 +296,7 @@ public sealed class McpManagementService : IMcpManagementService
 
         var name = EnsureSafeName(config.Name, nameof(config));
         if (string.IsNullOrEmpty(name))
-            throw new ArgumentException("MCP 服务的 Name 不能为空。", nameof(config));
+            throw new ArgumentException("MCP 服务的 Name 不能为空", nameof(config));
 
         var root = ResolveDir(workspaceRoot);
         Directory.CreateDirectory(root);

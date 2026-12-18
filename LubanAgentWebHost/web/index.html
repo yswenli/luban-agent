@@ -5,34 +5,31 @@
     <meta name="viewport" content="width=device-width, initial-scale=1" />
     <meta name="color-scheme" content="light dark" />
     <meta name="author" content="yswenli" />
-    <!-- 首屏语言：与 src/i18n/index.ts 的 normalizeLocale 保持一致（键 luban.web.locale）。
-         先按本地缓存，其次按浏览器语言匹配 14 种受支持语言，都命中不了按简体中文。 -->
+    <!-- 由 WebHost 启动时生成：用户、端口与语言清单。必须先于下面的首屏脚本加载 -->
+    <script src="/runtime-config.js"></script>
+    <!-- 首屏语言：语言清单来自后端（SupportedLanguages.cs），本文件不再维护第二份。
+         先按本地缓存，其次按浏览器语言匹配，都命中不了用后端声明的默认语言。 -->
     <script>
       (function () {
-        var supported = [
-          'en',
-          'az',
-          'es',
-          'id',
-          'it',
-          'ja',
-          'ko',
-          'pt',
-          'pl',
-          'ru',
-          'th',
-          'tr',
-          'zh-CN',
-          'zh-TW',
-        ];
+        var config = window.__LUBAN__ || {};
+        var supported = (config.locales || []).map(function (item) {
+          return item.code;
+        });
         function normalize(value) {
-          var raw = (value || '').trim().replace('_', '-');
+          var raw = (value || '').trim().replace(/_/g, '-');
           if (!raw) return null;
+          for (var i = 0; i < supported.length; i += 1) {
+            if (supported[i].toLowerCase() === raw.toLowerCase()) return supported[i];
+          }
           if (/^zh/i.test(raw)) {
-            return /hant|tw|hk|mo/i.test(raw) ? 'zh-TW' : 'zh-CN';
+            var wanted = /hant|tw|hk|mo/i.test(raw) ? 'zh-TW' : 'zh-CN';
+            return supported.indexOf(wanted) >= 0 ? wanted : null;
           }
           var base = raw.split('-')[0].toLowerCase();
-          return supported.indexOf(base) >= 0 ? base : null;
+          for (var j = 0; j < supported.length; j += 1) {
+            if (supported[j].toLowerCase() === base) return supported[j];
+          }
+          return null;
         }
         var cached = null;
         try {
@@ -47,7 +44,7 @@
             locale = normalize(list[i]);
           }
         }
-        document.documentElement.lang = locale || 'zh-CN';
+        document.documentElement.lang = locale || config.defaultLocale || document.documentElement.lang;
       })();
     </script>
     <!-- 首屏防闪：必须在样式表与首绘之前写 data-theme。
@@ -75,8 +72,6 @@
     <!-- 站点图标：源文件放在 src/asserts，构建时由 Vite 作为静态资源产出并改写成本地相对地址 -->
     <link rel="icon" type="image/x-icon" href="/src/asserts/favicon.ico" />
     <title>LuBan Agent</title>
-    <!-- 由 WebHost 启动时生成（只含用户与端口）；开发模式下可能 404，前端按空配置运行 -->
-    <script src="/runtime-config.js"></script>
   </head>
   <body>
     <div id="root"></div>

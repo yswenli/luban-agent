@@ -14,7 +14,7 @@
 *
 *****************************************************************************/
 
-using SkiaSharp;
+
 
 namespace LubanAgentWebHost.Services;
 
@@ -129,13 +129,13 @@ public static class WebAttachmentLimits
     /// <param name="isImage">是否图片附件。</param>
     /// <returns>可直接展示给用户的拒绝原因。</returns>
     public static string OverLimitReason(bool isImage) => isImage
-        ? $"图片超过 {MaxImageBytes / 1024 / 1024}MB"
-        : "文本类附件超过 10MB";
+        ? WebApi.L("err.upload.imageOverLimit", MaxImageBytes / 1024 / 1024)
+        : WebApi.L("err.upload.textOverLimit", MaxTextBytes / 1024 / 1024);
 
     /// <summary>单次请求总量超限提示。</summary>
     /// <returns>可直接展示给用户的拒绝原因。</returns>
     public static string OverRequestLimitReason()
-        => $"单次上传总量超过 {MaxRequestUploadBytes / 1024 / 1024}MB，请分批上传";
+        => WebApi.L("err.upload.overRequestLimit", MaxRequestUploadBytes / 1024 / 1024);
 
     /// <summary>
     /// 按宽高校验像素总数。

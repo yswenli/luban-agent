@@ -75,7 +75,7 @@ public static class WebAuthService
         }
         catch (AuthException ex)
         {
-            return WebApi.FailJson(ex.Code, ex.Message);
+            return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
         }
     });
 
@@ -102,7 +102,7 @@ public static class WebAuthService
         }
         catch (AuthException ex)
         {
-            return WebApi.FailJson(ex.Code, ex.Message);
+            return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
         }
     });
 
@@ -177,7 +177,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -285,7 +285,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -312,7 +312,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -339,7 +339,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -396,7 +396,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -437,7 +437,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -475,7 +475,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -508,7 +508,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -552,7 +552,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);
@@ -586,7 +586,7 @@ public static class WebAuthService
             }
             catch (AuthException ex)
             {
-                return WebApi.FailJson(ex.Code, ex.Message);
+                return WebApi.FailJson(ex.Code, WebApi.L(ex.Message, ex.Args));
             }
         },
         ensureUser: false);

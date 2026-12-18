@@ -61,7 +61,7 @@ export async function loadAuthStatus(): Promise<AuthStatus | null> {
     };
     setAuthStatus(value);
     // 账号语言优先于浏览器检测结果；老用户未设置语言时保留当前选择，不回写账号
-    applyAccountLocale(value.user?.language);
+    await applyAccountLocale(value.user?.language);
     return value;
   } catch (error) {
     setAuthError((error as Error).message);

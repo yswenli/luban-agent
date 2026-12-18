@@ -14,8 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Globalization;
-
 namespace LubanAgentWebHost.Services;
 
 /// <summary>

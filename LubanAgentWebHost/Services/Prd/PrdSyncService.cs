@@ -14,9 +14,6 @@
 *
 *****************************************************************************/
 
-using System.Collections.Concurrent;
-using LubanAgentCore.Connectors.AliyunDevOps;
-
 namespace LubanAgentWebHost.Services.Prd;
 
 /// <summary>

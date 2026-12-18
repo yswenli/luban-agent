@@ -40,7 +40,10 @@ public static class WebAccessGate
         "/index.html",
         "/runtime-config.js",
         "/favicon.ico",
-        "/system/health"
+        "/system/health",
+        // 语言清单与词表：登录页在取得令牌前就要用，故只放行只读访问
+        "/i18n/locales",
+        "/i18n/locale"
     };
 
     /// <summary>认证接口：登录/注册/登出必须免令牌，否则拿不到令牌就没人能登录。</summary>

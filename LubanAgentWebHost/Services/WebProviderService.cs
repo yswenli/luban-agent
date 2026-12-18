@@ -14,8 +14,6 @@
 *
 *****************************************************************************/
 
-using LuBan.AIAgent.Configuration.Providers;
-
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -227,7 +225,7 @@ public static class WebProviderService
         {
             if (config.GetProvider(name) is not null)
             {
-                return WebApi.FailJson(400, $"供应商 '{name}' 已存在");
+                return WebApi.FailJson(400, WebApi.L("err.provider.exists", name));
             }
 
             config.RenameProvider(originalName, name);

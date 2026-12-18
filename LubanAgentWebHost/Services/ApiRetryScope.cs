@@ -16,6 +16,8 @@
 
 namespace LubanAgentWebHost.Services;
 
+using LubanAgentWebHost.I18n;
+
 /// <summary>
 /// 一轮对话内的自动重试提示作用域。
 /// </summary>
@@ -63,7 +65,7 @@ public static class ApiRetryScope
         return AgentSseFrame.Create(AgentSseEventNames.ApiRetry, new
         {
             category = notice.Category.ToString(),
-            label = ApiErrorClassifier.GetCategoryLabel(notice.Category),
+            label = ApiRetryLabels.Resolve(notice.Category),
             attempt = notice.Attempt,
             maxAttempts = notice.MaxAttempts,
             delayMs = (int)Math.Round(notice.Delay.TotalMilliseconds)

@@ -32,11 +32,7 @@ namespace LubanAgentWebHost.Hosting;
 /// </remarks>
 public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
 {
-    /// <summary>无令牌提示页（浏览器直接访问时返回，纯 HTML 不依赖前端脚本）。</summary>
-    private static readonly string UnauthorizedHtml = BuildUnauthorizedHtml(expired: false);
-
-    /// <summary>会话到期提示页（浏览器会话超过绝对上限后返回）。</summary>
-    private static readonly string ExpiredHtml = BuildUnauthorizedHtml(expired: true);
+    /// <remarks>无令牌与会话到期两种提示页都由 <see cref="BuildUnauthorizedHtml"/> 按请求语言现渲染。</remarks>
 
     /// <summary>创建上下文实例（SAEA 按 <c>(IWebHost)</c> 构造）。</summary>
     /// <param name="webHost">宿主。</param>
@@ -164,10 +160,10 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
 
         var expired = decision == WebEntryDecision.Expired;
         return Task.FromResult<IHttpResult>(WantsHtml()
-            ? new ContentResult(expired ? ExpiredHtml : UnauthorizedHtml, HttpStatusCode.Unauthorized)
+            ? new ContentResult(BuildUnauthorizedHtml(expired, CurrentLocale()), HttpStatusCode.Unauthorized)
             : WebApi.FailJson(401, expired
-                ? "未授权：登录已过期，请重新登录"
-                : "未授权：请先登录"));
+                ? "err.auth.sessionExpired"
+                : "err.auth.unauthorized"));
     }
 
     /// <summary>
@@ -201,8 +197,9 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
     /// 该页在门禁拦截时直接返回，拿不到任何接口数据，故作者、仓库与版本只能内置（版本取宿主程序集）。
     /// </remarks>
     /// <param name="expired">是否为「会话已过绝对上限」而非「缺令牌」。</param>
+    /// <param name="locale">页面语言（按请求头解析，缺省简体中文）。</param>
     /// <returns>完整 HTML。</returns>
-    private static string BuildUnauthorizedHtml(bool expired)
+    private string BuildUnauthorizedHtml(bool expired, string locale)
     {
         var version = HostRuntimeInfo.HostVersion;
         var framework = HostRuntimeInfo.FrameworkVersion;
@@ -210,14 +207,28 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
         var os = HostRuntimeInfo.OsDescription;
 
         var favicon = BuildFaviconLink();
-        var heading = expired ? "会话已过期" : "需要访问令牌";
-        var lead = expired
-            ? "浏览器会话已超过绝对上限，之前那个入口地址不再放行。"
-            : "直接打开这个地址不会被放行。";
+        var heading = Localizer.Render(expired ? "api.authPage.titleExpired" : "api.authPage.titleMissing", locale);
+        var lead = Localizer.Render(expired ? "api.authPage.leadExpired" : "api.authPage.leadMissing", locale);
+        var helpTitle = Localizer.Render("api.authPage.help", locale);
+        var helpLead = Localizer.Render("api.authPage.helpLead", locale);
+        var helpInitial = Localizer.Render("api.authPage.helpInitialPassword", locale);
+        var helpReset = Localizer.Render("api.authPage.helpResetPassword", locale);
+        var helpRenew = Localizer.Render("api.authPage.helpRenew", locale);
+        var helpStop = Localizer.Render("api.authPage.helpStop", locale);
+        var helpSecret = Localizer.Render("api.authPage.helpSecret", locale);
+        var aboutTitle = Localizer.Render("api.authPage.about", locale);
+        var aboutLead = Localizer.Render("api.authPage.aboutLead", locale);
+        var labelVersion = Localizer.Render("api.authPage.labelVersion", locale, version);
+        var labelFramework = Localizer.Render("api.authPage.labelFramework", locale, framework);
+        var labelRuntime = Localizer.Render("api.authPage.labelRuntime", locale, dotnet);
+        var labelOs = Localizer.Render("api.authPage.labelOs", locale, os);
+        var labelRepository = Localizer.Render("api.authPage.labelRepository", locale);
+        var labelAuthor = Localizer.Render("api.authPage.labelAuthor", locale);
+        var labelLicense = Localizer.Render("api.authPage.labelLicense", locale);
 
         return $$"""
 <!doctype html>
-<html lang="zh-CN">
+<html lang="{{locale}}">
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -253,27 +264,27 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
   <h1>{{heading}}</h1>
   <p>{{lead}}</p>
   <details open>
-    <summary>帮助</summary>
-    <p>请先登录。浏览器入口地址不再携带永久令牌，登录成功后由宿主下发短期会话凭据。</p>
+    <summary>{{helpTitle}}</summary>
+    <p>{{helpLead}}</p>
     <ul>
-      <li>不知道密码？内置管理员初始密码在首次启动宿主的终端里只打印一次。</li>
-      <li>忘记密码：请联系管理员在「设置 → 用户」重置，或由管理员在宿主机执行 <code>LubanAgentWebHost --token</code> 取管理员入口地址。</li>
-      <li>浏览器会话在页面打开时持续续期；登录页勾选「保持登录」后，关闭页面/浏览器的一段时间内（<code>SessionMaxHours</code> 可调）仍可免登录，每次活动都会顺延。</li>
-      <li>停止常驻实例：<code>LubanAgentWebHost --stop</code>。</li>
-      <li>登录凭据等同于完整操作权限，不要转发给他人。</li>
+      <li>{{helpInitial}}</li>
+      <li>{{helpReset}}</li>
+      <li>{{helpRenew}}</li>
+      <li>{{helpStop}}</li>
+      <li>{{helpSecret}}</li>
     </ul>
   </details>
   <details>
-    <summary>关于</summary>
-    <p>LuBan Agent——基于 Microsoft Agent Framework 的 AI Agent 解决方案：一套核心运行时，命令行 TUI、跨平台桌面客户端与本地 Agent 服务三端统一。</p>
+    <summary>{{aboutTitle}}</summary>
+    <p>{{aboutLead}}</p>
     <ul>
-      <li>版本：v{{version}}</li>
-      <li>框架：LuBan.AIAgent {{framework}}</li>
-      <li>运行时：{{dotnet}}</li>
-      <li>系统：{{os}}</li>
-      <li>仓库：<a href="https://github.com/yswenli/luban-agent" target="_blank" rel="noreferrer">github.com/yswenli/luban-agent</a></li>
-      <li>作者：yswenli · <a href="https://github.com/yswenli" target="_blank" rel="noreferrer">@yswenli</a> · <a href="mailto:yswenli@outlook.com">yswenli@outlook.com</a></li>
-      <li>许可：MIT License</li>
+      <li>{{labelVersion}}</li>
+      <li>{{labelFramework}}</li>
+      <li>{{labelRuntime}}</li>
+      <li>{{labelOs}}</li>
+      <li>{{labelRepository}}<a href="https://github.com/yswenli/luban-agent" target="_blank" rel="noreferrer">github.com/yswenli/luban-agent</a></li>
+      <li>{{labelAuthor}}yswenli · <a href="https://github.com/yswenli" target="_blank" rel="noreferrer">@yswenli</a> · <a href="mailto:yswenli@outlook.com">yswenli@outlook.com</a></li>
+      <li>{{labelLicense}}</li>
     </ul>
   </details>
 </main>
@@ -317,4 +328,29 @@ public sealed class GatedHttpContext : SAEA.MVC.Hosting.HttpContext
     private bool WantsHtml()
         => Request.Headers.TryGetValue("Accept", out var accept)
            && accept.Contains("text/html", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 提示页语言：与 <see cref="Localizer"/> 同序（显式头 → Accept-Language → 默认）。
+    /// </summary>
+    /// <remarks>
+    /// 门禁在路由之前执行，<see cref="HttpContextBase.Current"/> 尚未指向本次请求，
+    /// 因此这里直接从本上下文取头，再把语言显式传给 <see cref="Localizer.Render(string,string,object?)"/>。
+    /// </remarks>
+    /// <returns>受支持的语言代码。</returns>
+    private string CurrentLocale()
+    {
+        if (Request.Headers.TryGetValue(Localizer.LocaleHeader, out var explicitLocale)
+            && SupportedLanguages.TryMatch(explicitLocale, out var matched))
+        {
+            return matched;
+        }
+
+        if (Request.Headers.TryGetValue("Accept-Language", out var accept)
+            && SupportedLanguages.TryMatch(accept, out var fromHeader))
+        {
+            return fromHeader;
+        }
+
+        return SupportedLanguages.Default;
+    }
 }

@@ -1,6 +1,6 @@
 import { createSignal, For, Show } from 'solid-js';
 
-import { applyLocale, LOCALE_META, LOCALES, locale, t, type Locale } from '../i18n';
+import { applyLocale, locale, localeMeta, locales, t } from '../i18n';
 import { Flag } from '../i18n/flags';
 import { currentUser, setAccountLanguage } from '../stores/auth';
 import { showToast } from '../stores/app';
@@ -18,11 +18,11 @@ export function LocaleMenu(props: { variant?: 'icon' | 'text' }) {
   const [menu, setMenu] = createSignal<{ x: number; y: number } | null>(null);
   const text = () => props.variant === 'text';
 
-  async function choose(next: Locale): Promise<void> {
+  async function choose(next: string): Promise<void> {
     setMenu(null);
     if (next === locale()) return;
 
-    applyLocale(next);
+    await applyLocale(next);
     // 账号语言是跨设备同步的唯一真源；匿名访问没有可写的账号
     if (!currentUser()) return;
     const error = await setAccountLanguage(next);
@@ -41,7 +41,7 @@ export function LocaleMenu(props: { variant?: 'icon' | 'text' }) {
         aria-expanded={menu() !== null}
         onClick={(event) => {
           const rect = event.currentTarget.getBoundingClientRect();
-          const height = Math.min(420, LOCALES.length * 34 + 40);
+          const height = Math.min(420, locales().length * 34 + 40);
           setMenu(
             menuAt(rect, {
               width: 200,
@@ -54,7 +54,7 @@ export function LocaleMenu(props: { variant?: 'icon' | 'text' }) {
       >
         <Icon name="globe" size={text() ? 16 : 17} />
         <Show when={text()}>
-          <span>{LOCALE_META[locale()].label}</span>
+          <span>{localeMeta(locale()).label}</span>
         </Show>
       </button>
 
@@ -71,17 +71,17 @@ export function LocaleMenu(props: { variant?: 'icon' | 'text' }) {
             onClose={() => setMenu(null)}
           >
             <div class="menu-section">{t('language.menuTitle')}</div>
-            <For each={LOCALES}>
+            <For each={locales()}>
               {(item) => (
                 <button
                   class="menu-item"
-                  classList={{ active: locale() === item }}
-                  lang={item}
-                  onClick={() => void choose(item)}
+                  classList={{ active: locale() === item.code }}
+                  lang={item.code}
+                  onClick={() => void choose(item.code)}
                 >
-                  <Flag code={LOCALE_META[item].flag} size={18} />
-                  <span>{LOCALE_META[item].label}</span>
-                  <Show when={locale() === item}>
+                  <Flag code={item.flag} size={18} />
+                  <span>{item.label}</span>
+                  <Show when={locale() === item.code}>
                     <Icon name="check" size={14} class="menu-check" />
                   </Show>
                 </button>
