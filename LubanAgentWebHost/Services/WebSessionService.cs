@@ -235,27 +235,44 @@ public static class WebSessionService
             return WebApi.FailJson(400, "sessionId 不能为空");
         }
 
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-        if (await CheckOwnerAsync(scope, input!.SessionId).ConfigureAwait(false) is { } failure)
+        var sessionId = input!.SessionId.Trim();
+
+        // 归属按跨用户口径解析：本人可删，管理员可代删他人会话，其余拒绝。
+        await using var probe = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var owner = await probe.GetRequiredService<SessionRepository>()
+            .GetOwnerUserIdAsync(sessionId)
+            .ConfigureAwait(false);
+        var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+        var ownership = DeleteOwnershipScope.Resolve(owner, WebApi.UserId, isAdmin);
+        if (ownership.Outcome == DeleteOwnershipOutcome.NotFound)
         {
-            return failure;
+            return WebApi.FailJson(404, WebSessionResolver.SessionNotFound);
+        }
+        if (ownership.Outcome == DeleteOwnershipOutcome.Forbidden)
+        {
+            return WebApi.FailJson(403, WebSessionResolver.SessionForbidden);
         }
 
+        // 用户隔离服务按作用域里的身份构造：代删他人会话时须以归属用户建作用域，
+        // 否则清理器仍按当前用户过滤，删不掉目标数据。
+        var targetUserId = ownership.TargetUserId!;
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
+
         // 判定必须早于物理删除：轮次跑完还会往会话里写，删了就成了幽灵写入
-        if (WebApi.Runtime.Runs.IsRunning(WebApi.UserId, input.SessionId.Trim()))
+        if (WebApi.Runtime.Runs.IsRunning(targetUserId, sessionId))
         {
             return WebApi.FailJson(409, "该会话正在进行中，请先停止再删除");
         }
 
         await scope.GetRequiredService<ISessionManager>()
-            .DeleteSessionAsync(input.SessionId.Trim())
+            .DeleteSessionAsync(sessionId)
             .ConfigureAwait(false);
 
         // 会话删掉后其运行时不会再被访问：显式卸载，终止该会话的后台进程与视觉伴侣服务，
         // 否则它们要等到空闲阈值（默认 30 分钟）或宿主退出才回收。
         if (scope.GetService<SessionRuntimeManager>() is { } runtimes)
         {
-            await runtimes.UnloadAsync(input.SessionId.Trim()).ConfigureAwait(false);
+            await runtimes.UnloadAsync(sessionId).ConfigureAwait(false);
         }
 
         return WebApi.OkJson(new { deleted = true });

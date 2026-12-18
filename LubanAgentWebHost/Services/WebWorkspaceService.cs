@@ -1555,19 +1555,40 @@ public static class WebWorkspaceService
             return WebApi.FailJson(400, "workspaceId 不能为空");
         }
 
-        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var workspaceId = input!.WorkspaceId.Trim();
+
+        // 归属按跨用户口径解析：本人可删，管理员可代删他人工作区，共享给我的只读工作区拒绝。
+        await using var probe = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var ownerRecord = await probe.GetRequiredService<WorkspaceRepository>()
+            .GetOwnerRecordAsync(workspaceId)
+            .ConfigureAwait(false);
+        var isAdmin = await IsAdminAsync().ConfigureAwait(false);
+        var ownership = DeleteOwnershipScope.Resolve(ownerRecord?.UserId, WebApi.UserId, isAdmin);
+        if (ownership.Outcome == DeleteOwnershipOutcome.NotFound)
+        {
+            return WebApi.FailJson(404, "工作区不存在");
+        }
+        if (ownership.Outcome == DeleteOwnershipOutcome.Forbidden)
+        {
+            return WebApi.FailJson(403, WebWorkspaceWriteGuard.SharedReadOnlyMessage);
+        }
+
+        // 用户隔离服务按作用域里的身份构造：代删他人工作区时须以归属用户建作用域，
+        // 否则级联清理仍按当前用户过滤，删不掉目标数据。
+        var targetUserId = ownership.TargetUserId!;
+        await using var scope = WebApi.Runtime.CreateRequestScope(targetUserId);
 
         // 级联删除会连同会话一起清掉：其中若有正在跑的轮次，先拒绝
         var sessions = await scope.GetRequiredService<ISessionWorkspaceQuery>()
-            .GetByWorkspaceAsync(input!.WorkspaceId.Trim(), WebApi.UserId)
+            .GetByWorkspaceAsync(workspaceId, targetUserId)
             .ConfigureAwait(false);
-        if (sessions.Any(s => WebApi.Runtime.Runs.IsRunning(WebApi.UserId, s.SessionId)))
+        if (sessions.Any(s => WebApi.Runtime.Runs.IsRunning(targetUserId, s.SessionId)))
         {
             return WebApi.FailJson(409, "该工作区下有正在进行中的会话，请先停止");
         }
 
         var deleted = await scope.GetRequiredService<IWorkspaceManager>()
-            .DeleteWorkspaceAsync(input.WorkspaceId.Trim())
+            .DeleteWorkspaceAsync(workspaceId)
             .ConfigureAwait(false);
         return deleted
             ? WebApi.OkJson(new { deleted = true })

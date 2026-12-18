@@ -28,8 +28,8 @@ namespace LubanAgentWebHost.Services;
 /// </para>
 /// <para>
 /// 引用集合取当前用户全部未删会话的消息附件元数据，按物理路径跨工作区统一计算，
-/// 避免会话迁移后旧工作区里的附件被误判为无引用。当前版本不支持共享工作区，
-/// 同一物理目录只按当前用户会话判定引用。
+/// 避免会话迁移后旧工作区里的附件被误判为无引用。扫描范围是当前用户登记的工作区，
+/// 他人共享的只读工作区不在其中；引用只按当前用户会话判定，不拼接他人会话。
 /// </para>
 /// </remarks>
 public static class WebWorkspaceCacheService
@@ -211,7 +211,8 @@ public static class WebWorkspaceCacheService
     /// <summary>取仍被历史消息引用的附件路径（源文件与处理后副本）。</summary>
     /// <remarks>
     /// 引用集合取当前用户全部未删会话的消息附件元数据，按物理路径聚合，兼容会话迁移后附件
-    /// 仍留在旧工作区 temp 目录的情况。当前版本不支持共享工作区，不按工作区归属拼接他人会话。
+    /// 仍留在旧工作区 temp 目录的情况。他人共享的只读工作区不进入扫描范围，且共享工作区下
+    /// 各使用者产生的会话归属各自用户，故不按工作区归属拼接他人会话。
     /// </remarks>
     private static async Task<IReadOnlyCollection<string>> GetReferencedPathsAsync(
         DiContainer scope,
@@ -230,7 +231,7 @@ public static class WebWorkspaceCacheService
             .Where(id => !string.IsNullOrWhiteSpace(id))
             .Distinct(StringComparer.Ordinal)
             .ToList();
-        // 当前版本不支持共享工作区；只使用当前用户会话，避免清理到其他用户的附件。
+        // 扫描范围只含当前用户登记的工作区，引用只按当前用户会话判定，不清理他人附件。
         _ = workspaceIdList;
 
         if (sessionIds.Count == 0) return Array.Empty<string>();
