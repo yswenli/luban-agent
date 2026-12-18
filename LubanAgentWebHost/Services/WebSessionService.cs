@@ -241,7 +241,7 @@ public static class WebSessionService
             return failure;
         }
 
-        // 判定必须早于软删：轮次跑完还会往会话里写，删了就成了幽灵写入
+        // 判定必须早于物理删除：轮次跑完还会往会话里写，删了就成了幽灵写入
         if (WebApi.Runtime.Runs.IsRunning(WebApi.UserId, input.SessionId.Trim()))
         {
             return WebApi.FailJson(409, "该会话正在进行中，请先停止再删除");

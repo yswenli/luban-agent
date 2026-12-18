@@ -132,19 +132,17 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
     }
 
     /// <summary>
-    /// 删除会话
+    /// 删除会话（物理删除会话行、消息与 worktree 登记）
     /// </summary>
     public async Task DeleteSessionAsync(string sessionId)
     {
-        // 越权防护：非本用户会话直接拒绝，避免“会话行不匹配未软删、消息却被物理清空”
-        if (!await _sessionRepo.ExistsForUserAsync(sessionId, _userId))
+        // 越权防护在 purger 内按用户完成：非本用户会话不删任何数据
+        var deleted = await _purger.PurgeSessionAsync(sessionId, _userId).ConfigureAwait(false);
+        if (!deleted)
         {
             Logger.Warn($"删除会话被拒：会话不属于当前用户或不存在。sessionId={sessionId}, userId={_userId}");
             return;
         }
-
-        await _sessionRepo.SoftDeleteAsync(sessionId, _userId);
-        await _messageRepo.ClearMessagesAsync(sessionId);
 
         if (_currentSession?.SessionId == sessionId)
         {

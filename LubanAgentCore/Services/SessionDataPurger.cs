@@ -68,6 +68,40 @@ internal sealed class SessionDataPurger
     }
 
     /// <summary>
+    /// 物理删除单个会话及其从属数据（含此前软删除的同 ID 记录）。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户；非该用户会话不做任何删除。</param>
+    /// <returns>是否命中并删除了该用户的会话。</returns>
+    public async Task<bool> PurgeSessionAsync(string sessionId, string userId)
+        => await PurgeSessionCoreAsync(
+            sessionId,
+            userId,
+            _sessions.ExistsForUserIncludingDeletedAsync,
+            PurgeChildrenAsync,
+            async (id, owner) => { await _sessions.PurgeBySessionIdAsync(id, owner).ConfigureAwait(false); })
+        .ConfigureAwait(false);
+
+    /// <summary>
+    /// 单会话清理的顺序与归属判定；委托注入便于不依赖数据库验证。
+    /// </summary>
+    /// <remarks>先校验归属，再清消息/worktree，最后删会话行，避免从属数据先被删而主行仍留下。</remarks>
+    internal static async Task<bool> PurgeSessionCoreAsync(
+        string sessionId,
+        string userId,
+        Func<string, string, Task<bool>> existsForUser,
+        Func<IReadOnlyCollection<string>, Task> purgeChildren,
+        Func<string, string, Task> purgeSession)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return false;
+        if (!await existsForUser(sessionId, userId).ConfigureAwait(false)) return false;
+
+        await purgeChildren(new[] { sessionId }).ConfigureAwait(false);
+        await purgeSession(sessionId, userId).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <summary>
     /// 物理删除指定工作区下当前用户的会话及其从属数据（含此前软删除的会话）。
     /// </summary>
     /// <param name="workspaceId">目标工作区；为空时不做任何删除。</param>

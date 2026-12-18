@@ -1664,7 +1664,7 @@ const zhCN = {
   'sidebar.renameProject': '重命名项目',
   'sidebar.renameHint': '只改显示名，磁盘目录不变',
   'sidebar.deleteProject': '删除项目',
-  'sidebar.deleteSessionsNote': '该项目下的 {count} 个会话会一并删除，',
+  'sidebar.deleteSessionsNote': '该项目下的 {count} 个会话会被一并物理删除且不可恢复，',
   'sidebar.deleteConfirm':
     '确定删除项目「{name}」？{cascade}.luban-agent 配置目录会一并清理，磁盘目录其他文件不受影响。',
   'sidebar.targetExists': '目标目录已存在',
@@ -1812,7 +1812,7 @@ const zhCN = {
   'cache.optOrphan': '删除未被任何会话引用的上传附件',
   'cache.optReferenced': '删除已被会话引用的上传附件',
   'cache.optReferencedWarn': '历史会话中的这些附件将无法再打开或预览，且不可恢复。',
-  'cache.estimate': '预计释放 {size}（{files} 个文件）；服务端会按保留期与实际引用情况复核。',
+  'cache.estimate': '预计最多释放 {size}（{files} 个文件）；实际释放由服务端按保留期与实时引用复核，可能更少。',
   'cache.cleaned': '已清理 {size}',
   'cache.cleanedPartial': '已清理 {size}，{files} 个文件删除失败',
   'logs.menu': '日志管理',

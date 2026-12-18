@@ -367,6 +367,40 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
+    /// 判断指定用户是否拥有该会话（含已软删除的记录；用于物理清理前的归属校验）。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <returns>存在该用户会话（含软删）时为 true。</returns>
+    public async Task<bool> ExistsForUserIncludingDeletedAsync(string sessionId, string userId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return false;
+
+        var db = Context.CopyNew();
+        db.QueryFilter.Clear<IDeletedFilter>();
+        return await db.Queryable<DbSession>()
+            .Where(s => s.SessionId == sessionId && s.UserId == userId)
+            .AnyAsync();
+    }
+
+    /// <summary>
+    /// 物理删除单个会话（限所属用户，含此前已软删除的同 ID 记录）。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <returns>删除的行数。</returns>
+    public async Task<int> PurgeBySessionIdAsync(string sessionId, string userId)
+    {
+        if (string.IsNullOrWhiteSpace(sessionId)) return 0;
+
+        var db = Context;
+        db.QueryFilter.Clear<IDeletedFilter>();
+        return await db.Deleteable<DbSession>()
+            .Where(s => s.SessionId == sessionId && s.UserId == userId)
+            .ExecuteCommandAsync();
+    }
+
+    /// <summary>
     /// 仅累加 Token（用于摘要消息：token 计入，消息数不计；限所属用户）
     /// </summary>
     public async Task IncrementTokenCountAsync(string sessionId, int tokens, string userId)

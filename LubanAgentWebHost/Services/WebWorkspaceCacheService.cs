@@ -27,9 +27,9 @@ namespace LubanAgentWebHost.Services;
 /// 清理前按「该范围内是否有运行中的会话」拦截，避免删掉本轮刚写入的附件。
 /// </para>
 /// <para>
-/// 引用集合取自当前用户全部历史消息的附件元数据，并补上绑定到目标工作区的共用者会话：
-/// 跨工作区统一计算，避免会话迁移后旧工作区里的附件被误判为无引用；
-/// 同一目录被多用户共用时，也不会删掉他人仍在引用的附件。
+/// 引用集合取当前用户全部未删会话的消息附件元数据，按物理路径跨工作区统一计算，
+/// 避免会话迁移后旧工作区里的附件被误判为无引用。当前版本不支持共享工作区，
+/// 同一物理目录只按当前用户会话判定引用。
 /// </para>
 /// </remarks>
 public static class WebWorkspaceCacheService
@@ -210,9 +210,8 @@ public static class WebWorkspaceCacheService
 
     /// <summary>取仍被历史消息引用的附件路径（源文件与处理后副本）。</summary>
     /// <remarks>
-    /// 引用集合由两部分组成：当前用户的全部会话（跨工作区，兼容会话迁移），以及绑定到目标工作区的
-    /// 全部会话（不按用户过滤——同一目录可被多个用户共用登记）。两者都可能引用同一物理目录下的附件，
-    /// 少算任何一方都会把仍在使用的附件误判为无引用。
+    /// 引用集合取当前用户全部未删会话的消息附件元数据，按物理路径聚合，兼容会话迁移后附件
+    /// 仍留在旧工作区 temp 目录的情况。当前版本不支持共享工作区，不按工作区归属拼接他人会话。
     /// </remarks>
     private static async Task<IReadOnlyCollection<string>> GetReferencedPathsAsync(
         DiContainer scope,
