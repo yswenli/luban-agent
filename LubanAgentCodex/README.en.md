@@ -91,7 +91,7 @@ Change the password afterwards under Settings → Account; new members register 
 - **Port and token**: the port comes from the host's `LubanAgentWeb:Port` (default 18080). The host token is regenerated on every start and written to `~/.luban-agent/webhost.json`; the shell only reads it and never invents one.
 - **TLS**: on Windows the host serves a self-signed certificate (CN=LuBanAgent Local, stored at `~/.luban-agent/webhost-cert.pfx` and installed into the current user's trusted roots), so the embedded browser opens `https://127.0.0.1:18080` directly.
 - **Plain HTTP elsewhere**: on macOS/Linux the self-signed certificate never reaches the system trust store, so the embedded browser only shows a certificate error. The shell therefore appends `--http` when it spawns the host off Windows (`AgentClientOptions.UseHttp`). Note that `--http` only drops TLS — **the host still listens on `0.0.0.0` (all interfaces)**: anyone on the same network can read the login page, tokens and conversation content in plaintext, so use it only on trusted networks; add a reverse proxy in front of the host or restrict sources with a firewall when you need a harder boundary. If it adopts an already-running HTTPS instance instead, the page may fail on the untrusted certificate — run `--stop` and let the shell spawn it.
-- **Plugin directory**: when `plugins/` exists next to the shell's output it is passed to the host as `--plugins-dir`; plugins installed from the web UI live in the host's own plugin directory.
+- **Plugin directory**: plugins installed from the web UI live in the host's own Web plugin directory (`--web-plugins-dir`, default `~/.luban-agent/webhost/plugins`).
 
 ---
 
@@ -133,8 +133,8 @@ Dependencies: `Avalonia` / `Avalonia.Desktop` / `Avalonia.Themes.Fluent` / `Aval
 | Symptom | Cause and fix |
 |---------|---------------|
 | Blank window, title says "WebView2 runtime not found" | Install the Evergreen Runtime, then press **Retry** in the prompt window |
-| Blank window, normal title | Page still loading or host not ready: wait a few seconds; if it persists restart the app and confirm the service with `LubanAgentWebHost --token` |
-| Title says "Interface not loaded: cannot open …" | The local service is down, the port is taken, or the certificate is untrusted: check `LubanAgentWebHost --token` first; on Linux also confirm WebKitGTK 4.1 / WPE are installed |
+| Blank window, normal title | Page still loading or host not ready: wait a few seconds; if it persists restart the app and confirm the service with `LubanAgentWebHost --url` |
+| Title says "Interface not loaded: cannot open …" | The local service is down, the port is taken, or the certificate is untrusted: check `LubanAgentWebHost --url` first; on Linux also confirm WebKitGTK 4.1 / WPE are installed |
 | "Startup failed" window | Service unreachable or could not start: the window carries the exception; run `LubanAgentWebHost` in a terminal to see its own error |
 | Page reports an untrusted certificate | An HTTPS instance was adopted but the certificate is not trusted: `--stop` and let the shell spawn it (plain HTTP off Windows) |
 | `LubanAgentWebHost` survives window close | By design: the host outlives the shell; stop it with `LubanAgentWebHost --stop` |

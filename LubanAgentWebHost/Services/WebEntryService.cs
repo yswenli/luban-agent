@@ -55,7 +55,7 @@ public static class WebEntryService
 <main>
   <h1>入口链接已失效</h1>
   <p>短链只在本次宿主运行期间有效，并与浏览器会话令牌同时到期。</p>
-  <p>请在宿主机执行 <code>LubanAgentWebHost --token</code> 取新的入口地址与二维码。</p>
+  <p>请在宿主机执行 <code>LubanAgentWebHost --url</code> 取新的入口地址与二维码。</p>
 </main>
 </body>
 </html>

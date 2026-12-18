@@ -111,19 +111,6 @@ public static class WebPluginService
             var id = prepared.Manifest.Id;
             var target = Path.Combine(webRoot, id);
 
-            // 桌面端根也在启动扫描范围内，桌面端已有的插件同样会登记；这类插件 Web 端既装不了也升级不了，
-            // 因此必须先按目录归属区分，否则会先回「请改用升级」、再被升级接口以「只能管理 Web 插件目录」拒绝
-            if (manager.GetPlugin(id) is { } existing
-                && !WebPluginPaths.IsUnder(existing.Directory, webRoot))
-            {
-                return WebApi.FailJson(400, DesktopConflictMessage(id));
-            }
-
-            if (Directory.Exists(Path.Combine(DesktopRoot(), id)))
-            {
-                return WebApi.FailJson(400, DesktopConflictMessage(id));
-            }
-
             if (manager.GetPlugin(id) is not null)
             {
                 return WebApi.FailJson(400, WebApi.L("err.plugin.exists", id));
@@ -861,19 +848,11 @@ public static class WebPluginService
         return true;
     }
 
-    private static string DesktopConflictMessage(string pluginId)
-        => WebApi.L("err.plugin.desktopConflict", pluginId);
-
     private static IReadOnlyList<string> PluginRoots(string webRoot)
-        => new[] { webRoot, DesktopRoot() }
-            .Distinct(StringComparer.OrdinalIgnoreCase)
-            .ToList();
+        => new[] { webRoot };
 
     private static string WebRoot()
         => WebPluginPaths.ResolveWebPluginsRoot(WebApi.Runtime.Settings.WebPluginsDir);
-
-    private static string DesktopRoot()
-        => WebPluginPaths.ResolveDesktopPluginsRoot(WebApi.Runtime.Settings.PluginsDir);
 
     private static void CopyDirectory(string source, string target)
     {

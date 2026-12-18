@@ -44,7 +44,7 @@ public class WebHostAccessUnitTest
     {
         var configuration = new ConfigurationBuilder().Build();
 
-        // --token 已让给「打印入口」命令，钉住固定令牌改走 --host-token
+        // --url 是「打印入口」运维命令（--token 为兼容别名），钉住固定令牌改走 --host-token
         var pinned = LubanAgentWebHost.Hosting.WebHostSettings.Create(configuration, ["--host-token", "abc_123"]);
         Assert.AreEqual("abc_123", pinned.Token);
         Assert.AreEqual(24d, pinned.SessionMaxHours, "保持登录窗口默认 24 小时");
@@ -59,7 +59,8 @@ public class WebHostAccessUnitTest
         Assert.AreEqual("from_config", byConfig.Token);
         Assert.AreEqual(2d, byConfig.SessionMaxHours);
 
-        // --token 不再兼作固定令牌：它只触发打印入口
+        // --url / --token 都不是启动参数：它们只触发打印入口，不写入宿主固定令牌
+        Assert.IsNull(LubanAgentWebHost.Hosting.WebHostSettings.Create(configuration, ["--url"]).Token);
         Assert.IsNull(LubanAgentWebHost.Hosting.WebHostSettings.Create(configuration, ["--token"]).Token);
     }
 

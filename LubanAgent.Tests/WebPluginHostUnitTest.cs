@@ -128,9 +128,8 @@ public class WebPluginHostUnitTest
     }
 
     [TestMethod]
-    public void 插件根默认值_与桌面端分开且显式配置优先()
+    public void 插件根默认值_显式配置优先()
     {
-        Assert.AreNotEqual(WebPluginPaths.DefaultWebPluginsRoot, WebPluginPaths.DefaultDesktopPluginsRoot);
         StringAssert.Contains(WebPluginPaths.DefaultStateFilePath, "plugin-states.json");
 
         var configured = Path.Combine(Path.GetTempPath(), $"luban-web-plugins-{Guid.NewGuid():N}");
@@ -138,7 +137,6 @@ public class WebPluginHostUnitTest
 
         Assert.AreEqual(Path.GetFullPath(configured), WebPluginPaths.ResolveWebPluginsRoot(configured));
         Assert.AreEqual(Path.GetFullPath(fallback), WebPluginPaths.ResolveWebPluginsRoot("  ", fallback));
-        Assert.AreEqual(Path.GetFullPath(fallback), WebPluginPaths.ResolveDesktopPluginsRoot(fallback));
     }
 
     // ---------------- 页面声明（plugin.json 回读） ----------------

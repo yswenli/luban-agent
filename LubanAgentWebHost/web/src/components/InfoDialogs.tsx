@@ -187,7 +187,7 @@ export function ConnectionHelpDialog(props: { onClose: () => void }) {
           {t('info.help.tokenBody')}
         </li>
         <li>
-          {t('info.help.runInTerminal')} <code>LubanAgentWebHost --token</code>
+          {t('info.help.runInTerminal')} <code>LubanAgentWebHost --url</code>
           {t('info.help.rerun')}
         </li>
         <li>

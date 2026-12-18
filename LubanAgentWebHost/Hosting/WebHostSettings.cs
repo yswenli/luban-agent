@@ -66,19 +66,10 @@ public sealed record WebHostSettings
     public string? UserId { get; init; }
 
     /// <summary>
-    /// 插件根目录；为空时取宿主程序目录下的 <c>plugins</c>。
-    /// </summary>
-    /// <remarks>
-    /// 插件只随客户端分发，自动拉起时由客户端启动器用 <c>--plugins-dir</c> 指过来。
-    /// </remarks>
-    public string? PluginsDir { get; init; }
-
-    /// <summary>
     /// Web 插件根目录；为空时取 <c>~/.luban-agent/webhost/plugins</c>。
     /// </summary>
     /// <remarks>
-    /// 与 <see cref="PluginsDir"/> 分开：Web 端自己安装、自己启停的插件落在这里，
-    /// 桌面端（Codex）的插件目录不受影响。两个根都会被扫描，但管理页只呈现本根下的插件。
+    /// Web 端自己安装、自己启停的插件落在这里，管理页只呈现本根下的插件。
     /// </remarks>
     public string? WebPluginsDir { get; init; }
 
@@ -87,7 +78,7 @@ public sealed record WebHostSettings
 
     /// <summary>
     /// 从配置文件与命令行构造；命令行
-    /// <c>--port/--host-token/--user/--plugins-dir/--web-plugins-dir/--timeout/--cert-path/--http/--no-trust-cert/--debug</c> 优先。
+    /// <c>--port/--host-token/--user/--web-plugins-dir/--timeout/--cert-path/--http/--no-trust-cert/--debug</c> 优先。
     /// </summary>
     /// <param name="configuration">应用配置。</param>
     /// <param name="args">命令行参数。</param>
@@ -109,7 +100,6 @@ public sealed record WebHostSettings
             CertificatePath = NullIfBlank(section["CertificatePath"]),
             TrustCertificate = section.GetValue("TrustCertificate", true),
             UserId = NullIfBlank(section["UserId"]),
-            PluginsDir = NullIfBlank(section["PluginsDir"]),
             WebPluginsDir = NullIfBlank(section["WebPluginsDir"]),
             Debug = section.GetValue("Debug", false)
         };
@@ -127,9 +117,6 @@ public sealed record WebHostSettings
                     break;
                 case "--user":
                     settings = settings with { UserId = NullIfBlank(TakeValue(args, ref i, inlineValue)) };
-                    break;
-                case "--plugins-dir":
-                    settings = settings with { PluginsDir = NullIfBlank(TakeValue(args, ref i, inlineValue)) };
                     break;
                 case "--web-plugins-dir":
                     settings = settings with { WebPluginsDir = NullIfBlank(TakeValue(args, ref i, inlineValue)) };

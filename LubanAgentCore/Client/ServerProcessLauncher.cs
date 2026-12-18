@@ -171,12 +171,11 @@ public sealed class ServerProcessLauncher : IAsyncDisposable
     }
 
     /// <summary>
-    /// 构造子进程参数列表：下发插件根目录与调试开关，端口/令牌/超时由宿主配置决定。
+    /// 构造子进程参数列表：下发 Web 插件根目录与调试开关，端口/令牌/超时由宿主配置决定。
     /// </summary>
     /// <remarks>
-    /// 插件根有两个：客户端的插件目录（<c>--plugins-dir</c>），以及 Web 端自装的插件目录
-    /// （<c>--web-plugins-dir</c>，仅在显式配置且有值时追加）。目录不存在时不下发，
-    /// 让宿主回落自身默认目录。
+    /// 仅下发 Web 端自装的插件目录（<c>--web-plugins-dir</c>，显式配置且目录存在时追加）；
+    /// 目录不存在时不下发，让宿主回落自身默认目录。
     /// </remarks>
     /// <param name="options">客户端参数。</param>
     /// <returns>参数列表（不含可执行文件名）。</returns>
@@ -185,14 +184,6 @@ public sealed class ServerProcessLauncher : IAsyncDisposable
         ArgumentNullException.ThrowIfNull(options);
 
         var args = new List<string>();
-        var pluginsDirectory = string.IsNullOrWhiteSpace(options.PluginsDirectory)
-            ? Path.Combine(AppContext.BaseDirectory, "plugins")
-            : Path.GetFullPath(options.PluginsDirectory!);
-        if (Directory.Exists(pluginsDirectory))
-        {
-            args.Add("--plugins-dir");
-            args.Add(pluginsDirectory);
-        }
 
         if (!string.IsNullOrWhiteSpace(options.WebPluginsDirectory))
         {

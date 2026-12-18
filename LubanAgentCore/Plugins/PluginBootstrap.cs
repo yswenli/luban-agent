@@ -22,8 +22,7 @@ namespace LubanAgentCore.Plugins;
 /// <remarks>
 /// 框架 <c>PluginManager.ScanAsync</c> / <c>RestoreEnabledAsync</c> 不会自动触发，
 /// 由宿主在启动时（工作区就绪之后，便于插件技能直接落到当前工作区）显式调用。
-/// 插件根目录默认为 <c>&lt;AppContext.BaseDirectory&gt;/plugins</c>，可由调用方指定
-/// （WebHost 经 <c>--plugins-dir</c> 指向客户端的插件目录）。
+/// 插件根目录默认为 <c>&lt;AppContext.BaseDirectory&gt;/plugins</c>，可由调用方指定。
 /// </remarks>
 public static class PluginBootstrap
 {
@@ -34,7 +33,6 @@ public static class PluginBootstrap
     /// <param name="status">状态回调（用于闪屏/日志展示）。</param>
     /// <param name="pluginsRoot">
     /// 插件根目录；为空时按框架默认（<c>&lt;AppContext.BaseDirectory&gt;/plugins</c>）。
-    /// 插件只随客户端分发，宿主进程由 <c>--plugins-dir</c> 指过来。
     /// </param>
     public static async Task InitializeAsync(
         DiContainer services, Action<string>? status = null, string? pluginsRoot = null)
@@ -45,9 +43,8 @@ public static class PluginBootstrap
     /// 扫描多个插件根并恢复启用状态。
     /// </summary>
     /// <remarks>
-    /// Web 宿主同时承载两份插件：客户端（桌面端）目录经 <c>--plugins-dir</c> 下发，
-    /// Web 自己安装的插件在独立目录经 <c>--web-plugins-dir</c> 下发；两者都要扫描，才能让
-    /// Web 会话同时用上两份的技能 / MCP。去重后逐个根扫描，随后统一恢复启用状态。
+    /// Web 宿主只扫描 Web 自己安装的插件目录（经 <c>--web-plugins-dir</c> 下发，
+    /// 缺省 <c>~/.luban-agent/webhost/plugins</c>）。去重后逐个根扫描，随后统一恢复启用状态。
     /// </remarks>
     /// <param name="services">宿主服务提供者。</param>
     /// <param name="status">状态回调（用于闪屏/日志展示）。</param>

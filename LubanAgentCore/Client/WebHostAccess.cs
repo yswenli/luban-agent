@@ -125,7 +125,7 @@ public static class WebHostAccess
     /// </summary>
     /// <remarks>
     /// 主机固定取 <c>127.0.0.1</c>，与自述文件里的 <c>baseAddress</c> 保持同一个 origin：
-    /// 终端打印的地址、<c>--token</c> 取回的地址与客户端探活的目标由此一致，浏览器也只需记住同一个站点。
+    /// 终端打印的地址、<c>--url</c>（<c>--token</c> 为兼容别名）取回的地址与客户端探活的目标由此一致，浏览器也只需记住同一个站点。
     /// </remarks>
     /// <param name="port">本实例监听端口。</param>
     /// <param name="token">浏览器会话令牌。</param>

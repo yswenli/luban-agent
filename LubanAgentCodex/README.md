@@ -91,7 +91,7 @@ dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --reset-passw
 - **端口与令牌**：端口取宿主配置 `LubanAgentWeb:Port`（默认 18080），宿主令牌每次启动随机生成并写入 `~/.luban-agent/webhost.json`；外壳只读该文件，不自造令牌。
 - **TLS**：Windows 上宿主默认用自签证书（CN=LuBanAgent Local，落盘 `~/.luban-agent/webhost-cert.pfx` 并装入当前用户受信任根），内嵌浏览器可直接打开 `https://127.0.0.1:18080`。
 - **非 Windows 走明文**：macOS/Linux 上宿主自签证书进不了系统信任链，内嵌浏览器只会显示证书错误，因此外壳在非 Windows 平台拉起宿主时追加 `--http`（`AgentClientOptions.UseHttp`）。注意 `--http` 只关掉 TLS，**监听地址仍是 `0.0.0.0`（全部网卡）**：同网段任何人都能以明文访问登录页、令牌与对话内容，只能在可信网络使用；需要更严边界时给宿主前置反向代理，或用防火墙限定来源。若接管的是已在运行的 HTTPS 实例，页面可能因证书不受信任而打不开，此时请先 `--stop` 再用外壳启动。
-- **插件目录**：外壳输出目录下的 `plugins/` 存在时，会作为 `--plugins-dir` 交给宿主扫描；网页端自装的插件走宿主自己的插件目录。
+- **插件目录**：网页端自装的插件走宿主自己的 Web 插件目录（`--web-plugins-dir`，缺省 `~/.luban-agent/webhost/plugins`）。
 
 ---
 
@@ -133,8 +133,8 @@ LubanAgentCodex/
 | 现象 | 原因与处理 |
 |------|-----------|
 | 窗口纯白、标题写「未找到 WebView2 运行时」 | 未装 WebView2 Runtime：装 Evergreen Runtime 后点提示窗里的「重试」 |
-| 窗口纯白但标题正常 | 页面还在加载或宿主未就绪：等待几秒；仍不行就重启程序，并用 `LubanAgentWebHost --token` 确认服务在跑 |
-| 标题写「界面未加载：无法打开 …」 | 本地服务没起来、端口被占用或证书不受信任：先用 `LubanAgentWebHost --token` 看服务状态；Linux 还要确认 WebKitGTK 4.1 / WPE 已安装 |
+| 窗口纯白但标题正常 | 页面还在加载或宿主未就绪：等待几秒；仍不行就重启程序，并用 `LubanAgentWebHost --url` 确认服务在跑 |
+| 标题写「界面未加载：无法打开 …」 | 本地服务没起来、端口被占用或证书不受信任：先用 `LubanAgentWebHost --url` 看服务状态；Linux 还要确认 WebKitGTK 4.1 / WPE 已安装 |
 | 弹「启动失败」窗口 | 服务连不上或拉不起来：窗口里有异常原因；终端执行 `LubanAgentWebHost` 看它自己的报错 |
 | 页面提示证书不受信任 | 接管的是 HTTPS 实例但证书未进信任链：`--stop` 后由外壳重新拉起（非 Windows 会自动 `--http`） |
 | 关窗后后台还有 `LubanAgentWebHost` | 这是设计：宿主常驻，用 `LubanAgentWebHost --stop` 停止 |

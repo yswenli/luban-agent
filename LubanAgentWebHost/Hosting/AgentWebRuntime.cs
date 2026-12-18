@@ -309,15 +309,14 @@ public sealed class AgentWebRuntime : IAsyncDisposable
     }
 
     /// <summary>
-    /// 需要扫描的插件根：Web 自己的插件目录 + 客户端（桌面端）下发的插件目录。
+    /// 需要扫描的插件根：仅 Web 自己的插件目录。
     /// </summary>
     /// <returns>去重后的插件根集合。</returns>
     private IReadOnlyList<string> PluginRoots()
     {
         var roots = new List<string>
         {
-            WebPluginPaths.ResolveWebPluginsRoot(Settings.WebPluginsDir),
-            WebPluginPaths.ResolveDesktopPluginsRoot(Settings.PluginsDir)
+            WebPluginPaths.ResolveWebPluginsRoot(Settings.WebPluginsDir)
         };
 
         return roots

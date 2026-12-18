@@ -29,13 +29,15 @@ public static class Program
     /// 启动 WebHost。
     /// </summary>
     /// <param name="args">
-    /// 命令行参数：<c>--token</c>（打印在运行实例的浏览器入口）、<c>--stop</c>（停止在运行实例）、
-    /// <c>--trust-cert</c>（把证书装入当前用户受信任根）、
+    /// 命令行参数：<c>--url</c>（打印在运行实例的浏览器入口，<c>--token</c> 为兼容别名）、
+    /// <c>--status</c>（查看运行实例状态）、<c>--version</c>（打印版本）、
+    /// <c>--stop</c>（停止在运行实例）、<c>--trust-cert</c>（把证书装入当前用户受信任根）、
     /// <c>--reset-password &lt;用户名&gt;</c>（离线重置密码，含内置管理员；执行前先 <c>--stop</c>）、
-    /// <c>--port</c> / <c>--host-token</c> / <c>--user</c> / <c>--timeout</c> / <c>--cert-path</c>
-    /// / <c>--http</c> / <c>--no-trust-cert</c> / <c>--debug</c>，以及 <c>--help</c>（打印全部支持的指令后退出）。
-    /// 前台启动就绪后进入命令循环：同一窗口可直接输入 <c>--stop</c> 停止服务、
-    /// <c>--token</c> 重新打印入口地址、<c>--help</c> 查看全部指令；
+    /// <c>--port</c> / <c>--host-token</c> / <c>--user</c> / <c>--web-plugins-dir</c> / <c>--timeout</c>
+    /// / <c>--cert-path</c> / <c>--http</c> / <c>--no-trust-cert</c> / <c>--debug</c>，
+    /// 以及 <c>--help</c>（打印指令清单；<c>--help --all</c> 展开高级启动参数）。
+    /// 前台启动就绪后进入命令循环：同一窗口可直接输入 <c>stop</c> 停止服务、
+    /// <c>url</c> 重新打印入口地址、<c>status</c>/<c>version</c> 查看状态与版本、<c>help</c> 查看全部指令；
     /// 输入被重定向（客户端子进程拉起）时不读控制台。
     /// </param>
     /// <returns>退出码：0 正常，非 0 表示启动失败或命令失败。</returns>
@@ -49,16 +51,34 @@ public static class Program
             return StopRunningHost();
         }
 
-        // 入口命令：宿主已在运行，按其自述文件重新打印带令牌的地址
-        if (args.Any(static arg => string.Equals(arg, "--token", StringComparison.OrdinalIgnoreCase)))
+        // 入口命令：宿主已在运行，按其自述文件重新打印带短码的入口地址与二维码。
+        // --url 为主命令，--token 为历史兼容别名（隐藏，不再出现在默认帮助里）。
+        if (args.Any(static arg => string.Equals(arg, "--url", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(arg, "--token", StringComparison.OrdinalIgnoreCase)))
         {
-            return await PrintEntryUrlsAsync().ConfigureAwait(false);
+            return await PrintEntryUrlsAsync(args).ConfigureAwait(false);
         }
 
-        // 帮助命令：打印全部支持的指令后退出（不启动服务）
+        // 状态命令：只读查看运行实例（pid/地址/协议/版本/运行时长），不启动服务
+        if (args.Any(static arg => string.Equals(arg, "--status", StringComparison.OrdinalIgnoreCase)))
+        {
+            return await PrintStatusAsync().ConfigureAwait(false);
+        }
+
+        // 版本命令：打印程序版本后退出（不启动服务）
+        if (args.Any(static arg => string.Equals(arg, "--version", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(arg, "-v", StringComparison.OrdinalIgnoreCase)))
+        {
+            return PrintVersion();
+        }
+
+        // 帮助命令：打印指令清单后退出（不启动服务）；--help --all 展开高级启动参数
         if (args.Any(static arg => IsHelpArgument(arg)))
         {
-            PrintHelp();
+            var showAll = args.Any(static arg =>
+                string.Equals(arg, "--all", StringComparison.OrdinalIgnoreCase)
+                || string.Equals(arg, "all", StringComparison.OrdinalIgnoreCase));
+            PrintHelp(showAll);
             return 0;
         }
 
@@ -413,7 +433,7 @@ public static class Program
     /// 就绪后的控制台命令循环：服务保持前台运行，同一窗口里可继续输入命令。
     /// </summary>
     /// <remarks>
-    /// 支持 <c>--stop</c>（停止并退出）、<c>--token</c>（重新打印入口地址）与 <c>--help</c>（打印全部指令）。
+    /// 支持 <c>stop</c>（停止并退出）、<c>url</c>（重新打印入口地址）、<c>status</c>/<c>version</c> 与 <c>help</c>（打印指令清单）。
     /// 输入被重定向（由客户端以子进程方式拉起）时不读控制台，维持原常驻等待，
     /// 避免与调用方共享控制台抢键盘输入；<see cref="Console.ReadLine"/> 返回 null
     /// 或读取失败同样退回常驻等待，新能力不能把服务拖挂。
@@ -427,7 +447,7 @@ public static class Program
             return;
         }
 
-        Report("   可直接输入命令：--stop 停止服务，--token 重新打印入口地址，--help 查看全部指令");
+        Report("   可直接输入命令：url 重新打印入口，status 查看状态，version 查看版本，stop 停止服务，help 查看全部指令");
 
         var cancelled = Task.Delay(Timeout.Infinite, shutdown.Token);
         while (!shutdown.IsCancellationRequested)
@@ -458,7 +478,7 @@ public static class Program
                 break;
             }
 
-            switch (line.Trim())
+            switch (line.Trim().ToLowerInvariant())
             {
                 case "":
                     break;
@@ -469,15 +489,25 @@ public static class Program
                     Report("收到停止命令，正在退出...");
                     CancelQuietly(shutdown);
                     break;
+                case "--url":
+                case "url":
                 case "--token":
                 case "token":
-                    await PrintEntryUrlsAsync().ConfigureAwait(false);
+                    await PrintEntryUrlsAsync(Array.Empty<string>()).ConfigureAwait(false);
+                    break;
+                case "--status":
+                case "status":
+                    await PrintStatusAsync().ConfigureAwait(false);
+                    break;
+                case "--version":
+                case "version":
+                    PrintVersion();
                     break;
                 case var command when IsHelpArgument(command):
-                    PrintHelp();
+                    PrintHelp(false);
                     break;
                 default:
-                    Report($"未识别的命令：{line.Trim()}（输入 --help 查看全部指令）");
+                    Report($"未识别的命令：{line.Trim()}（输入 help 查看全部指令）");
                     break;
             }
         }
@@ -497,39 +527,69 @@ public static class Program
     }
 
     /// <summary>
-    /// 打印全部支持的指令：启动参数、一次性运维命令与前台运行中可输入的交互命令。
+    /// 打印指令清单：常用启动参数、运维命令与前台交互命令；<paramref name="showAll"/> 时额外展开高级启动参数与废弃别名。
     /// </summary>
     /// <remarks>
     /// 与 <c>WebHostSettings.Create</c> 的开关、<see cref="RunCommandLoopAsync"/> 的分支保持同源，
     /// 新增参数或交互命令时两处需一起改。
     /// </remarks>
-    private static void PrintHelp()
+    /// <param name="showAll">是否展开高级启动参数与兼容别名（<c>--help --all</c>）。</param>
+    private static void PrintHelp(bool showAll = false)
     {
         Report("用法：LubanAgentWebHost [启动参数] [运维命令]");
         Report(string.Empty);
         Report("启动参数（命令行优先于 appsettings.json 的 LubanAgentWeb 配置）：");
-        Report("  --port <端口>             监听端口（默认 18080）");
-        Report("  --host-token <令牌>       固定宿主令牌，只走 Authorization: Bearer（默认每次启动随机生成）");
-        Report("  --user <用户标识>         宿主身份（默认 LocalUserDefaults.DefaultUserId）");
-        Report("  --plugins-dir <目录>      插件根目录（默认宿主程序目录下的 plugins）");
-        Report("  --web-plugins-dir <目录>  Web 插件根目录（默认 ~/.luban-agent/webhost/plugins）");
-        Report("  --timeout <秒>            socket 同步等待与会话空闲回收上限（默认 86400）");
-        Report("  --cert-path <pfx 路径>    自签证书路径（默认 ~/.luban-agent/webhost-cert.pfx）");
-        Report("  --http                    以 HTTP 提供服务（默认 HTTPS 自签证书）");
-        Report("  --no-trust-cert           启动时不把证书装入当前用户受信任根");
-        Report("  --debug                   输出框架调试日志");
+        Report("  " + PadDisplay("--port <端口>", 28) + "监听端口（默认 18080）");
+        Report("  " + PadDisplay("--http", 28) + "以 HTTP 提供服务（默认 HTTPS 自签证书）");
+        Report("  " + PadDisplay("--debug", 28) + "输出框架调试日志");
+        Report("  " + PadDisplay("--help", 28) + "打印本指令清单（--help --all 显示高级参数）");
+
+        if (showAll)
+        {
+            Report(string.Empty);
+            Report("高级启动参数（默认折叠，--help --all 显示）：");
+            Report("  " + PadDisplay("--host-token <令牌>", 28) + "固定宿主令牌，只走 Authorization: Bearer（默认每次启动随机生成）");
+            Report("  " + PadDisplay("--user <用户标识>", 28) + "宿主身份（默认 LocalUserDefaults.DefaultUserId）");
+            Report("  " + PadDisplay("--web-plugins-dir <目录>", 28) + "Web 插件根目录（默认 ~/.luban-agent/webhost/plugins）");
+            Report("  " + PadDisplay("--timeout <秒>", 28) + "socket 同步等待与会话空闲回收上限（默认 86400）");
+            Report("  " + PadDisplay("--cert-path <pfx 路径>", 28) + "自签证书路径（默认 ~/.luban-agent/webhost-cert.pfx）");
+            Report("  " + PadDisplay("--no-trust-cert", 28) + "启动时不把证书装入当前用户受信任根");
+        }
+
         Report(string.Empty);
         Report("运维命令（执行完即退出，不启动服务）：");
-        Report("  --stop                    停止在运行的实例");
-        Report("  --token                   打印在运行实例的浏览器入口地址与二维码");
-        Report("  --trust-cert              把宿主证书装入当前用户受信任根");
-        Report("  --reset-password <用户名> 离线重置密码，含内置管理员（执行前先 --stop）");
-        Report("  --help                    打印本指令清单");
+        Report("  " + PadDisplay("--url [--open] [--no-qr]", 28) + "打印在运行实例的浏览器入口地址（含短码）与二维码");
+        Report("  " + PadDisplay("--status", 28) + "查看运行实例状态（pid/地址/协议/版本/运行时长）");
+        Report("  " + PadDisplay("--version", 28) + "打印程序版本");
+        Report("  " + PadDisplay("--stop", 28) + "停止在运行的实例");
+        Report("  " + PadDisplay("--trust-cert", 28) + "把宿主证书装入当前用户受信任根");
+        Report("  " + PadDisplay("--reset-password <用户名>", 28) + "离线重置密码，含内置管理员（执行前先 --stop）");
+        Report("  " + PadDisplay("--help", 28) + "打印本指令清单");
+        if (showAll)
+        {
+            Report("  " + PadDisplay("--token", 28) + "已废弃，等价于 --url（兼容别名，下一版本移除）");
+        }
+
         Report(string.Empty);
         Report("前台运行中可直接输入（大小写不敏感）：");
-        Report("  --stop / stop / exit / quit  停止服务并退出");
-        Report("  --token / token              重新打印入口地址与二维码");
-        Report("  --help / -h / help / ?       打印本指令清单");
+        Report("  " + PadDisplay("url", 28) + "重新打印入口地址与二维码（token 为兼容别名）");
+        Report("  " + PadDisplay("status / version", 28) + "查看运行状态 / 打印版本");
+        Report("  " + PadDisplay("stop / exit / quit", 28) + "停止服务并退出");
+        Report("  " + PadDisplay("help / -h / ?", 28) + "打印本指令清单");
+    }
+
+    /// <summary>
+    /// 按终端显示宽度（中文/全角占两列）把左列补齐到 <paramref name="width"/>，保证描述列对齐。
+    /// </summary>
+    private static string PadDisplay(string text, int width)
+    {
+        var used = 0;
+        foreach (var ch in text)
+        {
+            used += ch >= 0x2E80 ? 2 : 1;
+        }
+
+        return text + new string(' ', Math.Max(0, width - used));
     }
 
     /// <summary>
@@ -733,8 +793,11 @@ public static class Program
     /// 旧版宿主没有该接口（404），此时地址栏里的固定令牌仍然可用，退回旧拼法。
     /// </remarks>
     /// <returns>退出码：0 已打印；1 没有可用实例或取不到入口。</returns>
-    private static async Task<int> PrintEntryUrlsAsync()
+    private static async Task<int> PrintEntryUrlsAsync(string[] args)
     {
+        var openBrowser = args.Any(static a => string.Equals(a, "--open", StringComparison.OrdinalIgnoreCase));
+        var noQr = args.Any(static a => string.Equals(a, "--no-qr", StringComparison.OrdinalIgnoreCase));
+
         var descriptor = WebHostDiscovery.TryRead();
         if (descriptor is null)
         {
@@ -789,8 +852,91 @@ public static class Program
             Console.WriteLine($"[LubanAgent] 本次会话最长到 {entry.ExpiresAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}，之后需再次执行本命令。");
         }
 
-        PrintEntryQr(entry.LanUrl);
+        if (!noQr)
+        {
+            PrintEntryQr(entry.LanUrl);
+        }
+
+        if (openBrowser)
+        {
+            TryOpenInBrowser(entry.LocalUrl);
+        }
+
         return 0;
+    }
+
+    /// <summary>
+    /// 只读查看运行实例状态：进程、监听地址、协议、版本、启动时间与证书指纹；不启动服务。
+    /// </summary>
+    /// <returns>0 已打印；1 没有发现运行中的实例。</returns>
+    private static Task<int> PrintStatusAsync()
+    {
+        var descriptor = WebHostDiscovery.TryRead();
+        if (descriptor is null)
+        {
+            Console.Error.WriteLine("[LubanAgent] 没有发现运行中的实例；先启动 LubanAgentWebHost 再执行本命令。");
+            return Task.FromResult(1);
+        }
+
+        var scheme = Uri.TryCreate(descriptor.BaseAddress, UriKind.Absolute, out var uri)
+            ? uri.Scheme.ToUpperInvariant()
+            : "未知";
+        var uptime = DateTimeOffset.Now - descriptor.StartedAt;
+        var uptimeText = uptime.TotalDays >= 1
+            ? $"{(int)uptime.TotalDays}天 {uptime.Hours:D2}:{uptime.Minutes:D2}:{uptime.Seconds:D2}"
+            : $"{uptime.Hours:D2}:{uptime.Minutes:D2}:{uptime.Seconds:D2}";
+
+        Console.WriteLine($"[LubanAgent] 运行中：pid={descriptor.ProcessId} {descriptor.BaseAddress}");
+        Console.WriteLine($"[LubanAgent] 版本：{descriptor.Version ?? "未知"}");
+        Console.WriteLine($"[LubanAgent] 启动时间：{descriptor.StartedAt.ToLocalTime():yyyy-MM-dd HH:mm:ss}（已运行 {uptimeText}）");
+        Console.WriteLine($"[LubanAgent] 协议：{scheme}");
+        Console.WriteLine($"[LubanAgent] 证书指纹：{(string.IsNullOrWhiteSpace(descriptor.CertificateSha256) ? "未启用 TLS（HTTP）" : descriptor.CertificateSha256)}");
+        if (!string.IsNullOrWhiteSpace(descriptor.ServerPath))
+        {
+            Console.WriteLine($"[LubanAgent] 可执行文件：{descriptor.ServerPath}");
+        }
+
+        return Task.FromResult(0);
+    }
+
+    /// <summary>
+    /// 打印程序版本（取程序集 InformationalVersion，回退程序集版本）。
+    /// </summary>
+    private static int PrintVersion()
+    {
+        var version = typeof(Program).Assembly
+            .GetCustomAttribute<System.Reflection.AssemblyInformationalVersionAttribute>()?.InformationalVersion;
+        if (string.IsNullOrWhiteSpace(version))
+        {
+            version = typeof(Program).Assembly.GetName().Version?.ToString();
+        }
+
+        Console.WriteLine($"[LubanAgent] LubanAgentWebHost {version}");
+        return 0;
+    }
+
+    /// <summary>
+    /// 用系统默认浏览器打开 URL；失败只提示，不影响命令退出码。
+    /// </summary>
+    private static void TryOpenInBrowser(string url)
+    {
+        try
+        {
+            if (OperatingSystem.IsWindows() || OperatingSystem.IsMacOS())
+            {
+                Process.Start(new ProcessStartInfo(url) { UseShellExecute = true });
+            }
+            else
+            {
+                Process.Start(new ProcessStartInfo("xdg-open") { ArgumentList = { url }, UseShellExecute = false });
+            }
+
+            Console.WriteLine($"[LubanAgent] 已尝试用默认浏览器打开：{url}");
+        }
+        catch (Exception ex)
+        {
+            Console.Error.WriteLine($"[LubanAgent] 无法打开浏览器：{ex.Message}");
+        }
     }
 
     /// <summary>

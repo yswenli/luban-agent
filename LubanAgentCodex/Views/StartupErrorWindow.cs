@@ -63,7 +63,7 @@ public sealed class StartupErrorWindow : Window
                 new TextBlock
                 {
                     Text = "常见原因：本地服务端口被占用；宿主未能拉起"
-                           + "（可在终端执行 LubanAgentWebHost --token 查看入口状态）。",
+                           + "（可在终端执行 LubanAgentWebHost --url 查看入口状态）。",
                     TextWrapping = TextWrapping.Wrap,
                     FontSize = 12,
                     Foreground = hintBrush

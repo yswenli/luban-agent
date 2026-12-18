@@ -64,7 +64,7 @@ public sealed class NavigationFailureWindow : Window
 
         var hint = new TextBlock
         {
-            Text = "点「重试」重新加载；仍失败时在终端执行 LubanAgentWebHost --token，"
+            Text = "点「重试」重新加载；仍失败时在终端执行 LubanAgentWebHost --url，"
                    + "确认本地服务正在运行。重试成功后本窗口会自动关闭。",
             TextWrapping = TextWrapping.Wrap,
             FontSize = 12,

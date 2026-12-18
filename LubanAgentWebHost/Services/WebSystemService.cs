@@ -259,7 +259,7 @@ public static class WebSystemService
         ensureUser: false);
 
     /// <summary>
-    /// 取当前入口地址：只给持固定令牌的运维命令 <c>LubanAgentWebHost --token</c>。
+    /// 取当前入口地址：只给持固定令牌的运维命令 <c>LubanAgentWebHost --url</c>（<c>--token</c> 为兼容别名）。
     /// </summary>
     /// <remarks>
     /// 宿主身份对应账号的短期登录令牌在这里现签，终端打印的地址不会因上次的令牌已过期而失效；

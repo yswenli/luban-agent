@@ -369,41 +369,10 @@ public class AgentProtocolUnitTest
         var args = ServerProcessLauncher.BuildArguments(
             new AgentClientOptions { Debug = true });
 
-        foreach (var flag in new[] { "--port", "--token", "--host-token", "--timeout", "--user" })
+        foreach (var flag in new[] { "--port", "--token", "--url", "--host-token", "--timeout", "--user" })
         {
             Assert.IsFalse(args.Contains(flag), $"端口/令牌等以宿主配置为准，不应下发 {flag}");
         }
-    }
-
-    [TestMethod]
-    public void 启动器插件目录存在时下发plugins_dir参数()
-    {
-        var root = Path.Combine(Path.GetTempPath(), $"luban-plugins-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(root);
-        try
-        {
-            var args = ServerProcessLauncher.BuildArguments(
-                new AgentClientOptions { PluginsDirectory = root });
-
-            var index = args.IndexOf("--plugins-dir");
-            Assert.IsTrue(index >= 0, "插件目录存在时必须下发 --plugins-dir");
-            Assert.AreEqual(Path.GetFullPath(root), args[index + 1]);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [TestMethod]
-    public void 启动器插件目录不存在时不下发plugins_dir参数()
-    {
-        var missing = Path.Combine(Path.GetTempPath(), $"luban-plugins-missing-{Guid.NewGuid():N}");
-
-        var args = ServerProcessLauncher.BuildArguments(
-            new AgentClientOptions { PluginsDirectory = missing });
-
-        Assert.IsFalse(args.Contains("--plugins-dir"), "目录不存在时交给宿主回落默认目录");
     }
 
     [TestMethod]
@@ -437,31 +406,6 @@ public class AgentProtocolUnitTest
         var absent = ServerProcessLauncher.BuildArguments(
             new AgentClientOptions { WebPluginsDirectory = missing });
         Assert.IsFalse(absent.Contains("--web-plugins-dir"), "目录不存在时交给宿主回落默认目录");
-    }
-
-    [TestMethod]
-    public void 启动器同时下发桌面端与Web插件目录()
-    {
-        var desktop = Path.Combine(Path.GetTempPath(), $"luban-plugins-{Guid.NewGuid():N}");
-        var web = Path.Combine(Path.GetTempPath(), $"luban-web-plugins-{Guid.NewGuid():N}");
-        Directory.CreateDirectory(desktop);
-        Directory.CreateDirectory(web);
-        try
-        {
-            var args = ServerProcessLauncher.BuildArguments(
-                new AgentClientOptions { PluginsDirectory = desktop, WebPluginsDirectory = web });
-
-            var desktopIndex = args.IndexOf("--plugins-dir");
-            var webIndex = args.IndexOf("--web-plugins-dir");
-            Assert.IsTrue(desktopIndex >= 0 && webIndex >= 0);
-            Assert.AreEqual(Path.GetFullPath(desktop), args[desktopIndex + 1]);
-            Assert.AreEqual(Path.GetFullPath(web), args[webIndex + 1]);
-        }
-        finally
-        {
-            Directory.Delete(desktop, recursive: true);
-            Directory.Delete(web, recursive: true);
-        }
     }
 
     [TestMethod]

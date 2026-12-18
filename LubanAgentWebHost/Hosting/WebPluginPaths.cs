@@ -21,8 +21,8 @@ namespace LubanAgentWebHost.Hosting;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 插件根与状态文件都必须与桌面端分开：桌面端的插件根经 <c>--plugins-dir</c> 下发，
-/// 本类给出的是 Web 自己的根（<c>--web-plugins-dir</c> 或 <c>~/.luban-agent/webhost/plugins</c>）。
+/// 本类给出 Web 自己的插件根（<c>--web-plugins-dir</c> 或 <c>~/.luban-agent/webhost/plugins</c>）
+/// 与状态文件路径。
 /// </para>
 /// <para>
 /// 页面镜像必须落在静态根（<c>AppContext.BaseDirectory/wwwroot</c>）之下，
@@ -54,11 +54,6 @@ public static class WebPluginPaths
     public static string DefaultStateFilePath => AgentHome.WebPluginStateFile;
 
     /// <summary>
-    /// 桌面端插件根默认值：宿主程序目录下的 <c>plugins</c>（框架的默认根）。
-    /// </summary>
-    public static string DefaultDesktopPluginsRoot => Path.Combine(AppContext.BaseDirectory, "plugins");
-
-    /// <summary>
     /// 页面镜像根：<c>AppContext.BaseDirectory/wwwroot/plugin-web</c>。
     /// </summary>
     /// <remarks>
@@ -75,14 +70,6 @@ public static class WebPluginPaths
     /// <returns>绝对路径。</returns>
     public static string ResolveWebPluginsRoot(string? configured, string? fallback = null)
         => ResolveRoot(configured, string.IsNullOrWhiteSpace(fallback) ? DefaultWebPluginsRoot : fallback!);
-
-    /// <summary>
-    /// 解析桌面端插件根：显式配置优先，否则用宿主程序目录下的 <c>plugins</c>。
-    /// </summary>
-    /// <param name="configured">配置或命令行给出的路径。</param>
-    /// <returns>绝对路径。</returns>
-    public static string ResolveDesktopPluginsRoot(string? configured)
-        => ResolveRoot(configured, DefaultDesktopPluginsRoot);
 
     /// <summary>
     /// 生成页面镜像用的 <c>stamp</c>（8 位小写十六进制）。

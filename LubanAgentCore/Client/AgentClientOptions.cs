@@ -48,21 +48,11 @@ public sealed record AgentClientOptions
     public string? WorkingDirectory { get; init; }
 
     /// <summary>
-    /// 插件根目录；null 时取客户端程序目录下的 <c>plugins</c>。
-    /// </summary>
-    /// <remarks>
-    /// 插件只随客户端分发：拉起宿主时把客户端的插件根目录交给宿主进程扫描，避免两处各带一份插件。
-    /// 目录不存在时不下发，让宿主回落自身默认目录。
-    /// </remarks>
-    public string? PluginsDirectory { get; init; }
-
-    /// <summary>
     /// Web 端专用插件根目录；null 时不下发，由宿主回落
     /// <c>~/.luban-agent/webhost/plugins</c>。
     /// </summary>
     /// <remarks>
-    /// 与 <see cref="PluginsDirectory"/> 并存：前者是客户端（桌面端）插件目录，
-    /// 本参数给 Web 端自己安装的插件用，两边互不覆盖。目录不存在时不下发。
+    /// 本参数给 Web 端自己安装的插件用。目录不存在时不下发。
     /// </remarks>
     public string? WebPluginsDirectory { get; init; }
 

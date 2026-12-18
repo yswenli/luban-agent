@@ -122,7 +122,7 @@ public sealed record UpdateCheckDto(
 /// <param name="LifetimeSeconds">单个令牌的有效期（秒）。</param>
 public sealed record WebSessionDto(DateTimeOffset RotateAt, DateTimeOffset ExpiresAt, double LifetimeSeconds);
 
-/// <summary>宿主当前入口地址（由终端 <c>--token</c> 命令凭固定令牌取回）。</summary>
+/// <summary>宿主当前入口地址（由终端 <c>--url</c> 命令凭固定令牌取回，<c>--token</c> 为兼容别名）。</summary>
 /// <remarks>两个地址都是短链（<c>/e/{code}</c>），短码在宿主进程内映射到带会话令牌的地址。</remarks>
 /// <param name="LanUrl">局域网入口（手机扫码用，短链）。</param>
 /// <param name="LocalUrl">本机入口（短链）。</param>

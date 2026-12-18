@@ -112,7 +112,7 @@ LubanAgentWebHost-<ver>-osx-arm64/
 2. **Linux 用系统服务、Windows 用 perUser、macOS 用用户级脚本**。宿主是本地单用户服务，
    前两者都不需要提权即可写数据；Linux 走系统服务是为了开机自启与日志归集。
 3. **Linux 默认 `--http`**，TLS 交给外层反代；容器外的自签 HTTPS 场景本包不支持（服务以普通用户跑，装不了受信任根）。
-4. **Windows 不做服务注册**：目前只有 `--stop`/`--token`，没有 SCM 支持；要开机自启得等 `--install-service`。
+4. **Windows 不做服务注册**：目前只有 `--stop`/`--url`，没有 SCM 支持；要开机自启得等 `--install-service`。
 
 ## 6. 验证清单
 
