@@ -1111,7 +1111,7 @@
     "chat.viewLarge": "点击查看大图",
     "chat.uploading": "上传中…",
     "chat.optimizing": "处理中…",
-    "chat.composerPlaceholder": "给 Luban Agent 发送消息 · 附件最多 {count} 个 · 支持拖放与粘贴 · Enter 发送 / Shift+Enter 换行",
+    "chat.composerPlaceholder": "Enter 发送 / Shift+Enter 换行",
     "chat.composerShortcuts": "/ 命令 · @ 技能 · # Agent",
     "chat.unassignedNotice": "该会话未归属项目，只能查看历史记录；如需继续对话，请在项目中新建会话。",
     "chat.unassignedReadonly": "该会话未归属项目，只能查看历史记录",
