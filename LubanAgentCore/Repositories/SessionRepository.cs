@@ -19,6 +19,65 @@ using LuBan.Common.Data;
 namespace LubanAgentCore.Repositories;
 
 /// <summary>
+/// 用量视图所需的会话行投影：只含展示与聚合需要的列，
+/// 不加载待办 JSON 等大文本列。
+/// </summary>
+/// <param name="SessionId">会话标识。</param>
+/// <param name="Title">会话标题。</param>
+/// <param name="TitleTokens">自动命名消耗。</param>
+/// <param name="CreateTime">创建时间。</param>
+/// <param name="UpdateTime">最近更新时间。</param>
+/// <param name="WorkspaceId">所属工作区。</param>
+/// <param name="LastInputTokens">当前上下文占用。</param>
+/// <param name="ModelName">会话模型名。</param>
+/// <param name="Provider">会话供应商。</param>
+public sealed record SessionUsageRow(
+    string SessionId,
+    string? Title,
+    int? TitleTokens,
+    DateTime CreateTime,
+    DateTime? UpdateTime,
+    string? WorkspaceId,
+    int? LastInputTokens,
+    string? ModelName,
+    string? Provider);
+
+/// <summary>
+/// 用量轮次配对所需的消息行投影：排除思考内容、有序段落、工具调用、附件等大文本列。
+/// </summary>
+/// <param name="SessionId">会话标识。</param>
+/// <param name="Role">消息角色（仅 user / assistant）。</param>
+/// <param name="Content">消息正文（user 消息用于轮次名称）。</param>
+/// <param name="CreateTime">创建时间。</param>
+/// <param name="Tokens">本轮合计 Token。</param>
+/// <param name="InputTokens">输入 Token。</param>
+/// <param name="CachedInputTokens">输入缓存 Token。</param>
+/// <param name="ReasoningTokens">思考 Token。</param>
+/// <param name="OutputTokens">输出 Token。</param>
+/// <param name="CachedOutputTokens">输出缓存 Token。</param>
+/// <param name="LastInputTokens">本轮最近输入 Token。</param>
+/// <param name="RequestCount">本轮请求次数。</param>
+/// <param name="SubAgentUsage">子代理用量 JSON。</param>
+/// <param name="ModelName">本条消息记录的模型名（仅趋势聚合需要，轮次配对时为 null）。</param>
+/// <param name="Provider">本条消息记录的供应商（仅趋势聚合需要，轮次配对时为 null）。</param>
+public sealed record SessionUsageMessageRow(
+    string SessionId,
+    string Role,
+    string? Content,
+    DateTime CreateTime,
+    int? Tokens,
+    int? InputTokens,
+    int? CachedInputTokens,
+    int? ReasoningTokens,
+    int? OutputTokens,
+    int? CachedOutputTokens,
+    int? LastInputTokens,
+    int? RequestCount,
+    string? SubAgentUsage,
+    string? ModelName = null,
+    string? Provider = null);
+
+/// <summary>
 /// Session 仓储
 /// </summary>
 public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQuery, IWorkspaceSharedSessionQuery, IAutoTitleStore
@@ -513,17 +572,139 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     /// <summary>
     /// 当前用户的全局聚合统计
     /// </summary>
+    /// <remarks>
+    /// 聚合全部下推到 SQL：不再把会话行整行取回内存累加，命中
+    /// <c>ix_ai_session_user_create_time</c> 后只回一行结果。
+    /// </remarks>
     public async Task<(int sessions, int messages, long tokens, DateTime? earliest)> GetGlobalStatsAsync(DateTime? since, string userId)
     {
         var query = AsQueryable().Where(s => s.UserId == userId && !s.IsDelete);
         if (since.HasValue)
             query = query.Where(s => s.CreateTime >= since.Value);
 
-        var list = await query.ToListAsync();
-        return (list.Count,
-                list.Sum(s => s.MessageCount),
-                list.Sum(s => (long)s.TotalTokens),
-                list.Count > 0 ? list.Min(s => s.CreateTime) : null);
+        var rows = await query
+            .Select(s => new
+            {
+                Sessions = SqlFunc.AggregateCount(s.SessionId),
+                // 可空承接：空集时 SQLite 的 SUM 返回 NULL，直接映射进非空 int/long 会抛异常
+                Messages = (int?)SqlFunc.AggregateSum(s.MessageCount),
+                Tokens = (long?)SqlFunc.AggregateSum((long)s.TotalTokens),
+                // 可空承接：空集时 SQLite 的 MIN 可能不给 NULL，用可空类型避免映射异常
+                Earliest = (DateTime?)SqlFunc.AggregateMin(s.CreateTime)
+            })
+            .ToListAsync()
+            .ConfigureAwait(false);
+
+        if (rows.Count == 0)
+        {
+            return (0, 0, 0, null);
+        }
+
+        var row = rows[0];
+        // default(DateTime) 是 MIN 在空集上的另一种落值形态，一并归一成 null：
+        // 否则会话跨度的分母会被算成「从公元 1 年至今」，日均 Token 直接失真
+        var earliest = row.Earliest is { } value && value != default(DateTime) ? value : (DateTime?)null;
+        return (row.Sessions, row.Messages ?? 0, row.Tokens ?? 0, earliest);
+    }
+
+    /// <summary>
+    /// 取单个会话的用量行投影，同时带出归属用户（一次查询完成鉴权与取数）。
+    /// </summary>
+    /// <remarks>
+    /// 归属校验与用量取行原本各查一次 <c>ai_session</c>，此处合并为一次；
+    /// 列投影与 <see cref="GetUsageSessionsAsync"/> 一致，不加载待办 JSON 等大文本列。
+    /// </remarks>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>会话标识、归属用户与用量列；会话不存在或已软删除时返回 null。</returns>
+    public async Task<(string? OwnerUserId, SessionUsageRow Row)?> GetUsageSessionWithOwnerAsync(string sessionId)
+    {
+        if (string.IsNullOrEmpty(sessionId)) return null;
+
+        var rows = await AsQueryable()
+            .Where(s => s.SessionId == sessionId && !s.IsDelete)
+            .Select(s => new
+            {
+                s.UserId,
+                s.SessionId,
+                s.Title,
+                s.TitleTokens,
+                s.CreateTime,
+                s.UpdateTime,
+                s.WorkspaceId,
+                s.LastInputTokens,
+                s.ModelName,
+                s.Provider
+            })
+            .Take(1)
+            .ToListAsync()
+            .ConfigureAwait(false);
+
+        if (rows.Count == 0) return null;
+
+        var row = rows[0];
+        return (row.UserId, new SessionUsageRow(
+            row.SessionId,
+            row.Title,
+            row.TitleTokens,
+            row.CreateTime,
+            row.UpdateTime,
+            row.WorkspaceId,
+            row.LastInputTokens,
+            row.ModelName,
+            row.Provider));
+    }
+
+    /// <summary>
+    /// 取用量视图所需的会话行投影（不含待办 JSON 等大文本列）。
+    /// </summary>
+    /// <param name="userId">按用户过滤；null 表示全部用户（管理员视角）。</param>
+    /// <param name="since">最近活跃时间下限（按 <c>UpdateTime ?? CreateTime</c>）；null 表示不限制。</param>
+    /// <returns>只包含用量展示所需列的会话行。</returns>
+    public async Task<List<SessionUsageRow>> GetUsageSessionsAsync(string? userId, DateTime? since)
+    {
+        var query = AsQueryable().Where(s => !s.IsDelete);
+        if (!string.IsNullOrEmpty(userId))
+        {
+            query = query.Where(s => s.UserId == userId);
+        }
+
+        if (since is { } from)
+        {
+            query = query.Where(s => (s.UpdateTime ?? s.CreateTime) >= from);
+        }
+
+        var rows = await query
+            .Select(s => new
+            {
+                s.SessionId,
+                s.Title,
+                s.TitleTokens,
+                s.CreateTime,
+                s.UpdateTime,
+                s.WorkspaceId,
+                s.LastInputTokens,
+                s.ModelName,
+                s.Provider
+            })
+            .ToListAsync()
+            .ConfigureAwait(false);
+
+        var result = new List<SessionUsageRow>(rows.Count);
+        foreach (var row in rows)
+        {
+            result.Add(new SessionUsageRow(
+                row.SessionId,
+                row.Title,
+                row.TitleTokens,
+                row.CreateTime,
+                row.UpdateTime,
+                row.WorkspaceId,
+                row.LastInputTokens,
+                row.ModelName,
+                row.Provider));
+        }
+
+        return result;
     }
 }
 
@@ -635,14 +816,15 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     /// <remarks>
     /// 用于用量趋势聚合：一次查询覆盖全部会话，避免逐会话往返。
     /// 调用方须先按用户过滤出会话标识再传入。<paramref name="since"/> 为 null 时不限时间（全历史）。
+    /// 只投影聚合需要的列：正文、思考内容、有序段落、工具调用、附件等大文本列一律不取。
     /// </remarks>
-    public async Task<List<DbSessionMessage>> GetUsageMessagesAsync(
+    public async Task<List<SessionUsageMessageRow>> GetUsageMessagesAsync(
         IReadOnlyCollection<string> sessionIds,
         DateTime? since)
     {
         if (sessionIds.Count == 0) return [];
 
-        var result = new List<DbSessionMessage>();
+        var result = new List<SessionUsageMessageRow>();
         foreach (var chunk in sessionIds.Chunk(500))
         {
             var ids = chunk.ToList();
@@ -655,8 +837,121 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
                 query = query.Where(m => m.CreateTime >= from);
             }
 
-            var rows = await query.ToListAsync().ConfigureAwait(false);
-            result.AddRange(rows);
+            var rows = await query
+                .Select(m => new
+                {
+                    m.SessionId,
+                    m.Role,
+                    m.CreateTime,
+                    m.Tokens,
+                    m.InputTokens,
+                    m.CachedInputTokens,
+                    m.ReasoningTokens,
+                    m.OutputTokens,
+                    m.CachedOutputTokens,
+                    m.LastInputTokens,
+                    m.RequestCount,
+                    m.SubAgentUsage,
+                    m.ModelName,
+                    m.Provider
+                })
+                .ToListAsync()
+                .ConfigureAwait(false);
+
+            foreach (var row in rows)
+            {
+                result.Add(new SessionUsageMessageRow(
+                    row.SessionId,
+                    row.Role,
+                    null,
+                    row.CreateTime,
+                    row.Tokens,
+                    row.InputTokens,
+                    row.CachedInputTokens,
+                    row.ReasoningTokens,
+                    row.OutputTokens,
+                    row.CachedOutputTokens,
+                    row.LastInputTokens,
+                    row.RequestCount,
+                    row.SubAgentUsage,
+                    row.ModelName,
+                    row.Provider));
+            }
+        }
+
+        return result;
+    }
+
+    /// <summary>
+    /// 批量取多个会话的轮次配对行（user + assistant），按 (会话标识, 创建时间, 主键) 正序。
+    /// </summary>
+    /// <remarks>
+    /// 用于逐会话轮次用量：一次查询取代逐会话往返，且排除思考内容、有序段落、
+    /// 工具调用、附件等大文本列。正文随行返回——<c>user</c> 消息的正文是轮次名称的来源。
+    /// <paramref name="since"/> 按消息创建时间截断窗口；null 表示全历史。
+    /// </remarks>
+    /// <param name="sessionIds">已按用户过滤的会话标识。</param>
+    /// <param name="since">消息时间下限；null 表示不限制。</param>
+    /// <returns>轮次配对行（按会话分组、时间正序）。</returns>
+    public async Task<List<SessionUsageMessageRow>> GetUsageTurnRowsAsync(
+        IReadOnlyCollection<string> sessionIds,
+        DateTime? since)
+    {
+        if (sessionIds.Count == 0) return [];
+
+        var result = new List<SessionUsageMessageRow>();
+        foreach (var chunk in sessionIds.Chunk(500))
+        {
+            var ids = chunk.ToList();
+            var query = Context.Queryable<DbSessionMessage>()
+                .Where(m => ids.Contains(m.SessionId)
+                    && !m.IsDelete
+                    && (m.Role == "user" || m.Role == "assistant"));
+            if (since is { } from)
+            {
+                query = query.Where(m => m.CreateTime >= from);
+            }
+
+            var rows = await query
+                .OrderBy(m => m.SessionId, OrderByType.Asc)
+                .OrderBy(m => m.CreateTime, OrderByType.Asc)
+                .OrderBy(m => m.Id, OrderByType.Asc)
+                .Select(m => new
+                {
+                    m.SessionId,
+                    m.Role,
+                    m.Content,
+                    m.CreateTime,
+                    m.Tokens,
+                    m.InputTokens,
+                    m.CachedInputTokens,
+                    m.ReasoningTokens,
+                    m.OutputTokens,
+                    m.CachedOutputTokens,
+                    m.LastInputTokens,
+                    m.RequestCount,
+                    m.SubAgentUsage
+                })
+                .ToListAsync()
+                .ConfigureAwait(false);
+
+            foreach (var row in rows)
+            {
+                result.Add(new SessionUsageMessageRow(
+                    row.SessionId,
+                    row.Role,
+                    row.Content,
+                    row.CreateTime,
+                    row.Tokens,
+                    row.InputTokens,
+                    row.CachedInputTokens,
+                    row.ReasoningTokens,
+                    row.OutputTokens,
+                    row.CachedOutputTokens,
+                    row.LastInputTokens,
+                    row.RequestCount,
+                    row.SubAgentUsage));
+            }
         }
 
         return result;

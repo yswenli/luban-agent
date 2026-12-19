@@ -1,0 +1,910 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>用量面板 · 输入构成细分方案对比（待决策）</title>
+<style>
+  :root{
+    --page-bg:#0f1216; --surface:#161c24; --surface-2:#1b222b; --surface-3:#212a34;
+    --border:#2a3441; --border-strong:#3a4756; --text:#e8edf3; --text-dim:#9aa7b5; --text-faint:#6b7784;
+    --green:#7fbf8f; --green-soft:rgba(127,191,143,.12); --green-line:rgba(127,191,143,.38);
+    --g0:#1c4a29; --g1:#2f6b3c; --g2:#3f8550; --g3:#57a06b; --g4:#7fbf8f; --g5:#a9d6b6; --g6:#d3ecda;
+    --amber:#f5b84d; --amber-soft:rgba(245,184,77,.11); --blue:#5ab0ff; --red:#ff7b72; --purple:#b78cff;
+    --radius:12px; --mono:"Cascadia Code","JetBrains Mono",Consolas,"Courier New",monospace;
+    --app-bg:#14171b; --app-surface:#1c1f24; --app-surface-2:#21252b; --app-surface-3:#272c33;
+    --app-border:#31363f; --app-border-strong:#3f4652; --app-text:#e7e9ec; --app-text-dim:#a2a8b3;
+    --app-text-faint:#727a86; --app-green:#7fbf8f; --app-green-fill:#2f6b3c; --app-green-soft:#1e3325;
+  }
+  *{box-sizing:border-box;margin:0;padding:0}
+  html{scroll-behavior:smooth}
+  body{background:var(--page-bg);color:var(--text);font:15px/1.7 "Segoe UI","Microsoft YaHei","PingFang SC",sans-serif;padding:0 20px 90px}
+  .wrap{max-width:1160px;margin:0 auto}
+  code{font-family:var(--mono);font-size:.88em;color:#b9d9ff;background:rgba(90,176,255,.08);padding:1px 5px;border-radius:4px}
+  a{color:var(--green);text-decoration:none}
+
+  /* 顶部吸顶导航 */
+  .topnav{position:sticky;top:0;z-index:50;background:rgba(15,18,22,.92);backdrop-filter:blur(8px);border-bottom:1px solid var(--border);margin:0 -20px 26px;padding:0 20px}
+  .topnav .inner{max-width:1160px;margin:0 auto;display:flex;gap:4px;overflow-x:auto;height:44px;align-items:center}
+  .topnav a{flex:0 0 auto;font-size:12.3px;color:var(--text-dim);padding:5px 11px;border-radius:999px;white-space:nowrap}
+  .topnav a:hover{color:var(--green);background:var(--green-soft)}
+  .topnav .brand{font-weight:700;color:var(--text);font-size:12.8px;margin-right:8px;white-space:nowrap}
+
+  header{margin-bottom:26px}
+  .eyebrow{font-size:12px;letter-spacing:.18em;color:var(--green);text-transform:uppercase}
+  h1{font-size:27px;line-height:1.35;margin:8px 0 5px;font-weight:650}
+  .meta{color:var(--text-faint);font-size:12.5px}
+  .lead{margin-top:15px;padding:14px 17px;border-radius:var(--radius);background:var(--surface);border:1px solid var(--border);border-left:3px solid var(--green);font-size:13.7px;color:var(--text-dim)}
+  .lead b{color:var(--text);font-weight:650}
+  .reqs{display:flex;flex-wrap:wrap;gap:8px;margin-top:13px}
+  .chip{font-size:12.3px;padding:4px 11px;border-radius:999px;background:var(--surface-2);border:1px solid var(--border);color:var(--text-dim)}
+  .chip.ok{border-color:var(--green-line);background:var(--green-soft);color:var(--green)}
+
+  section.sec{margin-top:34px;scroll-margin-top:60px}
+  h2{font-size:19px;font-weight:640;margin-bottom:6px;display:flex;align-items:center;gap:10px}
+  h2 .no{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;background:var(--green-soft);border:1px solid var(--green-line);color:var(--green);font-size:13px;font-weight:700;flex:0 0 auto}
+  .hint{color:var(--text-dim);font-size:13px;margin-bottom:13px}
+  .note{margin-top:12px;padding:10px 14px;border-left:2px solid var(--amber);background:var(--amber-soft);border-radius:0 8px 8px 0;color:var(--text-dim);font-size:12.6px}
+  .note b{color:var(--amber)}
+  .note.green{border-left-color:var(--green);background:var(--green-soft)}
+  .note.green b{color:var(--green)}
+
+  .tbl-wrap{border:1px solid var(--border);border-radius:var(--radius);overflow:hidden;background:var(--surface);margin-top:12px}
+  table{width:100%;border-collapse:collapse;font-size:12.6px}
+  th,td{text-align:left;padding:9px 12px;border-bottom:1px solid var(--border);vertical-align:top}
+  th{color:var(--text-dim);font-weight:600;background:var(--surface-2);white-space:nowrap}
+  td{color:var(--text-dim)}
+  td:first-child{color:var(--text);font-weight:600;white-space:nowrap}
+  tr:last-child td{border-bottom:none}
+  .yes{color:var(--green);font-weight:650} .no{color:var(--red)} .mid{color:var(--amber)}
+  .mono{font-family:var(--mono);font-size:.92em}
+
+  .cards{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:16px}
+  .card{position:relative;padding:16px 16px 13px;border:1px solid var(--border);border-radius:var(--radius);background:var(--surface)}
+  .card.rec{border-color:var(--green-line);background:linear-gradient(180deg,rgba(127,191,143,.05),var(--surface) 42%)}
+  .card .tag{position:absolute;top:-11px;left:14px;font-size:11px;font-weight:700;padding:1px 10px;border-radius:999px;background:var(--green);color:#10251a}
+  .card .tag.alt{background:var(--blue);color:#08243a}
+  .card h3{font-size:15px;font-weight:650}
+  .card .sub{color:var(--text-faint);font-size:12px;margin:2px 0 10px}
+  .card ul{list-style:none;font-size:12.4px}
+  .card li{padding:3px 0 3px 16px;position:relative}
+  .card li::before{content:"";position:absolute;left:2px;top:11px;width:5px;height:5px;border-radius:2px;background:var(--border-strong)}
+  .card li.pro::before{background:var(--green)} .card li.con::before{background:var(--red)}
+  .card .fit{margin-top:9px;padding-top:9px;border-top:1px dashed var(--border);font-size:12px;color:var(--text-faint)}
+  .card .fit b{color:var(--text-dim);font-weight:600}
+
+  /* 方案演示区 */
+  .demo-sec{margin-top:36px;scroll-margin-top:60px}
+  .demo-title{display:flex;align-items:center;gap:10px;margin-bottom:4px;flex-wrap:wrap}
+  .demo-title .letter{display:inline-flex;align-items:center;justify-content:center;width:26px;height:26px;border-radius:8px;background:var(--green-soft);border:1px solid var(--green-line);color:var(--green);font-size:14px;font-weight:700}
+  .demo-title h2{font-size:18px;margin:0}
+  .demo-title .badge{font-size:11px;padding:1px 9px;border-radius:999px;background:var(--green);color:#10251a;font-weight:650}
+  .demo-title .badge.blue{background:var(--blue);color:#08243a}
+  .demo-title .badge.amber{background:var(--amber);color:#3a2a05}
+  .demo-grid{display:grid;grid-template-columns:392px 1fr;gap:20px;align-items:start;margin-top:14px}
+  .demo-grid.wide{grid-template-columns:1fr}
+  .demo-side{font-size:12.8px;color:var(--text-dim)}
+  .demo-side h4{font-size:13.5px;color:var(--text);margin:12px 0 6px}
+  .demo-side h4:first-child{margin-top:0}
+  .demo-side ul{list-style:none}
+  .demo-side li{padding:3px 0 3px 15px;position:relative}
+  .demo-side li::before{content:"";position:absolute;left:2px;top:11px;width:5px;height:5px;border-radius:2px;background:var(--green)}
+  .demo-side li.warn::before{background:var(--amber)}
+  .demo-side .kv{display:grid;grid-template-columns:88px 1fr;gap:4px 10px;font-size:12.3px;margin-top:6px}
+  .demo-side .kv dt{color:var(--text-faint)} .demo-side .kv dd{color:var(--text-dim)}
+
+  /* 面板 mock */
+  .pm{background:var(--app-bg);border:1px solid var(--app-border);border-radius:13px;overflow:hidden;box-shadow:0 18px 50px rgba(0,0,0,.42);font-size:12px}
+  .pm-head{display:flex;align-items:center;gap:8px;padding:9px 13px;background:var(--app-surface);border-bottom:1px solid var(--app-border)}
+  .pm-head .t{font-size:12.5px;font-weight:650;color:var(--app-text)}
+  .pm-head .s{font-size:10.5px;color:var(--app-text-faint)}
+  .pm-head .spacer{flex:1}
+  .pm-head .pill{font-size:10px;color:var(--app-text-faint);border:1px solid var(--app-border);border-radius:999px;padding:1px 8px}
+  .pm-head .pill.g{color:var(--app-green);border-color:var(--app-green);background:var(--app-green-soft)}
+  .pm-chart{padding:13px 14px 4px}
+  .pm-axis{display:flex;align-items:flex-end;gap:6px;height:116px;padding-top:18px;border-bottom:1px solid var(--app-border);position:relative}
+  .pm-col{flex:1 1 0;min-width:0;height:100%;display:flex;flex-direction:column;justify-content:flex-end;align-items:center;position:relative}
+  .pm-val{font-family:var(--mono);font-size:9.5px;color:var(--app-text-dim);margin-bottom:3px;white-space:nowrap;line-height:1.2}
+  .pm-col.base .pm-val{color:var(--app-text);font-weight:700}
+  .pm-bar{width:100%;max-width:34px;height:var(--h,0);min-height:3px;border-radius:3px 3px 0 0;background:var(--g3);position:relative}
+  .pm-bar.total{background:linear-gradient(180deg,var(--g2),var(--g1));box-shadow:0 0 0 1px rgba(127,191,143,.25)}
+  .pm-bar.muted{background:linear-gradient(180deg,#4d6357,#3c4d43)}
+  .pm-stack{width:100%;max-width:34px;height:var(--h,0);min-height:3px;border-radius:3px 3px 0 0;display:flex;flex-direction:column;justify-content:flex-end;overflow:hidden;box-shadow:0 0 0 1px rgba(0,0,0,.25)}
+  .pm-stack i{display:block;width:100%}
+  .pm-stack.cached i{background-image:repeating-linear-gradient(45deg,rgba(255,255,255,.16) 0 3px,transparent 3px 7px)}
+  .pm-labels{display:flex;gap:6px;margin-top:5px}
+  .pm-labels span{flex:1 1 0;min-width:0;display:flex;flex-direction:column;align-items:center;gap:1px;font-size:9.5px;color:var(--app-text-faint);text-align:center;line-height:1.3}
+  .pm-labels span b{font-weight:600;color:var(--app-text-dim);font-size:9.8px;white-space:nowrap}
+  .pm-labels span em{font-style:normal;font-family:var(--mono);font-size:9px;color:var(--app-text-faint);white-space:nowrap}
+  .pm-labels span.hl b,.pm-labels span.hl em{color:var(--app-green)}
+  .pm-labels .badge{font-style:normal;font-size:8.5px;color:var(--app-green);border:1px solid var(--app-green-line);border-radius:999px;padding:0 5px;line-height:1.5}
+  .pm-hint{padding:7px 14px 0;font-size:9.8px;color:var(--app-text-faint);line-height:1.55}
+  .pm-ctx{margin:9px 14px 13px;padding:8px 11px;border:1px solid var(--app-border);border-radius:8px;background:var(--app-surface);font-size:10.5px;color:var(--app-text-dim)}
+  .pm-ctx .top{display:flex;align-items:center;gap:8px;margin-bottom:6px}
+  .pm-ctx .bar{height:5px;border-radius:3px;background:var(--app-surface-3);overflow:hidden}
+  .pm-ctx .bar i{display:block;height:100%;width:29%;background:var(--app-green);border-radius:3px}
+  .pm-ctx .btn{margin-left:auto;font-size:10px;color:var(--app-green);border:1px solid var(--app-green-line);border-radius:6px;padding:2px 8px;background:var(--app-green-soft)}
+  .pm-turn{margin:0 14px 12px;border:1px solid var(--app-border);border-radius:8px;padding:8px 11px;background:var(--app-surface)}
+  .pm-turn .l1{display:flex;gap:8px;font-size:10.5px;color:var(--app-text-dim)}
+  .pm-turn .l1 .idx{color:var(--app-text-faint);font-family:var(--mono)}
+  .pm-turn .l1 .tm{margin-left:auto;color:var(--app-text-faint);font-family:var(--mono);font-size:9.5px}
+  .pm-turn .l2{display:flex;gap:10px;margin-top:6px;font-family:var(--mono);font-size:9.5px;color:var(--app-text-faint);flex-wrap:wrap}
+  .pm-turn .l2 b{color:var(--app-green);font-weight:600}
+
+  .anno{display:flex;flex-wrap:wrap;gap:7px;margin:11px 14px 13px}
+  .anno span{font-size:10.8px;color:var(--app-text-dim);background:var(--app-surface-2);border:1px solid var(--app-border);border-radius:999px;padding:2px 10px}
+  .anno span b{color:var(--app-green);font-family:var(--mono);margin-right:4px}
+
+  .legend{display:flex;flex-wrap:wrap;gap:7px 14px;padding:0 14px 12px;font-size:10.3px;color:var(--app-text-dim)}
+  .legend i{display:inline-block;width:9px;height:9px;border-radius:2px;margin-right:5px;vertical-align:-1px}
+
+  /* 方案B 明细卡 */
+  .pm-detail{margin:2px 14px 14px;border:1px solid var(--app-border);border-radius:9px;background:var(--app-surface-2);padding:10px 12px}
+  .pm-tabs{display:flex;gap:6px;margin-bottom:9px;flex-wrap:wrap}
+  .pm-tab{font-size:11px;padding:3px 11px;border-radius:999px;border:1px solid var(--app-border);color:var(--app-text-dim);background:transparent;cursor:pointer;font-family:inherit}
+  .pm-tab.on{border-color:var(--app-green);color:var(--app-green);background:var(--app-green-soft);font-weight:600}
+  .hbar{height:15px;border-radius:4px;overflow:hidden;display:flex;background:var(--app-bg);border:1px solid var(--app-border)}
+  .hbar i{height:100%;display:block}
+  .dtable{width:100%;border-collapse:collapse;margin-top:9px;font-size:10.6px}
+  .dtable th,.dtable td{padding:4px 6px;border-bottom:1px solid var(--app-border);text-align:right;color:var(--app-text-dim);white-space:nowrap}
+  .dtable th{color:var(--app-text-faint);font-weight:600;font-size:9.8px;background:transparent}
+  .dtable th:first-child,.dtable td:first-child{text-align:left;white-space:normal}
+  .dtable td:last-child{white-space:normal;min-width:118px;line-height:1.45}
+  .dtable td .dot{display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;vertical-align:-1px}
+  .dtable .est{color:var(--amber);font-size:9.5px}
+  .pm-foot{font-size:9.8px;color:var(--app-text-faint);margin-top:8px;line-height:1.55}
+
+  /* 方案C 宽 mock */
+  .pm-wide{padding:14px 16px 16px}
+  .pm-wide .pm-axis{height:132px;max-width:680px;margin:0 auto}
+  .pm-wide .pm-labels{max-width:680px;margin:5px auto 0}
+  .pm-wide .pm-bar,.pm-wide .pm-stack{max-width:46px}
+  .c-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+  .c-card{border:1px solid var(--app-border);border-radius:10px;background:var(--app-surface-2);padding:12px 14px}
+  .c-card h5{font-size:11.5px;color:var(--app-text);font-weight:650;margin-bottom:9px}
+  .c-card h5 small{color:var(--app-text-faint);font-weight:400;margin-left:6px;font-size:10px}
+  .c-legend{display:grid;grid-template-columns:1fr 1fr;gap:5px 12px;margin-top:10px;font-size:10.3px;color:var(--app-text-dim)}
+  .c-legend span{display:flex;align-items:center;gap:6px}
+  .c-legend i{width:9px;height:9px;border-radius:2px;flex:0 0 auto}
+  .cache-bar{height:18px;border-radius:5px;overflow:hidden;display:flex;border:1px solid var(--app-border);margin:4px 0 8px}
+  .cache-bar .hit{background:linear-gradient(90deg,var(--g2),var(--g4));display:flex;align-items:center;justify-content:center;font-size:9.5px;color:#0c1f13;font-weight:700}
+  .cache-bar .miss{background:#3a4149;display:flex;align-items:center;justify-content:center;font-size:9.5px;color:var(--app-text-dim)}
+  .c-nums{display:flex;gap:16px;font-size:10.5px;color:var(--app-text-faint);margin-top:6px;flex-wrap:wrap}
+  .c-nums b{color:var(--app-text);font-family:var(--mono);font-weight:650}
+
+  /* 方案D popover */
+  .d-grid{display:grid;grid-template-columns:300px 1fr;gap:18px;align-items:start}
+  .pm-pop{position:relative;border:1px solid var(--app-green-line);border-radius:10px;background:var(--app-surface-2);padding:11px 13px;box-shadow:0 14px 34px rgba(0,0,0,.5);font-size:10.8px}
+  .pm-pop::before{content:"";position:absolute;left:34px;bottom:-7px;width:12px;height:12px;background:var(--app-surface-2);border-right:1px solid var(--app-green-line);border-bottom:1px solid var(--app-green-line);transform:rotate(45deg)}
+  .pm-pop h6{font-size:11px;color:var(--app-text);margin-bottom:7px;display:flex;justify-content:space-between}
+  .pm-pop h6 span{color:var(--app-green);font-family:var(--mono)}
+  .pop-row{display:flex;align-items:center;gap:7px;padding:2.5px 0;color:var(--app-text-dim)}
+  .pop-row i{width:8px;height:8px;border-radius:2px;flex:0 0 auto}
+  .pop-row .nm{flex:1}
+  .pop-row .vl{font-family:var(--mono);color:var(--app-text)}
+  .pop-row .pc{font-family:var(--mono);color:var(--app-text-faint);width:42px;text-align:right}
+
+  /* 口径图 */
+  .dim-grid{display:grid;grid-template-columns:1fr 1fr;gap:14px;margin-top:14px}
+  .dim{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:15px 17px}
+  .dim h4{font-size:13.5px;margin-bottom:4px}
+  .dim h4 .tag{font-size:10px;font-weight:700;padding:1px 8px;border-radius:999px;margin-left:8px;vertical-align:1px}
+  .dim .tag.a{background:var(--green-soft);color:var(--green);border:1px solid var(--green-line)}
+  .dim .tag.b{background:rgba(90,176,255,.12);color:var(--blue);border:1px solid rgba(90,176,255,.35)}
+  .dim p{font-size:12.4px;color:var(--text-dim);margin:6px 0 10px}
+  .dim .flow{display:flex;flex-wrap:wrap;gap:6px;align-items:center;font-size:11.5px}
+  .dim .flow .node{border:1px solid var(--border-strong);background:var(--surface-2);border-radius:7px;padding:3px 9px;color:var(--text-dim)}
+  .dim .flow .arr{color:var(--text-faint)}
+  .dim .flow .node.hl{border-color:var(--green-line);background:var(--green-soft);color:var(--green)}
+  .dim .flow .node.blue{border-color:rgba(90,176,255,.35);background:rgba(90,176,255,.1);color:var(--blue)}
+
+  .decide{margin-top:34px;padding:19px 21px;border:1px solid var(--green-line);border-radius:14px;background:linear-gradient(180deg,rgba(127,191,143,.06),var(--surface) 60%)}
+  .decide h2{color:var(--green)}
+  .qrow{display:flex;gap:10px;align-items:flex-start;padding:10px 0;border-bottom:1px dashed var(--border);font-size:12.8px}
+  .qrow:last-of-type{border-bottom:none}
+  .qrow .num{flex:0 0 auto;width:22px;height:22px;border-radius:6px;display:inline-flex;align-items:center;justify-content:center;background:var(--green-soft);color:var(--green);font-size:11px;font-weight:700}
+  .qrow .qc b{color:var(--text)} .qrow .qc div{color:var(--text-dim);font-size:12.2px;margin-top:2px}
+  .finalbar{margin-top:15px;padding:12px 14px;border-radius:8px;background:var(--surface-2);color:var(--text-dim);font-size:12.4px}
+  .finalbar b{color:var(--text)}
+
+  .phase{display:grid;grid-template-columns:repeat(3,1fr);gap:14px;margin-top:14px}
+  .phase .p{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);padding:14px 16px}
+  .phase .p .ph{font-size:12px;font-weight:700;color:var(--green);letter-spacing:.05em}
+  .phase .p h4{font-size:14px;margin:5px 0 8px}
+  .phase .p ul{list-style:none;font-size:12.2px;color:var(--text-dim)}
+  .phase .p li{padding:3px 0 3px 15px;position:relative}
+  .phase .p li::before{content:"";position:absolute;left:2px;top:11px;width:5px;height:5px;border-radius:2px;background:var(--green)}
+  .phase .p li code{font-size:.85em}
+
+  @media(max-width:960px){
+    .demo-grid,.demo-grid.wide,.d-grid,.dim-grid,.cards,.phase,.c-grid{grid-template-columns:1fr}
+    .pm-wide .pm-axis{height:110px}
+  }
+</style>
+</head>
+<body>
+
+<nav class="topnav">
+  <div class="inner">
+    <span class="brand">用量面板 · 输入细分</span>
+    <a href="#status">现状与需求</a>
+    <a href="#basis">口径与可行性</a>
+    <a href="#plan-a">方案 A 堆叠柱</a>
+    <a href="#plan-b">方案 B 下钻明细</a>
+    <a href="#plan-c">方案 C 构成卡片</a>
+    <a href="#plan-d">方案 D 悬浮层</a>
+    <a href="#compare">方案对比</a>
+    <a href="#landing">推荐与分期</a>
+    <a href="#open">待确认</a>
+  </div>
+</nav>
+
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">LubanAgent WebHost · UsagePanel 视觉与信息架构</div>
+  <h1>用量面板「输入构成细分」方案对比（待决策）</h1>
+  <div class="meta">日期：2026-12-18 ｜ 依据：截图（图片识别询问 · 6 轮）、<code>UsagePanel.tsx</code>、<code>SessionUsageContracts.cs</code>、<code>LlmCallAuditChatClient.cs</code>、<code>2026-12-14-token-bill-optimization-design.md</code></div>
+  <div class="lead">
+    本次需求三件事：<b>① 合计用量柱去掉虚线描边、改为实心；② 柱体颜色统一到主题绿；③ 输入累计 / 输入缓存两根柱做词元构成细分</b>（消息、技能、工具等）。
+    本文给出 4 个可落地的视觉方案（A–D），所有 mock 数据按截图量级（合计 8.58M、输入累计 8.33M、输入缓存 7.11M）与工具密集型会话的经验比例构造，<b>非真实采集值</b>；分项口径与后端改造点见第 2 节。
+  </div>
+  <div class="reqs">
+    <span class="chip ok">合计柱：虚线 → 实心主题绿</span>
+    <span class="chip ok">柱色：统一主题绿色系</span>
+    <span class="chip ok">输入累计柱：构成分段</span>
+    <span class="chip ok">输入缓存柱：构成分段（估算）</span>
+    <span class="chip">侧栏宽度约 360px，需窄屏适配</span>
+  </div>
+</header>
+
+<!-- ============ 1. 现状 ============ -->
+<section class="sec" id="status">
+  <h2><span class="no">1</span>现状与需求对照</h2>
+  <p class="hint">当前柱阵（<code>UsagePanel.tsx</code> 的 <code>SummaryBars</code>）：合计为虚线基准柱，输入累计为蓝色、输入缓存为绿色，其余紫/黄/橙；柱高统一按「该项 ÷ 合计」归一化，柱下为占比。</p>
+
+  <div class="demo-grid">
+    <div>
+      <div class="pm">
+        <div class="pm-head">
+          <span class="t">图片识别询问</span><span class="s">6 轮</span>
+          <span class="spacer"></span>
+          <span class="pill g">标题生成 173</span>
+        </div>
+        <div class="pm-chart">
+          <div class="pm-axis">
+            <div class="pm-col base" style="--h:100"><span class="pm-val">8.58M</span><div class="pm-bar" style="background:transparent;border:1px dashed var(--app-text-faint)"></div></div>
+            <div class="pm-col" style="--h:97.08"><span class="pm-val">8.33M</span><div class="pm-bar" style="background:#5b9dff"></div></div>
+            <div class="pm-col" style="--h:83.68"><span class="pm-val">7.11M</span><div class="pm-bar" style="background:#3ddc64"></div></div>
+            <div class="pm-col" style="--h:1.5"><span class="pm-val">131.04K</span><div class="pm-bar" style="background:#b78cff"></div></div>
+            <div class="pm-col" style="--h:2.2"><span class="pm-val">188.81K</span><div class="pm-bar" style="background:#f5c451"></div></div>
+            <div class="pm-col" style="--h:31.1"><span class="pm-val">2.67M</span><div class="pm-bar" style="background:#ff9d4d"></div></div>
+          </div>
+          <div class="pm-labels">
+            <span class="base"><b>合计用量</b><em>100%</em></span>
+            <span><b>输入累计</b><em>97.08%</em></span>
+            <span class="hl"><b>输入缓存</b><em>83.68% <i class="badge">85%</i></em></span>
+            <span><b>思考</b><em>1.5%</em></span>
+            <span><b>输出合计</b><em>2.2%</em></span>
+            <span><b>折算成本</b><em>—</em></span>
+          </div>
+        </div>
+        <div class="pm-hint">输入累计含缓存命中、输出合计含思考，因此不按四段堆叠，而是把合计单独作为基准柱（虚线描边），其余柱只是同一分母下的占比。</div>
+        <div class="pm-hint">按 0.1x 输入、0.1x 缓存、4x 输出折算，仅作参考。</div>
+      </div>
+    </div>
+    <div class="demo-side">
+      <h4>截图中的三个问题</h4>
+      <ul>
+        <li><b>合计柱虚线描边、无填充</b>：在深色面板里视觉权重弱，且与「基准柱」语义绑定，用户明确要求改为实心。</li>
+        <li><b>柱色杂</b>：蓝 / 绿 / 紫 / 黄 / 橙五色并存，与主题绿（深色主题 <code>#7fbf8f</code>、填充 <code>#2f6b3c</code>）不一致。</li>
+        <li><b>输入只有总量</b>：8.33M 输入里消息、技能、工具定义、工具结果各占多少完全不可见；而 2026-12-14 账单设计已证实<b>工具结果是输入放大的主因</b>（单次 227,848 字符、随后 10 次往返重发 90k–112k input），细分才有降本抓手。</li>
+      </ul>
+      <h4>一个必须先讲清的口径</h4>
+      <ul>
+        <li class="warn">「输入累计 / 输入缓存」是<b>计费与缓存维度</b>（cached 是 input 的子集）；「消息 / 技能 / 工具」是<b>请求内容构成维度</b>。两者正交，不能把缓存和消息/工具并排堆叠相加。</li>
+        <li class="warn">旧版不堆叠的原因是 input 含 cached、output 含 reasoning，四段重叠；本次只在<b>输入柱内部</b>按内容构成分段（段之和 = 输入总量），不改变柱高归一化口径，不冲突。</li>
+      </ul>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 2. 口径与可行性 ============ -->
+<section class="sec" id="basis">
+  <h2><span class="no">2</span>结合实际：细分数据从哪来、能做到什么精度</h2>
+  <p class="hint">结论先行：<b>供应商只返回 input / cached / output / reasoning 四个总量，不返回分项 token</b>；但产品侧审计装饰器 <code>LlmCallAuditChatClient</code> 每次调用已记录请求体字符画像，P0 即可用「字符估算」出构成；精确分项需 P1/P2 改造。</p>
+
+  <div class="dim-grid">
+    <div class="dim">
+      <h4>维度一：内容构成<span class="tag a">柱内分段</span></h4>
+      <p>一次请求的输入由哪些文本块组成，回答「token 花在什么内容上」。</p>
+      <div class="flow">
+        <span class="node hl">系统与指令</span><span class="arr">→</span>
+        <span class="node hl">技能正文</span><span class="arr">→</span>
+        <span class="node hl">工具定义</span><span class="arr">→</span>
+        <span class="node hl">历史消息</span><span class="arr">→</span>
+        <span class="node hl">工具结果</span><span class="arr">→</span>
+        <span class="node hl">本轮提问</span>
+      </div>
+    </div>
+    <div class="dim">
+      <h4>维度二：缓存状态<span class="tag b">账单口径</span></h4>
+      <p>输入中多少命中前缀缓存（0.1x 计费）、多少未缓存（1x 计费），回答「账单权重」。</p>
+      <div class="flow">
+        <span class="node blue">缓存命中 7.11M（85%）</span><span class="arr">＋</span>
+        <span class="node blue">未缓存 1.22M（15%）</span><span class="arr">＝</span>
+        <span class="node hl">输入累计 8.33M</span>
+      </div>
+    </div>
+  </div>
+
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr><th>细分项</th><th>审计 / 数据来源（现状）</th><th>现状可采集</th><th>精度</th><th>落地改造</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>系统与指令</td>
+          <td><code>systemChars</code>（System 角色消息：人设 / Agent 块 / 桌宠 / 待办）＋ <code>instructionsChars</code>（ChatOptions.Instructions 框架指令）</td>
+          <td class="yes">是（字符）</td>
+          <td class="mid">估算 token</td>
+          <td>审计聚合即可，无需改请求管线</td>
+        </tr>
+        <tr>
+          <td>技能正文</td>
+          <td>文件型 <code>SKILL.md</code> 主要经 <b>Read 工具</b>进入 <code>toolResultChars</code>；技能目录 / 触发描述可能在 system / instructions</td>
+          <td class="mid">部分（混在工具结果里）</td>
+          <td class="mid">需打标后估算</td>
+          <td>P1：工具结果按 <code>toolNames=Read</code> 且路径含 <code>SKILL.md</code> 打标；或 Instructions 技能段单独计长</td>
+        </tr>
+        <tr>
+          <td>工具定义</td>
+          <td><code>toolsChars</code>（工具名 + 描述 + JSON Schema 原始长度）、<code>toolNames</code>、<code>tools</code> 数量</td>
+          <td class="yes">是（字符）</td>
+          <td class="mid">估算 token</td>
+          <td>审计聚合即可；可进一步按工具名拆 Top N</td>
+        </tr>
+        <tr>
+          <td>历史消息</td>
+          <td><code>historyChars</code> 中 user / assistant 文本（历史轮次，不含 Tool 角色）</td>
+          <td class="yes">是（字符）</td>
+          <td class="mid">估算 token</td>
+          <td>审计聚合即可</td>
+        </tr>
+        <tr>
+          <td>工具结果</td>
+          <td><code>toolResultChars</code>（Tool 角色 FunctionResult 正文，已按展示文本取长）；<code>spilled / spilledChars</code> 标记落盘</td>
+          <td class="yes">是（字符）</td>
+          <td class="mid">估算 token</td>
+          <td>审计聚合即可；可按 toolNames 拆 Read / Grep / Bash 等</td>
+        </tr>
+        <tr>
+          <td>本轮提问</td>
+          <td>最后一条 user 消息；当前审计并入 <code>historyChars</code>，需在快照里单独取末条 user 长度</td>
+          <td class="mid">小改（快照拆一行）</td>
+          <td class="mid">估算 token</td>
+          <td>P1：<code>LlmCallAuditChatClient.Snapshot</code> 增加 <code>lastUserChars</code></td>
+        </tr>
+        <tr>
+          <td>缓存命中构成</td>
+          <td>供应商只给 <code>cached</code> 总量；缓存按<b>前缀</b>命中，无分项 cached</td>
+          <td class="no">无直接数据</td>
+          <td class="no">只能估算</td>
+          <td>P1：按前缀稳定性模型归属（稳定前缀 system+技能+工具定义+旧历史 ≈ 命中；尾部本轮消息+最新工具结果 ≈ 未命中），界面标注「估算」；P2 若供应商提供 <code>prompt_tokens_details</code> 再升级</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+
+  <div class="note green">
+    <b>口径与落库现状：</b>逐轮用量 DTO（<code>SessionTurnUsageDto</code> / <code>TurnMetrics</code>）目前只有 input / cached / reasoning / output / cachedOutput / total / lastInput / requestCount / subAgents，<b>没有分项字段</b>；审计 JSONL 按「每次 LLM 调用一行」记录（含 <code>purpose=turn/compaction/title</code>、<code>session</code>、<code>ts</code>、<code>seq</code>），但<b>暂无 turnId</b>。P0 可由后端按 session + 时间窗聚合审计字符画像并经 <code>ContextCompactor.EstimateTokens</code>（CJK 感知：中文约 1 字/token、其他约 4 字符/token）换算；P1 建议在审计补 <code>turnId</code> 或直接在 <code>TurnMetrics</code> 记账分项后落库，避免时间窗关联误差。
+  </div>
+  <div class="note">
+    <b>精度诚实声明（必须写进界面）：</b>① 分项为请求体字符估算，与供应商实际 token 存在偏差（JSON Schema、英文、代码、标点差异），<b>总量仍以供应商 usage 为准</b>，分项之和可能不等于 8.33M，需归一化或显示误差；② 缓存柱分段为前缀模型估算，不是供应商计量；③ 技能正文在 P0 阶段并入「工具结果」，单列需 P1 打标。
+  </div>
+</section>
+
+<!-- ============ 方案 A ============ -->
+<section class="sec demo-sec" id="plan-a">
+  <div class="demo-title">
+    <span class="letter">A</span><h2>柱内分段堆叠（最小改动，直接满足「柱子细分」）</h2>
+    <span class="badge">基础方案</span>
+  </div>
+  <p class="hint">输入累计 / 输入缓存两根柱改为绿色系堆叠柱，段之和 = 柱高；合计柱实心主题绿；其余柱统一绿色系低饱和。柱下标签与占比保持不变，图例置于柱阵下方，hover 段显示 token 与占比。</p>
+
+  <div class="demo-grid">
+    <div class="pm">
+      <div class="pm-head">
+        <span class="t">图片识别询问</span><span class="s">6 轮</span>
+        <span class="spacer"></span>
+        <span class="pill g">标题生成 173</span>
+      </div>
+      <div class="pm-chart">
+        <div class="pm-axis">
+          <div class="pm-col base" style="--h:100"><span class="pm-val">8.58M</span><div class="pm-bar total"></div></div>
+          <div class="pm-col" style="--h:97.08">
+            <span class="pm-val">8.33M</span>
+            <div class="pm-stack" title="输入累计构成（估算）">
+              <i style="height:5.0%;background:var(--g0)" title="系统与指令 420K · 5.0%"></i>
+              <i style="height:2.2%;background:var(--g1)" title="技能正文 180K · 2.2%"></i>
+              <i style="height:1.8%;background:var(--g2)" title="工具定义 150K · 1.8%"></i>
+              <i style="height:19.8%;background:var(--g3)" title="历史消息 1,650K · 19.8%"></i>
+              <i style="height:64.6%;background:var(--g4)" title="工具结果 5,380K · 64.6%"></i>
+              <i style="height:6.6%;background:var(--g5)" title="本轮提问 550K · 6.6%"></i>
+            </div>
+          </div>
+          <div class="pm-col" style="--h:83.68">
+            <span class="pm-val">7.11M</span>
+            <div class="pm-stack cached" title="输入缓存构成（前缀估算）">
+              <i style="height:5.6%;background:var(--g0)" title="系统与指令 400K · 5.6%"></i>
+              <i style="height:2.2%;background:var(--g1)" title="技能正文 160K · 2.2%"></i>
+              <i style="height:2.0%;background:var(--g2)" title="工具定义 140K · 2.0%"></i>
+              <i style="height:21.4%;background:var(--g3)" title="历史消息 1,520K · 21.4%"></i>
+              <i style="height:64.0%;background:var(--g4)" title="工具结果 4,550K · 64.0%"></i>
+              <i style="height:4.8%;background:var(--g5)" title="本轮提问 340K · 4.8%"></i>
+            </div>
+          </div>
+          <div class="pm-col" style="--h:1.5"><span class="pm-val">131.04K</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:2.2"><span class="pm-val">188.81K</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:31.1"><span class="pm-val">2.67M</span><div class="pm-bar muted"></div></div>
+        </div>
+        <div class="pm-labels">
+          <span class="base"><b>合计用量</b><em>100%</em></span>
+          <span class="hl"><b>输入累计</b><em>97.08%</em></span>
+          <span class="hl"><b>输入缓存</b><em>83.68% <i class="badge">85%</i></em></span>
+          <span><b>思考</b><em>1.5%</em></span>
+          <span><b>输出合计</b><em>2.2%</em></span>
+          <span><b>折算成本</b><em>—</em></span>
+        </div>
+      </div>
+      <div class="legend">
+        <span><i style="background:var(--g0)"></i>系统与指令</span>
+        <span><i style="background:var(--g1)"></i>技能正文</span>
+        <span><i style="background:var(--g2)"></i>工具定义</span>
+        <span><i style="background:var(--g3)"></i>历史消息</span>
+        <span><i style="background:var(--g4)"></i>工具结果</span>
+        <span><i style="background:var(--g5)"></i>本轮提问</span>
+      </div>
+      <div class="anno">
+        <span><b>①</b>合计柱实心深绿，去虚线</span>
+        <span><b>②</b>输入累计 6 段堆叠</span>
+        <span><b>③</b>输入缓存同色斜纹（估算）</span>
+        <span><b>④</b>其余柱绿色系低饱和</span>
+      </div>
+      <div class="pm-hint">分段为请求体字符估算，总量以供应商 usage 为准；缓存柱分段为前缀模型估算。</div>
+    </div>
+
+    <div class="demo-side">
+      <h4>做法</h4>
+      <ul>
+        <li><b>合计柱</b>：<code>.col.base .bar</code> 去掉 <code>dashed</code> 描边与透明底，改 <code>linear-gradient(var(--g2),var(--g1))</code> 实心填充，柱顶数值提亮。</li>
+        <li><b>输入柱</b>：<code>SummaryBar</code> 增加 <code>segments: {color,value,ratio,title}[]</code>，柱体由单 <code>.bar</code> 改为 <code>.pm-stack</code> 分段；段高按「段 token ÷ 输入总量」。</li>
+        <li><b>缓存柱</b>：同构堆叠，叠加斜纹 class 与「估算」角标，避免被误读为精确计量。</li>
+        <li><b>配色</b>：绿色 6 级阶梯（稳定前缀深 → 易变尾部浅），思考 / 输出 / 成本用低饱和绿灰，保证两根输入柱最突出。</li>
+        <li><b>图例</b>：柱阵下方一行 wrap 图例；窄面板（&lt;300px）只保留前 3 段 + 「…」，其余 hover / 点击查看。</li>
+      </ul>
+      <h4>优点</h4>
+      <ul>
+        <li class="pro">柱阵结构、归一化口径、柱下标签全部不变，前端改动集中在渲染层。</li>
+        <li class="pro">一屏内直接看到构成，符合「柱子本身细分」的原始诉求。</li>
+        <li class="pro">绿色阶梯天然表达「稳定前缀 → 易变尾部」，与缓存命中故事一致。</li>
+      </ul>
+      <h4>缺点 / 风险</h4>
+      <ul>
+        <li class="con">柱宽仅 34px，段内放不下文字标签，必须依赖图例 + hover，截图 / 汇报场景可读性弱。</li>
+        <li class="con">6 段绿色阶梯在深色底上明度接近时区分度有限，需配 tooltip 与图例。</li>
+        <li class="con">缓存柱分段是估算，若不标注容易被当成供应商精确分项。</li>
+      </ul>
+      <div class="fit"><b>适用：</b>希望改动最小、面板常驻一屏、接受 hover 看明细；可作为方案 B 的默认柱阵态。</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 方案 B ============ -->
+<section class="sec demo-sec" id="plan-b">
+  <div class="demo-title">
+    <span class="letter">B</span><h2>堆叠柱 + 点击下钻明细（推荐）</h2>
+    <span class="badge">推荐 · 侧栏首选</span>
+  </div>
+  <p class="hint">柱阵保持方案 A 的堆叠外观；输入累计 / 输入缓存柱可点击（hover 高亮 + pointer + 小三角），点击后在柱阵下方展开「输入构成」明细卡：累计 / 缓存双 Tab、横向 100% 堆叠条、分项表（token、占比、缓存估算、数据来源）。</p>
+
+  <div class="demo-grid">
+    <div class="pm">
+      <div class="pm-head">
+        <span class="t">图片识别询问</span><span class="s">6 轮</span>
+        <span class="spacer"></span>
+        <span class="pill g">标题生成 173</span>
+      </div>
+      <div class="pm-chart">
+        <div class="pm-axis">
+          <div class="pm-col base" style="--h:100"><span class="pm-val">8.58M</span><div class="pm-bar total"></div></div>
+          <div class="pm-col hl" style="--h:97.08;cursor:pointer" title="点击查看输入累计构成">
+            <span class="pm-val">8.33M</span>
+            <div class="pm-stack">
+              <i style="height:5.0%;background:var(--g0)"></i><i style="height:2.2%;background:var(--g1)"></i>
+              <i style="height:1.8%;background:var(--g2)"></i><i style="height:19.8%;background:var(--g3)"></i>
+              <i style="height:64.6%;background:var(--g4)"></i><i style="height:6.6%;background:var(--g5)"></i>
+            </div>
+          </div>
+          <div class="pm-col hl" style="--h:83.68;cursor:pointer" title="点击查看输入缓存构成">
+            <span class="pm-val">7.11M</span>
+            <div class="pm-stack cached">
+              <i style="height:5.6%;background:var(--g0)"></i><i style="height:2.2%;background:var(--g1)"></i>
+              <i style="height:2.0%;background:var(--g2)"></i><i style="height:21.4%;background:var(--g3)"></i>
+              <i style="height:64.0%;background:var(--g4)"></i><i style="height:4.8%;background:var(--g5)"></i>
+            </div>
+          </div>
+          <div class="pm-col" style="--h:1.5"><span class="pm-val">131.04K</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:2.2"><span class="pm-val">188.81K</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:31.1"><span class="pm-val">2.67M</span><div class="pm-bar muted"></div></div>
+        </div>
+        <div class="pm-labels">
+          <span class="base"><b>合计用量</b><em>100%</em></span>
+          <span class="hl"><b>输入累计 ▾</b><em>97.08%</em></span>
+          <span class="hl"><b>输入缓存 ▾</b><em>83.68% <i class="badge">85%</i></em></span>
+          <span><b>思考</b><em>1.5%</em></span>
+          <span><b>输出合计</b><em>2.2%</em></span>
+          <span><b>折算成本</b><em>—</em></span>
+        </div>
+      </div>
+
+      <div class="pm-detail">
+        <div class="pm-tabs">
+          <button class="pm-tab on" data-tab="input" onclick="switchBDetail('input')">输入累计 8.33M</button>
+          <button class="pm-tab" data-tab="cached" onclick="switchBDetail('cached')">输入缓存 7.11M</button>
+        </div>
+        <div class="hbar" id="bHbar"></div>
+        <table class="dtable">
+          <thead><tr><th>构成项</th><th>Token</th><th>占比</th><th>缓存命中(估)</th><th>来源</th></tr></thead>
+          <tbody id="bTbody"></tbody>
+        </table>
+        <div class="pm-foot">分项为请求体字符估算（<code>EstimateTokens</code> 同口径），总量以供应商 usage 为准；缓存命中列为前缀模型估算，非供应商计量。点击柱体或 Tab 切换口径。</div>
+      </div>
+    </div>
+
+    <div class="demo-side">
+      <h4>交互设计</h4>
+      <ul>
+        <li><b>默认态</b>：柱阵同方案 A，明细卡收起（或默认展开输入累计），不增加首屏高度。</li>
+        <li><b>点击输入累计 / 缓存柱</b>：下方展开明细卡，Tab 与柱体联动；再次点击收起。</li>
+        <li><b>明细卡</b>：横向 100% 堆叠条 + 分项表（token / 占比 / 缓存估算 / 审计字段来源），估算项用琥珀色 <span class="est">估</span> 标记。</li>
+        <li><b>逐轮复用</b>：明细卡可下沉到每轮 <code>TurnRow</code>（点击该轮输入柱展开），与现有逐轮列表一致。</li>
+      </ul>
+      <h4>优点</h4>
+      <ul>
+        <li class="pro">窄侧栏友好：柱阵保持简洁，明细按需展开，信息密度高。</li>
+        <li class="pro">累计 / 缓存双口径同卡切换，正交维度都能讲清，避免误读。</li>
+        <li class="pro">来源列直接对应审计字段，便于后端联调与可信度说明。</li>
+        <li class="pro">可平滑扩展到逐轮、全部会话视图。</li>
+      </ul>
+      <h4>缺点 / 风险</h4>
+      <ul>
+        <li class="con">多一次点击，默认不可见明细；需用 hover 高亮 + 「▾」提示可点。</li>
+        <li class="con">明细卡展开会把下方逐轮列表下推，需做展开动画与滚动保持。</li>
+      </ul>
+      <div class="fit"><b>适用：</b>右侧栏常驻、用户需要「看构成 + 查来源 + 看缓存」的主场景；<b>推荐作为默认方案</b>。</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 方案 C ============ -->
+<section class="sec demo-sec" id="plan-c">
+  <div class="demo-title">
+    <span class="letter">C</span><h2>独立「输入构成」卡片 + 双口径（最清晰，适合宽视图 / 弹窗）</h2>
+    <span class="badge blue">增强展示</span>
+  </div>
+  <p class="hint">柱阵保持简洁（合计实心绿、输入 / 缓存主绿柱带顶部迷你堆叠），柱阵下方新增独立卡片：左侧「内容构成」横向堆叠条，右侧「缓存状态」命中 / 未缓存条，下方明细表。两个正交维度并排，适合「全部会话」宽视图或点击柱体弹出的大详情弹窗。</p>
+
+  <div class="demo-grid wide">
+    <div class="pm pm-wide">
+      <div class="pm-head">
+        <span class="t">全部会话 · 输入构成总览</span><span class="s">12 个会话 · 46 轮</span>
+        <span class="spacer"></span>
+        <span class="pill g">范围：全部历史</span>
+      </div>
+      <div class="pm-chart">
+        <div class="pm-axis">
+          <div class="pm-col base" style="--h:100"><span class="pm-val">211.34M</span><div class="pm-bar total"></div></div>
+          <div class="pm-col" style="--h:96.2"><span class="pm-val">203.3M</span><div class="pm-stack">
+            <i style="height:5.0%;background:var(--g0)"></i><i style="height:2.2%;background:var(--g1)"></i><i style="height:1.8%;background:var(--g2)"></i>
+            <i style="height:19.8%;background:var(--g3)"></i><i style="height:64.6%;background:var(--g4)"></i><i style="height:6.6%;background:var(--g5)"></i>
+          </div></div>
+          <div class="pm-col" style="--h:82.1"><span class="pm-val">173.5M</span><div class="pm-stack cached">
+            <i style="height:5.6%;background:var(--g0)"></i><i style="height:2.2%;background:var(--g1)"></i><i style="height:2.0%;background:var(--g2)"></i>
+            <i style="height:21.4%;background:var(--g3)"></i><i style="height:64.0%;background:var(--g4)"></i><i style="height:4.8%;background:var(--g5)"></i>
+          </div></div>
+          <div class="pm-col" style="--h:1.4"><span class="pm-val">2.96M</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:2.1"><span class="pm-val">4.44M</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:30.5"><span class="pm-val">64.5M</span><div class="pm-bar muted"></div></div>
+        </div>
+        <div class="pm-labels">
+          <span class="base"><b>合计用量</b><em>100%</em></span>
+          <span class="hl"><b>输入累计</b><em>96.2%</em></span>
+          <span class="hl"><b>输入缓存</b><em>82.1% <i class="badge">85%</i></em></span>
+          <span><b>思考</b><em>1.4%</em></span>
+          <span><b>输出合计</b><em>2.1%</em></span>
+          <span><b>折算成本</b><em>—</em></span>
+        </div>
+      </div>
+
+      <div class="c-grid">
+        <div class="c-card">
+          <h5>内容构成（输入累计 203.3M）<small>按请求体字符估算</small></h5>
+          <div class="hbar" style="height:20px">
+            <i style="width:5.0%;background:var(--g0)"></i><i style="width:2.2%;background:var(--g1)"></i>
+            <i style="width:1.8%;background:var(--g2)"></i><i style="width:19.8%;background:var(--g3)"></i>
+            <i style="width:64.6%;background:var(--g4)"></i><i style="width:6.6%;background:var(--g5)"></i>
+          </div>
+          <div class="c-legend">
+            <span><i style="background:var(--g0)"></i>系统与指令 10.2M · 5.0%</span>
+            <span><i style="background:var(--g1)"></i>技能正文 4.5M · 2.2%</span>
+            <span><i style="background:var(--g2)"></i>工具定义 3.7M · 1.8%</span>
+            <span><i style="background:var(--g3)"></i>历史消息 40.3M · 19.8%</span>
+            <span><i style="background:var(--g4)"></i>工具结果 131.3M · 64.6%</span>
+            <span><i style="background:var(--g5)"></i>本轮提问 13.4M · 6.6%</span>
+          </div>
+        </div>
+        <div class="c-card">
+          <h5>缓存状态（账单口径）<small>cached 是 input 的子集</small></h5>
+          <div class="cache-bar">
+            <div class="hit" style="width:85.3%">缓存命中 173.5M · 85.3%</div>
+            <div class="miss" style="width:14.7%">未缓存 29.8M</div>
+          </div>
+          <div class="c-nums">
+            <span>缓存读折算 <b>≈17.4M</b>（0.1x）</span>
+            <span>未缓存输入 <b>≈29.8M</b>（1x）</span>
+            <span>输入账单权重 <b>≈47.2M</b></span>
+          </div>
+          <div class="c-legend" style="grid-template-columns:1fr;margin-top:10px">
+            <span><i style="background:var(--g4)"></i>命中部分主要为稳定前缀：系统 / 技能 / 工具定义 / 旧历史与旧工具结果</span>
+            <span><i style="background:#3a4149"></i>未缓存主要为尾部：本轮提问、最新工具结果与变化的前缀</span>
+          </div>
+        </div>
+      </div>
+
+      <div class="pm-detail" style="margin:14px 16px 16px">
+        <table class="dtable">
+          <thead><tr><th>构成项</th><th>输入累计</th><th>占比</th><th>缓存命中(估)</th><th>缓存占比</th><th>审计字段</th></tr></thead>
+          <tbody>
+            <tr><td><span class="dot" style="background:var(--g0)"></span>系统与指令</td><td>10.2M</td><td>5.0%</td><td>9.7M</td><td>5.6%</td><td class="mono">systemChars + instructionsChars</td></tr>
+            <tr><td><span class="dot" style="background:var(--g1)"></span>技能正文</td><td>4.5M</td><td>2.2%</td><td>3.9M</td><td>2.2%</td><td class="mono">SKILL.md 打标（P1）</td></tr>
+            <tr><td><span class="dot" style="background:var(--g2)"></span>工具定义</td><td>3.7M</td><td>1.8%</td><td>3.5M</td><td>2.0%</td><td class="mono">toolsChars</td></tr>
+            <tr><td><span class="dot" style="background:var(--g3)"></span>历史消息</td><td>40.3M</td><td>19.8%</td><td>37.2M</td><td>21.4%</td><td class="mono">historyChars</td></tr>
+            <tr><td><span class="dot" style="background:var(--g4)"></span>工具结果</td><td>131.3M</td><td>64.6%</td><td>111.1M</td><td>64.0%</td><td class="mono">toolResultChars</td></tr>
+            <tr><td><span class="dot" style="background:var(--g5)"></span>本轮提问</td><td>13.4M</td><td>6.6%</td><td>8.3M</td><td>4.8%</td><td class="mono">lastUserChars（P1）</td></tr>
+          </tbody>
+        </table>
+        <div class="pm-foot">注：全部会话为多会话聚合示例；缓存命中构成按前缀稳定性模型估算，供应商不返回分项 cached。</div>
+      </div>
+    </div>
+
+    <div class="demo-side" style="margin-top:14px">
+      <h4>做法与优缺点</h4>
+      <ul>
+        <li><b>双口径并排</b>：内容构成（堆叠条 + 明细表）与缓存状态（命中 / 未缓存条 + 折算权重）分开表达，彻底避免「cached 与消息 / 工具相加」的误解。</li>
+        <li><b>适合宽容器</b>：全部会话页、用量详情弹窗、或点击方案 B 柱体后放大的 Modal；右侧 360px 侧栏放不下两列。</li>
+        <li class="pro">信息最完整，可直接支撑降本决策（工具结果占 64.6%、未缓存 29.8M）。</li>
+        <li class="con">纵向占用大，与柱阵信息有重复；侧栏常驻会挤压逐轮列表。</li>
+      </ul>
+      <div class="fit"><b>适用：</b>「全部会话」视图、点击柱体的详情弹窗、汇报截图；建议作为方案 B 的放大态，而非侧栏默认态。</div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 方案 D ============ -->
+<section class="sec demo-sec" id="plan-d">
+  <div class="demo-title">
+    <span class="letter">D</span><h2>Hover 悬浮 Popover（改动最小的轻量备选）</h2>
+    <span class="badge amber">轻量备选</span>
+  </div>
+  <p class="hint">柱阵结构与方案 A 相同（合计实心绿、输入柱绿色系），但不做点击下钻；鼠标悬停输入累计 / 缓存柱时浮出 Popover，内含迷你堆叠条与分项列表。不改布局、不占纵向空间。</p>
+
+  <div class="d-grid">
+    <div class="pm">
+      <div class="pm-head">
+        <span class="t">图片识别询问</span><span class="s">6 轮</span>
+        <span class="spacer"></span>
+        <span class="pill g">标题生成 173</span>
+      </div>
+      <div class="pm-chart">
+        <div class="pm-axis">
+          <div class="pm-col base" style="--h:100"><span class="pm-val">8.58M</span><div class="pm-bar total"></div></div>
+          <div class="pm-col" style="--h:97.08"><span class="pm-val">8.33M</span><div class="pm-stack">
+            <i style="height:5.0%;background:var(--g0)"></i><i style="height:2.2%;background:var(--g1)"></i>
+            <i style="height:1.8%;background:var(--g2)"></i><i style="height:19.8%;background:var(--g3)"></i>
+            <i style="height:64.6%;background:var(--g4)"></i><i style="height:6.6%;background:var(--g5)"></i>
+          </div></div>
+          <div class="pm-col" style="--h:83.68"><span class="pm-val">7.11M</span><div class="pm-stack cached">
+            <i style="height:5.6%;background:var(--g0)"></i><i style="height:2.2%;background:var(--g1)"></i>
+            <i style="height:2.0%;background:var(--g2)"></i><i style="height:21.4%;background:var(--g3)"></i>
+            <i style="height:64.0%;background:var(--g4)"></i><i style="height:4.8%;background:var(--g5)"></i>
+          </div></div>
+          <div class="pm-col" style="--h:1.5"><span class="pm-val">131.04K</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:2.2"><span class="pm-val">188.81K</span><div class="pm-bar muted"></div></div>
+          <div class="pm-col" style="--h:31.1"><span class="pm-val">2.67M</span><div class="pm-bar muted"></div></div>
+        </div>
+        <div class="pm-labels">
+          <span class="base"><b>合计用量</b><em>100%</em></span>
+          <span class="hl"><b>输入累计</b><em>97.08%</em></span>
+          <span class="hl"><b>输入缓存</b><em>83.68% <i class="badge">85%</i></em></span>
+          <span><b>思考</b><em>1.5%</em></span>
+          <span><b>输出合计</b><em>2.2%</em></span>
+          <span><b>折算成本</b><em>—</em></span>
+        </div>
+      </div>
+      <div class="pm-hint">悬停输入柱查看构成（示意：右侧为 hover 浮层）。</div>
+    </div>
+
+    <div>
+      <div class="pm-pop">
+        <h6>输入累计 · 8.33M <span>估算构成</span></h6>
+        <div class="hbar" style="height:10px;margin-bottom:8px">
+          <i style="width:5.0%;background:var(--g0)"></i><i style="width:2.2%;background:var(--g1)"></i>
+          <i style="width:1.8%;background:var(--g2)"></i><i style="width:19.8%;background:var(--g3)"></i>
+          <i style="width:64.6%;background:var(--g4)"></i><i style="width:6.6%;background:var(--g5)"></i>
+        </div>
+        <div class="pop-row"><i style="background:var(--g0)"></i><span class="nm">系统与指令</span><span class="vl">420K</span><span class="pc">5.0%</span></div>
+        <div class="pop-row"><i style="background:var(--g1)"></i><span class="nm">技能正文</span><span class="vl">180K</span><span class="pc">2.2%</span></div>
+        <div class="pop-row"><i style="background:var(--g2)"></i><span class="nm">工具定义</span><span class="vl">150K</span><span class="pc">1.8%</span></div>
+        <div class="pop-row"><i style="background:var(--g3)"></i><span class="nm">历史消息</span><span class="vl">1.65M</span><span class="pc">19.8%</span></div>
+        <div class="pop-row"><i style="background:var(--g4)"></i><span class="nm">工具结果</span><span class="vl">5.38M</span><span class="pc">64.6%</span></div>
+        <div class="pop-row"><i style="background:var(--g5)"></i><span class="nm">本轮提问</span><span class="vl">550K</span><span class="pc">6.6%</span></div>
+        <div class="pm-foot" style="margin-top:8px">缓存命中 7.11M（85%）；分项为字符估算。</div>
+      </div>
+      <div class="demo-side" style="margin-top:14px">
+        <h4>优点</h4>
+        <ul>
+          <li class="pro">不改面板布局与柱阵高度，前端改动最小。</li>
+          <li class="pro">不占纵向空间，适合侧栏常驻。</li>
+        </ul>
+        <h4>缺点</h4>
+        <ul>
+          <li class="con">可发现性弱：用户不知道能 hover，触屏 / 截图 / 汇报场景不可见。</li>
+          <li class="con">浮层在窄侧栏内容易被裁切，需做边界翻转与滚动锁定。</li>
+          <li class="con">无法承载双口径 Tab 与来源明细表。</li>
+        </ul>
+        <div class="fit"><b>适用：</b>仅需「看一眼占比」、不打算做下钻的过渡方案；不建议作为最终形态。</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ============ 对比表 ============ -->
+<section class="sec" id="compare">
+  <h2><span class="no">3</span>四方案横向对比</h2>
+  <div class="tbl-wrap">
+    <table>
+      <thead>
+        <tr><th>维度</th><th>A 柱内堆叠</th><th>B 堆叠+下钻（推荐）</th><th>C 独立构成卡片</th><th>D Hover 浮层</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>柱体细分呈现</td><td class="yes">柱内 6 段</td><td class="yes">柱内 6 段 + 明细</td><td class="mid">柱顶迷你堆叠 + 卡片</td><td class="mid">柱内 6 段（hover）</td></tr>
+        <tr><td>侧栏 360px 适配</td><td class="mid">段内无标签，靠图例</td><td class="yes">柱阵简洁，明细展开</td><td class="no">两列卡片放不下</td><td class="mid">浮层易裁切</td></tr>
+        <tr><td>信息密度</td><td class="mid">中（占比 + 图例）</td><td class="yes">高（token/占比/缓存/来源）</td><td class="yes">最高（双口径 + 明细表）</td><td class="mid">中低（浮层列表）</td></tr>
+        <tr><td>缓存口径表达</td><td class="mid">斜纹 + 估算角标</td><td class="yes">累计/缓存双 Tab</td><td class="yes">命中/未缓存独立条 + 折算</td><td class="mid">浮层一行摘要</td></tr>
+        <tr><td>可发现性</td><td class="yes">常驻可见</td><td class="mid">需点击（有 ▾ 提示）</td><td class="yes">常驻卡片</td><td class="no">仅 hover 可见</td></tr>
+        <tr><td>前端改动量</td><td class="yes">小（渲染层）</td><td class="mid">中（+ 明细卡/交互）</td><td class="mid">中（+ 卡片/宽视图）</td><td class="yes">小（+ Popover）</td></tr>
+        <tr><td>后端数据依赖</td><td colspan="4" style="text-align:center">P0 均需审计字符聚合接口（或前端只读估算）；精确分项 / 缓存构成需 P1–P2（见第 4 节）</td></tr>
+        <tr><td>逐轮下钻扩展</td><td class="mid">可但柱窄</td><td class="yes">明细卡可下沉 TurnRow</td><td class="mid">适合弹窗不适合逐轮</td><td class="mid">可但浮层拥挤</td></tr>
+        <tr><td>截图 / 汇报可读性</td><td class="yes">好</td><td class="yes">好（展开态）</td><td class="yes">最好</td><td class="no">差（hover 态难截）</td></tr>
+        <tr><td>推荐定位</td><td>默认柱阵态 / 过渡</td><td class="yes"><b>侧栏默认方案</b></td><td>全部会话 / 详情弹窗</td><td>轻量过渡备选</td></tr>
+      </tbody>
+    </table>
+  </div>
+  <div class="note green"><b>组合建议：</b>以 <b>B 为侧栏默认形态</b>（柱阵采用 A 的堆叠视觉，点击展开明细卡）；「全部会话」视图与点击放大弹窗采用 <b>C</b>；D 仅在明确不做点击交互时作为降级。三者共用同一套分段数据模型与配色，不重复开发。</div>
+</section>
+
+<!-- ============ 推荐与分期 ============ -->
+<section class="sec" id="landing">
+  <h2><span class="no">4</span>推荐落地路径与改动点</h2>
+  <p class="hint">视觉改造与数据采集解耦：P0 先完成「合计实心绿 + 全柱绿色系 + 输入柱堆叠」，分项数据走审计字符估算；P1 补 DTO 与逐轮聚合；P2 做精确计量与技能打标。</p>
+
+  <div class="phase">
+    <div class="p">
+      <div class="ph">P0 · 视觉 + 估算聚合</div>
+      <h4>不依赖后端改表，先上线观感</h4>
+      <ul>
+        <li><code>UsagePanel.tsx</code>：合计柱去虚线改实心主题绿；柱色统一绿色系（<code>styles.css</code> 的 <code>--c-*</code> 与 <code>.col.* .bar</code>）。</li>
+        <li>输入累计 / 缓存柱支持 <code>segments</code> 堆叠渲染 + 图例 + hover tooltip。</li>
+        <li>后端新增只读聚合：按 session（或 overview 范围）汇总审计 JSONL 的 <code>systemChars/instructionsChars/historyChars/toolResultChars/toolsChars</code>，经 <code>ContextCompactor.EstimateTokens</code> 换算，返回 5 类（技能暂并入工具结果）。</li>
+        <li>界面标注「估算构成，总量以供应商 usage 为准」。</li>
+      </ul>
+    </div>
+    <div class="p">
+      <div class="ph">P1 · 落库 + 下钻 + 缓存估算</div>
+      <h4>方案 B 明细卡与逐轮口径</h4>
+      <ul>
+        <li><code>SessionUsageContracts.cs</code>：新增 <code>InputBreakdownDto</code>（系统指令 / 技能 / 工具定义 / 历史消息 / 工具结果 / 本轮提问，含 cached 估算项与 <code>estimated</code> 标记）。</li>
+        <li><code>TurnMetrics</code> / 审计补 <code>turnId</code>，按轮聚合后写入会话用量 JSON，避免时间窗关联误差。</li>
+        <li>审计快照补 <code>lastUserChars</code>；工具结果按 <code>toolNames</code> + 路径识别 <code>SKILL.md</code> 做技能打标。</li>
+        <li>前端实现 B 明细卡（累计 / 缓存 Tab、横向堆叠条、来源表），并下沉到 <code>TurnRow</code>。</li>
+        <li>缓存构成按前缀稳定性模型估算并标注。</li>
+      </ul>
+    </div>
+    <div class="p">
+      <div class="ph">P2 · 精确计量 + 宽视图</div>
+      <h4>方案 C 与可信度升级</h4>
+      <ul>
+        <li>接入本地 tokenizer（按模型映射）或采用供应商 <code>prompt_tokens_details</code>，替代字符估算。</li>
+        <li>「全部会话」视图落地 C 双口径卡片（内容构成 + 缓存状态 + 折算权重）。</li>
+        <li>输入柱点击放大为 Modal（C 形态），支持按工具名 / 技能名 Top N 下钻。</li>
+        <li>分项与供应商总量做对账，偏差超阈值时在面板提示估算误差。</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="tbl-wrap" style="margin-top:16px">
+    <table>
+      <thead><tr><th>层</th><th>文件 / 位置</th><th>改动</th></tr></thead>
+      <tbody>
+        <tr><td>前端组件</td><td><code>LubanAgentWebHost/web/src/components/UsagePanel.tsx</code></td><td><code>SummaryBar</code> 增加 segments；新增堆叠柱、图例、B 明细卡 / C 卡片；合计柱 base 样式调整</td></tr>
+        <tr><td>前端样式</td><td><code>LubanAgentWebHost/web/src/styles.css</code>（<code>.ws-usage-bars</code> 段，约 8705 行起）</td><td>合计柱去虚线、绿色系柱色变量、堆叠段 / 斜纹 / 明细卡 / 窄屏适配</td></tr>
+        <tr><td>前端类型</td><td><code>web/src/lib/types.ts</code>、<code>web/src/lib/usage.ts</code></td><td>新增 InputBreakdown 类型与聚合接口调用</td></tr>
+        <tr><td>后端契约</td><td><code>LubanAgentWebHost/Models/SessionUsageContracts.cs</code></td><td>SessionTurnUsageDto / Overview 增加 InputBreakdown（P1）</td></tr>
+        <tr><td>审计采集</td><td><code>LubanAgentCore/Infrastructure/LlmCallAuditChatClient.cs</code></td><td>补 lastUserChars、技能 / 工具来源打标、turnId（P1）</td></tr>
+        <tr><td>聚合服务</td><td><code>LubanAgentWebHost/Services/DailyUsageAggregator.cs</code> 或新增 UsageBreakdownService</td><td>审计 JSONL 按 session/turn 聚合字符 → EstimateTokens；缓存前缀估算</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ============ 待确认 ============ -->
+<section class="sec decide" id="open">
+  <h2><span class="no">5</span>待确认问题（决策后进入实施设计）</h2>
+  <div class="qrow"><span class="num">1</span><div class="qc"><b>方案选择：侧栏默认采用 B（堆叠柱 + 点击下钻）是否认可？</b><div>若希望首屏直接看到全部构成、不接受点击，可选 A；C 仅用于全部会话 / 弹窗；D 为降级备选。</div></div></div>
+  <div class="qrow"><span class="num">2</span><div class="qc"><b>柱色范围：全柱统一绿色系，还是仅合计 + 输入柱用绿、思考 / 输出 / 成本保留语义色？</b><div>截图现状为五色语义柱；统一绿色更贴合主题但会弱化思考 / 输出的区分度，建议绿色系明度阶梯 + 柱下标签区分。</div></div></div>
+  <div class="qrow"><span class="num">3</span><div class="qc"><b>分项精度：P0 先用字符估算（界面标「估算」），还是等 P2 tokenizer 精确计量后再上线细分？</b><div>字符估算零依赖、可立即落地；代价是分项与供应商总量有偏差，需明确标注。</div></div></div>
+  <div class="qrow"><span class="num">4</span><div class="qc"><b>技能是否单列？</b><div>现状技能正文多经 Read 进入工具结果，P0 只能并入「工具结果」；单列需 P1 打标（SKILL.md 路径 / Instructions 技能段）。是否接受 P0 合并、P1 拆分？</div></div></div>
+  <div class="qrow"><span class="num">5</span><div class="qc"><b>输入缓存柱是否做构成估算？</b><div>供应商不返回分项 cached；可按前缀稳定性模型估算并标注，或缓存柱只显示命中率、不拆构成（构成只在输入累计柱展示）。</div></div></div>
+  <div class="qrow"><span class="num">6</span><div class="qc"><b>合计柱实心后用哪种绿？</b><div>建议深色主题用 <code>#2f6b3c</code> 填充 + <code>#7fbf8f</code> 描边 / 数值（与 <code>--green-fill</code> / <code>--green-deep</code> 一致），浅色主题自动切换；是否需要更亮的 <code>#00ff3e</code> 强调？</div></div></div>
+  <div class="finalbar">
+    <b>说明：</b>本页所有柱体数值与分项比例均为按截图量级构造的<b>设计示例数据</b>，用于确认视觉与交互；真实分项以审计聚合 / 供应商 usage 为准。确认方案后可继续输出实施设计（DTO、聚合接口、前端组件拆分与测试点）。
+  </div>
+</section>
+
+</div>
+
+<script>
+// 方案 B 明细卡数据（示例，单位 K tokens；分项之和 = 柱总量）
+var B_CATEGORIES = [
+  { key:'sys',  name:'系统与指令', color:'var(--g0)', input:420,  inputPct:5.0,  cached:400, cachedPct:5.6,  src:'systemChars + instructionsChars' },
+  { key:'skill',name:'技能正文',   color:'var(--g1)', input:180,  inputPct:2.2,  cached:160, cachedPct:2.2,  src:'SKILL.md 打标（P1）' },
+  { key:'tool', name:'工具定义',   color:'var(--g2)', input:150,  inputPct:1.8,  cached:140, cachedPct:2.0,  src:'toolsChars' },
+  { key:'hist', name:'历史消息',   color:'var(--g3)', input:1650, inputPct:19.8, cached:1520,cachedPct:21.4, src:'historyChars' },
+  { key:'res',  name:'工具结果',   color:'var(--g4)', input:5380, inputPct:64.6, cached:4550,cachedPct:64.0, src:'toolResultChars' },
+  { key:'user', name:'本轮提问',   color:'var(--g5)', input:550,  inputPct:6.6,  cached:340, cachedPct:4.8,  src:'lastUserChars（P1）' }
+];
+function fmtK(k){ return k >= 1000 ? (k/1000).toFixed(2)+'M' : k+'K'; }
+function switchBDetail(tab){
+  var isInput = tab === 'input';
+  document.querySelectorAll('.pm-tab').forEach(function(btn){
+    btn.classList.toggle('on', btn.getAttribute('data-tab') === tab);
+  });
+  var hbar = document.getElementById('bHbar');
+  var tbody = document.getElementById('bTbody');
+  hbar.innerHTML = '';
+  tbody.innerHTML = '';
+  B_CATEGORIES.forEach(function(c){
+    var val = isInput ? c.input : c.cached;
+    var pct = isInput ? c.inputPct : c.cachedPct;
+    var seg = document.createElement('i');
+    seg.style.width = pct + '%';
+    seg.style.background = c.color;
+    seg.title = c.name + ' ' + fmtK(val) + ' · ' + pct + '%';
+    hbar.appendChild(seg);
+    var tr = document.createElement('tr');
+    var cacheCell = isInput ? (fmtK(c.cached) + ' <span class="est">估</span>') : '—';
+    tr.innerHTML =
+      '<td><span class="dot" style="background:'+c.color+'"></span>'+c.name+'</td>' +
+      '<td>'+fmtK(val)+'</td>' +
+      '<td>'+pct.toFixed(1)+'%</td>' +
+      '<td>'+cacheCell+'</td>' +
+      '<td style="font-family:var(--mono);font-size:9.6px">'+c.src+'</td>';
+    tbody.appendChild(tr);
+  });
+}
+switchBDetail('input');
+</script>
+</body>
+</html>

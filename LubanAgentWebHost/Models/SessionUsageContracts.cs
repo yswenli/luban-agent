@@ -149,3 +149,31 @@ public sealed record UsageDailyDto(
     List<DailyUsagePoint> Points,
     List<ModelUsageSlice> Models,
     string? Range = null);
+
+/// <summary>输入构成的一个类别（内容构成维度；P0 为审计字符份额估算，P1 起可由逐轮落库提供）。</summary>
+/// <param name="Key">类别键：system / toolDefinition / history / toolResult（P0 四类；skill、lastUser 在 P1 拆分）。</param>
+/// <param name="InputTokens">该类输入 Token；分项之和锚定 <see cref="InputBreakdownDto.InputTotal"/>。</param>
+/// <param name="CachedTokens">该类缓存命中 Token；无缓存权威值时为 null。</param>
+/// <param name="Estimated">true=字符估算/份额分配；P0 恒为 true。</param>
+/// <param name="Source">来源说明（审计字段名），仅用于展示与排查，可空。</param>
+public sealed record InputBreakdownItemDto(
+    string Key,
+    long InputTokens,
+    long? CachedTokens,
+    bool Estimated,
+    string? Source);
+
+/// <summary>会话输入构成明细（P0：审计 JSONL 字符画像份额估算；缓存为同比例估算）。</summary>
+/// <param name="Items">构成项，按稳定前缀到易变尾部排序。</param>
+/// <param name="InputTotal">权威输入总量（会话各轮 InputTokens 求和）；审计缺失时回退审计估算和。</param>
+/// <param name="CachedTotal">权威缓存总量（会话各轮 CachedInputTokens 求和）。</param>
+/// <param name="CachedEstimated">缓存分项是否为估算；P0 恒为 true（供应商不返回分项 cached）。</param>
+/// <param name="Basis">数据来源：audit-chars（P0）/ turn-metrics（P1）/ provider（P2）。</param>
+/// <param name="Available">是否取到可用的审计构成；false 时前端不展示明细卡。</param>
+public sealed record InputBreakdownDto(
+    IReadOnlyList<InputBreakdownItemDto> Items,
+    long InputTotal,
+    long CachedTotal,
+    bool CachedEstimated,
+    string Basis,
+    bool Available);

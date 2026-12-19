@@ -229,6 +229,19 @@ public static class WebApi
     };
 
     /// <summary>
+    /// 只读诊断接口的管理员判定：不查库，仅认已验签令牌中的管理员声明。
+    /// </summary>
+    /// <remarks>
+    /// 仅用于运行环境检测这类只读、无副作用的接口。SQLite 原生库缺失时
+    /// <see cref="GuardAsync"/> 的查库校验也会失败，环境页将无法诊断自身；因此这里跳过
+    /// 用户表校验，但仍要求请求已通过门禁验签（Cookie JWT）或使用宿主固定令牌。
+    /// 安装等有副作用的动作仍必须使用 <see cref="RequireAdminAsync"/>。
+    /// </remarks>
+    /// <returns>管理员返回 true。</returns>
+    public static bool RequireAdminByClaims()
+        => IsBearerRequest || CurrentClaims is { IsAdmin: true };
+
+    /// <summary>
     /// 当前请求是否具有管理员权限：宿主固定令牌直接放行，浏览器登录令牌查库确认。
     /// </summary>
     /// <returns>管理员返回 true。</returns>

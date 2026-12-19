@@ -1542,6 +1542,199 @@ public class TokenBudgetUnitTest
         }
     }
 
+    // ---------------- 工具参数预算 ----------------
+
+    private static readonly JsonSerializerOptions TestJson = new() { Encoder = System.Text.Encodings.Web.JavaScriptEncoder.UnsafeRelaxedJsonEscaping };
+
+    private const string SuccessShell = "{\"isSuccess\":true,\"message\":\"ok\",\"data\":\"已写入\"}";
+    private const string FailedShell = "{\"isSuccess\":false,\"message\":\"boom\",\"data\":\"\"}";
+
+    private static List<ChatMessage> WriteCall(string content, string resultShell)
+    {
+        return
+        [
+            new ChatMessage(ChatRole.User, "写个页面"),
+            new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c1", "Write", new Dictionary<string, object?>
+                {
+                    ["path"] = "content.html",
+                    ["content"] = content
+                })
+            ]),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c1", resultShell)])
+        ];
+    }
+
+    [TestMethod]
+    public async Task 工具参数预算_成功写入后正文压缩为占位符且保留路径()
+    {
+        var content = new string('x', 5_000);
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, new TokenBudgetOptions
+        {
+            ToolArgumentBudgetEnabled = true,
+            ToolArgumentKeepChars = 1_200,
+            ToolArgumentMinSaveTokens = 300
+        });
+
+        await client.GetResponseAsync(WriteCall(content, SuccessShell));
+
+        var call = inner.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+        Assert.AreEqual("content.html", call.Arguments!["path"], "路径必须保留，模型还要用它复述与复读");
+        var rewritten = call.Arguments["content"] as string;
+        Assert.IsNotNull(rewritten);
+        StringAssert.Contains(rewritten!, "参数预算");
+        Assert.IsTrue(rewritten!.Length < content.Length, "压缩后必须比原文短");
+    }
+
+    [TestMethod]
+    public async Task 工具参数预算_失败调用不压缩()
+    {
+        var content = new string('x', 5_000);
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, new TokenBudgetOptions { ToolArgumentBudgetEnabled = true });
+
+        await client.GetResponseAsync(WriteCall(content, FailedShell));
+
+        var call = inner.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+        Assert.AreEqual(content, call.Arguments!["content"], "失败调用的正文是排错依据，不能动");
+    }
+
+    [TestMethod]
+    public async Task 工具参数预算_关闭开关时原样透传()
+    {
+        var content = new string('x', 5_000);
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, new TokenBudgetOptions { ToolArgumentBudgetEnabled = false });
+
+        await client.GetResponseAsync(WriteCall(content, SuccessShell));
+
+        var call = inner.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+        Assert.AreEqual(content, call.Arguments!["content"]);
+    }
+
+    [TestMethod]
+    public async Task 工具参数预算_短参数不改写()
+    {
+        var content = new string('x', 400);
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, new TokenBudgetOptions
+        {
+            ToolArgumentBudgetEnabled = true,
+            ToolArgumentKeepChars = 1_200
+        });
+
+        await client.GetResponseAsync(WriteCall(content, SuccessShell));
+
+        var call = inner.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+        Assert.AreEqual(content, call.Arguments!["content"], "低于 KeepChars 的小参数压了没有净收益");
+    }
+
+    [TestMethod]
+    public async Task 工具参数预算_MultiEdit数组内的正文也压缩()
+    {
+        var body = new string('y', 5_000);
+        using var edits = JsonDocument.Parse(
+            $$"""[{"oldString":"alpha","newString":"{{body}}","replaceAll":false}]""");
+
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, new TokenBudgetOptions
+        {
+            ToolArgumentBudgetEnabled = true,
+            ToolArgumentKeepChars = 1_200,
+            ToolArgumentMinSaveTokens = 300
+        });
+
+        await client.GetResponseAsync(
+        [
+            new ChatMessage(ChatRole.User, "改个文件"),
+            new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c2", "MultiEdit", new Dictionary<string, object?>
+                {
+                    ["path"] = "src/app.js",
+                    ["edits"] = edits.RootElement.Clone()
+                })
+            ]),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c2", SuccessShell)])
+        ]);
+
+        var call = inner.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+        var rewritten = JsonSerializer.Serialize(call.Arguments!["edits"], TestJson);
+        Assert.IsFalse(rewritten.Contains(body), "数组元素的正文应被压缩");
+        StringAssert.Contains(rewritten, "alpha", rewritten);
+        StringAssert.Contains(rewritten, "参数预算", rewritten);
+    }
+
+    [TestMethod]
+    public async Task 工具参数预算_BatchEdit占位符指向元素自己的路径()
+    {
+        var body = new string('z', 5_000);
+        using var edits = JsonDocument.Parse(
+            $$"""[{"path":"pages/index.html","oldString":"head","newString":"{{body}}"}]""");
+
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, new TokenBudgetOptions
+        {
+            ToolArgumentBudgetEnabled = true,
+            ToolArgumentKeepChars = 1_200,
+            ToolArgumentMinSaveTokens = 300
+        });
+
+        await client.GetResponseAsync(
+        [
+            new ChatMessage(ChatRole.User, "改两个文件"),
+            new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c3", "BatchEdit", new Dictionary<string, object?>
+                {
+                    ["edits"] = edits.RootElement.Clone()
+                })
+            ]),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c3", SuccessShell)])
+        ]);
+
+        var call = inner.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+        var rewritten = JsonSerializer.Serialize(call.Arguments!["edits"], TestJson);
+        StringAssert.Contains(rewritten, "pages/index.html", rewritten);
+        StringAssert.Contains(rewritten, "参数预算", rewritten);
+        Assert.IsFalse(rewritten.Contains(body));
+    }
+
+    [TestMethod]
+    public async Task 工具参数预算_数组元素含嵌套对象时放弃压缩()
+    {
+        using var edits = JsonDocument.Parse("""[{"oldString":"a","newString":"bbb","meta":{"k":"v"}}]""");
+
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, new TokenBudgetOptions
+        {
+            ToolArgumentBudgetEnabled = true,
+            ToolArgumentKeepChars = 1,
+            ToolArgumentMinSaveTokens = 1
+        });
+
+        await client.GetResponseAsync(
+        [
+            new ChatMessage(ChatRole.User, "改个文件"),
+            new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c4", "MultiEdit", new Dictionary<string, object?>
+                {
+                    ["path"] = "a.txt",
+                    ["edits"] = edits.RootElement.Clone()
+                })
+            ]),
+            new ChatMessage(ChatRole.Tool, [new FunctionResultContent("c4", SuccessShell)])
+        ]);
+
+        var call = inner.LastMessages!.SelectMany(m => m.Contents).OfType<FunctionCallContent>().Single();
+        var rewritten = JsonSerializer.Serialize(call.Arguments!["edits"], TestJson);
+        StringAssert.Contains(rewritten, "bbb", "形状不认识时必须原样透传");
+        StringAssert.Contains(rewritten, "\"meta\"", rewritten);
+    }
+
     /// <summary>记录最终请求的假客户端。</summary>
     private sealed class CapturingChatClient : IChatClient
     {

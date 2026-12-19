@@ -4,12 +4,111 @@ import { t } from '../i18n';
 import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
 import { collectRunningSubAgents, type RunningSubAgent } from '../lib/subAgent';
 import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
-import type { SessionTurnUsage, SessionUsage, SessionUsageOverview, WorkspaceAuxUsage } from '../lib/types';
-import { compactSession, loadSessionUsage, loadUsageOverview } from '../lib/usage';
+import type { InputBreakdown, SessionTurnUsage, SessionUsage, SessionUsageOverview, WorkspaceAuxUsage } from '../lib/types';
+import { compactSession, loadSessionInputBreakdown, loadSessionUsage, loadUsageOverview } from '../lib/usage';
 import { bootstrap, loadSessionGeneration, refreshSessions, sessionGeneration, showToast, workspaceName } from '../stores/app';
 import { peekChat } from '../stores/chats';
 import { Icon } from './Icons';
 import { SubAgentActivityDialog } from './SubAgentActivityDialog';
+
+/** 输入柱内的一个堆叠分段（内容构成维度）。 */
+interface BarSegment {
+  /** 构成类别键，对应 CSS seg-* 配色与 i18n 标签。 */
+  key: string;
+  /** 该段 token 数。 */
+  value: number;
+  /** 段高占该柱总量的百分比（0-100）。 */
+  ratio: number;
+  /** 悬停提示。 */
+  title: string;
+}
+
+/** 汇总柱阵的一列：柱高按「占合计用量」归一化，柱顶为绝对值，柱下为占比。 */
+interface SummaryBar {
+  /** 分支到 CSS 的柱色类名后缀（tone-*）。 */
+  key: string;
+  label: string;
+  /** 柱顶显示的绝对值；明细缺失时为「—」。 */
+  text: string;
+  /** 合计基准柱：实心主题绿，不与其余柱并列比较。 */
+  base: boolean;
+  /** 柱高（CSS 长度，直接写进 --h）。 */
+  height: string;
+  /** 该列没有可用的明细值：柱体不画最小高度，避免误读成非零。 */
+  empty: boolean;
+  /** 柱下显示的占比。 */
+  ratioText: string;
+  /** 附加小标记（缓存命中率）；无则空串，占位保持各列行对齐。 */
+  badge: string;
+  /** 悬停提示：绝对值 + 占比，纯数字不涉及译文。 */
+  title?: string;
+  /** 输入柱堆叠分段；有构成数据时渲染堆叠柱，否则单色柱。 */
+  segments?: BarSegment[];
+  /** 可点击下钻明细卡（输入累计/缓存柱且有构成数据）。 */
+  clickable?: boolean;
+  /** 明细卡是否展开（aria-expanded）。 */
+  expanded?: boolean;
+}
+
+/** 柱阵里非零值的最小可见高度（百分比）：2% 的思考柱若按真实比例只剩 3px，读不出存在感。 */
+const MIN_BAR_PERCENT = 3;
+
+/** 汇总柱阵：首列是合计基准柱，其余按「该项 ÷ 合计」归一化。 */
+function buildSummaryBars(
+  total: number,
+  totalText: string,
+  items: {
+    key: string;
+    label: string;
+    value: number | null;
+    text: string;
+    badge: string;
+    segments?: BarSegment[];
+    clickable?: boolean;
+    expanded?: boolean;
+  }[],
+): SummaryBar[] {
+  const ratio = (value: number | null): string => {
+    if (value == null || total <= 0) return '—';
+    return `${Math.min(100, (value / total) * 100).toFixed(1)}%`;
+  };
+  const height = (value: number | null): string => {
+    if (value == null || value <= 0 || total <= 0) return '0';
+    // 合计来自会话累计、分段由逐轮累加，理论上相等；万一不齐也不让柱体越过坐标轴顶
+    const percent = Math.min(100, (value / total) * 100);
+    return `${Math.max(MIN_BAR_PERCENT, percent).toFixed(2)}`;
+  };
+
+  const base: SummaryBar = {
+    key: 'total',
+    label: t('usage.total'),
+    text: totalText,
+    base: true,
+    height: total > 0 ? '100' : '0',
+    empty: total <= 0,
+    ratioText: total > 0 ? '100%' : '—',
+    badge: '',
+    title: formatNumber(total),
+  };
+
+  return [
+    base,
+    ...items.map((item) => ({
+      key: item.key,
+      label: item.label,
+      text: item.text,
+      base: false,
+      height: height(item.value),
+      empty: item.value == null || item.value <= 0,
+      ratioText: ratio(item.value),
+      badge: item.badge,
+      title: item.value == null ? undefined : `${formatNumber(item.value)} · ${ratio(item.value)}`,
+      segments: item.segments,
+      clickable: item.clickable,
+      expanded: item.expanded,
+    })),
+  ];
+}
 
 /** 面板内的「当前会话 / 全部会话」Token 用量视图。 */
 export function UsagePanel(props: {
@@ -285,12 +384,86 @@ export function UsagePanel(props: {
   /** 正在查看处理内容的子代理；仅运行中的子代理可打开。 */
   const [viewingSubAgent, setViewingSubAgent] = createSignal<RunningSubAgent | null>(null);
 
-  // 切换会话或视图范围时关闭弹窗，避免旧会话的子代理快照被套用到新会话上
+  /** 输入构成明细卡（方案 B）：session scope 有数据时默认展开输入累计 Tab。 */
+  const [bdOpen, setBdOpen] = createSignal<'input' | 'cached' | null>(null);
+  const [bdData, setBdData] = createSignal<InputBreakdown | null>(null);
+  const [bdLoading, setBdLoading] = createSignal(false);
+  const [bdError, setBdError] = createSignal<string | null>(null);
+  /** 用户手动收起后本会话内不再自动展开；切换会话/scope 时重置。 */
+  const [bdUserClosed, setBdUserClosed] = createSignal(false);
+  let bdReqSeq = 0;
+
+  /** 懒加载当前会话的输入构成（P0 审计字符估算）；过期响应按序号丢弃。 */
+  async function loadBreakdown(): Promise<void> {
+    if (props.scope !== 'session' || !props.sessionId) return;
+    const seq = ++bdReqSeq;
+    setBdLoading(true);
+    setBdError(null);
+    try {
+      const data = await loadSessionInputBreakdown(props.sessionId);
+      if (seq !== bdReqSeq) return;
+      setBdData(data);
+      // 仅首次自动展开「输入累计」；卡片已开（用户切到缓存 Tab）时保留当前 Tab，不打断
+      if (data.available && data.items.length > 0 && !bdUserClosed() && bdOpen() === null) {
+        setBdOpen('input');
+      }
+    } catch (cause) {
+      if (seq !== bdReqSeq) return;
+      setBdError((cause as Error).message || t('usage.breakdown.loadFailed'));
+      // 首次加载失败时展开错误卡以提供重试（设计 §8）；用户手动收起后不再自动弹出
+      if (bdOpen() === null && !bdUserClosed()) {
+        setBdOpen('input');
+      }
+    } finally {
+      if (seq === bdReqSeq) setBdLoading(false);
+    }
+  }
+
+  /** 点击输入柱：同 Tab 再点收起，另一根柱切换 Tab。 */
+  function toggleBreakdown(tab: 'input' | 'cached'): void {
+    if (bdOpen() === tab) {
+      setBdOpen(null);
+      setBdUserClosed(true);
+    } else {
+      setBdOpen(tab);
+      setBdUserClosed(false);
+    }
+  }
+
+  function closeBreakdown(): void {
+    setBdOpen(null);
+    setBdUserClosed(true);
+  }
+
+  function retryBreakdown(): void {
+    void loadBreakdown();
+  }
+
+  // 切换会话或视图范围时关闭弹窗/明细卡，避免旧会话的子代理快照与构成数据套用到新会话
   createEffect(
     on(
       () => [props.scope, props.sessionId] as const,
-      () => setViewingSubAgent(null),
+      () => {
+        setViewingSubAgent(null);
+        setBdOpen(null);
+        setBdData(null);
+        setBdError(null);
+        setBdUserClosed(false);
+        bdReqSeq++;
+      },
       { defer: true },
+    ),
+  );
+
+  // session scope 进入或回合结束后懒加载输入构成；回合进行中（running=true）不重复拉取
+  createEffect(
+    on(
+      () => [props.scope, props.sessionId, props.active, props.running] as const,
+      () => {
+        if (props.scope === 'session' && props.active && props.sessionId && props.running !== true) {
+          void loadBreakdown();
+        }
+      },
     ),
   );
 
@@ -408,6 +581,299 @@ export function UsagePanel(props: {
 
   function cachePercent(): string {
     return hasBreakdown() && summary().input > 0 ? `${cacheRate().toFixed(0)}%` : '';
+  }
+
+  /**
+   * 汇总柱阵：柱高 = 该项 ÷ 合计用量，柱顶绝对值、柱下占比。
+   *
+   * 口径为「占合计用量」；输入累计含缓存命中、输出合计含思考，因此不按四段堆叠，
+   * 而是把合计单独作为基准柱（实心主题绿），其余柱只是同一分母下的占比；
+   * 输入累计/输入缓存柱在有审计构成时另做柱内堆叠分段并可点击下钻。
+   */
+  const summaryBars = createMemo<SummaryBar[]>(() => {
+    const data = summary();
+    const known = hasBreakdown();
+    const value = (raw: number): number | null => (known ? raw : null);
+    const common = [
+      { key: 'input', label: t('usage.input'), value: value(data.input), text: summaryValue(data.input), badge: '' },
+      {
+        key: 'cached',
+        label: t('usage.cachedInput'),
+        value: value(data.cached),
+        text: summaryValue(data.cached),
+        badge: cachePercent(),
+      },
+    ];
+    const tail = [
+      { key: 'output', label: t('usage.output'), value: value(data.output), text: summaryValue(data.output), badge: '' },
+      {
+        key: 'cost',
+        label: t('usage.effectiveCost'),
+        value: known ? data.cost : null,
+        text: costValue(data.cost),
+        badge: '',
+      },
+    ];
+    // 全部会话的汇总没有「思考」一项，列数与汇总卡保持一致
+    const items =
+      props.scope === 'all'
+        ? [...common, ...tail]
+        : [...common, {
+          key: 'reasoning',
+          label: t('usage.reasoning'),
+          value: value(data.reasoning),
+          text: summaryValue(data.reasoning),
+          badge: '',
+        }, ...tail];
+
+    // 输入累计/缓存柱：有审计构成时渲染堆叠分段并可点击下钻（P0 仅 session scope）
+    const breakdown = bdData();
+    const canDrill = props.scope === 'session'
+      && breakdown?.available === true
+      && breakdown.items.length > 0;
+    const decorated = items.map((item) => {
+      if (!canDrill || (item.key !== 'input' && item.key !== 'cached')) return item;
+      const isCached = item.key === 'cached';
+      const total = isCached ? breakdown.cachedTotal : breakdown.inputTotal;
+      const segments: BarSegment[] = breakdown.items
+        .map((it): BarSegment | null => {
+          const value = isCached ? (it.cachedTokens ?? 0) : it.inputTokens;
+          if (value <= 0 || total <= 0) return null;
+          const ratio = (value / total) * 100;
+          return {
+            key: it.key,
+            value,
+            ratio,
+            title: `${breakdownItemLabel(it.key)} · ${formatNumber(value)} · ${ratio.toFixed(1)}%`,
+          };
+        })
+        .filter((seg): seg is BarSegment => seg !== null);
+      if (segments.length === 0) return item;
+      return {
+        ...item,
+        segments,
+        clickable: true,
+        expanded: bdOpen() === item.key,
+      };
+    });
+
+    return buildSummaryBars(data.total, formatTokenCompact(data.total), decorated);
+  });
+
+  /** 构成类别键 → 界面文案（DTO 只传 key，label 走 i18n；P0 四类，skill/lastUser 留待 P1）。 */
+  function breakdownItemLabel(key: string): string {
+    switch (key) {
+      case 'system': return t('usage.breakdown.item.system');
+      case 'toolDefinition': return t('usage.breakdown.item.toolDefinition');
+      case 'history': return t('usage.breakdown.item.history');
+      case 'toolResult': return t('usage.breakdown.item.toolResult');
+      default: return key;
+    }
+  }
+
+  /** 汇总柱阵渲染：一列一根柱，柱顶绝对值、柱下标签与占比；输入柱可堆叠分段并点击下钻。 */
+  function SummaryBars() {
+    const onBarKeyDown = (event: KeyboardEvent, tab: 'input' | 'cached') => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        toggleBreakdown(tab);
+      }
+    };
+    return (
+      <div class="ws-usage-bars">
+        <div class="axis">
+          <For each={summaryBars()}>
+            {(bar) => (
+              <div
+                class="col"
+                classList={{
+                  base: bar.base,
+                  empty: bar.empty,
+                  clickable: bar.clickable === true,
+                  expanded: bar.expanded === true,
+                  [bar.key]: true,
+                }}
+                style={{ '--h': bar.height }}
+                title={bar.title}
+                role={bar.clickable ? 'button' : undefined}
+                tabindex={bar.clickable ? 0 : undefined}
+                aria-label={bar.clickable ? `${bar.label} ${bar.text}` : undefined}
+                aria-expanded={bar.clickable ? bar.expanded : undefined}
+                aria-controls={bar.clickable ? 'usage-breakdown-card' : undefined}
+                onClick={bar.clickable ? () => toggleBreakdown(bar.key === 'cached' ? 'cached' : 'input') : undefined}
+                onKeyDown={bar.clickable ? (event) => onBarKeyDown(event, bar.key === 'cached' ? 'cached' : 'input') : undefined}
+              >
+                <span class="val">{bar.text}</span>
+                <Show
+                  when={bar.segments && bar.segments.length > 0}
+                  fallback={<div class="bar" />}
+                >
+                  <div class="bar ws-usage-stack" classList={{ cached: bar.key === 'cached' }}>
+                    <For each={bar.segments}>
+                      {(seg) => (
+                        <i class={`seg-${seg.key}`} style={{ height: `${seg.ratio}%` }} title={seg.title} />
+                      )}
+                    </For>
+                  </div>
+                </Show>
+              </div>
+            )}
+          </For>
+        </div>
+        <div class="labels">
+          <For each={summaryBars()}>
+            {(bar) => (
+              <span classList={{ base: bar.base, [bar.key]: true }}>
+                {bar.label}
+                <em>
+                  {bar.ratioText}
+                  <Show when={bar.badge}>{(badge) => <i class="badge">{badge()}</i>}</Show>
+                </em>
+              </span>
+            )}
+          </For>
+        </div>
+      </div>
+    );
+  }
+
+  /**
+   * 输入构成明细卡（方案 B）：累计/缓存双 Tab、横向堆叠条、分项表与估算脚注。
+   * 数据来自 /session/usageBreakdown（P0 审计字符估算）；加载/失败/空态由父级控制。
+   */
+  function UsageBreakdownCard(props: {
+    breakdown: InputBreakdown | null;
+    tab: 'input' | 'cached';
+    loading: boolean;
+    error: string | null;
+    onTab: (tab: 'input' | 'cached') => void;
+    onRetry: () => void;
+    onClose: () => void;
+  }) {
+    const isCachedTab = () => props.tab === 'cached';
+    const total = () => {
+      const b = props.breakdown;
+      if (!b) return 0;
+      return isCachedTab() ? b.cachedTotal : b.inputTotal;
+    };
+    const rows = () => {
+      const b = props.breakdown;
+      if (!b) return [];
+      return b.items
+        .map((it) => {
+          const value = isCachedTab() ? (it.cachedTokens ?? 0) : it.inputTokens;
+          const ratio = total() > 0 ? (value / total()) * 100 : 0;
+          return { it, value, ratio };
+        })
+        .filter((row) => row.value > 0);
+    };
+
+    return (
+      <div class="ws-usage-bd" id="usage-breakdown-card" role="region" aria-label={t('usage.breakdown.title')}>
+        <div class="ws-usage-bd-head">
+          <div class="ws-usage-bd-tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={!isCachedTab()}
+              classList={{ on: !isCachedTab() }}
+              onClick={() => props.onTab('input')}
+            >
+              {t('usage.breakdown.inputTab')}
+              <span class="ws-usage-bd-tab-num">{formatTokenCompact(props.breakdown?.inputTotal ?? 0)}</span>
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={isCachedTab()}
+              classList={{ on: isCachedTab() }}
+              onClick={() => props.onTab('cached')}
+            >
+              {t('usage.breakdown.cachedTab')}
+              <span class="ws-usage-bd-tab-num">{formatTokenCompact(props.breakdown?.cachedTotal ?? 0)}</span>
+            </button>
+          </div>
+          <button
+            type="button"
+            class="link ws-usage-bd-close"
+            aria-label={t('usage.breakdown.close')}
+            onClick={props.onClose}
+          >
+            {t('usage.breakdown.close')} ✕
+          </button>
+        </div>
+
+        <Show when={props.loading}>
+          <div class="ws-usage-bd-note">{t('common.loading')}</div>
+        </Show>
+        <Show when={props.error}>
+          <div class="ws-usage-bd-note error">
+            <span>{props.error}</span>
+            <button type="button" class="link" onClick={props.onRetry}>{t('common.retry')}</button>
+          </div>
+        </Show>
+
+        <Show when={!props.loading && !props.error && props.breakdown}>
+          <Show when={rows().length > 0} fallback={<div class="ws-usage-bd-note">{isCachedTab() ? t('usage.breakdown.emptyCached') : t('usage.breakdown.empty')}</div>}>
+          <div class="ws-usage-bd-hbar">
+            <For each={rows()}>
+              {(row) => (
+                <i
+                  class={`seg-${row.it.key}`}
+                  classList={{ cached: isCachedTab() }}
+                  style={{ width: `${row.ratio}%` }}
+                  title={`${breakdownItemLabel(row.it.key)} · ${formatNumber(row.value)} · ${row.ratio.toFixed(1)}%`}
+                />
+              )}
+            </For>
+          </div>
+          <table class="ws-usage-bd-table">
+            <thead>
+              <tr>
+                <th>{t('usage.breakdown.column.item')}</th>
+                <th class="num">{t('usage.breakdown.column.tokens')}</th>
+                <th class="num">{t('usage.breakdown.column.ratio')}</th>
+                <th class="col-source">{t('usage.breakdown.column.source')}</th>
+              </tr>
+            </thead>
+            <tbody>
+              <For each={rows()}>
+                {(row) => (
+                  <tr>
+                    <td>
+                      <span class={`ws-usage-bd-dot seg-${row.it.key}`} />
+                      {breakdownItemLabel(row.it.key)}
+                    </td>
+                    <td class="num">
+                      {formatTokenCompact(row.value)}
+                      <Show when={row.it.estimated}>
+                        <span class="ws-usage-bd-est">{t('usage.breakdown.estimated')}</span>
+                      </Show>
+                      <Show when={!isCachedTab() && row.it.cachedTokens != null && row.it.cachedTokens > 0}>
+                        <span class="ws-usage-bd-sub">
+                          {t('usage.breakdown.cachedInline', { tokens: formatTokenCompact(row.it.cachedTokens!) })}
+                        </span>
+                      </Show>
+                      <Show when={isCachedTab()}>
+                        <span class="ws-usage-bd-sub">
+                          {t('usage.breakdown.inputInline', { tokens: formatTokenCompact(row.it.inputTokens) })}
+                        </span>
+                      </Show>
+                    </td>
+                    <td class="num">{row.ratio.toFixed(1)}%</td>
+                    <td class="col-source src">{row.it.source ?? '—'}</td>
+                  </tr>
+                )}
+              </For>
+            </tbody>
+          </table>
+          </Show>
+          <p class="ws-usage-bd-note">
+            {isCachedTab() ? t('usage.breakdown.note.cached') : t('usage.breakdown.note.input')}
+          </p>
+        </Show>
+      </div>
+    );
   }
 
   /**
@@ -572,31 +1038,7 @@ export function UsagePanel(props: {
   return (
     <div class="ws-usage" aria-label={t('usage.title')}>
       <Show when={props.scope === 'all'}>
-        <div class="ws-usage-summary">
-          <div class="box">
-            <span class="k">{t('usage.total')}</span>
-            <span class="v"><NumChip value={formatTokenCompact(summary().total)} tone="total" /></span>
-          </div>
-          <div class="box">
-            <span class="k">{t('usage.input')}</span>
-            <span class="v"><NumChip value={summaryValue(summary().input)} /></span>
-          </div>
-          <div class="box tone-ok">
-            <span class="k">{t('usage.cachedInput')}</span>
-            <span class="v">
-              <NumChip value={summaryValue(summary().cached)} tone="ok" />
-              <Show when={cachePercent()}>{(value) => <NumChip value={value()} tone="ok" mini />}</Show>
-            </span>
-          </div>
-          <div class="box">
-            <span class="k">{t('usage.output')}</span>
-            <span class="v"><NumChip value={summaryValue(summary().output)} /></span>
-          </div>
-          <div class="box">
-            <span class="k">{t('usage.effectiveCost')}</span>
-            <span class="v"><NumChip value={costValue(summary().cost)} /></span>
-          </div>
-        </div>
+        <SummaryBars />
         <div class="ws-usage-hint">{t('usage.inputHint')}</div>
         <div class="ws-usage-hint">{t('usage.effectiveCostHint')}</div>
         <div class="ws-usage-search">
@@ -648,35 +1090,18 @@ export function UsagePanel(props: {
             </span>
           </Show>
         </div>
-        <div class="ws-usage-summary has-total">
-          <div class="box">
-            <span class="k">{t('usage.total')}</span>
-            <span class="v"><NumChip value={formatTokenCompact(summary().total)} tone="total" /></span>
-          </div>
-          <div class="box">
-            <span class="k">{t('usage.input')}</span>
-            <span class="v"><NumChip value={summaryValue(summary().input)} /></span>
-          </div>
-          <div class="box tone-ok">
-            <span class="k">{t('usage.cachedInput')}</span>
-            <span class="v">
-              <NumChip value={summaryValue(summary().cached)} tone="ok" />
-              <Show when={cachePercent()}>{(value) => <NumChip value={value()} tone="ok" mini />}</Show>
-            </span>
-          </div>
-          <div class="box">
-            <span class="k">{t('usage.reasoning')}</span>
-            <span class="v"><NumChip value={summaryValue(summary().reasoning)} /></span>
-          </div>
-          <div class="box">
-            <span class="k">{t('usage.output')}</span>
-            <span class="v"><NumChip value={summaryValue(summary().output)} /></span>
-          </div>
-          <div class="box">
-            <span class="k">{t('usage.effectiveCost')}</span>
-            <span class="v"><NumChip value={costValue(summary().cost)} /></span>
-          </div>
-        </div>
+        <SummaryBars />
+        <Show when={bdOpen()}>
+          <UsageBreakdownCard
+            breakdown={bdData()}
+            tab={bdOpen() === 'cached' ? 'cached' : 'input'}
+            loading={bdLoading()}
+            error={bdError()}
+            onTab={(tab) => setBdOpen(tab)}
+            onRetry={retryBreakdown}
+            onClose={closeBreakdown}
+          />
+        </Show>
         <div class="ws-usage-hint">{t('usage.inputHint')}</div>
         <div class="ws-usage-hint">{t('usage.effectiveCostHint')}</div>
         <div

@@ -43,6 +43,12 @@ public static class DatabaseInitializer
     /// <summary>桌宠用户标识的部分唯一索引名。</summary>
     private const string PetUserIdIndex = "ux_ai_pet_userid";
 
+    /// <summary>会话表「用户 + 创建时间」索引名（用量统计按用户与时间窗口过滤）。</summary>
+    private const string SessionUserTimeIndex = "ix_ai_session_user_create_time";
+
+    /// <summary>会话消息表「会话 + 创建时间」索引名（用量统计按会话与时间窗口取轮次）。</summary>
+    private const string SessionMessageTimeIndex = "ix_ai_session_message_session_create_time";
+
     /// <summary>
     /// 初始化数据库
     /// </summary>
@@ -61,6 +67,7 @@ public static class DatabaseInitializer
         EnsureSqlitePragmas();
         EnsureSessionMessageColumns();
         EnsureSessionColumns();
+        EnsureSessionUsageIndexes();
         RecalculateSessionTotals();
 
         EnsureLlmWikiTablesAndCleanupLegacy(messages);
@@ -247,6 +254,76 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error($"为 {table} 补充会话列失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保会话与消息表具备用量统计所需的复合索引（幂等）。
+    /// </summary>
+    /// <remarks>
+    /// 用量面板按「用户 + 时间窗口」筛会话、按「会话 + 时间窗口」取轮次；
+    /// 两表原先只有 <c>ai_session.SessionId</c> 唯一索引，其余条件全表扫描。
+    /// 列名走 ORM 映射解析，避免下划线转换后裸 SQL 报 <c>no such column</c>。
+    /// </remarks>
+    private static void EnsureSessionUsageIndexes()
+    {
+        var context = new SessionRepository().Context;
+        var sessionColumns = ResolveColumnNames(context, typeof(DbSession), "ai_session");
+        var messageColumns = ResolveColumnNames(context, typeof(DbSessionMessage), "ai_session_message");
+
+        if (sessionColumns is null || messageColumns is null)
+        {
+            Logger.Warn("无法解析 ai_session / ai_session_message 的列名，跳过用量索引维护");
+            return;
+        }
+
+        EnsureIndex(context, "ai_session", SessionUserTimeIndex, sessionColumns,
+            nameof(DbSession.UserId), nameof(DbSession.CreateTime));
+
+        EnsureIndex(context, "ai_session_message", SessionMessageTimeIndex, messageColumns,
+            nameof(DbSessionMessage.SessionId), nameof(DbSessionMessage.CreateTime));
+    }
+
+    /// <summary>
+    /// 幂等创建普通复合索引；表或列不存在时跳过（建表交给 CodeFirst）。
+    /// </summary>
+    /// <param name="context">数据库上下文。</param>
+    /// <param name="table">表名。</param>
+    /// <param name="indexName">索引名。</param>
+    /// <param name="names">属性名→列名映射。</param>
+    /// <param name="properties">参与索引的属性名（顺序即索引列顺序）。</param>
+    private static void EnsureIndex(
+        ISqlSugarClient context,
+        string table,
+        string indexName,
+        IReadOnlyDictionary<string, string> names,
+        params string[] properties)
+    {
+        try
+        {
+            if (!context.DbMaintenance.IsAnyTable(table, false))
+            {
+                return;
+            }
+
+            var columns = new List<string>(properties.Length);
+            foreach (var property in properties)
+            {
+                if (!names.TryGetValue(property, out var column))
+                {
+                    Logger.Warn($"无法解析 {table}.{property} 的列名，跳过索引 {indexName}");
+                    return;
+                }
+
+                columns.Add($"\"{column}\"");
+            }
+
+            context.Ado.ExecuteCommand(
+                $"CREATE INDEX IF NOT EXISTS \"{indexName}\" ON \"{table}\"({string.Join(", ", columns)})");
+        }
+        catch (Exception ex)
+        {
+            Logger.Error($"维护索引 {indexName}（表 {table}）失败", ex);
         }
     }
 

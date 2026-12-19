@@ -660,24 +660,82 @@ public static class WebSessionService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-        if (await CheckOwnerAsync(scope, sessionId).ConfigureAwait(false) is { } failure)
-        {
-            return failure;
-        }
-
         var id = sessionId.Trim();
-        var session = await scope.GetRequiredService<SessionRepository>()
-            .GetBySessionIdAsync(id, WebApi.UserId)
+
+        // 归属校验与取会话行合并：一次 ai_session 查询同时拿到归属用户与用量列
+        var found = await scope.GetRequiredService<SessionRepository>()
+            .GetUsageSessionWithOwnerAsync(id)
             .ConfigureAwait(false);
-        if (session is null)
+        if (found is null)
         {
-            return WebApi.FailJson(404, "会话不存在");
+            return WebApi.FailJson(404, WebSessionResolver.SessionNotFound);
         }
 
-        var messages = await scope.GetRequiredService<SessionMessageRepository>()
-            .GetSessionMessagesAsync(id)
+        if (!string.Equals(found.Value.OwnerUserId, WebApi.UserId, StringComparison.Ordinal))
+        {
+            return WebApi.FailJson(403, WebSessionResolver.SessionForbidden);
+        }
+
+        // 只取轮次配对需要的列，不加载思考内容、段落、工具调用、附件等大文本列
+        var rows = await scope.GetRequiredService<SessionMessageRepository>()
+            .GetUsageTurnRowsAsync([id], null)
             .ConfigureAwait(false);
-        return WebApi.OkJson(ToSessionUsage(session, messages));
+        return WebApi.OkJson(ToSessionUsage(found.Value.Row, rows));
+    });
+
+    /// <summary>当前会话的输入构成估算（P0：审计字符画像聚合，懒加载）。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>输入构成明细；审计不可用时 <c>Available=false</c>，前端不展示明细卡。</returns>
+    public static Task<ActionResult> UsageBreakdownAsync(string? sessionId) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(sessionId))
+        {
+            return WebApi.FailJson(400, "sessionId 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var id = sessionId.Trim();
+
+        // 归属校验与取会话行合并（同 UsageAsync），避免同请求内两次查询 ai_session
+        var found = await scope.GetRequiredService<SessionRepository>()
+            .GetUsageSessionWithOwnerAsync(id)
+            .ConfigureAwait(false);
+        if (found is null)
+        {
+            return WebApi.FailJson(404, WebSessionResolver.SessionNotFound);
+        }
+
+        if (!string.Equals(found.Value.OwnerUserId, WebApi.UserId, StringComparison.Ordinal))
+        {
+            return WebApi.FailJson(403, WebSessionResolver.SessionForbidden);
+        }
+
+        var rows = await scope.GetRequiredService<SessionMessageRepository>()
+            .GetUsageTurnRowsAsync([id], null)
+            .ConfigureAwait(false);
+        var usage = ToSessionUsage(found.Value.Row, rows);
+
+        // 权威总量与前端 summary() 同口径：session 顶层无汇总字段，由逐轮求和
+        long input = 0;
+        long cached = 0;
+        foreach (var turn in usage.Turns)
+        {
+            input += turn.InputTokens ?? 0;
+            cached += turn.CachedInputTokens ?? 0;
+        }
+
+        string? auditDirectory = null;
+        try
+        {
+            auditDirectory = scope.GetRequiredService<TokenBudgetOptions>().AuditDirectory;
+        }
+        catch
+        {
+            // 容器未注册配置时由聚合服务回退默认 logs 目录
+        }
+
+        var breakdown = UsageBreakdownService.Aggregate(id, input, cached, auditDirectory);
+        return WebApi.OkJson(breakdown);
     });
 
     /// <summary>全部会话的 Token 用量总览（按最近更新时间倒序）。</summary>
@@ -701,27 +759,39 @@ public static class WebSessionService
 
         var sessionRepo = scope.GetRequiredService<SessionRepository>();
         var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
-        var sessions = allUsers
-                ? await sessionRepo.GetAllSessionsAsync().ConfigureAwait(false)
-                : await sessionRepo.GetUserSessionsAsync(targetUserId).ConfigureAwait(false);
-        if (since is { } from)
-        {
-            // 先按最近活跃时间过滤会话，避免旧会话挤占 Take 名额
-            sessions = sessions
-                .Where(s => (s.UpdateTime ?? s.CreateTime) >= from)
-                .ToList();
-        }
 
+        // 会话行只投影用量需要的列，并在 SQL 侧按活跃时间过滤；
+        // 不再把待办 JSON 等大文本列一并取回，也不再在内存里二次过滤。
+        var sessions = await sessionRepo
+            .GetUsageSessionsAsync(allUsers ? null : targetUserId, since)
+            .ConfigureAwait(false);
         sessions = sessions
             .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
             .Take(take)
             .ToList();
 
+        // 一次批量查询取回全部选中会话的轮次配对行（原为逐会话 N+1 往返），
+        // 再按会话分组配对，口径与单会话视图一致。
+        var turnRows = await messageRepo
+            .GetUsageTurnRowsAsync(sessions.Select(s => s.SessionId).ToList(), since)
+            .ConfigureAwait(false);
+        var rowsBySession = new Dictionary<string, List<SessionUsageMessageRow>>(StringComparer.Ordinal);
+        foreach (var row in turnRows)
+        {
+            if (!rowsBySession.TryGetValue(row.SessionId, out var list))
+            {
+                list = [];
+                rowsBySession[row.SessionId] = list;
+            }
+
+            list.Add(row);
+        }
+
         var usages = new List<SessionUsageDto>(sessions.Count);
         foreach (var session in sessions)
         {
-            var messages = await messageRepo.GetSessionMessagesAsync(session.SessionId).ConfigureAwait(false);
-            var usage = ToSessionUsage(session, messages, since);
+            var messages = rowsBySession.GetValueOrDefault(session.SessionId);
+            var usage = ToSessionUsage(session, messages ?? [], since);
             if (since is not null && usage.Turns.Count == 0)
             {
                 continue;
@@ -782,13 +852,20 @@ public static class WebSessionService
 
         var sessionRepo = scope.GetRequiredService<SessionRepository>();
         var messageRepo = scope.GetRequiredService<SessionMessageRepository>();
-        var sessions = allUsers
-            ? await sessionRepo.GetAllSessionsAsync().ConfigureAwait(false)
-            : await sessionRepo.GetUserSessionsAsync(targetUserId).ConfigureAwait(false);
+
+        // 会话行只投影用量需要的列；不再整行取回全部会话
+        var sessions = await sessionRepo
+            .GetUsageSessionsAsync(allUsers ? null : targetUserId, null)
+            .ConfigureAwait(false);
 
         // 按统计窗口截断，避免取回全部历史消息；一次批量查询覆盖所有会话，
         // 不再逐会话往返。窗口起点按自然日左移，保证首日数据完整；range=all 时 since 为 null。
-        var sessionById = sessions.ToDictionary(s => s.SessionId, StringComparer.Ordinal);
+        var sessionById = new Dictionary<string, SessionUsageRow>(sessions.Count, StringComparer.Ordinal);
+        foreach (var session in sessions)
+        {
+            sessionById[session.SessionId] = session;
+        }
+
         var rows = await messageRepo
             .GetUsageMessagesAsync(sessionById.Keys.ToList(), since)
             .ConfigureAwait(false);
@@ -951,11 +1028,11 @@ public static class WebSessionService
     });
 
     /// <summary>把会话与消息投影成用量视图。</summary>
-    /// <param name="session">会话行。</param>
-    /// <param name="messages">该会话的消息（时间正序）。</param>
+    /// <param name="session">会话行投影（只含用量所需列）。</param>
+    /// <param name="messages">该会话的轮次配对行（时间正序）。</param>
     /// <param name="since">轮次起点下限；null 表示不过滤。</param>
     /// <returns>会话用量。</returns>
-    private static SessionUsageDto ToSessionUsage(DbSession session, IReadOnlyList<DbSessionMessage> messages, DateTime? since = null)
+    private static SessionUsageDto ToSessionUsage(SessionUsageRow session, IReadOnlyList<SessionUsageMessageRow> messages, DateTime? since = null)
     {
         var turns = DailyUsageAggregator.FilterTurns(BuildTurns(messages), since);
         return new(
@@ -981,7 +1058,7 @@ public static class WebSessionService
     /// </remarks>
     /// <param name="messages">时间正序的消息。</param>
     /// <returns>轮次用量（时间正序）。</returns>
-    private static List<SessionTurnUsageDto> BuildTurns(IReadOnlyList<DbSessionMessage> messages)
+    private static List<SessionTurnUsageDto> BuildTurns(IReadOnlyList<SessionUsageMessageRow> messages)
     {
         const int maxTurns = 2000;
         var turns = new List<SessionTurnUsageDto>();

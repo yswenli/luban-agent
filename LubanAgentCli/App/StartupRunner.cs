@@ -43,6 +43,13 @@ internal static class StartupRunner
         // TUI 特定：启用诊断埋点
         TuiDiag.Enabled = configuration.GetValue<bool>("LuBanAgent:DebugMode");
 
+        // 与 WebHost 一致：本地模式在首次数据库访问前显式暴露 SQLite 原生库错误；
+        // 远程模式不持有本地库，跳过原生加载。
+        if (connection is null)
+        {
+            LubanAgentCore.Runtime.SqliteRuntime.EnsureInitialized();
+        }
+
         // 调用 Core 的构建方法，注册 TUI 特定服务
         return AgentHostBuilder.Build(
             configuration, embedder, modelManager,

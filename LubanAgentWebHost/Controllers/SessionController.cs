@@ -175,6 +175,12 @@ public sealed class SessionController : Controller
     [HttpGet]
     public Task<ActionResult> Usage(string? sessionId) => WebSessionService.UsageAsync(sessionId);
 
+    /// <summary>当前会话的输入构成估算（P0：审计字符画像聚合，懒加载）。</summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>输入构成明细（system/工具定义/历史/工具结果）；审计不可用时 Available=false。</returns>
+    [HttpGet]
+    public Task<ActionResult> UsageBreakdown(string? sessionId) => WebSessionService.UsageBreakdownAsync(sessionId);
+
     /// <summary>全部会话的 Token 用量总览。</summary>
     /// <param name="limit">最多返回的会话数；缺省 200。</param>
     /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>

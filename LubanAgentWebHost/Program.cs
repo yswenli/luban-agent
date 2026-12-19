@@ -140,6 +140,9 @@ public static class Program
                 ResolveUnderDataRoot(configuration["LuBanLoggingOptions:Directory"], "logs");
             overrides["LuBanAgent:TokenBudget:AuditDirectory"] =
                 ResolveUnderDataRoot(configuration["LuBanAgent:TokenBudget:AuditDirectory"], "logs");
+            // 回合预算守卫的影子审计与 LlmCallAudit 落同一数据根 logs，便于按会话聚合；TurnBudgetChatClient 支持绝对路径。
+            overrides["LuBanAgent:TurnBudget:AuditDirectory"] =
+                ResolveUnderDataRoot(configuration["LuBanAgent:TurnBudget:AuditDirectory"], "logs");
 
             configuration = new ConfigurationBuilder()
                 .AddConfiguration(configuration)
@@ -154,6 +157,9 @@ public static class Program
             ProviderHelper.Initialize(configuration);
 
             Report("② 初始化数据库...");
+            // 显式加载 SQLite 原生库：先于 DatabaseInitializer / 设置存储，避免首次连接时
+            // 只看到 TargetInvocationException 而看不到真实的 DllNotFoundException。
+            SqliteRuntime.EnsureInitialized();
             foreach (var message in DatabaseInitializer.Initialize())
             {
                 Report(message);
@@ -206,6 +212,8 @@ public static class Program
             var host = AgentHostBuilder.Build(configuration, embedder, modelManager, services =>
             {
                 services.AddSingleton<ISettingStore>(settingStore);
+                // 个人中心「运行环境」：检测只读，安装任务单例跨请求保存
+                services.AddSingleton(new RuntimeEnvironmentService(configuration));
                 // C28：可写凭据存储覆盖框架默认只读实现（ConfigurationCredentialStore.SetAsync 抛 NotSupportedException）；
                 // 云效设置服务供 YunxiaoController 的工作台服务使用。
                 services.AddSingleton<LubanAgentCore.Security.ConnectorAssetOwnerLookup>();

@@ -132,6 +132,38 @@ public static class WebAgentService
         5. 只输出改写后的正文：不要加引号、标题、序号、前缀或任何说明，语言与用户输入保持一致。
         """;
 
+    /// <summary>
+    /// #14-b2 发送通道提额：若本轮携带 BudgetOverride 且服务端允许，按会话写跨 turn 内存 grant。
+    /// 仅在 Hard 裁剪启用时被守卫消费；任何异常都不得阻断正常对话（提额是增强而非主路径）。
+    /// </summary>
+    private static void TryGrantBudgetOverride(IServiceProvider services, AgentChatRequest input, string sessionId)
+    {
+        try
+        {
+            if (input.BudgetOverride is null || string.IsNullOrWhiteSpace(sessionId))
+            {
+                return;
+            }
+
+            var options = services.GetService<LubanAgentCore.Configuration.TurnBudgetOptions>();
+            var registry = services.GetService<LubanAgentCore.Infrastructure.TurnBudgetOverrideRegistry>();
+            if (options is null || registry is null || !options.AllowUserOverride)
+            {
+                return;
+            }
+
+            registry.Grant(
+                sessionId,
+                input.BudgetOverride.ExtraRequests,
+                input.BudgetOverride.ExtraToolCalls,
+                input.BudgetOverride.Source ?? "user");
+        }
+        catch
+        {
+            // 提额写入失败静默忽略：守卫在无 grant 时按默认阈值运行，不影响本轮对话。
+        }
+    }
+
     /// <summary>非流式对话（不装配工具，返回正文 + 思考 + 附件摘要）。</summary>
     /// <param name="payload">包装后的 <see cref="AgentChatRequest"/> JSON。</param>
     /// <returns>对话结果。</returns>
@@ -471,6 +503,9 @@ public static class WebAgentService
                     agent?.Name,
                     agent?.Definition,
                     allowAgent: !workspace.ReadOnly && workspace.Type == WorkspaceTypes.Normal);
+
+                // #14-b2 用户“继续”提额：复用发送通道按会话写内存 Registry（失败不阻断对话）。
+                TryGrantBudgetOverride(handle.Host.Services, input, resolution.SessionId);
 
                 var request = new AgentRunRequest
                 {

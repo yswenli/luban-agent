@@ -152,7 +152,13 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     private IReadOnlyList<ChatMessage> Transform(IEnumerable<ChatMessage> source, ContextBudget? sessionBudget)
     {
         var messages = source as IReadOnlyList<ChatMessage> ?? source.ToList();
-        if (!_options.Enabled || !_options.ToolResultBudgetEnabled || messages.Count == 0) return messages;
+        if (!_options.Enabled || messages.Count == 0) return messages;
+
+        // 参数预算：Write/Edit 的正文放在 assistant 的 FunctionCallContent.Arguments 里，
+        // 结果预算（只看 ChatRole.Tool）管不到它。一次 Write 2.4 万字符，后续每次请求都要重发约 1 万 token。
+        if (_options.ToolArgumentBudgetEnabled) messages = ShrinkToolCallArguments(messages);
+
+        if (!_options.ToolResultBudgetEnabled) return messages;
 
         var callInfo = BuildCallInfoMap(messages);
         var results = new List<BudgetedToolResult>();
@@ -474,6 +480,249 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         }
 
         return rebuilt;
+    }
+
+    /// <summary>参数预算只处理「会写入大段正文」的工具。</summary>
+    private static readonly string[] ShrinkableToolNames = ["Write", "Edit", "MultiEdit", "BatchEdit"];
+
+    /// <summary>参数预算只处理正文类参数（<c>old_string</c> 承担定位语义，不压）。</summary>
+    private static readonly string[] ShrinkableArgumentNames = ["content", "new_string", "newString"];
+
+    /// <summary>
+    /// 压缩已执行成功的写文件工具调用参数：把正文换成「已写入 + 路径 + 长度」的占位符。
+    /// </summary>
+    /// <param name="messages">待发送消息。</param>
+    /// <returns>压缩后的消息列表；没有可压缩项时原样返回。</returns>
+    /// <remarks>
+    /// <para>
+    /// 工具结果有预算，但「模型自己发出的参数」没有：Write 的整篇正文会随 assistant 消息留在上下文里，
+    /// 写完之后每一次请求都重新计费（实测单次 2.4 万字符 ≈ 每次多 1 万 token）。
+    /// </para>
+    /// <para>
+    /// 只压<b>已成功</b>的调用：失败时正文正是模型对照排错的依据。正文已在磁盘上，占位符保留路径，
+    /// 需要回看时用 Read 即可，信息没有真正丢失。
+    /// </para>
+    /// </remarks>
+    private IReadOnlyList<ChatMessage> ShrinkToolCallArguments(IReadOnlyList<ChatMessage> messages)
+    {
+        if (_options.ToolArgumentKeepChars <= 0) return messages;
+
+        // 先收集「已有非失败结果」的调用：只有它们的内容确定已落到磁盘
+        var completed = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            foreach (var result in message.Contents.OfType<FunctionResultContent>())
+            {
+                if (string.IsNullOrEmpty(result.CallId)) continue;
+                if (!IsFailure(result, GetRawText(result.Result))) completed.Add(result.CallId);
+            }
+        }
+
+        if (completed.Count == 0) return messages;
+
+        var plan = new Dictionary<(int MessageIndex, int ContentIndex), IDictionary<string, object?>>();
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var contents = messages[i].Contents;
+            for (var c = 0; c < contents.Count; c++)
+            {
+                if (contents[c] is not FunctionCallContent call) continue;
+                if (call.CallId is not { Length: > 0 } callId || !completed.Contains(callId)) continue;
+                if (TryBuildShrunkArguments(call, out var shrunk)) plan[(i, c)] = shrunk;
+            }
+        }
+
+        if (plan.Count == 0) return messages;
+
+        var rebuilt = new List<ChatMessage>(messages.Count);
+        for (var i = 0; i < messages.Count; i++)
+        {
+            var message = messages[i];
+            List<AIContent>? contents = null;
+            for (var c = 0; c < message.Contents.Count; c++)
+            {
+                if (!plan.TryGetValue((i, c), out var shrunk)) continue;
+                var call = (FunctionCallContent)message.Contents[c];
+                contents ??= new List<AIContent>(message.Contents);
+                contents[c] = new FunctionCallContent(call.CallId, call.Name, shrunk);
+            }
+
+            rebuilt.Add(contents is null
+                ? message
+                : new ChatMessage(message.Role, contents)
+                {
+                    AuthorName = message.AuthorName,
+                    MessageId = message.MessageId,
+                    CreatedAt = message.CreatedAt,
+                    AdditionalProperties = message.AdditionalProperties
+                });
+        }
+
+        return rebuilt;
+    }
+
+    /// <summary>
+    /// 尝试构造压缩后的参数表。
+    /// </summary>
+    /// <param name="call">工具调用。</param>
+    /// <param name="shrunk">压缩后的参数表；无净收益时为 null。</param>
+    /// <returns>是否产生压缩。</returns>
+    private bool TryBuildShrunkArguments(FunctionCallContent call, out IDictionary<string, object?> shrunk)
+    {
+        shrunk = null!;
+
+        if (call.Arguments is not { Count: > 0 } arguments) return false;
+        if (!ShrinkableToolNames.Contains(call.Name, StringComparer.OrdinalIgnoreCase)) return false;
+
+        var path = GetArgumentString(arguments, "path");
+        IDictionary<string, object?>? copy = null;
+
+        foreach (var pair in arguments)
+        {
+            if (!ShrinkableArgumentNames.Contains(pair.Key, StringComparer.OrdinalIgnoreCase)) continue;
+            if (!TryGetStringValue(pair.Value, out var text)) continue;
+            if (text.Length < _options.ToolArgumentKeepChars) continue;
+
+            var placeholder = BuildArgumentPlaceholder(path, text.Length);
+            if (EstimateTokens(text) - EstimateTokens(placeholder) < _options.ToolArgumentMinSaveTokens) continue;
+
+            copy ??= new Dictionary<string, object?>(arguments, StringComparer.Ordinal);
+            copy[pair.Key] = placeholder;
+        }
+
+        // 数组型参数：MultiEdit/BatchEdit 的正文在 edits[].newString 里，只看顶层字符串会漏掉它们，
+        // 于是这两个工具「写完就忘」从未真正生效。
+        foreach (var pair in arguments)
+        {
+            if (!TryShrinkNestedArray(pair.Value, path, out var rewritten)) continue;
+            copy ??= new Dictionary<string, object?>(arguments, StringComparer.Ordinal);
+            copy[pair.Key] = rewritten;
+        }
+
+        if (copy is null) return false;
+
+        shrunk = copy;
+        return true;
+    }
+
+    /// <summary>嵌套在数组元素里的正文类字段（编辑操作的 <c>newString</c>）。</summary>
+    private static readonly string[] ShrinkableNestedArgumentNames = ["newString", "new_string", "content"];
+
+    /// <summary>
+    /// 尝试压缩数组型参数里各元素的正文（<c>edits[].newString</c>）。
+    /// </summary>
+    /// <param name="value">参数值，通常是 <see cref="JsonElement"/> 的数组。</param>
+    /// <param name="defaultPath">同一次调用的顶层路径（MultiEdit）；BatchEdit 逐元素取自己的 path。</param>
+    /// <param name="rewritten">重写后的元素列表；无可压缩项时为 null。</param>
+    /// <returns>是否产生压缩。</returns>
+    /// <remarks>
+    /// 只处理「基本类型字段」构成的对象数组（编辑操作正是这种形状）。遇到嵌套对象/数组时整体放弃，
+    /// 不做半转换——宁可少省 token，也不能把参数改成语义不同的形状。
+    /// </remarks>
+    private bool TryShrinkNestedArray(object? value, string? defaultPath, out object? rewritten)
+    {
+        rewritten = null;
+        if (value is not JsonElement { ValueKind: JsonValueKind.Array } array) return false;
+
+        List<Dictionary<string, object?>>? items = null;
+        var changed = false;
+
+        foreach (var element in array.EnumerateArray())
+        {
+            if (element.ValueKind != JsonValueKind.Object) return false;
+
+            var item = MaterializeObject(element);
+            if (item is null) return false;
+
+            var itemPath = FindString(item, "path") ?? defaultPath;
+            foreach (var name in ShrinkableNestedArgumentNames)
+            {
+                var key = item.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
+                if (key is null || !TryGetStringValue(item[key], out var text)) continue;
+                if (text.Length < _options.ToolArgumentKeepChars) continue;
+
+                var placeholder = BuildArgumentPlaceholder(itemPath, text.Length);
+                if (EstimateTokens(text) - EstimateTokens(placeholder) < _options.ToolArgumentMinSaveTokens) continue;
+
+                item[key] = placeholder;
+                changed = true;
+            }
+
+            (items ??= new List<Dictionary<string, object?>>(array.GetArrayLength())).Add(item);
+        }
+
+        if (!changed) return false;
+
+        rewritten = items;
+        return true;
+    }
+
+    /// <summary>把 JSON 对象元素转成可重新序列化的字典；含嵌套对象/数组时返回 null（放弃压缩）。</summary>
+    private static Dictionary<string, object?>? MaterializeObject(JsonElement element)
+    {
+        var result = new Dictionary<string, object?>(StringComparer.Ordinal);
+        foreach (var property in element.EnumerateObject())
+        {
+            object? simplified;
+            switch (property.Value.ValueKind)
+            {
+                case JsonValueKind.String:
+                    simplified = property.Value.GetString();
+                    break;
+                case JsonValueKind.True:
+                    simplified = true;
+                    break;
+                case JsonValueKind.False:
+                    simplified = false;
+                    break;
+                case JsonValueKind.Null:
+                    simplified = null;
+                    break;
+                case JsonValueKind.Number:
+                    simplified = property.Value.TryGetInt64(out var integer) ? integer : property.Value.GetDouble();
+                    break;
+                default:
+                    return null;
+            }
+
+            result[property.Name] = simplified;
+        }
+
+        return result;
+    }
+
+    /// <summary>按字段名读字符串值（大小写不敏感）。</summary>
+    private static string? FindString(Dictionary<string, object?> item, string name)
+    {
+        var key = item.Keys.FirstOrDefault(k => string.Equals(k, name, StringComparison.OrdinalIgnoreCase));
+        return key is not null && TryGetStringValue(item[key], out var text) ? text : null;
+    }
+
+    /// <summary>
+    /// 生成参数占位符：保留「写到哪、写了多长」两个模型复述任务时需要的锚点。
+    /// </summary>
+    /// <param name="path">同一次调用里的目标路径；取不到时用通用措辞。</param>
+    /// <param name="chars">被省略的正文长度（字符）。</param>
+    private static string BuildArgumentPlaceholder(string? path, int chars)
+        => string.IsNullOrWhiteSpace(path)
+            ? $"[参数预算：正文 {chars:N0} 字符已随调用写入，已从上下文省略；需要回看请用 Read 读取目标文件。]"
+            : $"[参数预算：正文 {chars:N0} 字符已写入 {path}，已从上下文省略；需要回看请用 Read 读取该文件。]";
+
+    /// <summary>把参数值解释为字符串；只处理字符串与 JSON 字符串，其它类型一律不动。</summary>
+    private static bool TryGetStringValue(object? value, out string text)
+    {
+        switch (value)
+        {
+            case string s:
+                text = s;
+                return true;
+            case JsonElement { ValueKind: JsonValueKind.String } element:
+                text = element.GetString() ?? string.Empty;
+                return true;
+            default:
+                text = string.Empty;
+                return false;
+        }
     }
 
     /// <summary>单个工具结果的预算条目。</summary>

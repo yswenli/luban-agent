@@ -37,7 +37,9 @@ public static class TokenBudgetPipeline
         TokenBudgetOptions options,
         Func<string?>? sessionId = null,
         Func<string?>? workspaceRoot = null,
-        Func<CancellationToken, ValueTask<ContextBudget?>>? sessionBudget = null)
+        Func<CancellationToken, ValueTask<ContextBudget?>>? sessionBudget = null,
+        TurnBudgetOptions? turnBudget = null,
+        TurnBudgetOverrideRegistry? overrideRegistry = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentNullException.ThrowIfNull(options);
@@ -50,6 +52,12 @@ public static class TokenBudgetPipeline
         if (options.AuditEnabled)
         {
             client = new LlmCallAuditChatClient(client, options, sessionId);
+        }
+
+        // 回合预算守卫放在审计外层：未来软提醒/硬收敛注入消息后，内层审计能记录到最终请求。
+        if (turnBudget is { Enabled: true })
+        {
+            client = new TurnBudgetChatClient(client, turnBudget, sessionId, overrideRegistry);
         }
 
         if (options.ToolResultBudgetEnabled)

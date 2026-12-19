@@ -128,6 +128,18 @@ public sealed class TokenBudgetOptions
     /// <summary>小于该 token 数的工具结果不参与清理（保留细节的成本很低）。</summary>
     public int ToolResultKeepSmallTokens { get; set; } = 2_000;
 
+    /// <summary>
+    /// 是否启用工具<b>参数</b>预算：Write/Edit 的正文属于 assistant 消息的
+    /// <c>FunctionCallContent.Arguments</c>，结果预算管不到它，写完会在后续每次请求里重发。
+    /// </summary>
+    public bool ToolArgumentBudgetEnabled { get; set; } = true;
+
+    /// <summary>单个参数值达到该字符数才考虑压缩（约 300 token，短参数压了没有净收益）。</summary>
+    public int ToolArgumentKeepChars { get; set; } = 1_200;
+
+    /// <summary>压缩后净省的 token 数低于该值时不改写，避免为了小值反复改动前缀。</summary>
+    public int ToolArgumentMinSaveTokens { get; set; } = 300;
+
     /// <summary>自动命名输入截断字符数。</summary>
     public int AutoNameMaxChars { get; set; } = 800;
 

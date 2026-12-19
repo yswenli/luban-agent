@@ -1,0 +1,489 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>个人中心 · 运行环境（UI 方案）</title>
+<style>
+  :root {
+    --bg:#16181c; --surface:#1c1f24; --surface-2:#21252b; --surface-3:#272c33;
+    --border:#31363f; --border-strong:#3f4652;
+    --text:#e7e9ec; --text-dim:#a2a8b3; --text-faint:#727a86;
+    --green-deep:#7fbf8f; --green-fill:#2f6b3c; --green-fill-hover:#367a45;
+    --ok:#56d364; --ok-soft:#14251a; --ok-border:#2a5138;
+    --warn:#f0b429; --warn-soft:#2a2113; --warn-border:#5c4a1f;
+    --danger:#ff7b72; --danger-soft:#2d1a1a; --danger-border:#6b2b2b;
+    --accent:#7fbf8f; --accent-hover:#93d3a3;
+    --radius-sm:8px; --radius:12px; --radius-lg:18px;
+    --shadow:0 1px 3px rgba(0,0,0,.5), 0 10px 30px rgba(0,0,0,.45);
+    --font:'Microsoft YaHei','Segoe UI',system-ui,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,'Cascadia Code',Consolas,monospace;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:var(--font); font-size:14px; line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  button { font:inherit; }
+  .app { display:flex; min-height:100vh; }
+  .nav {
+    width:208px; flex:0 0 208px; border-right:1px solid var(--border);
+    background:var(--surface); padding:18px 10px; display:flex; flex-direction:column; gap:2px;
+  }
+  .brand { font-weight:700; letter-spacing:.2px; padding:4px 10px 16px; color:var(--text); }
+  .group { color:var(--text-faint); font-size:11.5px; padding:14px 10px 6px; letter-spacing:.08em; }
+  .nav-item {
+    display:flex; align-items:center; gap:8px; width:100%; padding:8px 10px;
+    color:var(--text-dim); border:0; background:transparent; border-radius:8px; cursor:pointer; text-align:left;
+  }
+  .nav-item:hover { background:var(--surface-2); color:var(--text); }
+  .nav-item.active { background:var(--surface-3); color:var(--green-deep); font-weight:600; }
+  .nav-item .ico { width:16px; height:16px; display:inline-grid; place-items:center; font-size:13px; opacity:.9; }
+  .nav-back { margin-top:auto; }
+  .page { flex:1; min-width:0; padding:26px 32px 80px; overflow:auto; }
+  .page-inner { max-width:1040px; }
+  .page-head { display:flex; align-items:flex-start; gap:16px; margin-bottom:18px; }
+  .page-head h1 { margin:0 0 4px; font-size:20px; letter-spacing:.2px; }
+  .page-head p { margin:0; color:var(--text-dim); font-size:13px; }
+  .spacer { flex:1; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; }
+  .btn {
+    border:1px solid var(--border); background:var(--surface-2); color:var(--text);
+    border-radius:8px; padding:7px 12px; cursor:pointer; white-space:nowrap;
+  }
+  .btn:hover { border-color:var(--border-strong); background:var(--surface-3); }
+  .btn:disabled { opacity:.45; cursor:not-allowed; }
+  .btn.ghost { background:transparent; }
+  .btn.primary { background:var(--green-fill); border-color:var(--green-fill); color:#fff; }
+  .btn.primary:hover { background:var(--green-fill-hover); border-color:var(--green-fill-hover); }
+  .btn.sm { padding:4px 9px; font-size:12.5px; }
+  .summary {
+    display:flex; align-items:center; gap:14px; flex-wrap:wrap;
+    padding:12px 14px; background:var(--surface-2); border:1px solid var(--border);
+    border-radius:var(--radius); margin-bottom:14px;
+  }
+  .summary b { color:var(--text); }
+  .summary .dot { color:var(--text-faint); }
+  .summary .time { margin-left:auto; color:var(--text-faint); font-size:12.5px; }
+  .banner {
+    display:flex; gap:10px; align-items:flex-start; padding:11px 14px; border-radius:10px;
+    border:1px solid var(--warn-border); background:var(--warn-soft); color:var(--text-dim);
+    margin-bottom:16px; font-size:13px;
+  }
+  .banner.error { border-color:var(--danger-border); background:var(--danger-soft); }
+  .banner b { color:var(--warn); }
+  .banner.error b { color:var(--danger); }
+  .group { margin:0 0 18px; }
+  .group-head { display:flex; align-items:center; gap:10px; margin:0 0 6px; }
+  .group-head h2 { font-size:13px; margin:0; color:var(--text-dim); font-weight:600; letter-spacing:.03em; }
+  .group-head .line { flex:1; height:1px; background:var(--border); }
+  .rows { border-top:1px solid var(--border); }
+  .env-row {
+    display:grid; grid-template-columns:14px minmax(0,1fr) auto auto;
+    gap:12px; align-items:start; padding:13px 2px; border-bottom:1px solid var(--border);
+  }
+  .env-row:last-child { border-bottom:0; }
+  .env-dot { width:8px; height:8px; border-radius:50%; background:var(--text-faint); margin:7px 0 0 2px; }
+  .env-dot.ok { background:var(--ok); box-shadow:0 0 0 3px rgba(86,211,100,.12); }
+  .env-dot.warn { background:var(--warn); box-shadow:0 0 0 3px rgba(240,180,41,.12); }
+  .env-dot.error { background:var(--danger); box-shadow:0 0 0 3px rgba(255,123,114,.12); }
+  .env-dot.missing { background:var(--warn); }
+  .env-main { min-width:0; }
+  .env-title { display:flex; align-items:center; gap:8px; flex-wrap:wrap; }
+  .env-title strong { font-weight:600; }
+  .env-sub { color:var(--text-dim); font-size:12.5px; margin-top:2px; }
+  .env-path { color:var(--text-faint); font-family:var(--mono); font-size:11.5px; word-break:break-all; margin-top:3px; }
+  .meta { display:flex; gap:6px; flex-wrap:wrap; justify-content:flex-end; }
+  .chip {
+    font-size:11.5px; padding:1px 8px; border-radius:999px; border:1px solid var(--border);
+    color:var(--text-dim); background:var(--surface-2); white-space:nowrap;
+  }
+  .chip.ok { color:var(--ok); border-color:var(--ok-border); background:var(--ok-soft); }
+  .chip.warn, .chip.missing { color:var(--warn); border-color:var(--warn-border); background:var(--warn-soft); }
+  .chip.error { color:var(--danger); border-color:var(--danger-border); background:var(--danger-soft); }
+  .chip.disabled, .chip.unknown { color:var(--text-faint); }
+  .row-action { min-width:96px; text-align:right; }
+  .details { margin-top:6px; }
+  .details summary { cursor:pointer; color:var(--text-faint); font-size:12px; width:max-content; }
+  .details .detail-body {
+    margin-top:6px; padding:9px 11px; border-radius:8px; background:var(--surface-2);
+    border:1px solid var(--border); color:var(--text-dim); font-size:12px;
+  }
+  .detail-body code { font-family:var(--mono); color:var(--text); }
+  .empty { color:var(--text-faint); padding:18px 0; }
+  .jobbar {
+    position:sticky; bottom:16px; margin-top:18px; padding:13px 15px;
+    border:1px solid var(--border-strong); background:var(--surface);
+    border-radius:var(--radius); box-shadow:var(--shadow);
+  }
+  .jobbar-head { display:flex; align-items:center; gap:10px; }
+  .jobbar-head strong { font-size:13px; }
+  .jobbar-head .spacer { flex:1; }
+  .progress { height:7px; border-radius:99px; background:var(--surface-3); overflow:hidden; margin:10px 0 7px; }
+  .progress > i {
+    display:block; height:100%; width:0; background:linear-gradient(90deg,var(--green-fill),var(--ok));
+    transition:width .25s ease;
+  }
+  .progress.indeterminate > i { width:38%; animation:slide 1.2s infinite ease-in-out; }
+  @keyframes slide { 0%{transform:translateX(-110%)} 100%{transform:translateX(300%)} }
+  .job-phase { color:var(--text-dim); font-size:12.5px; }
+  .job-log {
+    margin-top:8px; max-height:88px; overflow:auto; font-family:var(--mono);
+    font-size:11.5px; color:var(--text-faint); white-space:pre-wrap;
+  }
+  .toast {
+    position:fixed; right:22px; bottom:22px; z-index:20;
+    background:var(--surface); border:1px solid var(--border-strong); color:var(--text);
+    padding:9px 13px; border-radius:9px; box-shadow:var(--shadow); opacity:0;
+    transform:translateY(6px); transition:.2s ease; pointer-events:none; font-size:12.5px;
+  }
+  .toast.show { opacity:1; transform:translateY(0); }
+  .toast.error { border-color:var(--danger-border); color:var(--danger); }
+  .skeleton { color:var(--text-faint); padding:24px 0; }
+  @media (max-width:760px) {
+    .nav { display:none; }
+    .page { padding:20px 16px 70px; }
+    .env-row { grid-template-columns:14px minmax(0,1fr); }
+    .meta, .row-action { grid-column:2; justify-content:flex-start; text-align:left; }
+    .summary .time { margin-left:0; width:100%; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="nav">
+    <div class="brand">LuBan Agent</div>
+    <div class="group">个人</div>
+    <button class="nav-item"><span class="ico">◉</span>账号</button>
+    <button class="nav-item"><span class="ico">▥</span>词元用量</button>
+    <div class="group">环境</div>
+    <button class="nav-item"><span class="ico">♫</span>通知</button>
+    <button class="nav-item"><span class="ico">◕</span>桌宠</button>
+    <button class="nav-item active"><span class="ico">⚙</span>运行环境</button>
+    <button class="nav-item"><span class="ico">▦</span>数据与用量</button>
+    <div class="group">管理</div>
+    <button class="nav-item"><span class="ico">✉</span>邀请码</button>
+    <button class="nav-item"><span class="ico">⌂</span>工作区根目录</button>
+    <button class="nav-item nav-back"><span class="ico">←</span>返回会话</button>
+  </aside>
+
+  <main class="page">
+    <div class="page-inner">
+      <header class="page-head">
+        <div>
+          <h1>运行环境</h1>
+          <p>检查本机运行依赖；安装只影响当前宿主</p>
+        </div>
+        <div class="spacer"></div>
+        <div class="actions">
+          <button class="btn ghost" id="recheck">重新检测</button>
+          <button class="btn primary" id="repairAll">修复可修复项</button>
+        </div>
+      </header>
+
+      <section class="summary" id="summary"></section>
+      <div id="banner"></div>
+      <div id="groups"></div>
+
+      <section class="jobbar" id="jobbar" hidden>
+        <div class="jobbar-head">
+          <strong id="jobTitle">安装任务</strong>
+          <span class="chip" id="jobState">运行中</span>
+          <div class="spacer"></div>
+          <button class="btn ghost sm" id="cancelJob">取消</button>
+        </div>
+        <div class="progress" id="progressWrap"><i id="progressBar"></i></div>
+        <div class="job-phase" id="jobPhase">准备中…</div>
+        <div class="job-log" id="jobLog"></div>
+      </section>
+    </div>
+  </main>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+  const statusText = {
+    ok: '正常', warn: '警告', missing: '可安装', error: '错误', disabled: '未启用', unknown: '未知'
+  };
+  const actionText = {
+    'install-driver': '安装驱动',
+    'install-browser': '安装 Chromium',
+    'install-model': '安装模型',
+    'explain-native': '查看说明'
+  };
+
+  let items = [
+    {
+      id: 'host', category: '宿主', title: '.NET 运行时', status: 'ok',
+      version: '10.0.x', expected: 'net10.0', sub: 'win-x64 · 单进程宿主',
+      path: null, action: null, details: '进程架构：x64；GC 配置：ConserveMemory=7。'
+    },
+    {
+      id: 'sqlite', category: '存储与推理', title: 'SQLite 原生库', status: 'ok',
+      version: '3.53.3', expected: '3.53.x', sub: 'e_sqlite3 已加载，数据库连接正常',
+      path: 'runtimes\\win-x64\\native\\e_sqlite3.dll',
+      action: null, details: '通过 SQLitePCL.Batteries_V2.Init() 显式初始化；版本来自 sqlite3_libversion()。'
+    },
+    {
+      id: 'onnx', category: '存储与推理', title: 'ONNX Runtime', status: 'ok',
+      version: '1.32.0', expected: '1.32.x（API v31）', sub: '应用自带原生库已命中；未使用系统目录 1.17.1',
+      path: 'runtimes\\win-x64\\native\\onnxruntime.dll',
+      action: null, details: '应用目录候选路径优先；解析器拒绝回退 C:\\Windows\\System32\\onnxruntime.dll。'
+    },
+    {
+      id: 'model', category: '存储与推理', title: '嵌入模型', status: 'ok',
+      version: 'bge-small-zh-v1.5', expected: '384 维', sub: 'model.onnx / tokenizer.json 已就绪',
+      path: '%USERPROFILE%\\.luban-agent\\models\\bge-small-zh-v1.5',
+      action: null, details: '桌宠意图匹配与检索共用；模型缺失时检索降级，不影响聊天。'
+    },
+    {
+      id: 'playwright-driver', category: '浏览器自动化', title: 'Playwright 驱动', status: 'ok',
+      version: '1.66.0', expected: '1.66.0', sub: 'Node 驱动与应用同目录，必需文件完整',
+      path: '.playwright\\package\\cli.js',
+      action: null, details: '驱动只负责启动浏览器；浏览器二进制不随驱动自动安装。'
+    },
+    {
+      id: 'playwright-browser', category: '浏览器自动化', title: 'Chromium 浏览器', status: 'missing',
+      version: null, expected: 'chromium-1259 / 160.0.8195.19',
+      sub: '未找到 chromium-1259\\chrome-win64\\chrome.exe；安装约 150 MB',
+      path: '%LOCALAPPDATA%\\ms-playwright',
+      action: 'install-browser',
+      details: 'browsers.json 要求 chromium 与 chromium-headless-shell 均为 revision 1259；安装命令由驱动生成，不手写版本号。'
+    },
+    {
+      id: 'python', category: '宿主工具链', title: 'Python 解释器', status: 'ok',
+      version: '3.12.6', expected: 'RunPython: python', sub: '脚本工具解释器可用；pip 26.1.1',
+      path: 'C:\\Python312\\python.exe', action: null,
+      details: '按 LuBanAgent:Tools:Script:PythonPath 解析（默认 python）；版本取自 python --version，路径取自 sys.executable。Docker 默认 python3，可用环境变量 LuBanAgent__Tools__Script__PythonPath 覆盖。'
+    },
+    {
+      id: 'git', category: '宿主工具链', title: 'Git', status: 'ok',
+      version: '2.50.1', expected: '2.x', sub: 'git --version 可用',
+      path: null, action: null, details: 'Git 凭据与网络命令按会话用户注入；本页只检测，不安装系统 Git。'
+    },
+    {
+      id: 'disk', category: '宿主工具链', title: '磁盘空间', status: 'warn',
+      version: '1.2 GB 可用', expected: '建议 ≥2 GB', sub: '安装 Chromium 与模型前请先释放空间',
+      path: '%USERPROFILE%\\.luban-agent',
+      action: null, details: '低于 500 MB 时安装按钮将被禁用；磁盘检查针对数据根所在卷。'
+    }
+  ];
+
+  const initialItems = JSON.parse(JSON.stringify(items));
+  let job = null;
+  let jobTimer = null;
+  let toastTimer = null;
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (value) => String(value ?? '').replace(/[&<>"]/g, (ch) => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[ch]));
+
+  function summary() {
+    const count = (status) => items.filter((item) => item.status === status).length;
+    return {
+      total: items.length,
+      ok: count('ok'),
+      attention: items.filter((item) => ['warn', 'missing', 'error'].includes(item.status)).length,
+      warn: count('warn'),
+      missing: count('missing'),
+      error: count('error')
+    };
+  }
+
+  function renderSummary() {
+    const s = summary();
+    const time = new Date().toLocaleTimeString('zh-CN', { hour12: false });
+    $('summary').innerHTML = `
+      <span><b>${s.total}</b> 项检查</span>
+      <span class="dot">·</span>
+      <span style="color:var(--ok)">${s.ok} 正常</span>
+      <span class="dot">·</span>
+      <span style="color:${s.attention ? 'var(--warn)' : 'var(--text-dim)'}">${s.attention} 需处理</span>
+      <span class="time">上次 ${time}</span>
+    `;
+    const hasError = s.error > 0;
+    $('banner').innerHTML = hasError
+      ? `<div class="banner error"><span>■</span><div><b>有 ${s.error} 项错误。</b> 原生库缺失无法在页内安装，请按“查看说明”重新构建或安装宿主。</div></div>`
+      : s.attention
+        ? `<div class="banner"><span>▲</span><div><b>有 ${s.attention} 项需要处理。</b> 安装操作会下载文件并写入当前用户目录，请确认磁盘空间与网络。</div></div>`
+        : '';
+  }
+
+  function renderGroups() {
+    const categories = [];
+    for (const item of items) {
+      let group = categories.find((g) => g.name === item.category);
+      if (!group) { group = { name: item.category, items: [] }; categories.push(group); }
+      group.items.push(item);
+    }
+    $('groups').innerHTML = categories.map((group) => `
+      <section class="group">
+        <div class="group-head"><h2>${esc(group.name)}</h2><div class="line"></div></div>
+        <div class="rows">
+          ${group.items.map(renderRow).join('')}
+        </div>
+      </section>
+    `).join('');
+  }
+
+  function renderRow(item) {
+    const action = item.action
+      ? `<button class="btn ghost sm" data-action="${item.action}" data-id="${item.id}" ${job ? 'disabled' : ''}>${actionText[item.action] ?? '处理'}</button>`
+      : '';
+    const hasDetails = item.details || item.path;
+    return `
+      <div class="env-row">
+        <span class="env-dot ${item.status}"></span>
+        <div class="env-main">
+          <div class="env-title">
+            <strong>${esc(item.title)}</strong>
+            ${item.version ? `<span class="chip">${esc(item.version)}</span>` : ''}
+            ${item.expected ? `<span class="chip">期望 ${esc(item.expected)}</span>` : ''}
+          </div>
+          <div class="env-sub">${esc(item.sub ?? '')}</div>
+          ${item.path ? `<div class="env-path">${esc(item.path)}</div>` : ''}
+          ${hasDetails ? `
+            <details class="details">
+              <summary>查看说明</summary>
+              <div class="detail-body">${esc(item.details ?? '')}</div>
+            </details>` : ''}
+        </div>
+        <div class="meta"><span class="chip ${item.status}">${statusText[item.status] ?? item.status}</span></div>
+        <div class="row-action">${action}</div>
+      </div>
+    `;
+  }
+
+  function render() {
+    renderSummary();
+    renderGroups();
+    renderJob();
+  }
+
+  function toast(text, isError = false) {
+    const node = $('toast');
+    node.textContent = text;
+    node.classList.toggle('error', isError);
+    node.classList.add('show');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => node.classList.remove('show'), 2600);
+  }
+
+  function startInstall(id) {
+    if (job) { toast('已有安装任务在进行', true); return; }
+    const item = items.find((entry) => entry.id === id);
+    if (!item) return;
+    if (id === 'playwright-browser' && summary().error > 0) {
+      toast('请先处理错误项（原生库）', true);
+      return;
+    }
+
+    job = { id, percent: 0, phase: '准备安装…', log: [], state: 'running' };
+    $('jobbar').hidden = false;
+    $('jobTitle').textContent = id === 'playwright-browser' ? '正在安装 Chromium' : '安装任务';
+    $('jobState').textContent = '运行中';
+    $('jobState').className = 'chip warn';
+    $('jobLog').textContent = '';
+    render();
+
+    const phases = id === 'playwright-browser'
+      ? ['检查 Playwright 驱动…', '正在下载 Chromium（约 150 MB）…', '正在安装 Chromium…', '正在校验浏览器文件…']
+      : ['准备组件…', '正在下载…', '正在写入用户目录…'];
+    let step = 0;
+    jobTimer = setInterval(() => {
+      if (!job) return;
+      job.percent = Math.min(100, job.percent + Math.max(3, Math.round((100 - job.percent) / 7)));
+      const next = Math.min(phases.length - 1, Math.floor(job.percent / (100 / phases.length)));
+      if (next !== step) { step = next; job.log.push(phases[step]); }
+      job.phase = phases[step];
+      $('progressBar').style.width = job.percent + '%';
+      $('jobPhase').textContent = job.phase;
+      $('jobLog').textContent = job.log.join('\n');
+      if (job.percent >= 100) finishInstall(true);
+    }, 420);
+  }
+
+  function finishInstall(success) {
+    if (!job) return;
+    clearInterval(jobTimer);
+    jobTimer = null;
+    const current = job;
+    job = null;
+    $('jobbar').hidden = true;
+    if (success) {
+      const item = items.find((entry) => entry.id === current.id);
+      if (item) {
+        item.status = 'ok';
+        item.version = '160.0.8195.19';
+        item.sub = 'Chromium revision 1259 已安装，浏览器工具可用';
+        item.path = '%LOCALAPPDATA%\\ms-playwright\\chromium-1259\\chrome-win64\\chrome.exe';
+        item.action = null;
+      }
+      toast('安装完成');
+      render();
+    } else {
+      toast('安装失败，请查看输出', true);
+      render();
+    }
+  }
+
+  function cancelJob() {
+    if (!job) return;
+    clearInterval(jobTimer);
+    jobTimer = null;
+    job = null;
+    $('jobbar').hidden = true;
+    toast('已取消安装');
+    render();
+  }
+
+  function renderJob() {
+    if (!job) return;
+    $('jobbar').hidden = false;
+    $('jobState').textContent = job.state === 'running' ? '运行中' : job.state;
+    $('jobState').className = 'chip warn';
+    $('progressWrap').classList.toggle('indeterminate', job.percent == null);
+    $('progressBar').style.width = job.percent == null ? '38%' : job.percent + '%';
+    $('jobPhase').textContent = job.phase;
+    $('jobLog').textContent = job.log.join('\n');
+  }
+
+  function recheck() {
+    const button = $('recheck');
+    button.disabled = true;
+    button.textContent = '检测中…';
+    setTimeout(() => {
+      button.disabled = false;
+      button.textContent = '重新检测';
+      render();
+      toast('检测完成');
+    }, 520);
+  }
+
+  function repairAll() {
+    const target = items.find((item) => item.action && item.status !== 'ok');
+    if (!target) { toast('没有可修复项'); return; }
+    if (job) { toast('已有安装任务在进行', true); return; }
+    startInstall(target.id);
+  }
+
+  document.addEventListener('click', (event) => {
+    const button = event.target.closest('[data-action]');
+    if (!button) return;
+    const { action, id } = button.dataset;
+    if (action === 'install-browser' || action === 'install-driver' || action === 'install-model') {
+      startInstall(id);
+    } else if (action === 'explain-native') {
+      toast('请按说明重新构建或安装宿主');
+    }
+  });
+
+  $('recheck').addEventListener('click', recheck);
+  $('repairAll').addEventListener('click', repairAll);
+  $('cancelJob').addEventListener('click', cancelJob);
+
+  render();
+</script>
+</body>
+</html>

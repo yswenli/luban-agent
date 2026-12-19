@@ -278,6 +278,35 @@ export interface SessionUsageOverview {
   range?: string | null;
 }
 
+/** 输入构成单个类别（内容构成维度；P0 为审计字符份额估算，P1 起可由逐轮落库提供）。 */
+export interface InputBreakdownItem {
+  /** system=系统与指令；toolDefinition=工具定义；history=历史消息；toolResult=工具结果（含技能正文）。 */
+  key: 'system' | 'toolDefinition' | 'history' | 'toolResult' | 'skill' | 'lastUser';
+  /** 该类输入 Token；分项之和锚定 inputTotal。 */
+  inputTokens: number;
+  /** 该类缓存命中 Token；无缓存权威值时为 null。 */
+  cachedTokens?: number | null;
+  /** true=字符估算/份额分配；P0 恒为 true。 */
+  estimated: boolean;
+  /** 来源说明（审计字段名），仅用于展示与排查。 */
+  source?: string | null;
+}
+
+/** 会话输入构成明细（/session/usageBreakdown，P0 审计字符估算）。 */
+export interface InputBreakdown {
+  items: InputBreakdownItem[];
+  /** 权威输入总量（会话各轮求和）。 */
+  inputTotal: number;
+  /** 权威缓存总量。 */
+  cachedTotal: number;
+  /** 缓存分项是否为估算；P0 恒为 true。 */
+  cachedEstimated: boolean;
+  /** 数据来源：audit-chars / turn-metrics / provider。 */
+  basis: 'audit-chars' | 'turn-metrics' | 'provider';
+  /** 是否取到可用审计构成；false 时前端不展示明细卡。 */
+  available: boolean;
+}
+
 /** 能力类别：规则 / 技能 / MCP。 */
 export type CapabilityKind = 'rule' | 'skill' | 'mcp';
 

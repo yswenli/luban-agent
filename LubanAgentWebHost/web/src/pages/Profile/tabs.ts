@@ -50,6 +50,7 @@ export const profileTabs: ProfileTab[] = [
   { id: 'mcp', labelKey: 'settings.tab.mcp', icon: 'mcp', group: 'capability' },
   { id: 'notify', labelKey: 'settings.tab.notify', icon: 'bell', group: 'env' },
   { id: 'desk-pet', labelKey: 'settings.tab.deskPet', icon: 'pet', group: 'env' },
+  { id: 'environment', labelKey: 'settings.tab.environment', icon: 'settings', group: 'env', adminOnly: true },
   { id: 'data', labelKey: 'settings.tab.data', icon: 'grid', group: 'env', adminOnly: true },
   { id: 'invites', labelKey: 'settings.tab.invites', icon: 'key', group: 'admin', adminOnly: true },
   { id: 'roots', labelKey: 'settings.tab.roots', icon: 'folder', group: 'admin', adminOnly: true },

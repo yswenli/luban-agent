@@ -39,6 +39,7 @@ import { RuleTab } from '../settings/RuleTab';
 import { SkillTab } from '../settings/SkillTab';
 import { AccountInfoTab } from './AccountInfoTab';
 import { ConnectorTab } from './ConnectorTab';
+import { EnvironmentTab } from './EnvironmentTab';
 import { isCapabilityTab, profileGroups, profileTabs } from './tabs';
 import { UsageTab } from './UsageTab';
 import { UserListPane } from './UserListPane';
@@ -47,6 +48,7 @@ import { UserListPane } from './UserListPane';
 const TAB_SUBTITLE_KEYS: Partial<Record<string, MessageKey>> = {
   invites: 'profile.subtitle.invites',
   roots: 'profile.subtitle.roots',
+  environment: 'profile.subtitle.environment',
 };
 
 /**
@@ -252,6 +254,9 @@ export function Profile(props: { tab: string }) {
             </Match>
             <Match when={activeTab().id === 'desk-pet'}>
               <DeskPetTab />
+            </Match>
+            <Match when={activeTab().id === 'environment'}>
+              <EnvironmentTab />
             </Match>
             <Match when={activeTab().id === 'data'}>
               <DataTab />

@@ -32,6 +32,8 @@ The host watches a directory for HTML files and serves the newest one to the bro
 
 **Keep screens self-contained:** the host serves the screen file itself, not its directory. Inline styles, inline SVG, and `data:` URIs work; relative references to sibling files (`./logo.png`, `styles.css`) do not.
 
+**Do not use browser automation to check the panel.** The panel is rendered by the user's browser; `browser` tools (`Navigate`, `Screenshot`, etc.) are for external web tasks the user asked for, not for self-verifying a visual companion screen. Use static checks on the HTML and let the user report rendering problems. If Chromium is not installed, tell the user it can be installed from **Profile → Runtime environment** instead of starting a silent download.
+
 ## Starting a Session
 
 Use the host's `StartVisualCompanion` tool — it starts the panel directly. **Do not run `scripts/start-server.sh` or any background shell command**: the `scripts/` folder in this skill is the upstream Node implementation kept for reference only, and the tool replaces it on every host (desktop, terminal and web).

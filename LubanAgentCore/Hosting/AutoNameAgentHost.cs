@@ -82,10 +82,20 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
             }
         }
 
-        // 会话标识、工具输出根与上下文预算写进 AsyncLocal：ProviderRouter 创建的客户端也能把调用记进审计、
-        // 把溢出的工具结果落到当前工作区，并按会话预算派生工具结果上限
+        // 会话标识、工具输出根、上下文预算与用户/工作区身份写进 AsyncLocal：ProviderRouter 创建的客户端也能把调用记进审计、
+        // 把溢出的工具结果落到当前工作区、按会话预算派生工具结果上限，并支持 #14-b2 按身份灰度白名单。
         var workspace = services.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>();
-        using var scope = Infrastructure.TokenBudgetScope.Enter(request.SessionId, workspace?.RootPath, "turn", sessionBudget);
+        var user = services.GetService<LuBan.AIAgent.Abstractions.IUserContext>();
+        var userId = string.IsNullOrWhiteSpace(user?.UserId)
+            ? LocalUserDefaults.DefaultUserId
+            : user.UserId;
+        using var scope = Infrastructure.TokenBudgetScope.Enter(
+            request.SessionId,
+            workspace?.RootPath,
+            "turn",
+            sessionBudget,
+            userId,
+            workspace?.WorkspaceId);
 
         // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
         var started = !waitForFirstToken;

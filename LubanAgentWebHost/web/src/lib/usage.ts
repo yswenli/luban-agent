@@ -1,5 +1,5 @@
 import { get, post } from './api';
-import type { SessionUsage, SessionUsageOverview, UsageDaily } from './types';
+import type { InputBreakdown, SessionUsage, SessionUsageOverview, UsageDaily } from './types';
 
 /** 用量时间范围取值：今日 / 7 天 / 30 天 / 全部。 */
 export type UsageRangeValue = 'today' | '7d' | '30d' | 'all';
@@ -36,6 +36,11 @@ export function loadUsageDaily(days = 30, owner?: string | null, range?: UsageRa
 /** 单个会话的逐轮 Token 用量（/session/usage）。 */
 export function loadSessionUsage(sessionId: string): Promise<SessionUsage> {
   return get<SessionUsage>('/session/usage', { sessionId });
+}
+
+/** 当前会话的输入构成估算（/session/usageBreakdown，P0 审计字符画像聚合，懒加载）。 */
+export function loadSessionInputBreakdown(sessionId: string): Promise<InputBreakdown> {
+  return get<InputBreakdown>('/session/usageBreakdown', { sessionId });
 }
 
 /**
