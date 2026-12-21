@@ -167,6 +167,10 @@ public static class AgentHostBuilder
         services.AddScoped<IModelContextWindowLookup, ConfigModelContextWindowLookup>();
         services.AddScoped<ICompactionChatClientFactory, CompactionChatClientFactory>();
         services.AddScoped<ContextCompactor>();
+        // P1-1 重复 Read 短路：按会话作用域解析（依赖 ISessionContext 解析相对路径与有效根；缺失时自动放行）
+        services.AddScoped<IToolInvocationInterceptor>(sp => new ReadDedupToolInterceptor(
+            sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>(),
+            sp.GetService<TokenBudgetOptions>()));
         services.ReplaceScoped<IAgentHost>(sp => new AutoNameAgentHost(
             new ContextGuardAgentHost(sp.GetRequiredService<AgentHost>(), sp), sp));
 
