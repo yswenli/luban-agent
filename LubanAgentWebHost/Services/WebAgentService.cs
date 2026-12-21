@@ -328,8 +328,10 @@ public static class WebAgentService
                 return WebApi.FailJson(503, AgentDisabled);
             }
 
+            // 对话回合入口不接受空/草稿会话标识：空 id 不再静默复用最近会话，draft: 前缀按 400 拒绝
             resolution = await WebSessionResolver
-                .ResolveAsync(probe, userId, input.SessionId, WebApi.Runtime.GetSessionCreationGate(userId))
+                .ResolveAsync(probe, userId, input.SessionId, WebApi.Runtime.GetSessionCreationGate(userId),
+                    allowLatestFallback: false)
                 .ConfigureAwait(false);
             if (!resolution.Ok)
             {

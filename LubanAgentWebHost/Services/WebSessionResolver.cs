@@ -48,43 +48,78 @@ public static class WebSessionResolver
     /// <summary>会话不属于当前用户。</summary>
     public const string SessionForbidden = "无权访问该会话";
 
+    /// <summary>未提供真实会话标识：需要显式会话的入口不接受空会话，也不静默复用最近会话。</summary>
+    public const string SessionRequired = "缺少会话标识，请先创建会话再发送";
+
+    /// <summary>会话标识格式无效（如前端草稿占位标识 `draft:`）。</summary>
+    public const string SessionIdInvalid = "会话标识无效";
+
+    /// <summary>前端草稿会话占位标识前缀；只存在于浏览器本地，不能发到服务端。</summary>
+    public const string DraftSessionPrefix = "draft:";
+
     /// <summary>解析会话。</summary>
     /// <param name="services">请求作用域容器。</param>
     /// <param name="userId">宿主身份。</param>
-    /// <param name="requestedSessionId">调用方指定的会话；空白表示复用最后一次。</param>
+    /// <param name="requestedSessionId">调用方指定的会话；空白表示复用最后一次（仅 <paramref name="allowLatestFallback"/> 为 true 时）。</param>
     /// <param name="creationGate">该用户的会话补建闸门（见 <see cref="AgentWebRuntime.GetSessionCreationGate"/>）。</param>
     /// <param name="ct">取消令牌。</param>
+    /// <param name="allowLatestFallback">
+    /// 空白会话标识时是否允许复用最近活跃会话并补建。
+    /// 对话回合入口（`/agent/chat`）传 false：空标识按 400 拒绝，避免调用方漏传/草稿泄漏时把消息静默发进旧会话；
+    /// 旧的「无会话直发」入口保持 true 兼容。
+    /// </param>
     /// <returns>解析结果。</returns>
     public static async Task<SessionResolution> ResolveAsync(
         DiContainer services,
         string userId,
         string? requestedSessionId,
         SemaphoreSlim creationGate,
-        CancellationToken ct = default)
+        CancellationToken ct = default,
+        bool allowLatestFallback = true)
     {
         ArgumentNullException.ThrowIfNull(creationGate);
 
-        var sessions = services.GetRequiredService<ISessionManager>();
-
-        if (!string.IsNullOrWhiteSpace(requestedSessionId))
+        if (string.IsNullOrWhiteSpace(requestedSessionId))
         {
-            var sessionId = requestedSessionId.Trim();
-            var owner = await services.GetRequiredService<SessionRepository>()
-                .GetOwnerUserIdAsync(sessionId)
-                .ConfigureAwait(false);
-
-            if (owner is null)
+            if (!allowLatestFallback)
             {
-                return SessionResolution.Fail(404, SessionNotFound);
+                return SessionResolution.Fail(400, SessionRequired);
             }
-
-            if (!string.Equals(owner, userId, StringComparison.Ordinal))
-            {
-                return SessionResolution.Fail(403, SessionForbidden);
-            }
-
-            return SessionResolution.Success(sessionId, false);
+            return await ResolveLatestOrCreateAsync(services, userId, creationGate, ct).ConfigureAwait(false);
         }
+
+        var sessionId = requestedSessionId.Trim();
+        // 前端草稿占位标识是本地伪 id：明确按 400 拒绝，而不是查库后报 404
+        if (sessionId.StartsWith(DraftSessionPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            return SessionResolution.Fail(400, SessionIdInvalid);
+        }
+
+        var owner = await services.GetRequiredService<SessionRepository>()
+            .GetOwnerUserIdAsync(sessionId)
+            .ConfigureAwait(false);
+
+        if (owner is null)
+        {
+            return SessionResolution.Fail(404, SessionNotFound);
+        }
+
+        if (!string.Equals(owner, userId, StringComparison.Ordinal))
+        {
+            return SessionResolution.Fail(403, SessionForbidden);
+        }
+
+        return SessionResolution.Success(sessionId, false);
+    }
+
+    /// <summary>兼容旧语义：复用该用户最近活跃会话；一个都没有时在闸门内补建一条。</summary>
+    private static async Task<SessionResolution> ResolveLatestOrCreateAsync(
+        DiContainer services,
+        string userId,
+        SemaphoreSlim creationGate,
+        CancellationToken ct)
+    {
+        var sessions = services.GetRequiredService<ISessionManager>();
 
         var latest = (await sessions.GetUserSessionsAsync().ConfigureAwait(false))
             .OrderByDescending(s => s.UpdatedAt ?? s.CreatedAt)
