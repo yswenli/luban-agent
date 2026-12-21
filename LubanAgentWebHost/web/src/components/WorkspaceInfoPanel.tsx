@@ -39,7 +39,7 @@ const splitList = (value: string): string[] =>
  * 项目会话列表顶部的工作区信息与设置面板。
  *
  * 信息 chips 常驻展示授权状态、共享状态与只读提示；「工作区设置」默认收起，
- * 展开后提供授权、生成配置目录、共享开关与 AGENTS.md 初始化。
+ * 展开后提供授权、共享开关与 AGENTS.md 初始化。
  * 共享只读工作区对非创建者隐藏全部管理操作，仅可查看信息与 AGENTS.md 状态；
  * 管理员可管理他人共享工作区（共享开关仅能取消、不能代为公开）。
  */
@@ -79,7 +79,7 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
     }
   };
 
-  // 只在工作区切换时重置表单：授权 / 生成配置目录会刷新工作区列表，不能因此清掉用户已填的内容
+  // 只在工作区切换时重置表单：授权 / 共享切换会刷新工作区列表，不能因此清掉用户已填的内容
   createEffect(
     on(workspaceId, (id) => {
       setExpanded(false);
@@ -111,15 +111,6 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
       await settingsApi.authorizeWorkspace(id);
       await refreshWorkspaces();
       showToast(t('workspace.authorizedToast'), 'success');
-    });
-
-  const ensureConfig = () =>
-    run('config', async () => {
-      const id = workspaceId();
-      if (!id) return;
-      await settingsApi.ensureWorkspaceConfig(id);
-      await refreshWorkspaces();
-      showToast(t('workspace.configReady'), 'success');
     });
 
   const applyResult = (result: AgentsMdResult) => {
@@ -258,13 +249,6 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
                       onClick={() => void authorize()}
                     >
                       {busy() === 'authorize' ? t('workspace.authorizing') : t('workspace.authorize')}
-                    </button>
-                    <button
-                      class="btn ghost"
-                      disabled={!!busy() || !workspaceId()}
-                      onClick={() => void ensureConfig()}
-                    >
-                      {busy() === 'config' ? t('workspace.generating') : t('workspace.generateConfig')}
                     </button>
                   </Show>
                   <Show when={canToggleShare()}>

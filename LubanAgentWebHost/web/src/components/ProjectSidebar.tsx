@@ -9,10 +9,13 @@ import { SessionStatusPill } from './SessionStatusPill';
 import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
 import { openAgents, openDraftSession, openPlugin, openPlugins, openSession, openSessions, openProfile, openWiki, useRoute } from '../lib/router';
+import { settingsApi } from '../lib/settings';
 import { sidebarCollapsed, sideWidth, toggleSidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { SessionSummary, Workspace } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
+import { currentUser } from '../stores/auth';
 import {
+  LLM_WIKI_TYPE,
   UNASSIGNED_PROJECT,
   consumeSearchFocus,
   createWorkspace,
@@ -23,6 +26,7 @@ import {
   projectName,
   projectQuery,
   projectWorkspaces,
+  refreshWorkspaces,
   renameWorkspace,
   revealProjectSessions,
   selectProject,
@@ -31,6 +35,7 @@ import {
   sessions,
   sessionsOfProject,
   setProjectQuery,
+  showToast,
   toggleProjectExpanded,
   visibleProjects,
   visibleUnassigned,
@@ -48,6 +53,8 @@ const CLICK_OPEN_DELAY = 220;
 
 type ProjectAction =
   | { kind: 'rename'; workspaceId: string; name: string }
+  | { kind: 'share'; workspaceId: string; name: string }
+  | { kind: 'unshare'; workspaceId: string; name: string }
   | { kind: 'delete'; workspaceId: string; name: string };
 
 /** 项目行的悬浮说明：收起态没有项目名，得把名字补进 title。 */
@@ -189,6 +196,28 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
     return workspaces().find((workspace) => workspace.workspaceId === menu.workspaceId) ?? null;
   });
 
+  const isSharedProject = (project: Workspace | null): boolean => project?.visibility === 'public';
+  const canToggleProjectShare = (project: Workspace | null): boolean =>
+    !!project && project.type !== LLM_WIKI_TYPE && project.isReadOnly !== true;
+  const canUnshareSharedProject = (project: Workspace | null): boolean =>
+    !!project &&
+    project.type !== LLM_WIKI_TYPE &&
+    project.isReadOnly === true &&
+    currentUser()?.isAdmin === true &&
+    isSharedProject(project);
+  const canShareProject = (project: Workspace | null): boolean =>
+    canToggleProjectShare(project) || canUnshareSharedProject(project);
+
+  async function toggleProjectVisibility(workspaceId: string, isPublic: boolean): Promise<void> {
+    try {
+      await settingsApi.setWorkspaceVisibility(workspaceId, isPublic);
+      await refreshWorkspaces();
+      showToast(t(isPublic ? 'workspace.panel.sharedToast' : 'workspace.panel.unsharedToast'), 'success');
+    } catch (error) {
+      showToast((error as Error).message, 'error');
+    }
+  }
+
   /** 单击待定时器：双击到达时得取消它，否则双击会附带抖一次展开态。 */
   let clickTimer: number | undefined;
   const cancelPendingClick = (): void => {
@@ -201,7 +230,7 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
   function openProjectMenu(event: MouseEvent, workspaceId: string) {
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    const position = menuAt(rect, { width: 168, height: 124, align: 'end' });
+    const position = menuAt(rect, { width: 168, height: 168, align: 'end' });
     setProjectMenu({ ...position, workspaceId });
   }
 
@@ -657,6 +686,24 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
               <Icon name="pencil" size={15} />
               {t('common.rename')}
             </button>
+            <Show when={canShareProject(activeProject())}>
+              <button
+                class="menu-item"
+                onClick={() => {
+                  const project = activeProject();
+                  setProjectMenu(null);
+                  if (!project) return;
+                  setProjectDialog({
+                    kind: isSharedProject(project) ? 'unshare' : 'share',
+                    workspaceId: project.workspaceId,
+                    name: project.name ?? '',
+                  });
+                }}
+              >
+                <Icon name={isSharedProject(activeProject()) ? 'unshare' : 'share'} size={15} />
+                {isSharedProject(activeProject()) ? t('workspace.panel.unshare') : t('workspace.panel.share')}
+              </button>
+            </Show>
             <button
               class="menu-item"
               onClick={() => {
@@ -687,6 +734,38 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
               const target = action().workspaceId;
               setProjectDialog(null);
               void renameWorkspace(target, value);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={projectDialog()?.kind === 'share' ? (projectDialog() as Extract<ProjectAction, { kind: 'share' }>) : null}>
+        {(action) => (
+          <ConfirmActionDialog
+            title={t('workspace.panel.share')}
+            message={t('workspace.panel.shareConfirm')}
+            confirmText={t('workspace.panel.share')}
+            onClose={() => setProjectDialog(null)}
+            onConfirm={() => {
+              const target = action().workspaceId;
+              setProjectDialog(null);
+              void toggleProjectVisibility(target, true);
+            }}
+          />
+        )}
+      </Show>
+
+      <Show when={projectDialog()?.kind === 'unshare' ? (projectDialog() as Extract<ProjectAction, { kind: 'unshare' }>) : null}>
+        {(action) => (
+          <ConfirmActionDialog
+            title={t('workspace.panel.unshare')}
+            message={t('workspace.panel.unshareConfirm')}
+            confirmText={t('workspace.panel.unshare')}
+            onClose={() => setProjectDialog(null)}
+            onConfirm={() => {
+              const target = action().workspaceId;
+              setProjectDialog(null);
+              void toggleProjectVisibility(target, false);
             }}
           />
         )}
