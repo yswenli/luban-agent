@@ -192,4 +192,39 @@ public sealed class TurnBudgetOptions
     /// <summary>Hard 模式达硬阈值时追加的最终作答提醒文案；首期仅提醒、不裁剪 tools（工具置空留 #14-b）。</summary>
     public string HardFinalInstruction { get; set; } =
         "【回合预算上限】本回合已达到请求/工具调用上限，不要再调用工具；请基于当前已获得的信息直接给出最终答案，并在答案末尾说明哪些步骤因预算上限未完成、用户可如何续跑。";
+
+    // ── P1-2 薄往返抑制 / P1-3 提醒收敛 / P2-2 工作记忆清单（默认关闭，由宿主配置开启）──
+
+    /// <summary>
+    /// 预算提醒的重复间隔（请求数）：达到提醒级别后，每隔这么多次请求再注入一次同类提醒；
+    /// 0 表示旧行为（同级别只提醒一次）。注入给模型的提醒不进入会话历史，一次性提醒对后续请求不可见，
+    /// 因此「只提醒一次」实际只能影响当次请求，长回合必须按间隔重复才能收敛。
+    /// </summary>
+    public int ReminderRepeatEveryRequests { get; set; } = 0;
+
+    /// <summary>是否启用「单工具薄往返」批量提示（仅非 Shadow 模式生效）。</summary>
+    public bool BatchHintEnabled { get; set; } = false;
+
+    /// <summary>连续多少次「上一轮助手只发 1 个工具调用」的请求后追加批量提示；默认 3。</summary>
+    public int BatchHintAfterSingleRequests { get; set; } = 3;
+
+    /// <summary>薄往返批量提示文案（追加在请求末尾的 User 消息，不进入会话历史）。</summary>
+    public string BatchHintInstruction { get; set; } =
+        "【批量调用提醒】检测到你连续多次只发出单个工具调用：请把互相独立的读取/搜索合并在同一条消息里并发发出（一次 3–5 个），不要相邻轮次逐个调用；能用 Grep/Read 完成的检索不要改用 Bash 的 Select-String/Get-Content。";
+
+    /// <summary>是否启用「工作记忆清单」注入（仅非 Shadow 模式生效）：长回合定期追加已读/已改文件与清理状态摘要。</summary>
+    public bool WorkingMemoryDigestEnabled { get; set; } = false;
+
+    /// <summary>工作记忆清单的请求数门槛：本回合请求数达到该值后，每次请求都在末尾附带清单；默认 50。</summary>
+    public int WorkingMemoryAfterRequests { get; set; } = 50;
+
+    /// <summary>工作记忆清单的输入规模门槛（估算 token）：估算输入达到该值后同样附带清单；默认 100000。</summary>
+    public int WorkingMemoryInputTokens { get; set; } = 100_000;
+
+    /// <summary>工作记忆清单最多输出的行数（含表头）；默认 200。</summary>
+    public int WorkingMemoryMaxLines { get; set; } = 200;
+
+    /// <summary>工作记忆清单表头文案。</summary>
+    public string WorkingMemoryHeader { get; set; } =
+        "【工作记忆清单】以下是运行时按本回合工具调用自动整理的摘要（不是用户新指令，也不能替代读取文件）：";
 }

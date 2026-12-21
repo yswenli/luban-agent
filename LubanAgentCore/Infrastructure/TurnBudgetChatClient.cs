@@ -150,18 +150,27 @@ public sealed class TurnBudgetChatClient : IChatClient
         var purpose = TokenBudgetScope.Purpose;
         if (purpose is not "turn")
         {
+            // 整个作用域缺失（Purpose 为空）：回合请求丢了 TokenBudgetScope 时的典型症状（例如运行循环在作用域外启动）。
+            // 不再静默返回：写一条 scope=missing 诊断行，保证 turn-budget-audit 至少留痕，能第一时间归因。
+            if (purpose is null)
+            {
+                WriteScopeGap("missing-scope", null);
+            }
             return null;
         }
 
         var state = TokenBudgetScope.TurnBudget;
         if (state is null)
         {
-            // 显式 turn 但计数状态缺失（理论上 turn 必经 AutoNameAgentHost.Enter，Enter 会同时建 state）：安全降级。
+            // 显式 turn 但计数状态缺失（理论上 turn 必经 AutoNameAgentHost.Enter，Enter 会同时建 state）：安全降级并留诊断。
+            WriteScopeGap("missing-state", purpose);
             return null;
         }
 
         var turnToolCalls = CountTurnToolCalls(messages);
         state.ObserveRequest(turnToolCalls);
+        UpdateThinStreak(state, messages);
+        state.LiveToolCallIds = CollectLiveToolCallIds(messages);
         var toolsSchema = options?.Tools?.Count ?? 0;
         var sessionId = _sessionId?.Invoke() ?? TokenBudgetScope.SessionId;
         var userId = TokenBudgetScope.UserId;
@@ -193,11 +202,20 @@ public sealed class TurnBudgetChatClient : IChatClient
         }
         // SkipClip 模式不在此放宽阈值（level 保持 Hard），由 DecideClip 跳过裁剪并计数。
 
-        // 干预决策：Shadow 不注入；Soft 只注入一次软提醒；Hard 软提醒先行、达硬阈值再升级硬提醒。
+        // 干预决策（每次只注入一条，优先级从高到低）：
+        // 1) 预算提醒：Soft 软提醒 / Hard 软提醒先行、达硬阈值升级硬提醒；开启 ReminderRepeatEveryRequests 后按间隔重复；
+        // 2) 薄往返批量提示：连续多次「上一轮只发一个工具调用」时提示批量并发；
+        // 3) 工作记忆清单：长回合定期附带已读/已改文件与清理状态摘要。
         var intervention = DecideIntervention(mode, level, state);
         if (intervention is not null)
         {
             state.MarkInjected(intervention.Level);
+            state.LastReminderRequest = state.Requests;
+        }
+        else
+        {
+            intervention = DecideBatchHint(mode, state)
+                ?? DecideWorkingMemoryDigest(mode, state, messages);
         }
 
         // #14-b1：Hard 且显式开启裁剪时按模式裁剪 tools（默认关；Soft/Shadow 不裁）。
@@ -224,8 +242,14 @@ public sealed class TurnBudgetChatClient : IChatClient
             grant?.Source,
             grant is null ? null : $"+{grant.ExtraRequests}/+{grant.ExtraToolCalls}",
             grant?.ExpiresAt.ToString("O"),
-            _options.OverrideMode.ToString().ToLowerInvariant());
+            _options.OverrideMode.ToString().ToLowerInvariant(),
+            ResolveScopeSource(),
+            state.ConsecutiveSingleToolRequests);
     }
+
+    /// <summary>会话标识来源：注入提供器（Scoped 链）为 injected；回退 TokenBudgetScope 的为 ambient。</summary>
+    private string ResolveScopeSource()
+        => string.IsNullOrWhiteSpace(_sessionId?.Invoke()) ? "ambient" : "injected";
 
     /// <summary>
     /// 按干预模式与当前级别决定本次是否注入提醒。同级别只注入一次；Hard 模式允许 Soft→Hard 升级再注入。
@@ -240,35 +264,287 @@ public sealed class TurnBudgetChatClient : IChatClient
         }
 
         var now = DateTimeOffset.Now;
+        var repeatEvery = _options.ReminderRepeatEveryRequests;
+        // 注入给模型的提醒不进入会话历史：上一次请求注入的提醒在后续请求里已不可见，
+        // 所以「同级别只注入一次」只能影响当次请求。开启重复间隔后，每隔 repeatEvery 次请求再注入一次。
+        var repeatDue = repeatEvery > 0 && state.Requests - state.LastReminderRequest >= repeatEvery;
 
         if (mode == TurnBudgetInterventionMode.Soft)
         {
-            // Soft 模式：无论当前是 Soft 还是 Hard，都只注入一次软提醒，避免同文案重复追加。
-            if (state.InjectedLevel >= TurnBudgetLevel.Soft)
+            // Soft 模式：首次达软阈值注入软提醒；开启重复间隔后按间隔重复同类提醒。
+            if (state.InjectedLevel < TurnBudgetLevel.Soft
+                || (repeatDue && state.InjectedLevel >= TurnBudgetLevel.Soft))
             {
-                return null;
+                return new InterventionDecision(TurnBudgetLevel.Soft, "soft-reminder", _options.SoftReminderInstruction, now);
             }
 
+            return null;
+        }
+
+        // Hard 模式：Soft 阶段注入软提醒；升到 Hard 且尚未注入硬提醒时再注入最终提醒；
+        // 开启重复间隔后，已注入级别达到当前级别时按间隔重复当前最高级别的提醒。
+        if (level == TurnBudgetLevel.Hard)
+        {
+            if (state.InjectedLevel < TurnBudgetLevel.Hard
+                || (repeatDue && state.InjectedLevel >= TurnBudgetLevel.Hard))
+            {
+                return new InterventionDecision(TurnBudgetLevel.Hard, "hard-reminder", _options.HardFinalInstruction, now);
+            }
+
+            return null;
+        }
+
+        if (state.InjectedLevel < TurnBudgetLevel.Soft
+            || (repeatDue && state.InjectedLevel >= TurnBudgetLevel.Soft))
+        {
             return new InterventionDecision(TurnBudgetLevel.Soft, "soft-reminder", _options.SoftReminderInstruction, now);
         }
 
-        // Hard 模式：Soft 阶段注入软提醒；升到 Hard 且尚未注入硬提醒时再注入最终提醒。
-        if (level == TurnBudgetLevel.Hard)
-        {
-            if (state.InjectedLevel >= TurnBudgetLevel.Hard)
-            {
-                return null;
-            }
+        return null;
+    }
 
-            return new InterventionDecision(TurnBudgetLevel.Hard, "hard-reminder", _options.HardFinalInstruction, now);
-        }
-
-        if (state.InjectedLevel >= TurnBudgetLevel.Soft)
+    /// <summary>
+    /// 薄往返抑制（P1-2）：连续多次「上一轮助手只发 1 个工具调用」时，在请求末尾追加一次批量调用提示。
+    /// 仅非 Shadow 模式生效；达到批量并发后连续计数清零，提示自然停止。
+    /// </summary>
+    private InterventionDecision? DecideBatchHint(TurnBudgetInterventionMode mode, TurnBudgetState state)
+    {
+        if (!_options.BatchHintEnabled || mode == TurnBudgetInterventionMode.Shadow)
         {
             return null;
         }
 
-        return new InterventionDecision(TurnBudgetLevel.Soft, "soft-reminder", _options.SoftReminderInstruction, now);
+        var trigger = Math.Max(2, _options.BatchHintAfterSingleRequests);
+        if (state.ConsecutiveSingleToolRequests < trigger)
+        {
+            return null;
+        }
+
+        return new InterventionDecision(TurnBudgetLevel.None, "batch-hint", _options.BatchHintInstruction, DateTimeOffset.Now);
+    }
+
+    /// <summary>
+    /// 工作记忆清单（P2-2）：长回合（请求数或估算输入超过门槛）时，每次请求末尾附带本回合已读/已改文件
+    /// 与清理状态的确定性摘要；不额外调用模型，不修改历史消息。仅非 Shadow 模式生效。
+    /// </summary>
+    private InterventionDecision? DecideWorkingMemoryDigest(
+        TurnBudgetInterventionMode mode, TurnBudgetState state, IReadOnlyList<ChatMessage> messages)
+    {
+        if (!_options.WorkingMemoryDigestEnabled || mode == TurnBudgetInterventionMode.Shadow)
+        {
+            return null;
+        }
+
+        var byRequests = _options.WorkingMemoryAfterRequests > 0 && state.Requests >= _options.WorkingMemoryAfterRequests;
+        if (!byRequests
+            && (_options.WorkingMemoryInputTokens <= 0 || EstimateInputTokens(messages) < _options.WorkingMemoryInputTokens))
+        {
+            return null;
+        }
+
+        var digest = BuildWorkingMemoryDigest(state, messages);
+        return digest is null
+            ? null
+            : new InterventionDecision(TurnBudgetLevel.None, "working-memory", digest, DateTimeOffset.Now);
+    }
+
+    /// <summary>
+    /// 收集本次请求中结果仍完整留在上下文的工具调用标识（未被上下文预算替换成占位/指针）。
+    /// </summary>
+    private static HashSet<string> CollectLiveToolCallIds(IReadOnlyList<ChatMessage> messages)
+    {
+        var live = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var message in messages)
+        {
+            foreach (var result in message.Contents.OfType<FunctionResultContent>())
+            {
+                if (string.IsNullOrEmpty(result.CallId)) continue;
+                var text = ToolResultBudgetChatClient.GetDisplayText(result.Result);
+                if (!text.StartsWith("[上下文预算：", StringComparison.Ordinal))
+                {
+                    live.Add(result.CallId);
+                }
+            }
+        }
+
+        return live;
+    }
+
+    /// <summary>更新「连续单工具薄往返」计数：最近一条助手消息恰好只含 1 个工具调用时 +1，否则清零。</summary>
+    private static void UpdateThinStreak(TurnBudgetState state, IReadOnlyList<ChatMessage> messages)
+    {
+        IList<AIContent>? lastAssistant = null;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].Role == ChatRole.Assistant)
+            {
+                lastAssistant = messages[i].Contents;
+                break;
+            }
+        }
+
+        if (lastAssistant is null)
+        {
+            state.ConsecutiveSingleToolRequests = 0;
+            return;
+        }
+
+        var calls = 0;
+        foreach (var content in lastAssistant)
+        {
+            if (content is FunctionCallContent) calls++;
+        }
+
+        state.ConsecutiveSingleToolRequests = calls == 1 ? state.ConsecutiveSingleToolRequests + 1 : 0;
+    }
+
+    /// <summary>粗略估算当前请求输入 token（与工具结果预算同口径），仅用于工作记忆清单的规模门槛判断。</summary>
+    private static int EstimateInputTokens(IReadOnlyList<ChatMessage> messages)
+    {
+        var total = 0;
+        foreach (var message in messages)
+        {
+            if (!string.IsNullOrEmpty(message.Text))
+            {
+                total += ContextCompactor.EstimateTokens(message.Text);
+            }
+
+            foreach (var content in message.Contents)
+            {
+                switch (content)
+                {
+                    case FunctionResultContent result:
+                        total += ContextCompactor.EstimateTokens(ToolResultBudgetChatClient.GetDisplayText(result.Result));
+                        break;
+                    case FunctionCallContent { Arguments.Count: > 0 } call:
+                        foreach (var value in call.Arguments.Values)
+                        {
+                            if (value is string text) total += ContextCompactor.EstimateTokens(text);
+                        }
+                        break;
+                }
+            }
+        }
+
+        return total;
+    }
+
+    /// <summary>
+    /// 生成「工作记忆清单」：把本回合（最后一条 user 消息之后）的工具调用按 已改文件 / 已读文件（仍在上下文）/
+    /// 已读文件（结果已被上下文预算清理）/ 工具调用统计 汇总成紧凑文本；没有工具调用时返回 null。
+    /// </summary>
+    private string? BuildWorkingMemoryDigest(TurnBudgetState state, IReadOnlyList<ChatMessage> messages)
+    {
+        var lastUser = -1;
+        for (var i = messages.Count - 1; i >= 0; i--)
+        {
+            if (messages[i].Role == ChatRole.User)
+            {
+                lastUser = i;
+                break;
+            }
+        }
+
+        // 工具结果状态：callId → 结果正文（判定是否已被上下文预算替换成占位/指针）
+        var results = new Dictionary<string, string>(StringComparer.Ordinal);
+        for (var i = 0; i < messages.Count; i++)
+        {
+            foreach (var result in messages[i].Contents.OfType<FunctionResultContent>())
+            {
+                if (!string.IsNullOrEmpty(result.CallId))
+                {
+                    results[result.CallId] = ToolResultBudgetChatClient.GetDisplayText(result.Result);
+                }
+            }
+        }
+
+        var toolCounts = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var readPaths = new Dictionary<string, (int Calls, bool Live)>(StringComparer.OrdinalIgnoreCase);
+        var editPaths = new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase);
+        var totalCalls = 0;
+
+        for (var i = lastUser + 1; i < messages.Count; i++)
+        {
+            if (messages[i].Role != ChatRole.Assistant) continue;
+            foreach (var call in messages[i].Contents.OfType<FunctionCallContent>())
+            {
+                totalCalls++;
+                var name = call.Name ?? "(unknown)";
+                toolCounts[name] = toolCounts.TryGetValue(name, out var c) ? c + 1 : 1;
+
+                var path = CallArgumentString(call.Arguments, "path");
+                if (string.IsNullOrWhiteSpace(path)) continue;
+                var normalized = path.Trim().Replace('\\', '/');
+                var live = call.CallId is { Length: > 0 } id
+                           && results.TryGetValue(id, out var text)
+                           && !text.StartsWith("[上下文预算：", StringComparison.Ordinal);
+
+                if (string.Equals(name, "Read", StringComparison.OrdinalIgnoreCase))
+                {
+                    readPaths[normalized] = readPaths.TryGetValue(normalized, out var prev)
+                        ? (prev.Calls + 1, prev.Live || live)
+                        : (1, live);
+                }
+                else if (name is "Write" or "Edit" or "MultiEdit" or "BatchEdit")
+                {
+                    editPaths[normalized] = editPaths.TryGetValue(normalized, out var n) ? n + 1 : 1;
+                }
+            }
+        }
+
+        if (totalCalls == 0) return null;
+
+        const int MaxFilesPerLine = 40;
+        var maxLines = Math.Max(5, _options.WorkingMemoryMaxLines);
+        var lines = new List<string> { _options.WorkingMemoryHeader };
+        lines.Add($"- 已进行模型请求 {state.Requests} 次；本回合工具调用 {totalCalls} 次（{string.Join("、", toolCounts.OrderByDescending(p => p.Value).Select(p => $"{p.Key}×{p.Value}"))}）。");
+
+        if (editPaths.Count > 0)
+        {
+            lines.Add($"- 已修改文件（无需为确认写入内容重复读取）：{JoinPaths(editPaths.Keys, MaxFilesPerLine)}。");
+        }
+
+        var liveRead = readPaths.Where(p => p.Value.Live).Select(p => p.Key).ToList();
+        if (liveRead.Count > 0)
+        {
+            lines.Add($"- 已读文件·内容仍在上下文中（文件未改动时不要重复读取）：{JoinPaths(liveRead, MaxFilesPerLine)}。");
+        }
+
+        var clearedRead = readPaths.Where(p => !p.Value.Live).Select(p => p.Key).ToList();
+        if (clearedRead.Count > 0)
+        {
+            lines.Add($"- 已读文件·结果已被上下文预算清理（需要细节时再重新读取）：{JoinPaths(clearedRead, MaxFilesPerLine)}。");
+        }
+
+        lines.Add("- 请基于以上已发生事实继续推进，避免重复读取仍在上下文中的文件、避免相邻轮次逐个调用可并发的工具。");
+        if (lines.Count > maxLines) lines = lines.Take(maxLines).ToList();
+        return string.Join("\n", lines);
+
+        static string JoinPaths(IEnumerable<string> paths, int max)
+        {
+            var list = paths.OrderBy(p => p, StringComparer.Ordinal).ToList();
+            return list.Count <= max
+                ? string.Join("、", list)
+                : string.Join("、", list.Take(max)) + $"…（共 {list.Count} 个）";
+        }
+
+        static string? CallArgumentString(IEnumerable<KeyValuePair<string, object?>>? arguments, string name)
+        {
+            if (arguments is null) return null;
+            foreach (var pair in arguments)
+            {
+                if (!string.Equals(pair.Key, name, StringComparison.OrdinalIgnoreCase)) continue;
+                return pair.Value switch
+                {
+                    string text => text,
+                    JsonElement { ValueKind: JsonValueKind.String } element => element.GetString(),
+                    null => null,
+                    _ => pair.Value.ToString()
+                };
+            }
+
+            return null;
+        }
     }
 
     /// <summary>
@@ -439,6 +715,65 @@ public sealed class TurnBudgetChatClient : IChatClient
         return count;
     }
 
+    /// <summary>
+    /// 写一条作用域缺失诊断行（scope=missing）。只记原因、会话标识与来源，不含正文；
+    /// 用于把「回合请求丢了 TokenBudgetScope」从静默无行变成可检索的留痕。
+    /// </summary>
+    private void WriteScopeGap(string reason, string? purpose)
+    {
+        if (!_options.AuditEnabled)
+        {
+            return;
+        }
+
+        try
+        {
+            var directory = Path.IsPathRooted(_options.AuditDirectory)
+                ? _options.AuditDirectory
+                : Path.Combine(AppContext.BaseDirectory, _options.AuditDirectory);
+            Directory.CreateDirectory(directory);
+            var path = Path.Combine(directory, $"turn-budget-audit-{DateTimeOffset.Now:yyyyMMdd}.jsonl");
+
+            // 会话标识与来源按与正常审计行相同的口径解析：注入提供器 > 回合作用域 > 缺失
+            var injectedSession = _sessionId?.Invoke();
+            var ambientSession = TokenBudgetScope.SessionId;
+            var scopeSource = !string.IsNullOrWhiteSpace(injectedSession)
+                ? "injected"
+                : !string.IsNullOrWhiteSpace(ambientSession) ? "ambient" : "missing";
+            var line = JsonSerializer.Serialize(new
+            {
+                ts = DateTimeOffset.Now,
+                session = injectedSession ?? ambientSession,
+                purpose = purpose ?? "missing",
+                scope = "missing",
+                scopeSource,
+                reason,
+                requests = 0,
+                toolCalls = 0,
+                toolsSchema = 0,
+                level = "none",
+                shadow = true,
+                intervened = false,
+                interventionType = "none",
+                stream = false,
+                ms = 0L,
+                finish = "scope-gap"
+            }, JsonOptions);
+
+            lock (WriteLock)
+            {
+                AppendWithRetry(path, line + Environment.NewLine);
+            }
+        }
+        catch (Exception ex)
+        {
+            if (Interlocked.Exchange(ref _writeWarned, 1) == 0)
+            {
+                Logger.Warn("回合预算诊断写入失败（后续不再提示）", ex);
+            }
+        }
+    }
+
     /// <summary>写一行回合预算影子审计；失败只告警一次，绝不影响主流程。</summary>
     private void Write(TurnBudgetAudit? audit, long elapsedMs, string? finish, bool stream)
     {
@@ -460,9 +795,13 @@ public sealed class TurnBudgetChatClient : IChatClient
                 ts = audit.Ts,
                 session = audit.Session,
                 purpose = audit.Purpose,
+                // 回合作用域是否完整：ok=正常计入；scopeSource 标明会话标识来自注入提供器还是 AsyncLocal 作用域
+                scope = "ok",
+                scopeSource = audit.ScopeSource,
                 requests = audit.Requests,
                 toolCalls = audit.ToolCalls,
                 toolsSchema = audit.ToolsSchema,
+                consecutiveSingleTools = audit.ConsecutiveSingleTools,
                 level = audit.Level.ToString().ToLowerInvariant(),
                 shadow = audit.Shadow,
                 // 实际是否注入提醒（Shadow 恒 false）；interventionType 为 none/soft-reminder/hard-reminder。
@@ -544,7 +883,9 @@ public sealed class TurnBudgetChatClient : IChatClient
         string? OverrideSource,
         string? OverrideExtra,
         string? OverrideExpiresAt,
-        string? OverrideMode);
+        string? OverrideMode,
+        string ScopeSource,
+        int ConsecutiveSingleTools);
 
     /// <summary>本次请求的注入决策（级别、审计类型、提醒文案、注入时间）。</summary>
     private sealed record InterventionDecision(
