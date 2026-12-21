@@ -85,10 +85,20 @@ public static class WebFileService
         var kind = WebFileKinds.Classify(fullPath, out var contentType);
         if (kind == WebFilePreviewKind.Unsupported)
         {
-            return MessagePage(
-                415,
-                "不支持预览",
-                $"{requestPath} 不是可预览的文本、图片或音视频格式；请在本地打开该文件。");
+            // 扩展名白名单未命中：用内容嗅探兜底（前几 KB 无 NUL 即按文本），
+            // 让 .python-version / Jenkinsfile / uv.lock / .sdkmanrc 这类纯文本配置也能页内预览
+            if (await WebFileKinds.SniffTextAsync(fullPath).ConfigureAwait(false))
+            {
+                kind = WebFilePreviewKind.Text;
+                contentType = WebFileKinds.TextContentType;
+            }
+            else
+            {
+                return MessagePage(
+                    415,
+                    "不支持预览",
+                    $"{requestPath} 不是可预览的文本、图片或音视频格式；请在本地打开该文件。");
+            }
         }
 
         try

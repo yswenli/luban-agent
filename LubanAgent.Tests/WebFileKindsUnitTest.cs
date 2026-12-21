@@ -117,4 +117,75 @@ public class WebFileKindsUnitTest
         Assert.AreEqual(WebFileKinds.MaxVideoBytes, WebFileKinds.LimitOf(WebFilePreviewKind.Video));
         Assert.AreEqual(0, WebFileKinds.LimitOf(WebFilePreviewKind.Unsupported));
     }
+
+    [TestMethod]
+    public void LooksLikeText_TextHeads_ReturnTrue()
+    {
+        // 普通 ASCII 文本（.python-version / Jenkinsfile / .sdkmanrc 头部）
+        Assert.IsTrue(WebFileKinds.LooksLikeText(new byte[] { (byte)'3', (byte)'.', (byte)'1', (byte)'4', 0x0D, 0x0A }));
+        Assert.IsTrue(WebFileKinds.LooksLikeText(new byte[] { (byte)'n', (byte)'o', (byte)'d', (byte)'e', (byte)' ', (byte)'{' }));
+        // UTF-16LE/BE BOM：后续字节含 NUL 也属于正常文本编码
+        Assert.IsTrue(WebFileKinds.LooksLikeText(new byte[] { 0xFF, 0xFE, 0x33, 0x00, 0x2E, 0x00 }));
+        Assert.IsTrue(WebFileKinds.LooksLikeText(new byte[] { 0xFE, 0xFF, 0x00, 0x33, 0x00, 0x2E }));
+        // 空文件按空文本放行
+        Assert.IsTrue(WebFileKinds.LooksLikeText(ReadOnlySpan<byte>.Empty));
+    }
+
+    [TestMethod]
+    public void LooksLikeText_BinaryHeads_ReturnFalse()
+    {
+        // ZIP 本地头（PK\x03\x04 + 小端整数字段含 NUL）
+        Assert.IsFalse(WebFileKinds.LooksLikeText(new byte[] { 0x50, 0x4B, 0x03, 0x04, 0x14, 0x00 }));
+        // PNG 签名尾部的 NUL
+        Assert.IsFalse(WebFileKinds.LooksLikeText(new byte[] { 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00 }));
+    }
+
+    [TestMethod]
+    public async Task SniffTextAsync_UnknownExtensionTextFile_ReturnsTrue()
+    {
+        // 模拟 .sdkmanrc / .python-version 这类无标准扩展名的纯文本 dotfile
+        var path = Path.Combine(Path.GetTempPath(), $"luban-sniff-{Guid.NewGuid():N}.sdkmanrc");
+        try
+        {
+            await File.WriteAllTextAsync(path, "java=21.0.9-amzn\r\n");
+            Assert.IsTrue(await WebFileKinds.SniffTextAsync(path));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public async Task SniffTextAsync_BinaryFile_ReturnsFalse()
+    {
+        var path = Path.Combine(Path.GetTempPath(), $"luban-sniff-{Guid.NewGuid():N}.bin");
+        try
+        {
+            await File.WriteAllBytesAsync(path, new byte[] { 0x50, 0x4B, 0x03, 0x04, 0x00, 0x00, 0x00, 0x00 });
+            Assert.IsFalse(await WebFileKinds.SniffTextAsync(path));
+        }
+        finally
+        {
+            if (File.Exists(path)) File.Delete(path);
+        }
+    }
+
+    [TestMethod]
+    public async Task IsEditableTextAsync_UnknownTextAndImage_ClassifiedCorrectly()
+    {
+        var textPath = Path.Combine(Path.GetTempPath(), $"luban-sniff-{Guid.NewGuid():N}.python-version");
+        try
+        {
+            await File.WriteAllTextAsync(textPath, "3.14\r\n");
+            Assert.IsTrue(await WebFileKinds.IsEditableTextAsync(textPath));
+        }
+        finally
+        {
+            if (File.Exists(textPath)) File.Delete(textPath);
+        }
+
+        // 图片扩展名直接归类为 Image，不可在线编辑，且不读文件
+        Assert.IsFalse(await WebFileKinds.IsEditableTextAsync("assets/photo.png"));
+    }
 }

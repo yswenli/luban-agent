@@ -40,8 +40,10 @@ public enum WebFilePreviewKind
 /// </summary>
 /// <remarks>
 /// <para>
-/// 只认文本、常见位图与浏览器原生音视频：会话里点击一个路径不等于授权宿主把任意文件交给浏览器，
-/// 未知格式（二进制、可执行文件、压缩包等）一律回「不支持预览」。
+/// 只认文本、常见位图与浏览器原生音视频：会话里点击一个路径不等于授权宿主把任意文件交给浏览器。
+/// 扩展名白名单未命中的文件（无扩展名 dotfile、<c>.lock</c> 等）再由 <see cref="SniffTextAsync"/>
+/// 做内容嗅探：前 <see cref="SniffBytes"/> 字节无 NUL 即按文本渲染；含 NUL 的二进制、可执行文件、
+/// 压缩包等仍回「不支持预览」。
 /// </para>
 /// <para>
 /// <c>.svg</c> 归入文本而不是图片：同源直出 SVG 会让其中的脚本以本页权限执行，
@@ -65,6 +67,9 @@ public static class WebFileKinds
 
     /// <summary>按文本回传的内容类型。</summary>
     public const string TextContentType = "text/plain; charset=utf-8";
+
+    /// <summary>内容嗅探读取的文件头字节数：前几 KB 不含 NUL 即按文本处理。</summary>
+    public const int SniffBytes = 4 * 1024;
 
     /// <summary>文本类扩展名。</summary>
     private static readonly HashSet<string> TextExtensions = new(StringComparer.OrdinalIgnoreCase)
@@ -175,6 +180,71 @@ public static class WebFileKinds
         }
 
         return WebFilePreviewKind.Unsupported;
+    }
+
+    /// <summary>
+    /// 内容嗅探的纯判定：文件头不含 NUL 字节即视为文本。
+    /// </summary>
+    /// <param name="head">文件头部字节（建议前 <see cref="SniffBytes"/> 字节）。</param>
+    /// <returns>可按文本预览返回 true；含 NUL 的二进制特征返回 false。</returns>
+    /// <remarks>
+    /// 扩展名白名单漏掉的无扩展名 dotfile（<c>.python-version</c>、<c>.sdkmanrc</c>、<c>Jenkinsfile</c>）
+    /// 与未知扩展名（<c>.lock</c>）由 <see cref="SniffTextAsync"/> 读头后走这里兜底。
+    /// UTF-16 文本的 ASCII 字符每两字节带一个 NUL，但开头有 BOM（<c>FF FE</c>/<c>FE FF</c>），
+    /// 先按 BOM 直接判文本，避免把 UTF-16 源码误杀成二进制；空文件按空文本放行。
+    /// </remarks>
+    public static bool LooksLikeText(ReadOnlySpan<byte> head)
+    {
+        if (head.Length == 0) return true;
+
+        if (head.Length >= 2)
+        {
+            // UTF-16 LE/BE BOM：后续字节即使含 NUL 也属于正常文本编码
+            if (head[0] == 0xFF && head[1] == 0xFE) return true;
+            if (head[0] == 0xFE && head[1] == 0xFF) return true;
+        }
+
+        for (var i = 0; i < head.Length; i++)
+        {
+            if (head[i] == 0) return false;
+        }
+
+        return true;
+    }
+
+    /// <summary>
+    /// 读文件头做内容嗅探；文件被占用、无权限或读取失败时按非文本处理，
+    /// 完整读取阶段（<see cref="WebFileService.ReadAsync"/> 的文本读取）会再报具体错误。
+    /// </summary>
+    /// <param name="fullPath">文件绝对路径。</param>
+    /// <returns>头部无 NUL（或带 UTF-16 BOM）返回 true。</returns>
+    public static async Task<bool> SniffTextAsync(string fullPath)
+    {
+        try
+        {
+            await using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+            var buffer = new byte[SniffBytes];
+            var read = await stream.ReadAsync(buffer).ConfigureAwait(false);
+            return LooksLikeText(buffer.AsSpan(0, read));
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or NotSupportedException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 在线编辑链路的文本判定：扩展名命中文本直接放行；未知扩展名再做内容嗅探；
+    /// 图片、音视频等非文本类型不可编辑。
+    /// </summary>
+    /// <param name="fullPath">文件绝对路径。</param>
+    /// <returns>可按文本读取/保存返回 true。</returns>
+    public static async Task<bool> IsEditableTextAsync(string fullPath)
+    {
+        var kind = Classify(fullPath, out _);
+        if (kind == WebFilePreviewKind.Text) return true;
+        if (kind != WebFilePreviewKind.Unsupported) return false;
+        return await SniffTextAsync(fullPath).ConfigureAwait(false);
     }
 
     /// <summary>

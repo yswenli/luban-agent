@@ -68,7 +68,7 @@ public static class WebFileEditService
             return WebApi.FailJson(403, "该路径属于宿主私有数据");
         }
 
-        if (WebFileKinds.Classify(fullPath, out _) != WebFilePreviewKind.Text)
+        if (!await WebFileKinds.IsEditableTextAsync(fullPath).ConfigureAwait(false))
         {
             return WebApi.FailJson(415, "只有文本文件支持在线编辑");
         }
@@ -158,7 +158,7 @@ public static class WebFileEditService
             return WebApi.FailJson(403, "该路径属于宿主私有数据");
         }
 
-        if (WebFileKinds.Classify(fullPath, out _) != WebFilePreviewKind.Text)
+        if (!await WebFileKinds.IsEditableTextAsync(fullPath).ConfigureAwait(false))
         {
             return WebApi.FailJson(415, "只有文本文件支持在线编辑");
         }
