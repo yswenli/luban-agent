@@ -750,7 +750,7 @@ luban-agent/
 | `GET /system/entryUrl` | Current entry address and expiry (host token only; lets `LubanAgentWebHost --url` reprint it and reopens the login once expired) |
 | `POST /attachment/upload` | Browser attachment upload (JSON + Base64, written to the workspace staging directory) |
 | `GET` / `POST` `/provider/*` | Read/switch the global model selection, pull a provider's models, read/write providers (keys are returned masked only) |
-| `GET` / `POST` `/skill/*`, `/rule/*`, `/mcp/*` | List/read/save/delete file-based skills, rules and MCP servers (scoped to `global` or a workspace); `GET /skill/loaded` returns the skills offered by the `@` picker (session workspace, enabled only) |
+| `GET` / `POST` `/skill/*` | `GET /skill/loaded` returns the skills offered by the `@` picker (session workspace, enabled only); `POST /skill/import` imports a skill ZIP package |
 | `GET` / `POST` `/model/*` | List a provider's models and add/rename/delete custom models |
 | `/file/*` | Workspace files: read raw content / download / list / search / read-write text, plus create file or directory, rename, move and delete (paths outside the workspace and binary files get a notice page) |
 | `/agentsMd/*` | Read, generate and save the workspace `AGENTS.md` |

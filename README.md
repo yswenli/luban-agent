@@ -750,7 +750,7 @@ luban-agent/
 | `GET /system/entryUrl` | 当前入口地址与到期时刻（只认宿主令牌，供 `LubanAgentWebHost --url` 重新打印，会话到期时自动重开） |
 | `POST /attachment/upload` | 浏览器端附件上传（JSON + Base64，落盘到工作区暂存目录） |
 | `GET` / `POST` `/provider/*` | 读取/切换全局模型选择、按供应商拉取模型列表、供应商读写（密钥只回传掩码） |
-| `GET` / `POST` `/skill/*`、`/rule/*`、`/mcp/*` | 文件型技能/规则/MCP 的列表、读取、保存、删除（按 `global` 或工作区作用域）；`GET /skill/loaded` 返回输入 `@` 时可选的技能（按会话绑定的工作区，仅启用项） |
+| `GET` / `POST` `/skill/*` | `GET /skill/loaded` 返回输入 `@` 时可选的技能（按会话绑定的工作区，仅启用项）；`POST /skill/import` 导入技能 ZIP 包 |
 | `GET` / `POST` `/model/*` | 按供应商列出模型、增删改自定义模型 |
 | `/file/*` | 工作区文件：读取原文 / 下载 / 列目录 / 搜索 / 读写文本，以及新建文件与目录、重命名、移动、删除（越界与二进制按提示页处理） |
 | `/agentsMd/*` | 读取、生成并保存工作区 `AGENTS.md` |

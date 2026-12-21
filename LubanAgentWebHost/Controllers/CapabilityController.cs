@@ -4,14 +4,14 @@
 *机器名称：WALLE
 *命名空间：LubanAgentWebHost.Controllers
 *文件名：CapabilityController
-*版本号：V1.1.0.0
-*唯一标识：合并
+*版本号：V1.2.0.0
+*唯一标识：精简
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/16
 *修改时间：2026/12/21
-*描述：能力接口（条目型 capability/* 与文件型 asset/*、skill/*）
+*描述：能力接口（条目型 capability/* 与技能动作 skill/*）
 *
 *****************************************************************************/
 
@@ -25,20 +25,13 @@ namespace LubanAgentWebHost.Controllers;
 /// <see cref="ICapabilityStore"/>，本控制器只负责取当前用户身份、管理员判定与错误码映射。
 /// </description></item>
 /// <item><description>
-/// 文件型（<c>asset/*</c>、<c>skill/*</c>）：原 <c>CapabilityAssetController</c>，三者的动作签名同构
-/// （list/read/save/delete），仅存储后端不同，因此用 <c>kind</c> 查询参数分派到
-/// <see cref="WebSkillService"/>、<see cref="WebRuleService"/>、<see cref="WebMcpService"/>，
-/// 只做路由透传，不承载业务。路由路径保持不变，避免影响既有调用方。
+/// 技能动作（<c>skill/*</c>）：<c>skill/loaded</c> 供输入 <c>@</c> 时列出当前会话可用技能，
+/// <c>skill/import</c> 导入技能 ZIP 包，均由 <see cref="WebSkillService"/> 承载。
 /// </description></item>
 /// </list>
 /// <para>
-/// <c>kind</c> 走 query 而非写进 payload，是为了不改动
-/// <see cref="SkillSaveRequest"/>、<see cref="RuleSaveRequest"/>、
-/// <see cref="McpSaveRequest"/>、<see cref="SettingsKeyRequest"/> 这些既有 DTO。
-/// </para>
-/// <para>
-/// <c>skill/loaded</c> 与 <c>skill/import</c> 是技能独有动作，保持 <c>/skill/*</c> 短路径不变。
-/// 文件型条目与桌面端设置页一致：只暴露文件型条目，不列内置与 config 自定义项，也不提供启停。
+/// 文件型条目的读写端点（原 <c>asset/*</c>，按 <c>kind</c> 分派到技能/规则/MCP 的
+/// <c>Web*Service</c>）已随 <c>CapabilityStore</c> 条目化下线，保留的写入口只有技能导入。
 /// </para>
 /// </summary>
 public sealed class CapabilityController : Controller
@@ -151,62 +144,7 @@ public sealed class CapabilityController : Controller
         return WebApi.OkJson(new { items = files });
     });
 
-    // ---------------- 文件型：asset/* ----------------
-
-    /// <summary>列出作用域内的能力资产。</summary>
-    /// <param name="kind">资产类型：<c>skill</c> / <c>rule</c> / <c>mcp</c>。</param>
-    /// <param name="scope"><c>global</c> 或工作区标识；缺省按全局。</param>
-    /// <returns>条目摘要数组；kind 非法时 400。</returns>
-    [HttpGet("asset/list")]
-    public Task<ActionResult> AssetList(string? kind, string? scope) => kind?.ToLowerInvariant() switch
-    {
-        CapabilityKind.Skill => WebSkillService.ListAsync(scope),
-        CapabilityKind.Rule => WebRuleService.ListAsync(scope),
-        CapabilityKind.Mcp => WebMcpService.ListAsync(scope),
-        _ => UnknownAssetKind(),
-    };
-
-    /// <summary>读取能力资产内容。</summary>
-    /// <param name="kind">资产类型：<c>skill</c> / <c>rule</c> / <c>mcp</c>。</param>
-    /// <param name="scope"><c>global</c> 或工作区标识。</param>
-    /// <param name="key">条目键（技能为目录名，规则与 MCP 为文件名去扩展名）。</param>
-    /// <returns>条目内容；不存在时 404，kind 非法时 400。</returns>
-    [HttpGet("asset/read")]
-    public Task<ActionResult> AssetRead(string? kind, string? scope, string? key) => kind?.ToLowerInvariant() switch
-    {
-        CapabilityKind.Skill => WebSkillService.ReadAsync(scope, key),
-        CapabilityKind.Rule => WebRuleService.ReadAsync(scope, key),
-        CapabilityKind.Mcp => WebMcpService.ReadAsync(scope, key),
-        _ => UnknownAssetKind(),
-    };
-
-    /// <summary>保存能力资产。</summary>
-    /// <param name="kind">资产类型：<c>skill</c> / <c>rule</c> / <c>mcp</c>。</param>
-    /// <param name="payload">包装后的对应 SaveRequest JSON。</param>
-    /// <returns>保存后的条目键；kind 非法时 400。</returns>
-    [HttpPost("asset/save")]
-    public Task<ActionResult> AssetSave(string? kind, string payload) => kind?.ToLowerInvariant() switch
-    {
-        CapabilityKind.Skill => WebSkillService.SaveAsync(payload),
-        CapabilityKind.Rule => WebRuleService.SaveAsync(payload),
-        CapabilityKind.Mcp => WebMcpService.SaveAsync(payload),
-        _ => UnknownAssetKind(),
-    };
-
-    /// <summary>删除能力资产。</summary>
-    /// <param name="kind">资产类型：<c>skill</c> / <c>rule</c> / <c>mcp</c>。</param>
-    /// <param name="payload">包装后的 <see cref="SettingsKeyRequest"/> JSON。</param>
-    /// <returns>空结果；kind 非法时 400。</returns>
-    [HttpPost("asset/delete")]
-    public Task<ActionResult> AssetDelete(string? kind, string payload) => kind?.ToLowerInvariant() switch
-    {
-        CapabilityKind.Skill => WebSkillService.DeleteAsync(payload),
-        CapabilityKind.Rule => WebRuleService.DeleteAsync(payload),
-        CapabilityKind.Mcp => WebMcpService.DeleteAsync(payload),
-        _ => UnknownAssetKind(),
-    };
-
-    // ---------------- 技能独有动作：skill/* ----------------
+    // ---------------- 技能动作：skill/* ----------------
 
     /// <summary>列出输入 <c>@</c> 时可选的技能（当前会话可用技能）。</summary>
     /// <param name="sessionId">会话标识；草稿会话为空，此时按 <paramref name="workspaceId"/> 或当前工作区解析。</param>
@@ -221,8 +159,4 @@ public sealed class CapabilityController : Controller
     /// <returns>导入与跳过的目录名。</returns>
     [HttpPost("skill/import")]
     public Task<ActionResult> SkillImport(string payload) => WebSkillService.ImportAsync(payload);
-
-    /// <summary>文件型资产的 kind 缺失或超出约定取值。</summary>
-    private static Task<ActionResult> UnknownAssetKind() =>
-        Task.FromResult(WebApi.FailJson(400, "kind 必须为 skill、rule 或 mcp"));
 }

@@ -214,58 +214,15 @@ public static class AgentApiRoutes
         public const string Delete = "/provider/delete";
     }
 
-    /// <summary>技能设置接口（浏览器端，文件型条目）。</summary>
-    /// <remarks>与规则、MCP 共用 `/asset/*` 端点，由查询参数 `kind=skill` 区分后端实现。</remarks>
+    /// <summary>技能设置接口（浏览器端）。</summary>
+    /// <remarks>
+    /// 文件型条目的列表 / 读取 / 保存 / 删除（原 `/asset/*`）已下线，条目改走 `capability/*`，
+    /// 浏览器端仅保留技能包导入。
+    /// </remarks>
     public static class Skill
     {
-        /// <summary>列出文件型技能。</summary>
-        public const string List = "/asset/list";
-
-        /// <summary>读取技能内容。</summary>
-        public const string Read = "/asset/read";
-
-        /// <summary>保存技能。</summary>
-        public const string Save = "/asset/save";
-
         /// <summary>导入技能 ZIP 包。</summary>
         public const string Import = "/skill/import";
-
-        /// <summary>删除技能。</summary>
-        public const string Delete = "/asset/delete";
-    }
-
-    /// <summary>规则设置接口（浏览器端，文件型条目）。</summary>
-    /// <remarks>与技能、MCP 共用 `/asset/*` 端点，由查询参数 `kind=rule` 区分后端实现。</remarks>
-    public static class Rule
-    {
-        /// <summary>列出文件型规则。</summary>
-        public const string List = "/asset/list";
-
-        /// <summary>读取规则内容。</summary>
-        public const string Read = "/asset/read";
-
-        /// <summary>保存规则。</summary>
-        public const string Save = "/asset/save";
-
-        /// <summary>删除规则。</summary>
-        public const string Delete = "/asset/delete";
-    }
-
-    /// <summary>MCP 设置接口（浏览器端，文件型条目）。</summary>
-    /// <remarks>与技能、规则共用 `/asset/*` 端点，由查询参数 `kind=mcp` 区分后端实现。</remarks>
-    public static class Mcp
-    {
-        /// <summary>列出文件型 MCP 配置。</summary>
-        public const string List = "/asset/list";
-
-        /// <summary>读取 MCP 配置。</summary>
-        public const string Read = "/asset/read";
-
-        /// <summary>保存 MCP 配置。</summary>
-        public const string Save = "/asset/save";
-
-        /// <summary>删除 MCP 配置。</summary>
-        public const string Delete = "/asset/delete";
     }
 
     /// <summary>模型设置接口（浏览器端，按供应商维护模型清单）。</summary>
