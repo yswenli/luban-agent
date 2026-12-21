@@ -5,6 +5,7 @@ import { Icon } from './Icons';
 import { NewProjectWizard } from './NewProjectWizard';
 import { PopMenu, menuAt } from './PopMenu';
 import { createSessionActions } from './SessionActions';
+import { SessionStatusPill } from './SessionStatusPill';
 import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
 import { openAgents, openDraftSession, openPlugin, openPlugins, openSession, openSessions, openProfile, openWiki, useRoute } from '../lib/router';
@@ -36,6 +37,7 @@ import {
 } from '../stores/app';
 import { dropChat } from '../stores/chats';
 import { ensurePluginsLoaded, pluginPageEntries } from '../stores/plugins';
+import { sessionStatus } from '../stores/sessionStatus';
 import { t } from '../i18n';
 
 /** 二级菜单里每个项目最多直接列出多少条会话，其余收进「查看全部」。 */
@@ -409,9 +411,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                         {(session) => {
                           const time = session.updatedAt ?? session.createdAt;
                           const label = sessionTitle(session);
+                          const getLiveStatus = () => sessionStatus(session.sessionId);
                           return (
                             <div
-                              class="side-session"
+                              class={`side-session${getLiveStatus() ? ` has-status ${getLiveStatus()?.kind ?? ''}` : ''}`}
                               classList={{ selected: activeSessionId() === session.sessionId }}
                               aria-current={activeSessionId() === session.sessionId ? 'page' : undefined}
                               role="button"
@@ -427,9 +430,12 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                               }}
                             >
                               <span class="side-session-title">{truncate(label, 60)}</span>
-                              <span class="side-session-time" title={formatAbsoluteTime(time)}>
-                                {formatRelative(time)}
-                              </span>
+                              <SessionStatusPill sessionId={session.sessionId} />
+                              <Show when={!getLiveStatus()}>
+                                <span class="side-session-time" title={formatAbsoluteTime(time)}>
+                                  {formatRelative(time)}
+                                </span>
+                              </Show>
                               <span class="session-actions">
                                 <button
                                   class="icon-btn"
@@ -512,9 +518,10 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                   {(session) => {
                     const time = session.updatedAt ?? session.createdAt;
                     const label = sessionTitle(session);
+                    const getLiveStatus = () => sessionStatus(session.sessionId);
                     return (
                       <div
-                        class="side-session"
+                        class={`side-session${getLiveStatus() ? ` has-status ${getLiveStatus()?.kind ?? ''}` : ''}`}
                         classList={{ selected: activeSessionId() === session.sessionId }}
                         aria-current={activeSessionId() === session.sessionId ? 'page' : undefined}
                         role="button"
@@ -530,9 +537,12 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                         }}
                       >
                         <span class="side-session-title">{truncate(label, 60)}</span>
-                        <span class="side-session-time" title={formatAbsoluteTime(time)}>
-                          {formatRelative(time)}
-                        </span>
+                        <SessionStatusPill sessionId={session.sessionId} />
+                        <Show when={!getLiveStatus()}>
+                          <span class="side-session-time" title={formatAbsoluteTime(time)}>
+                            {formatRelative(time)}
+                          </span>
+                        </Show>
                         <span class="session-actions">
                           <button
                             class="icon-btn"

@@ -1,9 +1,10 @@
-import { createEffect, createSignal, onCleanup, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, onCleanup, Show } from 'solid-js';
 
 import { t } from '../i18n';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { sessions, workspaceName } from '../stores/app';
 import { getChat } from '../stores/chats';
+import { sessionStatus } from '../stores/sessionStatus';
 
 import { Icon } from './Icons';
 
@@ -34,6 +35,15 @@ export function SessionTab(props: {
   const workspaceId = () => session()?.workspaceId ?? null;
   const project = () => workspaceName(workspaceId()) || t('topbar.unnamedProject');
   const title = () => session()?.title || t('topbar.unnamedSession');
+  const waitingKind = createMemo(() => {
+    const kind = sessionStatus(props.sessionId)?.kind;
+    return kind === 'waiting_approval' || kind === 'waiting_question' ? kind : null;
+  });
+  const waitingTitle = createMemo(() => {
+    if (waitingKind() === 'waiting_approval') return t('topbar.waitingConfirm');
+    if (waitingKind() === 'waiting_question') return t('topbar.waitingQuestion');
+    return '';
+  });
 
   // 每个标签独立测量标题溢出：改名或窗口尺寸变化后重测，写回自己的 CSS 变量
   const [titleOverflow, setTitleOverflow] = createSignal(false);
@@ -74,15 +84,20 @@ export function SessionTab(props: {
         dragging: props.dragging,
         'drop-before': props.dropBefore,
         'drop-after': props.dropAfter,
+        'is-waiting-approval': waitingKind() === 'waiting_approval',
+        'is-waiting-question': waitingKind() === 'waiting_question',
       }}
       data-session-id={props.sessionId}
-      title={`${project()} / ${title()}`}
+      title={`${project()} / ${title()}${waitingTitle() ? ` · ${waitingTitle()}` : ''}`}
       onPointerDown={props.onPointerDown}
       onContextMenu={props.onContextMenu}
     >
       <button class="session-tab-main" onClick={props.onOpen}>
-        <span class="ws-badge sm" style={{ background: workspaceColor(workspaceId()) }}>
+        <span class="ws-badge sm tab-project-badge" style={{ background: workspaceColor(workspaceId()) }}>
           {workspaceInitial(project())}
+          <Show when={waitingKind()}>
+            <span class={`tab-status-dot ${waitingKind()}`} aria-hidden="true" />
+          </Show>
         </span>
         <span class="session-tab-title" ref={titleEl}>
           <span class="session-tab-title-track">
@@ -95,11 +110,8 @@ export function SessionTab(props: {
             </Show>
           </span>
         </span>
-        <Show when={chat.streaming()}>
+        <Show when={chat.streaming() && !waitingKind()}>
           <span class="tab-activity" title={t('topbar.running')} />
-        </Show>
-        <Show when={chat.confirmation()}>
-          <span class="tab-attention" title={t('topbar.waitingConfirm')} />
         </Show>
       </button>
       <button

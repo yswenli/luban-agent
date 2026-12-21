@@ -1,4 +1,4 @@
-import { createSignal } from 'solid-js';
+import { createEffect, createRoot, createSignal } from 'solid-js';
 
 import { ApiError, get, post } from '../lib/api';
 import { fileReadUrl, MAX_PREVIEW_IMAGE_BYTES } from '../lib/filePreview';
@@ -20,6 +20,7 @@ import { joinWorkspacePath, type WorkspaceDropEntry } from '../lib/workspaceDrag
 import { draftWorkspaceId, isDraftSessionId } from '../lib/draftSession';
 
 import { bootstrap, refreshSessions, showToast } from './app';
+import { clearSessionStatus, setSessionStatus } from './sessionStatus';
 import { t } from '../i18n';
 
 export type ToolStatus = 'running' | 'done' | 'failed' | 'denied' | 'cancelled' | 'history';
@@ -735,6 +736,41 @@ export function createChat(initialSessionId: string) {
   /** 提问答案提交中：弹窗保持挂载（已填内容与倒计时不丢），按钮禁用防重复提交。 */
   const [questionSubmitting, setQuestionSubmitting] = createSignal(false);
   const [pending, setPending] = createSignal<PendingAttachment[]>([]);
+
+  /**
+   * 把本会话的流式 / 授权 / 提问状态同步到全局会话状态表，
+   * 供顶部标签和左侧会话列表在不订阅整条消息流的情况下渲染提示。
+   */
+  function syncSessionStatus(): void {
+    const confirm = confirmation();
+    const question = pendingQuestion();
+    const running = streaming();
+    if (confirm) {
+      setSessionStatus(sessionId, {
+        kind: 'waiting_approval',
+        interactionId: confirm.confirmationId,
+        toolName: confirm.toolName,
+        expiresAt: Date.now() + confirm.timeoutSeconds * 1000,
+      });
+    } else if (question) {
+      setSessionStatus(sessionId, {
+        kind: 'waiting_question',
+        interactionId: question.questionId,
+        questionCount: question.questions.length,
+        expiresAt: question.expiresAt,
+      });
+    } else if (running) {
+      setSessionStatus(sessionId, { kind: 'running' });
+    } else {
+      clearSessionStatus(sessionId);
+    }
+  }
+
+  // createRoot 的回调返回 dispose 函数；若只返回 void，根对象上不会有 dispose 方法。
+  const disposeStatusRoot = createRoot((dispose) => {
+    createEffect(syncSessionStatus);
+    return dispose;
+  });
   /**
    * 输入区未发送草稿（纯文本，技能胶囊已序列化成 `@id`）。
    *
@@ -2594,14 +2630,19 @@ export function createChat(initialSessionId: string) {
 
   /** 草稿会话首次发送创建真实会话后，把实例绑定迁到真实会话标识（调用方同步迁移会话池键）。 */
   function rebind(nextSessionId: string): void {
+    const previousSessionId = sessionId;
     sessionId = nextSessionId;
     draft = false;
+    clearSessionStatus(previousSessionId);
+    syncSessionStatus();
   }
 
   function dispose(): void {
     // 销毁前写回最后一批增量，避免残留缓冲随实例一起丢掉
     flushDeltas();
     disposed = true;
+    disposeStatusRoot();
+    clearSessionStatus(sessionId);
     document.removeEventListener('visibilitychange', onVisibilityChange);
     window.removeEventListener('online', reconnect);
     controller?.abort();

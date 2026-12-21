@@ -41,6 +41,10 @@
   --danger-soft: #fef3f2;
   --warn: #b54708;
   --warn-soft: #fffaeb;
+  --warn-border: #f5e0b8;
+  --question: #7c3aed;
+  --question-soft: #f5f3ff;
+  --question-border: #ddd6fe;
   --ok: #067647;
   --ok-soft: #ecfdf3;
   --radius-sm: 8px;
@@ -75,7 +79,6 @@
   --ok-border: #bfe6cf;
   --danger-border: #f2c8c4;
   --danger-border-soft: #f4c7c2;
-  --warn-border: #f5e0b8;
   --stop-fill: #17191d;
   --stop-fill-hover: #000000;
   --code-bg: #1c1f26;
@@ -132,6 +135,9 @@ html[data-theme='dark'] {
   --warn: #f0b429;
   --warn-soft: #2a2113;
   --warn-border: #5c4a1f;
+  --question: #b18cff;
+  --question-soft: rgba(177, 140, 255, 0.13);
+  --question-border: rgba(177, 140, 255, 0.38);
   --ok: #56d364;
   --ok-soft: #14251a;
   --ok-border: #2a5138;
@@ -551,21 +557,53 @@ body.is-sorting .side-item {
   color: var(--text);
 }
 
-.tab-activity,
-.tab-attention {
+.tab-activity {
   flex: 0 0 auto;
   width: 6px;
   height: 6px;
   border-radius: 50%;
-}
-
-.tab-activity {
   background: var(--accent);
   animation: tab-pulse 1.1s ease-in-out infinite;
 }
 
-.tab-attention {
+/* 待授权 / 待回答不使用标题末尾圆点，避免和关闭按钮挤在一起；状态点放在项目徽标右上角 */
+.tab-project-badge {
+  position: relative;
+}
+
+.tab-status-dot {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 7px;
+  height: 7px;
+  border: 1.5px solid var(--surface);
+  border-radius: 50%;
+  box-sizing: border-box;
+}
+
+.tab-status-dot.waiting_approval {
   background: var(--warn);
+}
+
+.tab-status-dot.waiting_question {
+  background: var(--question);
+}
+
+.session-tab.is-waiting-approval {
+  border-color: var(--warn-border);
+}
+
+.session-tab.is-waiting-approval.active {
+  box-shadow: 0 0 0 3px var(--warn-soft);
+}
+
+.session-tab.is-waiting-question {
+  border-color: var(--question-border);
+}
+
+.session-tab.is-waiting-question.active {
+  box-shadow: 0 0 0 3px var(--question-soft);
 }
 
 @keyframes tab-pulse {
@@ -1095,6 +1133,105 @@ body:has(.side-resizer.dragging) * {
 
 .side-session:hover .side-session-time {
   opacity: 0;
+}
+
+/* 方案 A：会话行内状态胶囊。状态行不渲染相对时间，并给 hover 操作按钮预留右侧空间 */
+.side-session.has-status {
+  padding-right: 30px;
+}
+
+.side-session.has-status.waiting_approval {
+  box-shadow: inset 3px 0 0 var(--warn);
+}
+
+.side-session.has-status.waiting_question {
+  box-shadow: inset 3px 0 0 var(--question);
+}
+
+.side-session.has-status.running {
+  box-shadow: inset 3px 0 0 var(--accent);
+}
+
+.side-session-status {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 126px;
+  height: 18px;
+  padding: 0 6px;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  font-size: 10.5px;
+  font-weight: 600;
+  line-height: 1;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.side-session-status-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.side-session-status-icon {
+  flex: 0 0 auto;
+}
+
+.side-session-status.running {
+  color: var(--accent);
+  background: var(--accent-soft);
+  border-color: var(--accent-border);
+}
+
+.side-session-status.waiting_approval {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border-color: var(--warn-border);
+}
+
+.side-session-status.waiting_question {
+  color: var(--question);
+  background: var(--question-soft);
+  border-color: var(--question-border);
+}
+
+.side-session-status-spinner {
+  flex: 0 0 auto;
+  width: 10px;
+  height: 10px;
+  border: 1.5px solid currentColor;
+  border-right-color: transparent;
+  border-radius: 50%;
+  animation: side-session-status-spin 0.8s linear infinite;
+}
+
+.side-session-status.waiting_approval .side-session-status-icon {
+  animation: side-session-status-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes side-session-status-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes side-session-status-pulse {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: 0.45;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .side-session-status-spinner,
+  .side-session-status.waiting_approval .side-session-status-icon {
+    animation: none;
+  }
 }
 
 .side-session .session-actions .icon-btn {
