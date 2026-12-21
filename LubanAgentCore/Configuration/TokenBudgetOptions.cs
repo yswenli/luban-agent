@@ -109,8 +109,36 @@ public sealed class TokenBudgetOptions
     /// </summary>
     public int ToolResultTriggerPercent { get; set; } = 60;
 
-    /// <summary>每次清理至少释放的 token 数，避免频繁改动前缀导致缓存失效。</summary>
+    /// <summary>
+    /// 每次清理至少释放的 token 数，避免频繁改动前缀导致缓存失效。
+    /// </summary>
     public int ToolResultClearAtLeastTokens { get; set; } = 12_000;
+
+    /// <summary>
+    /// 会话上下文预算解析不到（回合作用域缺失 / 预算尚未落库）时用于派生的兜底窗口（token）。
+    /// 0 表示沿用旧行为：退回固定 <see cref="ToolResultTriggerTokens"/> / <see cref="ToolResultCurrentTurnMaxTokens"/>。
+    /// 宿主配置为 1M：未知窗口应放宽而不是收紧——固定 60k/32k 会把大窗口会话反复裁剪，打断前缀缓存。
+    /// 留白与压缩阈值同 <see cref="CompactionOptions"/> 默认口径（窗口 15%，下限 16k）。
+    /// </summary>
+    public int ToolResultUnknownBudgetWindowTokens { get; set; } = 0;
+
+    /// <summary>
+    /// 是否启用重复读取短路（P1-1）：同一回合内对同一文件同一区间重复 Read 且文件未变更时，
+    /// 返回指向上下文已有结果的短指针，跳过真实读取与整段内容的重复回放。
+    /// </summary>
+    public bool ReadDedupEnabled { get; set; } = true;
+
+    /// <summary>
+    /// 单次清理至少释放触发线的百分比（%）。待清理的合格结果释放量不足该比例时本次不清理，
+    /// 等总量继续累积后一次性清理，避免「裁掉少量字符、废掉大段缓存前缀」。0 表示关闭该守卫（旧行为）。
+    /// </summary>
+    public int ToolResultTrimMinReleasePercent { get; set; } = 0;
+
+    /// <summary>
+    /// 清理旧结果时是否从最旧开始（旧行为，默认 true）。配置为 false 时从最新朝最旧清理，
+    /// 改动尽量贴近本轮末尾，保留更长的稳定前缀（供应商前缀缓存命中更高）。
+    /// </summary>
+    public bool ToolResultTrimOldestFirst { get; set; } = true;
 
     /// <summary>无论总量多少都保留的最近工具结果条数。</summary>
     public int ToolResultKeepRecent { get; set; } = 3;

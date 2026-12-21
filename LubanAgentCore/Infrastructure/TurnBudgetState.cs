@@ -33,6 +33,23 @@ public enum TurnBudgetLevel
 }
 
 /// <summary>
+/// 最近一次请求 <see cref="ToolResultBudgetChatClient"/> Transform 阶段的工具结果裁剪统计。
+/// 由工具结果预算装饰器写入 <see cref="TurnBudgetState.LastTrim"/>，内层审计读取后落到 llm-audit 行。
+/// </summary>
+/// <param name="Replacements">本次请求被替换/清理的工具结果条数。</param>
+/// <param name="FreedTokens">替换累计释放的估算 token 数。</param>
+public readonly record struct ToolTrimStats(int Replacements, int FreedTokens)
+{
+    /// <summary>本次请求未发生裁剪。</summary>
+    public static readonly ToolTrimStats None = new(0, 0);
+}
+
+/// <summary>重复读取缓存的锚点：最近一次真实读取该区间的调用标识与文件指纹（修改时间 + 字节长度）。</summary>
+/// <param name="CallId">锚点工具调用标识（指向上下文中仍可见的读取结果所在消息）。</param>
+/// <param name="Fingerprint">文件指纹（<c>LastWriteTimeUtc.Ticks:Length</c>）；不一致说明文件已变更，不能短路。</param>
+public readonly record struct ReadCacheEntry(string CallId, string Fingerprint);
+
+/// <summary>
 /// 单回合（turn）累计的请求 / 工具调用计数。
 /// </summary>
 /// <remarks>
@@ -53,6 +70,27 @@ public sealed class TurnBudgetState
 
     /// <summary>本回合首次进入时间（UTC）。</summary>
     public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>最近一次请求的工具结果裁剪统计；无回合作用域时始终为 <see cref="ToolTrimStats.None"/>。</summary>
+    public ToolTrimStats LastTrim { get; set; } = ToolTrimStats.None;
+
+    /// <summary>最近一次注入预算提醒（soft/hard，含重复提醒）时的请求序号；用于按间隔重复提醒。</summary>
+    public int LastReminderRequest { get; set; }
+
+    /// <summary>连续「单工具薄往返」请求计数：最近一条助手消息只带 1 个工具调用时 +1，否则清零。</summary>
+    public int ConsecutiveSingleToolRequests { get; set; }
+
+    /// <summary>
+    /// 最近一次模型请求中「结果仍完整留在上下文里」的工具调用标识集合
+    /// （结果不是被上下文预算替换的占位/指针）。重复 Read 短路据此判断锚点结果是否还在上下文。
+    /// </summary>
+    public HashSet<string> LiveToolCallIds { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 本回合已真实读取过的文件区间缓存（键：规范化路径|offset|limit），供重复 Read 短路。
+    /// 键并发访问（同轮并行工具调用），故用并发字典。
+    /// </summary>
+    public ConcurrentDictionary<string, ReadCacheEntry> ReadCache { get; } = new(StringComparer.Ordinal);
 
     /// <summary>
     /// 记录一次模型请求，并按本回合历史工具调用快照更新计数。

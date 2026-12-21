@@ -152,6 +152,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     private IReadOnlyList<ChatMessage> Transform(IEnumerable<ChatMessage> source, ContextBudget? sessionBudget)
     {
         var messages = source as IReadOnlyList<ChatMessage> ?? source.ToList();
+        // 每次请求都先清零裁剪统计：外层审计据此记录本次请求是否触发裁剪/释放量（trimEvents/trimFreedTokens）
+        var turnState = TokenBudgetScope.TurnBudget;
+        if (turnState is not null) turnState.LastTrim = ToolTrimStats.None;
         if (!_options.Enabled || messages.Count == 0) return messages;
 
         // 参数预算：Write/Edit 的正文放在 assistant 的 FunctionCallContent.Arguments 里，
@@ -194,6 +197,8 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         // 若按消息整体截断，一次替换会写到该消息的每个结果上，导致多个不同结果变成同一份合并文本。
         var replacements = new Dictionary<(int MessageIndex, int ContentIndex), string>();
         var touchedMessages = new HashSet<int>();
+        /** 本次 Transform 所有替换累计释放的 token（估算），供审计记录 trimFreedTokens。 */
+        var freedTokens = 0;
 
         // 记录已成功落盘的结果：本轮回写时可直接改写成更短的「预览 + 路径」。
         var spilledResults = new Dictionary<(int MessageIndex, int ContentIndex), ToolResultSpillResult>();
@@ -203,6 +208,7 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         int Replace(BudgetedToolResult result, string replacement)
         {
             var delta = EstimateTokens(replacement) - EstimateTokens(CurrentText(result, replacements));
+            if (delta < 0) freedTokens += -delta;
             replacements[result.Key] = replacement;
             touchedMessages.Add(result.MessageIndex);
             return delta;
@@ -251,10 +257,22 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         var trigger = Math.Max(maxTokens, _options.ToolResultTriggerTokens);
         var currentTurnMax = _options.ToolResultCurrentTurnMaxTokens;
 
+        // 生效的“会话压缩阈值”：优先用会话上下文预算；预算解析不到（作用域缺失/尚未落库）时
+        // 不再直接退回固定的 60k/32k 收紧口径，而是按兜底窗口派生（未知应放宽，见 TokenBudgetOptions 注释）。
+        var effectiveThreshold = 0;
         if (sessionBudget is { Threshold: > 0 } budget)
         {
+            effectiveThreshold = budget.Threshold;
+        }
+        else if (_options.ToolResultUnknownBudgetWindowTokens > 0)
+        {
+            effectiveThreshold = ResolveUnknownBudgetThreshold(_options.ToolResultUnknownBudgetWindowTokens);
+        }
+
+        if (effectiveThreshold > 0)
+        {
             // 压缩阈值已是 min(选中档位, 窗口-留白) 的 token 数
-            var threshold = budget.Threshold;
+            var threshold = effectiveThreshold;
             if (_options.ToolResultCurrentTurnPercent > 0)
             {
                 var percent = Math.Clamp(_options.ToolResultCurrentTurnPercent, 1, 100);
@@ -352,10 +370,15 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                 protectedResults.Add(result.Key);
             }
 
-            var freed = 0;
-            foreach (var result in results)
+            // 先规划、后一次性应用：满足最小释放比例才真正改写，避免「只裁几条、把大段前缀缓存废掉」。
+            // 默认从最旧开始（旧行为）；ToolResultTrimOldestFirst=false 时从最新朝最旧挑，
+            // 改动贴近末尾、稳定前缀保留更久（供应商前缀缓存命中更高）。
+            var cleanupOrder = _options.ToolResultTrimOldestFirst ? results : Enumerable.Reverse(results);
+            var planned = new List<(BudgetedToolResult Result, string Placeholder)>();
+            var plannedFreed = 0;
+            foreach (var result in cleanupOrder)
             {
-                if (total <= trigger && freed >= clearAtLeast) break;
+                if (total - plannedFreed <= trigger && plannedFreed >= clearAtLeast) break;
                 if (protectedResults.Contains(result.Key) || result.Failed) continue;
                 if (superseded.Contains(result.Key)) continue;
                 if (result.Tokens < keepSmall) continue;
@@ -363,8 +386,23 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
                 var placeholder = $"[上下文预算：已清理 {result.ToolName} 的旧结果，原始 {result.Tokens:N0} tokens；如仍需要，请重新调用该工具。]";
                 var before = EstimateTokens(CurrentText(result, replacements));
-                total += Replace(result, placeholder);
-                freed += before;
+                // 替换没有净收益（占位符不比原文短）时跳过，避免把总量算小
+                if (EstimateTokens(placeholder) >= before) continue;
+                planned.Add((result, placeholder));
+                plannedFreed += before;
+            }
+
+            // 触发线 20%（默认）作为最小释放门槛：释放量不够就本次不裁，等累积到值得打断一次缓存再裁
+            var minReleasePercent = Math.Clamp(_options.ToolResultTrimMinReleasePercent, 0, 100);
+            var minRelease = minReleasePercent > 0
+                ? (int)Math.Min(int.MaxValue, (long)trigger * minReleasePercent / 100)
+                : 0;
+            if (plannedFreed >= minRelease)
+            {
+                foreach (var (result, placeholder) in planned)
+                {
+                    total += Replace(result, placeholder);
+                }
             }
         }
 
@@ -431,6 +469,7 @@ public sealed class ToolResultBudgetChatClient : IChatClient
 
                     turnTotal += delta;
                     total += delta;
+                    if (delta < 0) freedTokens += -delta;
                     replacements[result.Key] = replacement;
                     touchedMessages.Add(result.MessageIndex);
                 }
@@ -447,6 +486,13 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                     Compress(result, isProtected: protectedKeys.Contains(result.Key));
                 }
             }
+        }
+
+        if (turnState is not null)
+        {
+            turnState.LastTrim = replacements.Count == 0
+                ? ToolTrimStats.None
+                : new ToolTrimStats(replacements.Count, freedTokens);
         }
 
         if (replacements.Count == 0) return messages;
@@ -480,6 +526,17 @@ public sealed class ToolResultBudgetChatClient : IChatClient
         }
 
         return rebuilt;
+    }
+
+    /// <summary>
+    /// 预算未知时按兜底窗口派生压缩阈值：与 <see cref="CompactionOptions"/> 默认口径一致
+    /// （窗口 15% 留白、下限 16000 token、留白最多占窗口一半）。
+    /// </summary>
+    internal static int ResolveUnknownBudgetThreshold(int windowTokens)
+    {
+        var buffer = (int)Math.Max((long)windowTokens * 15 / 100, 16_000);
+        buffer = Math.Min(buffer, Math.Max(1, windowTokens / 2));
+        return Math.Max(1, windowTokens - buffer);
     }
 
     /// <summary>参数预算只处理「会写入大段正文」的工具。</summary>
