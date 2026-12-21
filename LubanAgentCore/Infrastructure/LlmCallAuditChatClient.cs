@@ -40,6 +40,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
     private readonly IChatClient _inner;
     private readonly TokenBudgetOptions _options;
     private readonly Func<string?>? _sessionId;
+    private readonly Func<string?>? _model;
     private int _sequence;
 
     /// <summary>
@@ -48,11 +49,17 @@ public sealed class LlmCallAuditChatClient : IChatClient
     /// <param name="inner">被包装的聊天客户端。</param>
     /// <param name="options">预算配置。</param>
     /// <param name="sessionId">会话标识提供器（可空）。</param>
-    public LlmCallAuditChatClient(IChatClient inner, TokenBudgetOptions options, Func<string?>? sessionId = null)
+    /// <param name="model">实际路由模型标识提供器（如 provider:model；可空，为空时退回 ChatOptions.ModelId）。</param>
+    public LlmCallAuditChatClient(
+        IChatClient inner,
+        TokenBudgetOptions options,
+        Func<string?>? sessionId = null,
+        Func<string?>? model = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _options = options ?? throw new ArgumentNullException(nameof(options));
         _sessionId = sessionId;
+        _model = model;
     }
 
     /// <inheritdoc />
@@ -68,13 +75,14 @@ public sealed class LlmCallAuditChatClient : IChatClient
         {
             var response = await _inner.GetResponseAsync(list, options, cancellationToken).ConfigureAwait(false);
             stopwatch.Stop();
-            Write(snapshot, response.Usage, response.FinishReason?.ToString(), stopwatch.ElapsedMilliseconds, stream: false);
+            Write(snapshot, response.Usage, response.FinishReason?.ToString(), stopwatch.ElapsedMilliseconds, stream: false,
+                thinkingChars: CountThinkingChars(response.Messages));
             return response;
         }
         catch (Exception ex)
         {
             stopwatch.Stop();
-            Write(snapshot, null, "error:" + ex.GetType().Name, stopwatch.ElapsedMilliseconds, stream: false);
+            Write(snapshot, null, "error:" + ex.GetType().Name, stopwatch.ElapsedMilliseconds, stream: false, thinkingChars: 0);
             throw;
         }
     }
@@ -90,6 +98,8 @@ public sealed class LlmCallAuditChatClient : IChatClient
         var stopwatch = Stopwatch.StartNew();
         UsageDetails? usage = null;
         string? finish = null;
+        // 思考正文累计字符数：思考 token 占比高（本会话 62.7%），需要和最终正文对比来评估“想得多、答得少”
+        var thinkingChars = 0;
 
         try
         {
@@ -101,6 +111,10 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 foreach (var content in update.Contents)
                 {
                     if (content is UsageContent usageContent) usage = usageContent.Details;
+                    else if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                    {
+                        thinkingChars += reasoning.Text.Length;
+                    }
                 }
 
                 if (update.FinishReason is { } reason) finish = reason.ToString();
@@ -110,8 +124,27 @@ public sealed class LlmCallAuditChatClient : IChatClient
         finally
         {
             stopwatch.Stop();
-            Write(snapshot, usage, finish ?? "stream-ended", stopwatch.ElapsedMilliseconds, stream: true);
+            Write(snapshot, usage, finish ?? "stream-ended", stopwatch.ElapsedMilliseconds, stream: true, thinkingChars);
         }
+    }
+
+    /// <summary>非流式响应里累计思考正文的字符数。</summary>
+    private static int CountThinkingChars(IEnumerable<ChatMessage>? messages)
+    {
+        if (messages is null) return 0;
+        var total = 0;
+        foreach (var message in messages)
+        {
+            foreach (var content in message.Contents)
+            {
+                if (content is TextReasoningContent reasoning && !string.IsNullOrEmpty(reasoning.Text))
+                {
+                    total += reasoning.Text.Length;
+                }
+            }
+        }
+
+        return total;
     }
 
     /// <inheritdoc />
@@ -132,6 +165,9 @@ public sealed class LlmCallAuditChatClient : IChatClient
         // 已落盘的工具结果：看到落盘标记就计数，用来区分“落盘没接上”和“优化不生效”
         var spilled = 0;
         var spilledChars = 0;
+        // 工具调用参数（如 Edit 的 old_string/new_string、Write 的整文件内容）也是每轮重复回放的输入，
+        // 单独计量才能解释「historyChars 不大但输入很大」这类画像。
+        var callArgChars = 0;
 
         foreach (var message in messages)
         {
@@ -161,6 +197,24 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 var text = message.Text ?? string.Empty;
                 historyChars += text.Length;
                 estimatedTokens += ContextCompactor.EstimateTokens(text);
+
+                if (message.Role == ChatRole.Assistant)
+                {
+                    foreach (var call in message.Contents.OfType<FunctionCallContent>())
+                    {
+                        if (call.Arguments is null || call.Arguments.Count == 0) continue;
+                        foreach (var value in call.Arguments.Values)
+                        {
+                            callArgChars += value switch
+                            {
+                                null => 0,
+                                string s => s.Length,
+                                JsonElement element => element.GetRawText().Length,
+                                _ => value.ToString()?.Length ?? 0
+                            };
+                        }
+                    }
+                }
             }
         }
 
@@ -211,7 +265,8 @@ public sealed class LlmCallAuditChatClient : IChatClient
             spilled,
             spilledChars,
             PrefixHash(messages),
-            Hash(string.Join("|", toolNames)));
+            Hash(string.Join("|", toolNames)),
+            callArgChars);
     }
 
     /// <summary>是否为已落盘的工具结果：内联文本带落盘标记或落盘目录名。</summary>
@@ -258,7 +313,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
     }
 
     /// <summary>写一行 JSONL；失败只告警一次。</summary>
-    private void Write(RequestSnapshot snapshot, UsageDetails? usage, string? finish, long elapsedMs, bool stream)
+    private void Write(RequestSnapshot snapshot, UsageDetails? usage, string? finish, long elapsedMs, bool stream, int thinkingChars)
     {
         if (!_options.Enabled || !_options.AuditEnabled) return;
 
@@ -270,15 +325,33 @@ public sealed class LlmCallAuditChatClient : IChatClient
             Directory.CreateDirectory(directory);
             var path = Path.Combine(directory, $"llm-audit-{DateTimeOffset.Now:yyyyMMdd}.jsonl");
 
+            // 会话标识来源：注入提供器（Scoped 链）> AsyncLocal 回合作用域 > 缺失
+            var injectedSession = _sessionId?.Invoke();
+            var ambientSession = TokenBudgetScope.SessionId;
+            var scopeSource = !string.IsNullOrWhiteSpace(injectedSession)
+                ? "injected"
+                : !string.IsNullOrWhiteSpace(ambientSession) ? "ambient" : "missing";
+            // 作用域完整 = 至少拿到了会话标识或调用用途（摘要/命名等辅助调用有 purpose，属正常）
+            var scope = scopeSource != "missing" || !string.IsNullOrWhiteSpace(TokenBudgetScope.Purpose) ? "ok" : "missing";
+            // 实际路由模型：LuBanChatClient 按 provider:model 取目标客户端而不经自身 IChatClient 方法，
+            // ChatOptions.ModelId 恒为空，因此优先用构造时注入的模型提供器
+            var model = _model?.Invoke();
+            if (string.IsNullOrWhiteSpace(model)) model = snapshot.Model;
+            // 本轮工具结果预算刚做的裁剪（由外层 ToolResultBudgetChatClient 写回，经 TurnBudgetState 传递）
+            var lastTrim = TokenBudgetScope.TurnBudget?.LastTrim ?? ToolTrimStats.None;
+
             var line = JsonSerializer.Serialize(new
             {
                 ts = DateTimeOffset.Now,
                 // 优先用构造时注入的会话提供器；ProviderRouter 等长生命周期链路回退到回合作用域
-                session = _sessionId?.Invoke() ?? TokenBudgetScope.SessionId,
+                session = injectedSession ?? ambientSession,
                 // 调用用途：回合内默认 turn，摘要/命名等辅助调用各自标注
                 purpose = TokenBudgetScope.Purpose ?? "turn",
+                // 作用域诊断：missing 表示本次调用既无注入会话也无回合作用域（预算会退回固定默认值）
+                scope,
+                scopeSource,
                 seq = snapshot.Sequence,
-                model = snapshot.Model,
+                model,
                 stream,
                 // 无 usage 时 input 为文本估算值，output 留空，避免把估算当成供应商真实计量
                 input = usage is null ? snapshot.EstimatedInputTokens : usage.InputTokenCount,
@@ -294,6 +367,12 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 systemChars = snapshot.SystemChars,
                 historyChars = snapshot.HistoryChars,
                 toolResultChars = snapshot.ToolResultChars,
+                callArgChars = snapshot.CallArgChars,
+                // 思考正文累计字符数：思考 token 占输出大头，需要与最终正文体积对照评估“想得多、答得少”
+                thinkingChars,
+                // 本次请求前工具结果预算裁剪次数与释放字符数（区分“没超预算”与“裁剪没生效”）
+                trimEvents = lastTrim.Replacements,
+                trimFreedChars = lastTrim.FreedTokens,
                 // 已落盘的结果条数与占位字符量：>0 说明落盘真的接上了
                 spilled = snapshot.Spilled,
                 spilledChars = snapshot.SpilledChars,
@@ -353,5 +432,6 @@ public sealed class LlmCallAuditChatClient : IChatClient
         int Spilled,
         int SpilledChars,
         string PrefixHash,
-        string ToolsHash);
+        string ToolsHash,
+        int CallArgChars);
 }

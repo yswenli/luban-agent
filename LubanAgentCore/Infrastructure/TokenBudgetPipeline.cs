@@ -31,6 +31,9 @@ public static class TokenBudgetPipeline
     /// <param name="sessionId">会话标识提供器；路由/压缩等无会话场景可传 null。</param>
     /// <param name="workspaceRoot">工作区根目录提供器；工具结果溢出时写到该目录下，为 null 或取不到根时不落盘。</param>
     /// <param name="sessionBudget">会话生效上下文预算提供器（token 口径）；返回 null 时工具结果预算退回固定配置值。</param>
+    /// <param name="turnBudget">回合预算配置。</param>
+    /// <param name="overrideRegistry">回合预算放宽登记表。</param>
+    /// <param name="model">实际路由模型提供器（如 provider:model）；仅用于审计记录的 model 字段。</param>
     /// <returns>包装后的客户端。</returns>
     public static IChatClient Wrap(
         IChatClient inner,
@@ -39,7 +42,8 @@ public static class TokenBudgetPipeline
         Func<string?>? workspaceRoot = null,
         Func<CancellationToken, ValueTask<ContextBudget?>>? sessionBudget = null,
         TurnBudgetOptions? turnBudget = null,
-        TurnBudgetOverrideRegistry? overrideRegistry = null)
+        TurnBudgetOverrideRegistry? overrideRegistry = null,
+        Func<string?>? model = null)
     {
         ArgumentNullException.ThrowIfNull(inner);
         ArgumentNullException.ThrowIfNull(options);
@@ -51,7 +55,7 @@ public static class TokenBudgetPipeline
         // 内 → 外：审计看到的是预算/召回处理后的最终消息。
         if (options.AuditEnabled)
         {
-            client = new LlmCallAuditChatClient(client, options, sessionId);
+            client = new LlmCallAuditChatClient(client, options, sessionId, model);
         }
 
         // 回合预算守卫放在审计外层：未来软提醒/硬收敛注入消息后，内层审计能记录到最终请求。

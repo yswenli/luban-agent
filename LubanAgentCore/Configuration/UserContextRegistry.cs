@@ -227,13 +227,17 @@ public sealed class UserContextRegistry
         }
         // Provider 路由统一走框架实现；请求落盘与 token 预算能力由产品装饰器注入。
         // per-user 长生命周期对象拿不到工作区，工具输出根改从回合作用域取。
-        return new LuBanChatClient(providers, decorateClient: c =>
+        // 用模型级装饰器（decorateModelClient）而非 decorateClient：Agent 经 CreateChatClient(modelName) 直接取
+        // 目标模型客户端，不经过 LuBanChatClient 自身的 IChatClient 方法，ChatOptions.ModelId 恒为空；
+        // 只有模型级装饰器能把 provider:model 带进审计的 model 字段（否则 698 行审计 model 全空、无法按模型归因）。
+        return new LuBanChatClient(providers, decorateModelClient: (modelKey, c) =>
             TokenBudgetPipeline.Wrap(
                 new RequestDumpChatClient(c),
                 tokenBudget,
                 workspaceRoot: () => TokenBudgetScope.ToolOutputRoot,
                 sessionBudget: _ => new ValueTask<ContextBudget?>(TokenBudgetScope.SessionContextBudget),
                 turnBudget: turnBudget,
-                overrideRegistry: overrideRegistry));
+                overrideRegistry: overrideRegistry,
+                model: () => modelKey));
     }
 }
