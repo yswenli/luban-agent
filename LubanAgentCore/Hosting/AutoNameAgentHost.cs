@@ -137,7 +137,16 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
         try
         {
             var runtimes = services.GetService<LuBan.AIAgent.Hosting.SessionRuntimeManager>();
-            if (runtimes is null || runtimes.Get(sid) is not null) return;
+            if (runtimes is null) return;
+
+            // 运行时已存在：不能直接返回。运行循环的基础 ExecutionContext 只在创建时快照一次，
+            // 若本会话的运行时是在别的路径（打开会话、切换工作区等）先建好的，循环上下文里就没有本回合的作用域，
+            // 审计行的会话标识会落空。这里把当前（已进入作用域）的上下文刷进去，让后续回合能回退到它。
+            if (runtimes.Get(sid) is { } existing)
+            {
+                existing.UpdateBaseExecutionContext(ExecutionContext.Capture());
+                return;
+            }
 
             var resolver = services.GetService<LuBan.AIAgent.Hosting.IAgentWorkspaceResolver>();
             if (resolver is null) return;
