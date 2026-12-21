@@ -6,7 +6,7 @@
 .DESCRIPTION
     一条命令产出：
       LubanAgentWebHost-<ver>-win-x64.msi          Windows 10/11 x64（perUser，免 UAC）
-      luban-agent-webhost_<ver>_amd64.deb          Ubuntu 20.04+ / Debian 11+（systemd）
+      luban-agent-webhost_<ver>_amd64.deb          Ubuntu 22.04+ / Debian 12+（systemd，需 glibc ≥ 2.34）
       LubanAgentWebHost-<ver>-osx-arm64.tar.gz     macOS 12+ Apple Silicon（install.sh）
       SHA256SUMS
 
