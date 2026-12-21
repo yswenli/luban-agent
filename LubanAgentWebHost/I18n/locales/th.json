@@ -11,6 +11,7 @@
     "common.download": "ดาวน์โหลด",
     "common.edit": "แก้ไข",
     "common.loading": "กำลังโหลด…",
+    "common.loadFailed": "โหลดไม่สำเร็จ",
     "common.rename": "เปลี่ยนชื่อ",
     "common.retry": "ลองใหม่",
     "common.save": "บันทึก",

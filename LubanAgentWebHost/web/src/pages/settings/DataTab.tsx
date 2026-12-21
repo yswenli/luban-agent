@@ -2,6 +2,7 @@ import { createSignal, For, onMount, Show } from 'solid-js';
 
 import { ConfirmActionDialog, Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
+import { ErrorBlock, LoadingMask } from '../../components/LoadingMask';
 import { pruneSessionView } from '../../lib/router';
 import { settingsApi } from '../../lib/settings';
 import type { GlobalSessionStats, WorkspaceCacheItem, WorkspaceCacheScan } from '../../lib/types';
@@ -38,6 +39,8 @@ type CacheTarget = { kind: 'all' } | { kind: 'one'; item: WorkspaceCacheItem };
 export function DataTab() {
   const [days, setDays] = createSignal('1');
   const [stats, setStats] = createSignal<GlobalSessionStats | null>(null);
+  const [statsBusy, setStatsBusy] = createSignal(true);
+  const [statsError, setStatsError] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal<string | null>(null);
   /** 清理目标：`all` 或工作区标识。 */
   const [target, setTarget] = createSignal('all');
@@ -46,6 +49,7 @@ export function DataTab() {
   const [keepDays, setKeepDays] = createSignal('7');
   const [cache, setCache] = createSignal<WorkspaceCacheScan | null>(null);
   const [cacheBusy, setCacheBusy] = createSignal<string | null>(null);
+  const [cacheError, setCacheError] = createSignal<string | null>(null);
   const [cacheTarget, setCacheTarget] = createSignal<CacheTarget | null>(null);
   const [optTemp, setOptTemp] = createSignal(true);
   const [optOrphan, setOptOrphan] = createSignal(true);
@@ -57,20 +61,26 @@ export function DataTab() {
     target() === 'all' ? null : workspaces().find((item) => item.workspaceId === target()) ?? null;
 
   const load = async () => {
+    // 无论首次还是切区间，都靠遮罩告知「正在取数」；失败后保留旧数据只提示，不清空
+    setStatsBusy(true);
+    setStatsError(null);
     try {
       const span = Number(days());
       setStats(await settingsApi.globalStats(span > 0 ? span : null));
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      setStatsError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      setStatsBusy(false);
     }
   };
 
   const loadCache = async () => {
     setCacheBusy('scan');
+    setCacheError(null);
     try {
       setCache(await settingsApi.workspaceCacheScan(Number(keepDays())));
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      setCacheError((error as Error).message || t('common.loadFailed'));
     } finally {
       setCacheBusy(null);
     }
@@ -289,7 +299,7 @@ export function DataTab() {
         </button>
       </div>
 
-      <div class="stat-grid">
+      <div class="stat-grid has-loading-mask" classList={{ 'is-first-load': !stats() }}>
         <StatCard label={t('data.sessions')} value={String(stats()?.totalSessions ?? 0)} />
         <StatCard label={t('data.messages')} value={String(stats()?.totalMessages ?? 0)} />
         <StatCard
@@ -298,7 +308,13 @@ export function DataTab() {
           hint={stats()?.days ? t('data.daysCovered', { days: stats()!.days }) : undefined}
         />
         <StatCard label={t('data.avgDailyTokens')} value={formatTokenCompact(Math.round(stats()?.averageDailyTokens ?? 0))} />
+        <LoadingMask when={statsBusy()} tone={stats() ? 'refresh' : 'page'} />
       </div>
+      <ErrorBlock
+        when={!!statsError() && !statsBusy()}
+        message={statsError() ?? undefined}
+        onRetry={() => void load()}
+      />
 
       <div class="settings-form-head" style={{ 'margin-top': '26px' }}>
         <span class="field-label">{t('data.cleanup')}</span>
@@ -369,62 +385,74 @@ export function DataTab() {
 
       <p class="field-hint">{t('cache.hint')}</p>
 
-      <Show when={cache()} fallback={<p class="field-hint">{t('common.loading')}</p>}>
+      <div class="has-loading-mask" classList={{ 'is-first-load': !cache() }}>
         <Show
-          when={cache()!.items.length > 0}
-          fallback={<p class="field-hint">{t('cache.empty')}</p>}
+          when={cache() && cache()!.items.length > 0}
+          fallback={
+            // 首次扫描期间不落「无缓存」结论，等遮罩撤掉再给空态
+            <Show when={!cacheBusy() || !!cache()}>
+              <p class="field-hint">{t('cache.empty')}</p>
+            </Show>
+          }
         >
-        <div class="cache-table">
-          <div class="cache-row cache-head">
-            <span>{t('cache.colWorkspace')}</span>
-            <span>{t('cache.colTemp')}</span>
-            <span>{t('cache.colOrphan')}</span>
-            <span>{t('cache.colReferenced')}</span>
-            <span>{t('cache.colReclaimable')}</span>
-            <span />
+          <div class="cache-table">
+            <div class="cache-row cache-head">
+              <span>{t('cache.colWorkspace')}</span>
+              <span>{t('cache.colTemp')}</span>
+              <span>{t('cache.colOrphan')}</span>
+              <span>{t('cache.colReferenced')}</span>
+              <span>{t('cache.colReclaimable')}</span>
+              <span />
+            </div>
+            <For each={cache()!.items}>
+              {(item) => (
+                <div class="cache-row">
+                  <span class="cache-name" title={item.rootPath || item.tempPath}>
+                    {item.name || item.rootPath || item.workspaceId}
+                  </span>
+                  <span>{formatBytes(item.tempBytes)}</span>
+                  <span>{formatBytes(Math.max(0, item.uploadBytes - item.referencedBytes))}</span>
+                  <span>{formatBytes(item.referencedBytes)}</span>
+                  <span class="cache-reclaim">{formatBytes(item.reclaimableBytes)}</span>
+                  <span class="cache-action">
+                    <button
+                      class="btn ghost"
+                      disabled={!!cacheBusy() || (item.tempBytes <= 0 && item.uploadBytes <= 0)}
+                      onClick={() => openCacheDialog(item)}
+                    >
+                      {t('cache.clean')}
+                    </button>
+                  </span>
+                </div>
+              )}
+            </For>
           </div>
-          <For each={cache()!.items}>
-            {(item) => (
-              <div class="cache-row">
-                <span class="cache-name" title={item.rootPath || item.tempPath}>
-                  {item.name || item.rootPath || item.workspaceId}
-                </span>
-                <span>{formatBytes(item.tempBytes)}</span>
-                <span>{formatBytes(Math.max(0, item.uploadBytes - item.referencedBytes))}</span>
-                <span>{formatBytes(item.referencedBytes)}</span>
-                <span class="cache-reclaim">{formatBytes(item.reclaimableBytes)}</span>
-                <span class="cache-action">
-                  <button
-                    class="btn ghost"
-                    disabled={!!cacheBusy() || (item.tempBytes <= 0 && item.uploadBytes <= 0)}
-                    onClick={() => openCacheDialog(item)}
-                  >
-                    {t('cache.clean')}
-                  </button>
-                </span>
-              </div>
-            )}
-          </For>
-        </div>
 
-        <div class="settings-actions cache-footer">
-          <span class="field-hint">
-            {t('cache.total', {
-              size: formatBytes(cache()?.totalBytes ?? 0),
-              reclaimable: formatBytes(cache()?.reclaimableBytes ?? 0),
-            })}
-          </span>
-          <div class="spacer" />
-          <button
-            class="btn danger"
-            disabled={!!cacheBusy() || (cache()?.totalBytes ?? 0) <= 0}
-            onClick={() => openCacheDialog()}
-          >
-            {cacheBusy() === 'clean' ? t('cache.cleaning') : t('cache.cleanAll')}
-          </button>
-        </div>
+          <div class="settings-actions cache-footer">
+            <span class="field-hint">
+              {t('cache.total', {
+                size: formatBytes(cache()?.totalBytes ?? 0),
+                reclaimable: formatBytes(cache()?.reclaimableBytes ?? 0),
+              })}
+            </span>
+            <div class="spacer" />
+            <button
+              class="btn danger"
+              disabled={!!cacheBusy() || (cache()?.totalBytes ?? 0) <= 0}
+              onClick={() => openCacheDialog()}
+            >
+              {cacheBusy() === 'clean' ? t('cache.cleaning') : t('cache.cleanAll')}
+            </button>
+          </div>
         </Show>
-      </Show>
+        <LoadingMask when={!!cacheBusy()} tone={cache() ? 'refresh' : 'page'} />
+      </div>
+
+      <ErrorBlock
+        when={!!cacheError() && !cacheBusy()}
+        message={cacheError() ?? undefined}
+        onRetry={() => void loadCache()}
+      />
 
       <Show when={cacheTarget()}>
         <Modal

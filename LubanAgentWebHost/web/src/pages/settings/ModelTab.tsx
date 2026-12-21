@@ -35,6 +35,9 @@ export function ModelTab() {
   const [models, setModels] = createSignal<ModelItem[]>([]);
   const [newModel, setNewModel] = createSignal('');
   const [busy, setBusy] = createSignal(false);
+  // 拉供应商 + 拉模型链路上有两次往返（含远端清单），首屏与切供应商都需要加载态
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
   const admin = () => currentUser()?.isAdmin === true;
   const owner = () => profileViewUserId();
@@ -86,6 +89,8 @@ export function ModelTab() {
   };
 
   const reload = async (keep?: string | null) => {
+    setLoading(true);
+    setLoadError(null);
     try {
       const list = await settingsApi.listProviders(owner());
       setProviders(list);
@@ -100,7 +105,10 @@ export function ModelTab() {
         setModels([]);
       }
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      // 保留旧列表，只提示；重试入口由 SettingsPane 的错误块提供
+      setLoadError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -377,6 +385,9 @@ export function ModelTab() {
       activeKey={active()}
       emptyText={t('model.empty')}
       busy={busy()}
+      loading={loading()}
+      errorText={loadError()}
+      onRetry={() => void reload(null)}
       onSelect={(key) => void select(key)}
     >
       <Show

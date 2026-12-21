@@ -20,12 +20,19 @@ export function RootsTab() {
   // 删除确认：待删除的根目录路径
   const [pendingDelete, setPendingDelete] = createSignal<string | null>(null);
   const [busy, setBusy] = createSignal(false);
+  // 根目录列表首屏需要磁盘访问，大目录下可能可感知；失败要能重试
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
   const reload = async (): Promise<void> => {
+    setLoading(true);
+    setLoadError(null);
     try {
       setRoots(await settingsApi.listWorkspaceRoots());
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      setLoadError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -134,7 +141,10 @@ export function RootsTab() {
         createLabel={t('roots.newRoot')}
         onCreate={beginCreate}
         busy={busy()}
-        onSelect={(key) => beginEdit(key)}
+        loading={loading()}
+      errorText={loadError()}
+      onRetry={() => void reload()}
+      onSelect={(key) => beginEdit(key)}
         onEdit={(key) => beginEdit(key)}
         onDelete={(key) => requestRemove(key)}
       >

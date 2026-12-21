@@ -11,6 +11,7 @@
     "common.download": "Yüklə",
     "common.edit": "Redaktə et",
     "common.loading": "Yüklənir…",
+    "common.loadFailed": "Yükləmə alınmadı",
     "common.rename": "Adını dəyiş",
     "common.retry": "Yenidən cəhd et",
     "common.save": "Saxla",

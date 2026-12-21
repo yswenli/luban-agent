@@ -21,6 +21,9 @@ export function InviteTab() {
   const [activeCode, setActiveCode] = createSignal<string | null>(null);
   const [validDays, setValidDays] = createSignal('7');
   const [busy, setBusy] = createSignal(false);
+  // 邀请码列表首屏为空数组，不加加载态会被误认为「一个码都没有」
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
   const active = () => items().find((item) => item.code === activeCode()) ?? null;
 
@@ -46,6 +49,8 @@ export function InviteTab() {
     }));
 
   const reload = async (keep?: string | null): Promise<void> => {
+    setLoading(true);
+    setLoadError(null);
     try {
       const list = await listInvites();
       setItems(list);
@@ -57,7 +62,9 @@ export function InviteTab() {
         null;
       setActiveCode(selected?.code ?? null);
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      setLoadError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -130,6 +137,9 @@ export function InviteTab() {
       emptyText={t('invite.empty')}
       createLabel={t('common.new')}
       busy={busy()}
+      loading={loading()}
+      errorText={loadError()}
+      onRetry={() => void reload()}
       onSelect={(key) => setActiveCode(key)}
       onCreate={() => setActiveCode(null)}
       onDelete={(key) => void remove(key)}

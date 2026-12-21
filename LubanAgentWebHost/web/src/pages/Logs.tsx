@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show }
 
 import { ConfirmActionDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
+import { LoadingMask } from '../components/LoadingMask';
 import { t } from '../i18n';
 import { ApiError } from '../lib/api';
 import { copyText } from '../lib/copyText';
@@ -62,6 +63,7 @@ export function LogsPage() {
   const [autoRefresh, setAutoRefresh] = createSignal(true);
   const [forbidden, setForbidden] = createSignal(false);
   const [listError, setListError] = createSignal<string | null>(null);
+  const [listBusy, setListBusy] = createSignal(true);
   const [chunkError, setChunkError] = createSignal<string | null>(null);
   const [deleteTarget, setDeleteTarget] = createSignal<LogFile | null>(null);
   const [cleanupOpen, setCleanupOpen] = createSignal(false);
@@ -100,6 +102,7 @@ export function LogsPage() {
   const cleanupBytes = createMemo(() => cleanupCandidates().reduce((sum, file) => sum + file.size, 0));
 
   async function loadList(): Promise<void> {
+    setListBusy(true);
     try {
       const data = await listLogs();
       setListing(data);
@@ -143,6 +146,8 @@ export function LogsPage() {
         return;
       }
       setListError(cause.message);
+    } finally {
+      setListBusy(false);
     }
   }
 
@@ -405,7 +410,10 @@ export function LogsPage() {
           </div>
         </Show>
 
-        <div class="logs-workbench">
+        <div class="logs-workbench has-loading-mask" classList={{ 'is-first-load': !listing() }}>
+          <Show when={listBusy() && !listing()}>
+            <LoadingMask when />
+          </Show>
           <aside class="logs-files">
             <div class="logs-file-toolbar">
               <label class="logs-search">
@@ -562,10 +570,21 @@ export function LogsPage() {
               <div class="logs-notice is-inside">
                 <Icon name="alert" size={15} />
                 <span>{chunkError()}</span>
+                <div class="spacer" />
+                <button
+                  class="btn sm ghost"
+                  onClick={() => void loadChunk({ offset: nextOffset(), tail: tailMode() })}
+                >
+                  {t('common.retry')}
+                </button>
               </div>
             </Show>
 
-            <div class="logs-scroll" classList={{ wrap: wrap() }} ref={(element) => (scrollEl = element)}>
+            <div
+              class="logs-scroll has-loading-mask"
+              classList={{ wrap: wrap(), 'is-first-load': chunkLoading() && visibleRows().length === 0 }}
+              ref={(element) => (scrollEl = element)}
+            >
               <Show
                 when={visibleRows().length > 0}
                 fallback={<div class="logs-empty">{currentFile() ? t('logs.emptyChunk') : t('logs.noFiles')}</div>}
@@ -597,6 +616,7 @@ export function LogsPage() {
               <Show when={truncated()}>
                 <div class="logs-truncated">{t('logs.truncatedLine')}</div>
               </Show>
+              <LoadingMask when={chunkLoading()} tone={visibleRows().length > 0 ? 'refresh' : 'page'} />
             </div>
 
             <div class="logs-loadbar">
@@ -637,6 +657,7 @@ export function LogsPage() {
               </button>
             </div>
           </section>
+          <LoadingMask when={listBusy() && !!listing()} tone="refresh" />
         </div>
       </Show>
 

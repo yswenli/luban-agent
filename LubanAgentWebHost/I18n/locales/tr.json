@@ -11,6 +11,7 @@
     "common.download": "İndir",
     "common.edit": "Düzenle",
     "common.loading": "Yükleniyor…",
+    "common.loadFailed": "Yüklenemedi",
     "common.rename": "Yeniden adlandır",
     "common.retry": "Yeniden dene",
     "common.save": "Kaydet",

@@ -44,6 +44,9 @@ export function ProviderTab() {
   const [active, setActive] = createSignal<string | null>(null);
   const [form, setForm] = createSignal<ProviderForm>(empty());
   const [busy, setBusy] = createSignal(false);
+  // 列表首屏与切换用户视角时都要取远端数据，单靠 busy（按钮禁用）用户看不出“在加载”
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
   const admin = () => currentUser()?.isAdmin === true;
   const owner = () => profileViewUserId();
@@ -107,6 +110,8 @@ export function ProviderTab() {
   };
 
   const reload = async (keep?: string | null) => {
+    setLoading(true);
+    setLoadError(null);
     try {
       await loadPresets();
       const list = await settingsApi.listProviders(owner());
@@ -123,7 +128,10 @@ export function ProviderTab() {
         setForm(empty());
       }
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      // 保留已有列表，只提示错误，避免一次网络抖动把用户已填的表单重置
+      setLoadError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -254,6 +262,9 @@ export function ProviderTab() {
       emptyText={t('provider.empty')}
       createLabel={t('common.new')}
       busy={busy()}
+      loading={loading()}
+      errorText={loadError()}
+      onRetry={() => void reload(null)}
       onSelect={(key) => {
         const item = items().find((entry) => entry.name === key);
         if (item) open(item);

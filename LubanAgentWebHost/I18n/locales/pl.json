@@ -11,6 +11,7 @@
     "common.download": "Pobierz",
     "common.edit": "Edytuj",
     "common.loading": "Ładowanie…",
+    "common.loadFailed": "Nie udało się załadować",
     "common.rename": "Zmień nazwę",
     "common.retry": "Ponów",
     "common.save": "Zapisz",

@@ -11,6 +11,7 @@
     "common.download": "Скачать",
     "common.edit": "Изменить",
     "common.loading": "Загрузка…",
+    "common.loadFailed": "Не удалось загрузить",
     "common.rename": "Переименовать",
     "common.retry": "Повторить",
     "common.save": "Сохранить",

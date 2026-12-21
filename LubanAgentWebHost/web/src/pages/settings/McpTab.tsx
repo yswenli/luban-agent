@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
+import { ErrorBlock, LoadingMask } from '../../components/LoadingMask';
 import { capabilityApi } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
@@ -174,7 +175,13 @@ export function McpTab() {
         <div class="notice warn">{error()}</div>
       </Show>
 
-      <div class="table">
+      <ErrorBlock
+        when={!!list.error && !list.loading}
+        message={t('common.loadFailed')}
+        onRetry={() => void reload()}
+      />
+
+      <div class="table has-loading-mask" classList={{ 'is-first-load': list.loading && items().length === 0 }}>
         <div class="table-head capability-mcp-row">
           <span>{t('capability.col.name')}</span>
           <span>{t('capability.mcp.col.transport')}</span>
@@ -184,7 +191,14 @@ export function McpTab() {
           <span>{t('capability.col.enabled')}</span>
           <span>{t('capability.col.actions')}</span>
         </div>
-        <For each={items()} fallback={<div class="empty">{t('capability.mcp.empty')}</div>}>
+        <For
+          each={items()}
+          fallback={
+            <Show when={!list.loading}>
+              <div class="empty">{t('capability.mcp.empty')}</div>
+            </Show>
+          }
+        >
           {(item) => (
             <div class="table-row capability-mcp-row">
               <span class="cell-strong" title={item.description ?? ''}>
@@ -221,6 +235,7 @@ export function McpTab() {
             </div>
           )}
         </For>
+        <LoadingMask when={list.loading} tone={items().length > 0 ? 'refresh' : 'page'} />
       </div>
 
       <Show when={draft()}>

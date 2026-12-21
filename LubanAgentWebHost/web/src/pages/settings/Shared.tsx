@@ -2,6 +2,7 @@ import type { JSX } from 'solid-js';
 import { For, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
+import { ErrorBlock, LoadingMask } from '../../components/LoadingMask';
 import { t } from '../../i18n';
 
 /** 设置页左列表的条目：`label` 为主文本，`sub` 为次要小字，`group` 相同的相邻条目会归到同一分组标题下。 */
@@ -25,6 +26,11 @@ export function SettingsPane(props: {
   /** 列表上方的额外动作（如导入按钮），与「新建」并排显示在列表外，列表宽度不会挤压按钮。 */
   headActions?: JSX.Element;
   busy?: boolean;
+  /** 列表正在取数；为 true 时左列表盖遮罩，避免空列表被误认为「没有数据」。 */
+  loading?: boolean;
+  /** 列表取数失败的文字；提供时在列表区给出错误块与重试。 */
+  errorText?: string | null;
+  onRetry?: () => void;
   onSelect: (key: string) => void;
   onCreate?: () => void;
   /** 条目右侧的编辑动作；提供时列表项渲染铅笔图标。 */
@@ -49,7 +55,7 @@ export function SettingsPane(props: {
             {props.headActions}
           </div>
         </Show>
-        <div class="settings-list">
+        <div class="settings-list has-loading-mask" classList={{ 'is-first-load': props.loading && count() === 0 }}>
           <div class="settings-list-head">
             <span class="section-label">{props.title}</span>
           </div>
@@ -121,7 +127,9 @@ export function SettingsPane(props: {
               </For>
             </Show>
           </Show>
+          <LoadingMask when={props.loading} tone={count() > 0 ? 'refresh' : 'page'} />
         </div>
+        <ErrorBlock when={!!props.errorText && !props.loading} message={props.errorText ?? undefined} onRetry={props.onRetry} />
       </div>
       <div class="settings-form">{props.children}</div>
     </div>

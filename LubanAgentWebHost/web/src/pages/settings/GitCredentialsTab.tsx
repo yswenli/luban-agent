@@ -61,6 +61,9 @@ export function GitCredentialsTab() {
   const [userName, setUserName] = createSignal('');
   const [secret, setSecret] = createSignal('');
   const [busy, setBusy] = createSignal(false);
+  // Git 凭据列表按选中用户取数，切换视角时也需要看得见的加载/失败反馈
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
 
   const admin = () => currentUser()?.isAdmin === true;
   const viewUserId = () => profileViewUserId();
@@ -70,6 +73,8 @@ export function GitCredentialsTab() {
   const active = createMemo(() => groups().find((group) => group.key === activeKey()) ?? null);
 
   const reload = async (prefer?: string): Promise<void> => {
+    setLoading(true);
+    setLoadError(null);
     try {
       const list = await listGitCredentials(viewUserId());
       setCredentials(list);
@@ -81,7 +86,10 @@ export function GitCredentialsTab() {
         setActiveKey(nextGroups[0]?.key ?? null);
       }
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      // 保留已加载列表，仅提示失败
+      setLoadError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -180,6 +188,9 @@ export function GitCredentialsTab() {
       activeKey={activeKey()}
       emptyText={t('gitCred.empty')}
       busy={busy()}
+      loading={loading()}
+      errorText={loadError()}
+      onRetry={() => void reload()}
       onSelect={(key) => setActiveKey(key)}
       onDelete={admin() ? undefined : (key) => void removeGroup(key)}
     >

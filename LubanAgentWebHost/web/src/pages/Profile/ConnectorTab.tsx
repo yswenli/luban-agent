@@ -45,6 +45,9 @@ export function ConnectorTab() {
   const [settingsRows, setSettingsRows] = createSignal<KvRow[]>([]);
   const [credentialRows, setCredentialRows] = createSignal<KvRow[]>([]);
   const [busy, setBusy] = createSignal(false);
+  // 连接器列表与可连提供方都走接口，且切换查看用户会重载，需要明确的加载/失败提示
+  const [loading, setLoading] = createSignal(true);
+  const [loadError, setLoadError] = createSignal<string | null>(null);
   const [testing, setTesting] = createSignal(false);
   const [deleteOpen, setDeleteOpen] = createSignal(false);
 
@@ -88,6 +91,8 @@ export function ConnectorTab() {
   const reload = async (prefer?: string): Promise<void> => {
     const seq = ++loadSeq;
     const owner = viewUserId();
+    setLoading(true);
+    setLoadError(null);
     try {
       const list = await settingsApi.listConnectors(owner);
       if (seq !== loadSeq) return;
@@ -109,7 +114,9 @@ export function ConnectorTab() {
       }
     } catch (error) {
       if (seq !== loadSeq) return;
-      showToast((error as Error).message, 'error');
+      setLoadError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      if (seq === loadSeq) setLoading(false);
     }
   };
 
@@ -286,7 +293,10 @@ export function ConnectorTab() {
         emptyText={t('connector.empty')}
         createLabel={t('connector.new')}
         busy={busy()}
-        onSelect={selectEntry}
+        loading={loading()}
+      errorText={loadError()}
+      onRetry={() => void reload()}
+      onSelect={selectEntry}
         onCreate={startNew}
       >
         <Show when={readOnly()}>

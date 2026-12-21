@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onMount, Show } from 'soli
 
 import { ConfirmActionDialog, Modal, TextPromptDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
+import { ErrorBlock, LoadingMask } from '../components/LoadingMask';
 import { PopMenu, menuAt } from '../components/PopMenu';
 import { ProjectSidebar } from '../components/ProjectSidebar';
 import { SideResizer } from '../components/SideResizer';
@@ -89,6 +90,9 @@ export function LlmWikiPage() {
   const [groupMenu, setGroupMenu] = createSignal<GroupMenu | null>(null);
 
   const [search, setSearch] = createSignal('');
+  const [listLoading, setListLoading] = createSignal(true);
+  const [listError, setListError] = createSignal<string | null>(null);
+  const [detailLoading, setDetailLoading] = createSignal(false);
   const [collapsedSections, setCollapsedSections] = createSignal<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = createSignal<string[]>([]);
 
@@ -102,6 +106,8 @@ export function LlmWikiPage() {
   createEffect(() => syncWikiPanelWidth());
 
   const reload = async (keep?: string | null) => {
+    setListLoading(true);
+    setListError(null);
     try {
       const list = await wikiApi.list();
       setBases(list);
@@ -120,7 +126,10 @@ export function LlmWikiPage() {
         setReport('');
       }
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      // 保留已加载的知识库列表，仅提示失败
+      setListError((error as Error).message || t('common.loadFailed'));
+    } finally {
+      setListLoading(false);
     }
   };
 
@@ -129,9 +138,14 @@ export function LlmWikiPage() {
     setLint(null);
     setReport('');
     setFileFilter('');
-    await loadStatus(workspaceId);
-    await loadFiles(workspaceId);
-    await loadPages(workspaceId);
+    setDetailLoading(true);
+    try {
+      await loadStatus(workspaceId);
+      await loadFiles(workspaceId);
+      await loadPages(workspaceId);
+    } finally {
+      setDetailLoading(false);
+    }
   };
 
   const loadStatus = async (workspaceId: string) => {
@@ -602,16 +616,25 @@ export function LlmWikiPage() {
           </Show>
 
           <Show when={!collapsed()}>
-            <div class="wiki-tree">
+            <div
+              class="wiki-tree has-loading-mask"
+              classList={{ 'is-first-load': listLoading() && bases().length === 0 }}
+            >
               {section('mine', t('wiki.privateSection'), mine())}
               {section('public', t('wiki.publicSection'), shared())}
-              <Show when={bases().length === 0}>
+              <Show when={bases().length === 0 && !listLoading()}>
                 <span class="side-hint faint">{t('wiki.emptySide')}</span>
               </Show>
               <Show when={bases().length > 0 && mine().length === 0 && shared().length === 0}>
                 <span class="side-hint faint">{t('agents.noMatch')}</span>
               </Show>
+              <LoadingMask when={listLoading()} tone={bases().length > 0 ? 'refresh' : 'page'} />
             </div>
+            <ErrorBlock
+              when={!!listError() && !listLoading()}
+              message={listError() ?? undefined}
+              onRetry={() => void reload()}
+            />
           </Show>
         </aside>
       </Show>
@@ -638,7 +661,10 @@ export function LlmWikiPage() {
           >
             {(workspace) => (
               <>
-                <div class="home-scroll wiki-main-scroll">
+                <div class="home-scroll wiki-main-scroll has-loading-mask" classList={{ 'is-first-load': detailLoading() && files().length === 0 }}>
+                  <Show when={detailLoading() && files().length === 0}>
+                    <LoadingMask when />
+                  </Show>
                   <div class="wiki-head">
                     <Show when={narrow()}>
                       <button class="btn ghost" onClick={() => setSelected(null)}>

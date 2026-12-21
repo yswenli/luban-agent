@@ -9,6 +9,7 @@ import {
   type EnvironmentStatus,
 } from '../../lib/environment';
 import { showToast } from '../../stores/app';
+import { ErrorBlock, LoadingMask } from '../../components/LoadingMask';
 import { t, type MessageKey } from '../../i18n';
 
 const STATUS_KEYS: Record<EnvironmentStatus, MessageKey> = {
@@ -210,124 +211,126 @@ export function EnvironmentTab() {
         </button>
       </div>
 
-      <Show when={error()}>
-        <div class="env-banner error">{error()}</div>
-      </Show>
+      <div class="has-loading-mask" classList={{ 'is-first-load': !report() }}>
+        <Show when={report()}>
+          <section class="env-summary">
+            <span><b>{report()!.summary.total}</b> {t('environment.summary.total')}</span>
+            <span class="env-sep">·</span>
+            <span style={{ color: 'var(--ok)' }}>{report()!.summary.ok} {t('environment.status.ok')}</span>
+            <span class="env-sep">·</span>
+            <span style={{ color: attention() ? 'var(--warn)' : 'var(--text-dim)' }}>
+              {attention()} {t('environment.summary.attention')}
+            </span>
+            <span class="env-time">
+              {t('environment.lastChecked', { time: new Date(report()!.checkedAt).toLocaleTimeString() })}
+            </span>
+          </section>
 
-      <Show when={loading() && !report()}>
-        <p class="field-hint">{t('common.loading')}</p>
-      </Show>
+          <Show when={items().some((item) => item.status === 'error')}>
+            <div class="env-banner error">{t('environment.banner.error')}</div>
+          </Show>
+          <Show when={!items().some((item) => item.status === 'error') && attention() > 0}>
+            <div class="env-banner">{t('environment.banner.attention')}</div>
+          </Show>
 
-      <Show when={report()}>
-        <section class="env-summary">
-          <span><b>{report()!.summary.total}</b> {t('environment.summary.total')}</span>
-          <span class="env-sep">·</span>
-          <span style={{ color: 'var(--ok)' }}>{report()!.summary.ok} {t('environment.status.ok')}</span>
-          <span class="env-sep">·</span>
-          <span style={{ color: attention() ? 'var(--warn)' : 'var(--text-dim)' }}>
-            {attention()} {t('environment.summary.attention')}
-          </span>
-          <span class="env-time">
-            {t('environment.lastChecked', { time: new Date(report()!.checkedAt).toLocaleTimeString() })}
-          </span>
-        </section>
-
-        <Show when={items().some((item) => item.status === 'error')}>
-          <div class="env-banner error">{t('environment.banner.error')}</div>
-        </Show>
-        <Show when={!items().some((item) => item.status === 'error') && attention() > 0}>
-          <div class="env-banner">{t('environment.banner.attention')}</div>
-        </Show>
-
-        <For each={groups()}>
-          {(group) => (
-            <section class="env-group">
-              <div class="env-group-head">
-                <h3>{group.label}</h3>
-                <span />
-              </div>
-              <For each={group.items}>
-                {(item) => (
-                  <div class="env-row">
-                    <span class={`env-dot ${item.status}`} />
-                    <div class="env-main">
-                      <div class="env-title">
-                        <strong>{item.title}</strong>
-                        <Show when={item.version}>
-                          <span class="env-chip">{item.version}</span>
-                        </Show>
-                        <Show when={item.expectedVersion}>
-                          <span class="env-chip">{t('environment.expected', { version: item.expectedVersion })}</span>
+          <For each={groups()}>
+            {(group) => (
+              <section class="env-group">
+                <div class="env-group-head">
+                  <h3>{group.label}</h3>
+                  <span />
+                </div>
+                <For each={group.items}>
+                  {(item) => (
+                    <div class="env-row">
+                      <span class={`env-dot ${item.status}`} />
+                      <div class="env-main">
+                        <div class="env-title">
+                          <strong>{item.title}</strong>
+                          <Show when={item.version}>
+                            <span class="env-chip">{item.version}</span>
+                          </Show>
+                          <Show when={item.expectedVersion}>
+                            <span class="env-chip">{t('environment.expected', { version: item.expectedVersion })}</span>
+                          </Show>
+                        </div>
+                        <div class="env-sub">{item.detail}</div>
+                        <Show when={item.path}>
+                          <details class="env-details">
+                            <summary>{t('environment.action.details')}</summary>
+                            <div class="env-path">{item.path}</div>
+                          </details>
                         </Show>
                       </div>
-                      <div class="env-sub">{item.detail}</div>
-                      <Show when={item.path}>
-                        <details class="env-details">
-                          <summary>{t('environment.action.details')}</summary>
-                          <div class="env-path">{item.path}</div>
-                        </details>
-                      </Show>
+                      <div class="env-meta">
+                        <span class={`env-chip ${item.status}`}>
+                          {t(STATUS_KEYS[item.status] ?? 'environment.status.unknown')}
+                        </span>
+                      </div>
+                      <div class="env-action">
+                        <Show when={item.actionId}>
+                          <button
+                            class="btn ghost sm"
+                            disabled={!item.actionEnabled || running() || !!installing()}
+                            onClick={() => void startInstall(item.actionId!)}
+                          >
+                            {installing() === item.actionId
+                              ? t('environment.action.installing')
+                              : item.actionLabel ?? t('environment.action.install')}
+                          </button>
+                        </Show>
+                      </div>
                     </div>
-                    <div class="env-meta">
-                      <span class={`env-chip ${item.status}`}>
-                        {t(STATUS_KEYS[item.status] ?? 'environment.status.unknown')}
-                      </span>
-                    </div>
-                    <div class="env-action">
-                      <Show when={item.actionId}>
-                        <button
-                          class="btn ghost sm"
-                          disabled={!item.actionEnabled || running() || !!installing()}
-                          onClick={() => void startInstall(item.actionId!)}
-                        >
-                          {installing() === item.actionId
-                            ? t('environment.action.installing')
-                            : item.actionLabel ?? t('environment.action.install')}
-                        </button>
-                      </Show>
-                    </div>
-                  </div>
-                )}
-              </For>
-            </section>
-          )}
-        </For>
+                  )}
+                </For>
+              </section>
+            )}
+          </For>
 
-        <Show when={job()}>
-          <section class="env-job">
-            <div class="env-job-head">
-              <strong>{t('environment.job.title')}</strong>
-              <span class={`env-chip ${job()!.state === 'succeeded' ? 'ok' : job()!.state === 'failed' ? 'error' : 'warn'}`}>
-                {t(
-                  job()!.state === 'running'
-                    ? 'environment.job.running'
-                    : job()!.state === 'succeeded'
-                      ? 'environment.job.succeeded'
-                      : job()!.state === 'failed'
-                        ? 'environment.job.failed'
-                        : 'environment.job.canceled',
-                )}
-              </span>
-              <div class="spacer" />
-              <Show when={job()!.state === 'running'}>
-                <button class="btn ghost sm" onClick={() => void cancel()}>
-                  {t('environment.job.cancel')}
-                </button>
+          <Show when={job()}>
+            <section class="env-job">
+              <div class="env-job-head">
+                <strong>{t('environment.job.title')}</strong>
+                <span class={`env-chip ${job()!.state === 'succeeded' ? 'ok' : job()!.state === 'failed' ? 'error' : 'warn'}`}>
+                  {t(
+                    job()!.state === 'running'
+                      ? 'environment.job.running'
+                      : job()!.state === 'succeeded'
+                        ? 'environment.job.succeeded'
+                        : job()!.state === 'failed'
+                          ? 'environment.job.failed'
+                          : 'environment.job.canceled',
+                  )}
+                </span>
+                <div class="spacer" />
+                <Show when={job()!.state === 'running'}>
+                  <button class="btn ghost sm" onClick={() => void cancel()}>
+                    {t('environment.job.cancel')}
+                  </button>
+                </Show>
+              </div>
+              <div class={`env-progress ${job()!.percent == null ? 'indeterminate' : ''}`}>
+                <i style={{ width: job()!.percent == null ? '38%' : `${job()!.percent}%` }} />
+              </div>
+              <div class="env-job-phase">{job()!.phase}</div>
+              <Show when={job()!.message && job()!.message !== job()!.phase}>
+                <div class="env-job-message">{job()!.message}</div>
               </Show>
-            </div>
-            <div class={`env-progress ${job()!.percent == null ? 'indeterminate' : ''}`}>
-              <i style={{ width: job()!.percent == null ? '38%' : `${job()!.percent}%` }} />
-            </div>
-            <div class="env-job-phase">{job()!.phase}</div>
-            <Show when={job()!.message && job()!.message !== job()!.phase}>
-              <div class="env-job-message">{job()!.message}</div>
-            </Show>
-            <Show when={job()!.error}>
-              <div class="env-job-error">{job()!.error}</div>
-            </Show>
-          </section>
+              <Show when={job()!.error}>
+                <div class="env-job-error">{job()!.error}</div>
+              </Show>
+            </section>
+          </Show>
         </Show>
-      </Show>
+
+        <LoadingMask when={loading()} tone={report() ? 'refresh' : 'page'} />
+      </div>
+
+      <ErrorBlock
+        when={!!error() && !loading()}
+        message={error() ?? undefined}
+        onRetry={() => void check()}
+      />
     </div>
   );
 }

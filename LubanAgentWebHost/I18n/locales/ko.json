@@ -11,6 +11,7 @@
     "common.download": "다운로드",
     "common.edit": "편집",
     "common.loading": "불러오는 중…",
+    "common.loadFailed": "불러오지 못했습니다",
     "common.rename": "이름 변경",
     "common.retry": "재시도",
     "common.save": "저장",

@@ -2,6 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
+import { ErrorBlock, LoadingMask } from '../../components/LoadingMask';
 import { capabilityApi } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
@@ -155,7 +156,13 @@ export function SkillTab() {
         <div class="notice warn">{error()}</div>
       </Show>
 
-      <div class="table">
+      <ErrorBlock
+        when={!!list.error && !list.loading}
+        message={t('common.loadFailed')}
+        onRetry={() => void reload()}
+      />
+
+      <div class="table has-loading-mask" classList={{ 'is-first-load': list.loading && items().length === 0 }}>
         <div class="table-head capability-skill-row">
           <span>{t('capability.col.name')}</span>
           <span>{t('capability.skill.col.category')}</span>
@@ -165,7 +172,14 @@ export function SkillTab() {
           <span>{t('capability.col.enabled')}</span>
           <span>{t('capability.col.actions')}</span>
         </div>
-        <For each={items()} fallback={<div class="empty">{t('capability.skill.empty')}</div>}>
+        <For
+          each={items()}
+          fallback={
+            <Show when={!list.loading}>
+              <div class="empty">{t('capability.skill.empty')}</div>
+            </Show>
+          }
+        >
           {(item) => (
             <div class="table-row capability-skill-row">
               <span class="cell-strong" title={item.description ?? ''}>
@@ -200,6 +214,7 @@ export function SkillTab() {
             </div>
           )}
         </For>
+        <LoadingMask when={list.loading} tone={items().length > 0 ? 'refresh' : 'page'} />
       </div>
 
       <Show when={draft()}>
