@@ -80,6 +80,19 @@ export function openSession(sessionId: string): void {
   navigate(`#/s/${encodeURIComponent(sessionId)}`);
 }
 
+/**
+ * 草稿会话绑定真实会话后，用真实会话路由替换当前历史记录（不新增返回记录）。
+ *
+ * `history.replaceState` 不会触发 `hashchange`，这里手动派发一次，让 `useRoute` 同步到新路由；
+ * 因为不新增历史记录，后退不会回到已失效的草稿路由。
+ */
+export function replaceSession(sessionId: string): void {
+  const path = `#/s/${encodeURIComponent(sessionId)}`;
+  if (window.location.hash === path) return;
+  window.history.replaceState(null, '', path);
+  window.dispatchEvent(new HashChangeEvent('hashchange'));
+}
+
 /** 打开草稿会话：不立即创建服务端会话，首次发送时才创建真实会话。 */
 export function openDraftSession(workspaceId: string): void {
   openSession(createDraftSessionId(workspaceId));

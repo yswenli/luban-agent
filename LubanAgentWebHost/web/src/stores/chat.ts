@@ -19,7 +19,8 @@ import type {
 import { joinWorkspacePath, type WorkspaceDropEntry } from '../lib/workspaceDrag';
 import { draftWorkspaceId, isDraftSessionId } from '../lib/draftSession';
 
-import { bootstrap, refreshSessions, showToast } from './app';
+import { bootstrap, createSessionInWorkspace, refreshSessions, showToast } from './app';
+import type { ChatStore } from './chats';
 import { clearSessionStatus, setSessionStatus } from './sessionStatus';
 import { t } from '../i18n';
 
@@ -713,12 +714,31 @@ interface DeltaEntry {
   endAt: number;
 }
 
+/**
+ * 草稿会话绑定真实会话时的宿主钩子（由会话池与对话页注入）。
+ *
+ * 建会话与单飞控制收口在 chat store（`ensureSessionId`），这里只承载宿主职责：
+ * 池键迁移（chats.ts 注入）、草稿期设置/Agent 落库与路由/标签同步（ChatPage 注入）。
+ */
+export interface ChatBindHooks {
+  /** 会话池键迁移：把当前实例从草稿标识登记到真实会话标识下（覆盖同键旧实例）。 */
+  migratePoolKey?(fromSessionId: string, toSessionId: string, chat: ChatStore): void;
+  /** 真实会话创建后、发送前：把草稿期暂存的设置/Agent 落到新会话；抛错不阻断发送。 */
+  persistDraft?(createdSessionId: string, workspaceId: string): Promise<void>;
+  /** 绑定完成后的通知：记忆最近会话、替换路由（不新增历史记录）。 */
+  onSessionBound?(fromSessionId: string, toSessionId: string): void;
+}
+
 /** 单个会话的对话状态；实例由 `stores/chats.ts` 的会话池长期持有，只有销毁会话时才中止在途流。 */
-export function createChat(initialSessionId: string) {
+export function createChat(initialSessionId: string, initialHooks?: ChatBindHooks) {
   /** 当前会话标识；草稿态首次发送创建真实会话后通过 `rebind` 迁移，无需重建实例。 */
   let sessionId = initialSessionId;
   /** 草稿会话：本地占位，无服务端历史与活跃轮次可查。 */
   let draft = isDraftSessionId(initialSessionId);
+  /** 宿主钩子；页面挂载时通过 `setSessionBindHooks` 合并覆盖，池键迁移由 chats.ts 在创建时注入。 */
+  let bindHooks: ChatBindHooks = { ...initialHooks };
+  /** 草稿建会话单飞：并发发送/双击共享同一次创建，避免同一草稿建出多个会话。 */
+  let binding: Promise<string | null> | null = null;
   const [items, setItems] = createSignal<ChatItem[]>([]);
   const [loadingHistory, setLoadingHistory] = createSignal(!draft);
   const [historyLoaded, setHistoryLoaded] = createSignal(draft);
@@ -1178,6 +1198,14 @@ export function createChat(initialSessionId: string) {
     const payload = (data ?? {}) as Record<string, unknown>;
     switch (event) {
       case 'session': {
+        // 服务端权威会话标识：与本地不一致（如服务端首建/纠正了草稿标识）时同步迁移实例、池键与路由
+        const serverSessionId = typeof payload.sessionId === 'string' ? payload.sessionId.trim() : '';
+        if (serverSessionId && serverSessionId !== sessionId && !isDraftSessionId(serverSessionId)) {
+          const previousSessionId = sessionId;
+          rebind(serverSessionId);
+          bindHooks.migratePoolKey?.(previousSessionId, serverSessionId, chat);
+          bindHooks.onSessionBound?.(previousSessionId, serverSessionId);
+        }
         const nextRunId = typeof payload.runId === 'string' ? payload.runId : null;
         if (nextRunId) {
           setRunId(nextRunId);
@@ -1912,6 +1940,47 @@ export function createChat(initialSessionId: string) {
   }
 
   /**
+   * 草稿会话发送前确保拿到真实会话标识（方案 A 的核心入口）。
+   *
+   * - 非草稿且已有 id：直接返回，不产生任何请求；
+   * - 草稿：单飞调用 `/session/create` → 落库草稿期设置/Agent → `rebind` 迁移实例 →
+   *   迁移会话池键 → 通知宿主记忆标签并替换路由；
+   * - 失败：保持草稿态返回 null（输入与用户气泡由调用方保留，可重试）。
+   */
+  async function ensureSessionId(): Promise<string | null> {
+    if (!draft && sessionId) return sessionId;
+    if (binding) return binding;
+    const fromSessionId = sessionId;
+    const workspaceId = draftWorkspaceId(sessionId);
+    if (!workspaceId) {
+      showToast(t('sidebar.selectProjectFirst'), 'info');
+      return null;
+    }
+    binding = (async (): Promise<string | null> => {
+      try {
+        const createdId = await createSessionInWorkspace(workspaceId);
+        if (!createdId) return null;
+        // 草稿期暂存的思考档位 / 绑定 Agent 落到真实会话；失败只提示，不阻断发送
+        try {
+          await bindHooks.persistDraft?.(createdId, workspaceId);
+        } catch (error) {
+          showToast((error as Error).message, 'error');
+        }
+        rebind(createdId);
+        bindHooks.migratePoolKey?.(fromSessionId, createdId, chat);
+        bindHooks.onSessionBound?.(fromSessionId, createdId);
+        return createdId;
+      } catch (error) {
+        showToast((error as Error).message, 'error');
+        return null;
+      } finally {
+        binding = null;
+      }
+    })();
+    return binding;
+  }
+
+  /**
    * 发送一条消息；本轮还在跑时改为入队。
    *
    * 消息在调用的当下就作为用户气泡进入线程（排队中也立即可见、可取消），
@@ -1944,7 +2013,8 @@ export function createChat(initialSessionId: string) {
       effort,
     };
 
-    const willQueue = streaming() || recovering || queue().length > 0;
+    // 草稿建会话在途时后续消息先入队：等本轮收尾后由 drainQueue 带着真实 sessionId 发出，不丢消息也不并发撞 409
+    const willQueue = streaming() || recovering || queue().length > 0 || binding !== null;
 
     // 气泡先进线程：即使这一轮发不出去（排队 / 失败），消息也不会离开视野
     setItems((list) => [
@@ -2033,10 +2103,16 @@ export function createChat(initialSessionId: string) {
     return error instanceof ApiError && error.code === 409;
   }
 
-  /** 真正起一轮：消费 `/agent/chat` 的 SSE。返回 false 表示服务端拒绝（409 重试耗尽）。 */
+  /** 真正起一轮：消费 `/agent/chat` 的 SSE。返回 false 表示服务端拒绝（409 重试耗尽）或会话创建失败。 */
   async function runMessage(message: QueuedMessage): Promise<boolean> {
     const prompt = message.text.trim();
     if (!prompt) return true;
+
+    // 草稿会话（或异常的空 id）：先把真实会话落到服务端再发，空/draft 标识不允许进入 /agent/chat
+    if (!(await ensureSessionId())) {
+      setUserItemState(message.id, 'failed');
+      return false;
+    }
 
     const assistantId = nextId();
     // 新一轮开始：重置提示计数，快照回放按「已实时渲染条数」跳过前缀
@@ -2651,7 +2727,7 @@ export function createChat(initialSessionId: string) {
     });
   }
 
-  return {
+  const chat = {
     get sessionId(): string {
       return sessionId;
     },
@@ -2699,6 +2775,14 @@ export function createChat(initialSessionId: string) {
     /** 手动压缩成功后向对话流追加「已压缩」分隔条。 */
     appendCompactionDivider,
     rebind,
+    /** 页面挂载/卸载时注入宿主钩子（合并覆盖，池键迁移钩子保持不变）。 */
+    setSessionBindHooks(hooks: ChatBindHooks | null): void {
+      const { migratePoolKey } = bindHooks;
+      bindHooks = { ...(hooks ?? {}), migratePoolKey };
+    },
+    /** 草稿会话确保真实会话标识（单飞）；非草稿直接返回当前 id。 */
+    ensureSessionId,
     dispose,
   };
+  return chat;
 }

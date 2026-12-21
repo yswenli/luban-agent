@@ -29,7 +29,17 @@ export function getChat(sessionId: string): ChatStore {
     pool.set(sessionId, existing);
     return existing;
   }
-  const chat = createChat(sessionId);
+  const chat = createChat(sessionId, {
+    // 草稿首次发送建出真实会话后，由 chat store 的 ensureSessionId 回调这里迁移池键：
+    // 删除草稿键、把当前实例登记到真实会话标识下；同键若已有别的实例（异常场景）先释放再覆盖。
+    migratePoolKey: (from, to, instance) => {
+      if (from !== to && pool.get(from) === instance) pool.delete(from);
+      const existing = pool.get(to);
+      if (existing && existing !== instance) existing.dispose();
+      pool.set(to, instance);
+      trimPool(to);
+    },
+  });
   pool.set(sessionId, chat);
   // 只在新建实例后收敛容量，不做定时后台扫描，避免无谓开销
   trimPool(sessionId);

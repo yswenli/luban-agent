@@ -39,7 +39,7 @@ import {
 } from '../lib/format';
 import { collapseFragmentedText } from '../lib/fragments';
 import { WINDOW_PRESETS } from '../lib/modelWindow';
-import { openSession, openSettings, openSessions, openWiki } from '../lib/router';
+import { openSettings, openSessions, openWiki, replaceSession } from '../lib/router';
 import { resetAgent, settingsApi } from '../lib/settings';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { AgentSummary, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
@@ -59,7 +59,7 @@ import {
   workspaceWidth,
 } from '../lib/workspacePanel';
 import type { AssistantBlock, ChatItem, PendingQuestionRequest, ToolCard, UserQuestionAnswer } from '../stores/chat';
-import { dropChat, getChat, rebindChat } from '../stores/chats';
+import { dropChat, getChat } from '../stores/chats';
 import { openImageViewer, type ImageViewerItem } from '../stores/imageViewer';
 import { rememberSession } from '../stores/tabs';
 import {
@@ -67,7 +67,6 @@ import {
   bootstrap,
   clearSessionMessages,
   commands,
-  createSessionInWorkspace,
   cyclePermissionMode,
   loadCommands,
   permissionModeKey,
@@ -222,6 +221,32 @@ function formatTier(tokens: number): string {
 
 export function ChatPage(props: { sessionId: string }) {
   const chat = getChat(props.sessionId);
+  // 草稿首次发送的建会话/单飞/池键迁移收口在 chat store（ensureSessionId，方案 A）；
+  // 页面只补齐草稿期设置与 Agent 的落库、绑定后的标签记忆与路由替换（replace，不新增历史记录）。
+  chat.setSessionBindHooks({
+    persistDraft: async (createdId) => {
+      const pendingGen = draftGeneration();
+      if (pendingGen.effort !== undefined || pendingGen.tier !== undefined) {
+        await saveSessionGeneration(createdId, currentEffort(), currentTier());
+      }
+      if (draftAgent) {
+        try {
+          await attachSessionAgent(createdId, draftAgent.agentId);
+        } catch (error) {
+          showToast(
+            t('chat.agentSwitchFailed', {
+              message: error instanceof Error ? error.message : String(error),
+            }),
+            'error',
+          );
+        }
+      }
+    },
+    onSessionBound: (_fromSessionId, toSessionId) => {
+      rememberSession(toSessionId);
+      replaceSession(toSessionId);
+    },
+  });
   /** 草稿会话所属工作区；非草稿为 null。 */
   const draftWorkspace = createMemo(() => draftWorkspaceId(props.sessionId));
   const isDraft = () => draftWorkspaceId(props.sessionId) !== null;
@@ -1586,8 +1611,6 @@ export function ChatPage(props: { sessionId: string }) {
 
   // 本地模型解析在途标记：避免等待期间重复回车触发多次解析
   let petParsing = false;
-  /** 草稿会话首次发送正在创建真实会话：期间拦住重复提交 */
-  let creatingDraftSession = false;
 
   /** 指令被桌宠消费后清空输入框；等待解析期间用户改了内容则保留新内容。 */
   function clearPetCommand(sent: string): void {
@@ -1677,43 +1700,8 @@ export function ChatPage(props: { sessionId: string }) {
       return;
     }
 
-    // 草稿会话：首次发送才向服务端创建真实会话，再迁移聊天实例与路由
-    if (isDraft()) {
-      if (creatingDraftSession) return;
-      creatingDraftSession = true;
-      try {
-        const workspaceId = draftWorkspace();
-        if (!workspaceId) {
-          showToast(t('sidebar.selectProjectFirst'), 'info');
-          return;
-        }
-        const createdId = await createSessionInWorkspace(workspaceId);
-        if (!createdId) return;
-
-        const pendingGen = draftGeneration();
-        if (pendingGen.effort !== undefined || pendingGen.tier !== undefined) {
-          await saveSessionGeneration(createdId, currentEffort(), currentTier());
-        }
-        if (draftAgent) {
-          try {
-            await attachSessionAgent(createdId, draftAgent.agentId);
-          } catch (error) {
-            showToast(
-              t('chat.agentSwitchFailed', {
-                message: error instanceof Error ? error.message : String(error),
-              }),
-              'error',
-            );
-          }
-        }
-        if (!rebindChat(props.sessionId, createdId)) return;
-        rememberSession(createdId);
-        openSession(createdId);
-      } finally {
-        creatingDraftSession = false;
-      }
-    }
-
+    // 草稿会话的真实会话创建已下沉到 chat store：runMessage 发送前会 ensureSessionId（单飞建会话 → 落库设置 → rebind → 迁移池键 → 替换路由），
+    // 这里不再等待建会话，直接清空输入并交给 chat.send；创建失败时用户气泡会标记为失败，输入历史与气泡保留可重试。
     // 输入历史只存纯文本：附件不可恢复，剥离标记避免 ↑ 召回出现死胶囊
     rememberComposerInput(stripImageTokens(text));
     composerApi?.clear();
@@ -2208,7 +2196,7 @@ export function ChatPage(props: { sessionId: string }) {
 
               <Show when={chat.items().length === 0 && !chat.historyError()}>
                 <div class="empty">
-                  <Icon name="spark" size={28} />
+                  <Icon name="chat-bubbles" size={28} />
                   <h2>{t('chat.startTitle')}</h2>
                   <p>{t('chat.startHint')}</p>
                 </div>
