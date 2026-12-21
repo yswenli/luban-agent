@@ -65,18 +65,9 @@
 		<Content Include="I18n\locales\*.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 		<!-- 401 页把图标内联成 data URI，需要一份固定文件名的源文件（Vite 产物带内容哈希） -->
 		<Content Include="web\src\asserts\favicon.ico" Link="wwwroot\favicon.ico" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<!-- README 的预览图用根目录相对路径，随站点一起放进 wwwroot（帮助弹窗直接渲染 README，缺图会 404） -->
-		<Content Include="..\lubanagent.png" Link="wwwroot\lubanagent.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-chat1.png" Link="wwwroot\lubanagent-chat1.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-chat2.png" Link="wwwroot\lubanagent-chat2.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-chat-workspace.png" Link="wwwroot\lubanagent-chat-workspace.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-llmwiki.png" Link="wwwroot\lubanagent-llmwiki.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-settings.png" Link="wwwroot\lubanagent-settings.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-help.png" Link="wwwroot\lubanagent-help.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-about.png" Link="wwwroot\lubanagent-about.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-git.png" Link="wwwroot\lubanagent-git.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-plugins.png" Link="wwwroot\lubanagent-plugins.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
-		<Content Include="..\lubanagent-newproject.png" Link="wwwroot\lubanagent-newproject.png" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
+		<!-- README 的界面图放在仓库根 images/，README 里写的是 images/xxx.png：
+		     整目录拷到 wwwroot\images\，帮助弹窗直接渲染 README 时才不会 404 -->
+		<Content Include="..\images\*.png" Link="wwwroot\images\%(Filename)%(Extension)" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="PreserveNewest" />
 	</ItemGroup>
 
 	<ProjectExtensions><VisualStudio><UserProperties appsettings_1json__JsonSchema="https://www.schemastore.org/global.json" /></VisualStudio></ProjectExtensions>

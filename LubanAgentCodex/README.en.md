@@ -1,191 +1,200 @@
-﻿# LuBan Agent Codex
+﻿# LubanAgentCodex
 
-**An Avalonia desktop shell that shows the local Agent service's web workbench in an embedded browser**
+**Desktop shell: the web workbench inside a native window. Double-click and go.**
 
-*One UI, not two: the interface lives in `LubanAgentWebHost`; the desktop app no longer maintains a second one*
-
-[![NuGet](https://img.shields.io/nuget/v/LuBan.AIAgent.svg)](https://www.nuget.org/packages/LuBan.AIAgent/)
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
-[![Avalonia](https://img.shields.io/badge/Avalonia-12.2.0-blue.svg)](https://avaloniaui.net/)
+[![Avalonia](https://img.shields.io/badge/Avalonia-12.2-blue.svg)](https://avaloniaui.net/)
 
 English | [中文](README.md)
 
 ---
 
-## 🌟 What this project is
+## What it is (and is not)
 
-`LubanAgentCodex` is now a **thin shell**: on startup it connects to (and spawns if needed) the local `LubanAgentWebHost` service, then shows the web workbench that service hosts inside a native window.
+`LubanAgentCodex` is a **thin shell**: on start it connects to the local service `LubanAgentWebHost` (launching it if necessary), then shows the web workbench that service hosts in an embedded browser.
 
-It does exactly three things:
+```text
+Double-click Codex
+   ├─ reads ~/.luban-agent/webhost.json and /system/health responds → attach to the running instance
+   └─ no instance → locate LubanAgentWebHost, spawn it → wait for it to write the discovery file
+        ↓
+   embedded browser opens https://127.0.0.1:18080/
+        ↓
+   log in → chat, projects, files, Git, knowledge bases, plugins, desktop pet (all in the page)
+```
 
-1. **Startup orchestration** — splash → connect to the local service (adopt a running instance, spawn a child process only if none exists) → show the window;
-2. **Host the page** — load `BaseAddress` in an embedded browser; same-origin navigations stay inside the window;
-3. **Contain external links** — anything not served by this instance is handed to the system browser, so external sites never land in a window with no address bar.
+It does exactly three things: **startup orchestration**, **hosting the page**, **isolating external links**. Login, sessions, workspaces, knowledge bases, settings, plugins, themes and localization all come from the web app — the desktop side keeps no second UI and stores no UI state.
 
-Login, sessions, workspaces, knowledge bases, settings, plugins, themes and languages are all provided by the web UI. The shell holds no business logic and keeps no UI state.
-
-> For what the interface offers and how to use it, see "Following the interface" in the [root README](../README.en.md). This document covers the desktop shell only.
+> Every button in the interface works exactly as documented in [LubanAgentWebHost](../LubanAgentWebHost/README.en.md) (same pages, same data). This document covers the shell's behavior and copies the UI tour so you can check it in place.
 
 ---
 
-## 📋 Requirements
+## Requirements
 
 | Platform | Browser engine | Notes |
-|----------|----------------|-------|
-| Windows 10/11 | **WebView2 Runtime** | Usually preinstalled on Windows 11 and patched Windows 10; when missing the window reports "WebView2 runtime not found" — install the [Evergreen Runtime](https://developer.microsoft.com/microsoft-edge/webview2/) once |
-| macOS | System WKWebView | Ships with the OS |
-| Linux | **WebKitGTK 4.1** or **WPE WebKit** | Distribution packages such as `libwebkit2gtk-4.1-0` / `libwpewebkit-2.0-*`; without them the browser control cannot be created |
+|---|---|---|
+| Windows 10/11 | **WebView2 Runtime** | Usually preinstalled on Win11 and patched Win10; if missing, the window title says "WebView2 runtime not found" |
+| macOS | system WKWebView | Ships with the OS |
+| Linux | **WebKitGTK 4.1** or **WPE WebKit** | Packages such as `libwebkit2gtk-4.1-0` / `libwpewebkit-2.0-*` |
 
-The engine is **not bundled** (`Avalonia.Controls.WebView` is an adapter only), so published output contains no browser.
-
-.NET 10 runtime is also required unless you publish self-contained.
+The embedded browser engine is not bundled (`Avalonia.Controls.WebView` is only an adapter layer). The .NET 10 runtime is also required (unless you publish self-contained).
 
 ---
 
-## 🚀 Quick start
+## Quick start
 
 ```bash
-# Run from the repository root (builds LubanAgentCore and the shell together)
+# from the repository root (builds Core and the shell too)
 dotnet run --project LubanAgentCodex/LubanAgentCodex.csproj
 ```
 
-Startup sequence:
+A splash says "connecting to the local agent service…", then "opening the interface…", and closes as soon as the first navigation succeeds.
 
-```
-Splash: "Connecting to the local Agent service…"
-  → ~/.luban-agent/webhost.json exists and /system/health answers: adopt that instance
-  → otherwise locate LubanAgentWebHost and spawn it (wait for its discovery file)
-Splash: "Opening the interface…"
-  → embedded browser loads https://127.0.0.1:18080/ (login page when signed out)
-  → splash closes as soon as the first navigation succeeds
-```
+Host executable lookup order: `AgentClientOptions.ServerPath` → `LUBAN_AGENT_WEBHOST` → the shell's output directory → walk up from the output directory looking for `LubanAgentWebHost/bin/**`. If none is found, a "startup failed" window shows the exception.
 
-Host executable lookup order: `AgentClientOptions.ServerPath` → `LUBAN_AGENT_WEBHOST` environment variable → the shell's output directory → walking up from the output directory looking for `LubanAgentWebHost/bin/**`. When none is found, a startup-error window shows the reason.
+### First login: where the password comes from
 
-### First login
-
-Sign in as the built-in administrator `yswenli`. The initial password is generated **once, when the account is first created**, and printed in the host's terminal — the shell redirects the child process output, so you will not see it. Three ways to get in:
+The page logs in as the built-in admin `yswenli`. The initial password is generated randomly the first time the host creates the account and **printed once in the terminal** — but the shell redirects child-process output, so you won't see it there. Three ways:
 
 ```bash
-# 1) Start the host manually once, copy the printed password, then close it (the shell adopts the same instance)
+# 1) start the host once in a terminal, note the initial password (then close it; the shell attaches to the same instance)
 dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj
 
-# 2) Pre-set it in LubanAgentWebHost/appsettings.json (at least 8 chars), then start the shell
-#    "LubanAgentWeb": { "AdminPassword": "<your password>" }
+# 2) preset it in LubanAgentWebHost/appsettings.json (at least 8 chars)
+#    "LubanAgentWeb": { "AdminPassword": "<your-password>" }
 
-# 3) Already forgotten: stop the host, then reset offline (the new password is printed once)
+# 3) already forgot it: stop the host, then reset offline (new password printed once)
 dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --stop
 dotnet run --project LubanAgentWebHost/LubanAgentWebHost.csproj -- --reset-password yswenli
 ```
 
-Change the password afterwards under Settings → Account; new members register with a one-time invite code generated under Settings → Invite Codes.
+After login, change it under **Profile → Account**. New members register with a one-time invite code an admin generates on the **Invites** page.
 
-> Keep credentials out of code, commits and screenshots. `AdminPassword` is local configuration in `appsettings.json`; the repository keeps it empty.
-
----
-
-## 🔌 Relationship with the local service
-
-- **The host outlives the shell**: closing the window does **not** stop the host, and in-flight turns keep running. Stop it with `LubanAgentWebHost --stop`. One instance per port; a second process fails with a port conflict.
-- **Port and token**: the port comes from the host's `LubanAgentWeb:Port` (default 18080). The host token is regenerated on every start and written to `~/.luban-agent/webhost.json`; the shell only reads it and never invents one.
-- **TLS**: on Windows the host serves a self-signed certificate (CN=LuBanAgent Local, stored at `~/.luban-agent/webhost-cert.pfx` and installed into the current user's trusted roots), so the embedded browser opens `https://127.0.0.1:18080` directly.
-- **Plain HTTP elsewhere**: on macOS/Linux the self-signed certificate never reaches the system trust store, so the embedded browser only shows a certificate error. The shell therefore appends `--http` when it spawns the host off Windows (`AgentClientOptions.UseHttp`). Note that `--http` only drops TLS — **the host still listens on `0.0.0.0` (all interfaces)**: anyone on the same network can read the login page, tokens and conversation content in plaintext, so use it only on trusted networks; add a reverse proxy in front of the host or restrict sources with a firewall when you need a harder boundary. If it adopts an already-running HTTPS instance instead, the page may fail on the untrusted certificate — run `--stop` and let the shell spawn it.
-- **Plugin directory**: plugins installed from the web UI live in the host's own Web plugin directory (`--web-plugins-dir`, default `~/.luban-agent/webhost/plugins`).
+> Keep credentials out of code, commits and screenshots. `AdminPassword` is local configuration in the machine's `appsettings.json`; leave it empty in the repository.
 
 ---
 
-## 🪟 Window behaviour
+## UI tour (the same pages as the web workbench)
 
-- 1280×820 by default, minimum 720×480; clamped to the current display's working area after opening, so high-DPI small screens never lose the window edges.
-- When a load fails (first navigation, later navigation, or renderer exit) a small "interface could not load" window states the reason and offers **Retry**; retry navigates back to the entry address and the window closes as soon as it succeeds.
-- The title bar carries the same reason, e.g. "Interface not loaded: WebView2 runtime not found (…)".
-- External links (`NewWindowRequested`, non same-origin) open in the system default browser; same-origin requests navigate in place.
-- Browser data (cache, cookies, localStorage) lives in `~/.luban-agent/webview/`. Deleting it clears web-side local state (login cookies included, so you sign in again); the database and configuration are unaffected.
-- DevTools are enabled automatically when a debugger is attached (`WebViewEnvironmentRequested.EnableDevTools = Debugger.IsAttached`).
+### Login and home
+
+![Login](../images/web-login.png)
+
+After login you land on **All sessions**: aggregated across projects, newest first; the project tree is on the left and the desktop pet sits in the bottom-right corner.
+
+![Home](../images/web-home.png)
+
+### Create a project → start a conversation
+
+Click **New project** in the sidebar. Two sources: an existing local directory, or an HTTPS Git URL to clone.
+
+![New project](../images/web-new-project.png)
+
+Inside a project, click **+** for a new session. `Enter` sends, `Shift+Enter` adds a newline; the four toggles in the composer (attachments, model, permission mode, thinking/context) only affect the current session.
+
+![Chat](../images/web-chat.png)
+
+The "N thinking · M tool calls" line in an answer expands to show exactly which tools ran with which arguments.
+
+### Edit while chatting: files, Git, tokens
+
+Open **Project file manager** in the top-right of the chat page; four tabs appear on the right: **Files / Todos / Git / Token usage**.
+
+![File manager](../images/web-workspace.png)
+
+Click a file to preview or edit it; changes show up in the Git tab, where you tick files, write a message and commit.
+
+![Git](../images/web-git.png)
+
+### Agents, knowledge bases, plugins
+
+Turn recurring roles into agents (role + method + output format + skills) and click **Publish as shared** to share them with colleagues.
+
+![Agents](../images/web-agents.png)
+
+A knowledge base points at a documents directory; after indexing, **Chat with knowledge base** retrieves chunks automatically and keeps sources.
+
+![Knowledge base](../images/web-wiki.png)
+
+Plugins install from a zip and are enabled immediately; the built-in YunXiao DevOps workbench appears in the left sidebar.
+
+![Plugins](../images/web-plugins.png)
+
+### Settings: configure a model first
+
+After login you're taken to **Profile → Providers**, because without a model nothing can be sent.
+
+![Providers](../images/web-profile-provider.png)
+
+Then go to **Models**, refresh and **Set as default for new sessions**. The other tabs (Account, Rules, Skills, Git credentials, Connectors, Desktop pet, Environment, Data & usage, Invites, Workspace roots) map one-to-one to the web app.
+
+![Models](../images/web-profile-model.png)
+
+> Step-by-step detail for all 15 settings tabs (including the desktop pet, invites and data cleanup) is in [LubanAgentWebHost/README.md](../LubanAgentWebHost/README.en.md).
 
 ---
 
-## 🧱 Project layout
+## Relationship with the local service
 
-```
+- **The host stays resident**: closing the window does **not** stop it, and no running turn is interrupted; stop it with `LubanAgentWebHost --stop`. Only one instance per port.
+- **Port and token**: the port comes from `LubanAgentWeb:Port` (default 18080); the host token is random per start and written to `~/.luban-agent/webhost.json`, which the shell only reads.
+- **TLS**: on Windows the host uses a self-signed certificate (CN=LuBanAgent Local, stored as `~/.luban-agent/webhost-cert.pfx` and installed into the current user's trusted roots). On macOS/Linux that certificate can't enter the system trust chain, so when the shell launches the host it appends `--http` automatically.
+- **What `--http` means**: it only disables TLS; the listener is still `0.0.0.0`, so the same subnet can reach it in plaintext. Trusted networks only.
+- **Plugin directory**: web-side plugins use the host's own web plugin directory (`--web-plugins-dir`, default `~/.luban-agent/webhost/plugins`), isolated from the desktop side.
+
+---
+
+## Window behavior
+
+- Default 1280×820, minimum 720×480, shrunk to the current monitor's work area after opening (no overflow on small high-DPI screens).
+- Load failures (first navigation, later navigation, renderer exit) open a small "interface failed to load" window with the reason and a **Retry** button; it closes automatically once a retry succeeds.
+- The title bar states the cause directly, e.g. "Interface not loaded: WebView2 runtime not found (…)".
+- External links go to the system browser; same-origin URLs navigate inside the window.
+- Browser data (cache, cookies, localStorage) lives in `~/.luban-agent/webview/`; deleting it clears local web state (you'll need to log in again) without touching the database or config.
+- With an attached debugger, DevTools opens automatically.
+
+---
+
+## Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| Blank window, title says "WebView2 runtime not found" | Install the Evergreen Runtime, then click **Retry** in the prompt |
+| Blank window, title looks normal | The page is still loading or the host isn't ready: wait a few seconds; otherwise check with `LubanAgentWebHost --url` |
+| Title says "interface failed to load: cannot open …" | The service didn't start, the port is taken, or the certificate isn't trusted: check `--url` first; on Linux confirm WebKitGTK/WPE is installed |
+| A "startup failed" window | It can't connect and can't launch: the window holds the exception; run the host in a terminal to see the error |
+| The page reports an untrusted certificate | You attached to an HTTPS instance whose cert isn't in the trust chain: `--stop`, then let the shell relaunch it |
+| `LubanAgentWebHost` still runs after closing the window | By design: the host is resident; stop it with `--stop` |
+
+---
+
+## Project layout
+
+```text
 LubanAgentCodex/
-├── Program.cs                  # Entry point ([STAThread] is required by WebView2)
-├── app.manifest                # supportedOS + PerMonitorV2 (child window creation fails without supportedOS)
-├── App.axaml(.cs)              # Startup: splash → connect → show window → failure fallback
-├── GlobalUsings.cs             # Global usings
-├── Assets/splash.png           # Splash image
-├── Services/
-│   └── WebUiNavigation.cs      # Same-origin check + external links to the system browser (unit-tested)
+├── Program.cs                    # entry point ([STAThread] is required by WebView2)
+├── app.manifest                  # supportedOS + PerMonitorV2
+├── App.axaml(.cs)                # startup: splash → connect → open window → failure fallback
+├── Assets/splash.png
+├── Services/WebUiNavigation.cs   # same-origin check + external links to the system browser
 └── Views/
-    ├── MainWindow.axaml(.cs)   # Embedded browser + working-area clamp
-    ├── NavigationFailureWindow.cs # Load-failure retry prompt (code-only)
-    ├── SplashWindow.axaml(.cs) # Startup splash
-    └── StartupErrorWindow.cs   # Startup failure window (with exception details)
+    ├── MainWindow.axaml(.cs)     # embedded browser + work-area clamping
+    ├── NavigationFailureWindow.cs
+    ├── SplashWindow.axaml(.cs)
+    └── StartupErrorWindow.cs
 ```
 
-Dependencies: `Avalonia` / `Avalonia.Desktop` / `Avalonia.Themes.Fluent` / `Avalonia.Fonts.Inter` 12.2.0, `Avalonia.Controls.WebView` 12.1.2, plus `LubanAgentCore` (client SDK lives in `Client/`).
+Dependencies: Avalonia / Avalonia.Desktop / Avalonia.Themes.Fluent 12.2, `Avalonia.Controls.WebView`, and `LubanAgentCore`.
 
 ---
 
-## 🐞 Troubleshooting
+## Related
 
-| Symptom | Cause and fix |
-|---------|---------------|
-| Blank window, title says "WebView2 runtime not found" | Install the Evergreen Runtime, then press **Retry** in the prompt window |
-| Blank window, normal title | Page still loading or host not ready: wait a few seconds; if it persists restart the app and confirm the service with `LubanAgentWebHost --url` |
-| Title says "Interface not loaded: cannot open …" | The local service is down, the port is taken, or the certificate is untrusted: check `LubanAgentWebHost --url` first; on Linux also confirm WebKitGTK 4.1 / WPE are installed |
-| "Startup failed" window | Service unreachable or could not start: the window carries the exception; run `LubanAgentWebHost` in a terminal to see its own error |
-| Page reports an untrusted certificate | An HTTPS instance was adopted but the certificate is not trusted: `--stop` and let the shell spawn it (plain HTTP off Windows) |
-| `LubanAgentWebHost` survives window close | By design: the host outlives the shell; stop it with `LubanAgentWebHost --stop` |
-| Port already in use | `--stop`, then start `LubanAgentWebHost --port <port>`; the shell adopts the new instance |
+- Web workbench (authoritative UI manual): [LubanAgentWebHost](../LubanAgentWebHost/README.en.md)
+- Terminal TUI: [LubanAgentCli](../LubanAgentCli/)
+- Repository overview: [root README](../README.en.md)
 
----
+## License
 
-## 📦 Publishing
-
-```powershell
-# Windows x64
-dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r win-x64 --self-contained true -p:PublishSingleFile=true
-
-# Linux x64
-dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r linux-x64 --self-contained true -p:PublishSingleFile=true
-
-# macOS Apple Silicon
-dotnet publish LubanAgentCodex/LubanAgentCodex.csproj -c Release -r osx-arm64 --self-contained true -p:PublishSingleFile=true
-```
-
-Notes:
-
-- The output ships **no browser engine**; the target machine must satisfy the table above (WebView2 Runtime on Windows, WebKitGTK 4.1 / WPE on Linux).
-- The output also ships **no `LubanAgentWebHost`**: the shell relies on walking up to `LubanAgentWebHost/bin/**`, which only works inside this repository. For standalone distribution, place the host's published output next to the shell or point `LUBAN_AGENT_WEBHOST` at it.
-- NativeAOT is not supported (Avalonia relies on reflection).
-
----
-
-## 🤝 Related projects
-
-- **[LuBan.Framework](https://github.com/yswenli/luban-framework)** - LuBan framework core
-- **[LubanAgentWebHost](../LubanAgentWebHost/)** - Local Agent service and web workbench
-- **[LubanAgentCli](../LubanAgentCli/README.en.md)** - Command-line edition
-- **[LubanAgentCore](../LubanAgentCore/)** - Core runtime and client SDK
-
----
-
-## 📄 License
-
-MIT License
-
----
-
-## 👤 Author
-
-**yswenli**
-- 📧 Email: yswenli@outlook.com
-- 🐙 GitHub: [@yswenli](https://github.com/yswenli)
-
----
-
-**⭐ If this project helps you, please give it a Star! ⭐**
-
-Made with ❤️ by yswenli
+MIT License · by [@yswenli](https://github.com/yswenli)

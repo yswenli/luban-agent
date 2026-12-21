@@ -97,6 +97,12 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
             userId,
             workspace?.WorkspaceId);
 
+        // 兜底（双保险）：框架 SessionRuntime 的运行循环只在 Start() 时快照一次 ExecutionContext，
+        // 若本会话的运行时此前在不带 TokenBudgetScope 的流程里被创建，loop 里的 AsyncLocal 将永远为空，
+        // 审计行的 session 就会是 null。这里在 scope 已生效的回合入口先把运行时启动在本回合流程里
+        // （已存在则跳过；运行循环在 CreateRuntime → Start() 内启动，必然继承当前上下文）。
+        await EnsureRuntimeStartedAsync(request.SessionId, ct).ConfigureAwait(false);
+
         // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
         var started = !waitForFirstToken;
         if (started) TryStartAutoName(request);
@@ -112,6 +118,48 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
             }
 
             yield return ev;
+        }
+    }
+
+    /// <summary>
+    /// 确保会话运行时在「已进入 <see cref="Infrastructure.TokenBudgetScope"/> 的当前回合流程」里启动。
+    /// </summary>
+    /// <remarks>
+    /// 与框架回合级 ExecutionContext 捕获（SessionRuntime.EnqueueAsync / ProcessLoopAsync）互为双保险：
+    /// 即使将来有其它路径绕过 EnqueueAsync 或用独立 Task.Run 启动 loop，运行时也不会带着空上下文先建出来。
+    /// 预热失败不阻断回合：内层 GetRuntime 仍会按原路径创建，并由内层暴露真实错误。
+    /// </remarks>
+    private async Task EnsureRuntimeStartedAsync(string? sessionId, CancellationToken ct)
+    {
+        var sid = string.IsNullOrWhiteSpace(sessionId) ? CurrentSessionId : sessionId;
+        if (string.IsNullOrWhiteSpace(sid)) return;
+
+        try
+        {
+            var runtimes = services.GetService<LuBan.AIAgent.Hosting.SessionRuntimeManager>();
+            if (runtimes is null || runtimes.Get(sid) is not null) return;
+
+            var resolver = services.GetService<LuBan.AIAgent.Hosting.IAgentWorkspaceResolver>();
+            if (resolver is null) return;
+
+            var workspace = await resolver.ResolveAsync(sid, ct).ConfigureAwait(false);
+            if (workspace is null || string.IsNullOrWhiteSpace(workspace.RootPath)) return;
+
+            var userId = services.GetService<LuBan.AIAgent.Abstractions.IUserContext>()?.UserId;
+            if (string.IsNullOrWhiteSpace(userId))
+            {
+                userId = LocalUserDefaults.DefaultUserId;
+            }
+
+            runtimes.GetOrCreate(sid, userId!, workspace.Id, workspace.RootPath);
+        }
+        catch (OperationCanceledException)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"会话运行时预启动失败，回退内层创建：sessionId={sid}, error={ex.Message}");
         }
     }
 
