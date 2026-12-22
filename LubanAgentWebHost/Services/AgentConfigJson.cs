@@ -16,6 +16,8 @@
 
 #nullable enable
 
+using System.Text.Encodings.Web;
+
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -40,6 +42,19 @@ public static class AgentConfigJson
     private const string SectionName = "LuBanAgent";
 
     /// <summary>
+    /// 输出 JSON 的序列化选项：紧凑（<c>WriteIndented = false</c>）且关闭中文转义。
+    /// </summary>
+    /// <remarks>
+    /// 默认编码器会把中文转成 <c>\uXXXX</c>，虽语法合法、回读等价，但落库值与前端「高级配置」文本域里
+    /// 全是转义串，人工编辑一次即永久固化；此处与仓库既有序列化口径统一用
+    /// <see cref="JavaScriptEncoder.UnsafeRelaxedJsonEscaping"/>。选项不可变且与用户无关，进程级缓存。
+    /// </remarks>
+    private static readonly JsonSerializerOptions CompactOptions = new()
+    {
+        Encoder = JavaScriptEncoder.UnsafeRelaxedJsonEscaping
+    };
+
+    /// <summary>
     /// 归一化：把外部文本统一成裸节 JSON。
     /// </summary>
     /// <param name="raw">原始文本；容忍 <c>{"LuBanAgent":{...}}</c> 包装与裸节 <c>{...}</c> 两种写法。</param>
@@ -55,7 +70,7 @@ public static class AgentConfigJson
             if (JsonNode.Parse(raw) is not JsonObject root) return null;
 
             // 外层键只有 LuBanAgent 一个且值是对象时脱掉包装，否则按裸节处理
-            return Unwrap(root).ToJsonString();
+            return Unwrap(root).ToJsonString(CompactOptions);
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
         {
@@ -83,7 +98,7 @@ public static class AgentConfigJson
         var baseline = ParseSectionObject(baselineJson, nameof(baselineJson));
         var overrides = ParseSectionObject(overrideJson, nameof(overrideJson));
 
-        return MergeObjects(baseline, overrides).ToJsonString();
+        return MergeObjects(baseline, overrides).ToJsonString(CompactOptions);
     }
 
     /// <summary>
@@ -168,7 +183,7 @@ public static class AgentConfigJson
             node.Value = entry.Value;
         }
 
-        return (ToJson(root) ?? new JsonObject()).ToJsonString();
+        return (ToJson(root) ?? new JsonObject()).ToJsonString(CompactOptions);
     }
 
     /// <summary>

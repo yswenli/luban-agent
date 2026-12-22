@@ -49,6 +49,18 @@ public sealed class AgentConfigJsonUnitTest
     }
 
     [TestMethod]
+    public void Normalize_KeepsChineseUnescaped()
+    {
+        var raw = """{"LuBanAgent":{"SystemPrompt":"你是助手","MaxToolLoopIterations":5000}}""";
+
+        var normalized = AgentConfigJson.Normalize(raw);
+
+        Assert.IsNotNull(normalized);
+        StringAssert.Contains(normalized, "\"你是助手\"");
+        Assert.IsFalse(normalized!.Contains("\\u", StringComparison.Ordinal), "输出不应包含 \\uXXXX 转义序列");
+    }
+
+    [TestMethod]
     public void FromConfiguration_FlattensSectionToBareJson()
     {
         var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
