@@ -1,4 +1,4 @@
-import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from 'solid-js';
 
 import { t } from '../i18n';
 import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
@@ -392,6 +392,9 @@ export function UsagePanel(props: {
   /** 用户手动收起后本会话内不再自动展开；切换会话/scope 时重置。 */
   const [bdUserClosed, setBdUserClosed] = createSignal(false);
   let bdReqSeq = 0;
+  /** 本轮已因「尚无归因数据」重拉过：防止不可用时无限重试。 */
+  let bdAutoRetried = false;
+  let bdRetryTimer: ReturnType<typeof setTimeout> | null = null;
 
   /** 懒加载当前会话的输入构成（P0 审计字符估算）；过期响应按序号丢弃。 */
   async function loadBreakdown(): Promise<void> {
@@ -406,6 +409,16 @@ export function UsagePanel(props: {
       // 仅首次自动展开「输入累计」；卡片已开（用户切到缓存 Tab）时保留当前 Tab，不打断
       if (data.available && data.items.length > 0 && !bdUserClosed() && bdOpen() === null) {
         setBdOpen('input');
+      }
+      // 审计行尚未落盘/尚未归因时后端会返回 available=false：退避重拉一次，
+      // 否则回合刚结束这一瞬间的拉取结果会被一直沿用，必须等下一轮才恢复。
+      if (!data.available && !bdAutoRetried && props.running !== true) {
+        bdAutoRetried = true;
+        if (bdRetryTimer !== null) clearTimeout(bdRetryTimer);
+        bdRetryTimer = setTimeout(() => {
+          bdRetryTimer = null;
+          void loadBreakdown();
+        }, 1500);
       }
     } catch (cause) {
       if (seq !== bdReqSeq) return;
@@ -449,6 +462,11 @@ export function UsagePanel(props: {
         setBdData(null);
         setBdError(null);
         setBdUserClosed(false);
+        bdAutoRetried = false;
+        if (bdRetryTimer !== null) {
+          clearTimeout(bdRetryTimer);
+          bdRetryTimer = null;
+        }
         bdReqSeq++;
       },
       { defer: true },
@@ -461,11 +479,21 @@ export function UsagePanel(props: {
       () => [props.scope, props.sessionId, props.active, props.running] as const,
       () => {
         if (props.scope === 'session' && props.active && props.sessionId && props.running !== true) {
+          // 回合结束是一次新机会：重新允许一次兜底重拉
+          bdAutoRetried = false;
           void loadBreakdown();
         }
       },
     ),
   );
+
+  // 切走时清掉待执行的重拉，避免对已关闭的面板再发请求
+  onCleanup(() => {
+    if (bdRetryTimer !== null) {
+      clearTimeout(bdRetryTimer);
+      bdRetryTimer = null;
+    }
+  });
 
   /**
    * 当前会话仍在运行的子代理（取会话池时间线里的 running Task，不依赖数据库落库的轮次）。
@@ -626,32 +654,36 @@ export function UsagePanel(props: {
           badge: '',
         }, ...tail];
 
-    // 输入累计/缓存柱：有审计构成时渲染堆叠分段并可点击下钻（P0 仅 session scope）
+    // 输入累计/缓存柱：可展开明细（P0 仅 session scope）。
+    // 可点判定不再强依赖 available：审计尚未归因（available=false）时柱子仍可展开，
+    // 由明细卡自身呈现加载/失败重试/空态；否则数据缺失期间柱子会变成完全不可点的死柱。
     const breakdown = bdData();
+    const hasAuthoritativeInput = data.input > 0 || data.cached > 0;
     const canDrill = props.scope === 'session'
-      && breakdown?.available === true
-      && breakdown.items.length > 0;
+      && (breakdown?.available === true ? breakdown.items.length > 0 : hasAuthoritativeInput);
     const decorated = items.map((item) => {
       if (!canDrill || (item.key !== 'input' && item.key !== 'cached')) return item;
       const isCached = item.key === 'cached';
-      const total = isCached ? breakdown.cachedTotal : breakdown.inputTotal;
-      const segments: BarSegment[] = breakdown.items
-        .map((it): BarSegment | null => {
-          const value = isCached ? (it.cachedTokens ?? 0) : it.inputTokens;
-          if (value <= 0 || total <= 0) return null;
-          const ratio = (value / total) * 100;
-          return {
-            key: it.key,
-            value,
-            ratio,
-            title: `${breakdownItemLabel(it.key)} · ${formatNumber(value)} · ${ratio.toFixed(1)}%`,
-          };
-        })
-        .filter((seg): seg is BarSegment => seg !== null);
-      if (segments.length === 0) return item;
+      // 无归因数据时不渲染分段（保持单色柱），但保留可点与展开态
+      const segments: BarSegment[] = breakdown?.available !== true
+        ? []
+        : breakdown.items
+          .map((it): BarSegment | null => {
+            const value = isCached ? (it.cachedTokens ?? 0) : it.inputTokens;
+            const total = isCached ? breakdown.cachedTotal : breakdown.inputTotal;
+            if (value <= 0 || total <= 0) return null;
+            const ratio = (value / total) * 100;
+            return {
+              key: it.key,
+              value,
+              ratio,
+              title: `${breakdownItemLabel(it.key)} · ${formatNumber(value)} · ${ratio.toFixed(1)}%`,
+            };
+          })
+          .filter((seg): seg is BarSegment => seg !== null);
       return {
         ...item,
-        segments,
+        segments: segments.length > 0 ? segments : undefined,
         clickable: true,
         expanded: bdOpen() === item.key,
       };

@@ -1116,7 +1116,7 @@
     "chat.loadingMessages": "메시지 불러오는 중…",
     "chat.loadEarlier": "이전 메시지 불러오기",
     "chat.loadingEarlier": "이전 메시지 불러오는 중…",
-    "chat.startTitle": "대화 시작",
+    "chat.startTitle": "LubanAgent 대기 중",
     "chat.startHint": "질문을 입력하거나 왼쪽 아래 「+」를 눌러 이미지와 파일을 추가하세요.",
     "chat.plan": "계획",
     "chat.subagentProgress": "하위 에이전트 진행",

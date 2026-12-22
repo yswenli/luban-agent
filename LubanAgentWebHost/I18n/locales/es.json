@@ -1116,7 +1116,7 @@
     "chat.loadingMessages": "Cargando mensajes…",
     "chat.loadEarlier": "Cargar anteriores",
     "chat.loadingEarlier": "Cargando anteriores…",
-    "chat.startTitle": "Empezar a conversar",
+    "chat.startTitle": "LubanAgent está en espera",
     "chat.startHint": "Escriba una pregunta o pulse «+» abajo a la izquierda para añadir imágenes y archivos.",
     "chat.plan": "Plan",
     "chat.subagentProgress": "Progreso del subagente",

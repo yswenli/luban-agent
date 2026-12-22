@@ -1116,7 +1116,7 @@
     "chat.loadingMessages": "メッセージを読み込み中…",
     "chat.loadEarlier": "以前を読み込む",
     "chat.loadingEarlier": "以前を読み込み中…",
-    "chat.startTitle": "会話を開始",
+    "chat.startTitle": "LubanAgent が待機中",
     "chat.startHint": "質問を入力するか、左下の「+」で画像やファイルを追加してください。",
     "chat.plan": "計画",
     "chat.subagentProgress": "サブエージェントの進捗",

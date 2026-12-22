@@ -1116,7 +1116,7 @@
     "chat.loadingMessages": "Загрузка сообщений…",
     "chat.loadEarlier": "Загрузить ранее",
     "chat.loadingEarlier": "Загрузка более ранних…",
-    "chat.startTitle": "Начните диалог",
+    "chat.startTitle": "LubanAgent на связи",
     "chat.startHint": "Введите вопрос или нажмите «+» в левом нижнем углу, чтобы добавить изображения и файлы.",
     "chat.plan": "План",
     "chat.subagentProgress": "Прогресс субагента",
