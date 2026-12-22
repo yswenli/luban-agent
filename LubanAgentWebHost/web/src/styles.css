@@ -36,7 +36,8 @@
   --accent: var(--green-deep);
   --accent-hover: var(--green-deep-hover);
   --accent-soft: var(--green-soft);
-  --control-accent: var(--green);
+  /* 原生控件（复选框/单选/进度条）的强调色：浅色底用更深的绿保证对比度，深色主题在下方单独覆盖为 #007b1e */
+  --control-accent: #00621a;
   --danger: #d92d20;
   --danger-soft: #fef3f2;
   --warn: #b54708;
@@ -105,6 +106,8 @@
    --green-deep 供文字/图标/边框；填充按钮走 --green-fill（深色 #7fbf8f 上放白字只有约 2.8:1）。 */
 html[data-theme='dark'] {
   color-scheme: dark;
+  /* 深色底上原生控件强调色用 #007b1e（浅色主题为更深的 #00621a） */
+  --control-accent: #007b1e;
   --bg: #16181c;
   --surface: #1c1f24;
   --surface-2: #21252b;
