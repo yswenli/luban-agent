@@ -192,8 +192,17 @@ public static class AuxiliaryOptionsLoader
             var task = GetOrCreate(options, purpose);
             var defaults = GetDefaultTask(purpose);
             task.Backend ??= defaults.Backend;
-            task.TimeoutSeconds ??= defaults.TimeoutSeconds;
-            task.MaxOutputTokens ??= defaults.MaxOutputTokens;
+            // TimeoutSeconds 显式配成 0/负数时回退该任务的代码默认值（如安全审查 5s），而不是全局默认 30s
+            if (task.TimeoutSeconds is null or <= 0)
+            {
+                task.TimeoutSeconds = defaults.TimeoutSeconds;
+            }
+
+            if (task.MaxOutputTokens is null or <= 0)
+            {
+                task.MaxOutputTokens = defaults.MaxOutputTokens;
+            }
+
             task.Temperature ??= defaults.Temperature;
         }
     }

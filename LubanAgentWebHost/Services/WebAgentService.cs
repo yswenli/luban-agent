@@ -1170,9 +1170,14 @@ public static class WebAgentService
             return WebApi.FailJson(503, AgentDisabled);
         }
 
-        var title = await namer
-            .AutoSessionNameAsync(input.SessionId, input.Text, WebApi.Runtime.ShutdownToken)
+        var named = await namer
+            .AutoSessionNameWithUsageAsync(
+                input.SessionId,
+                input.Text,
+                new AuxAttribution(UserId: WebApi.UserId, SessionId: input.SessionId),
+                WebApi.Runtime.ShutdownToken)
             .ConfigureAwait(false);
+        var title = named?.Title;
 
         return string.IsNullOrWhiteSpace(title)
             ? WebApi.FailJson(502, "主题生成失败，请稍后重试")

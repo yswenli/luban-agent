@@ -58,6 +58,9 @@ public sealed class AuxChatInvoker(
 
         var attribution = request.Attribution ?? new AuxAttribution();
         var timeout = ResolveTimeout(request, task);
+        // 一次辅助调用的整体超时：本地模型与回退的 LLM 共享同一份预算，避免串行叠加（安全审查最多等 2×5s）
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
+        timeoutCts.CancelAfter(timeout);
         var tryLocal = backend is AuxBackendKind.Auto or AuxBackendKind.Local;
         var tryLlm = backend == AuxBackendKind.Llm
                      || backend == AuxBackendKind.Auto
@@ -82,10 +85,9 @@ public sealed class AuxChatInvoker(
                 {
                     try
                     {
-                        using var localTimeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-                        localTimeout.CancelAfter(timeout);
+                        var startedAt = Environment.TickCount64;
                         var output = await localModel
-                            .PredictAsync(request.LocalInput, localTimeout.Token)
+                            .PredictAsync(request.LocalInput, timeoutCts.Token)
                             .ConfigureAwait(false);
 
                         var minConfidence = task.MinLocalConfidence is >= 0 and <= 1
@@ -97,7 +99,8 @@ public sealed class AuxChatInvoker(
                         {
                             Logger.Info(
                                 $"辅助模型调用（本地）：purpose={request.Purpose}, model={localModel.ModelId}, " +
-                                $"sessionId={attribution.SessionId}, confidence={output.Confidence:F2}");
+                                $"sessionId={attribution.SessionId}, answered=true, confidence={output.Confidence:F2}, " +
+                                $"elapsedMs={Environment.TickCount64 - startedAt}");
                             return new AuxInvocationResult
                             {
                                 Ok = true,
@@ -212,8 +215,6 @@ public sealed class AuxChatInvoker(
         }
 
         var chatOptions = BuildChatOptions(request, task);
-        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeoutCts.CancelAfter(timeout);
 
         try
         {

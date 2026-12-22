@@ -70,7 +70,7 @@ public sealed class AuxLocalModelCatalog
     /// <param name="models">已注册的本地模型实现（可为空）。</param>
     public AuxLocalModelCatalog(IEnumerable<IAuxLocalModel>? models = null)
     {
-        _models = models?.ToList() ?? [];
+        _models = models?.Where(static m => m is not null).ToList() ?? [];
     }
 
     /// <summary>

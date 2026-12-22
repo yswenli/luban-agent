@@ -41,7 +41,8 @@ public class GitCommitMessageGeneratorUnitTest
                 ReasoningTokenCount = 5
             }
         };
-        var generator = CreateGenerator("deepseek:deepseek-chat", new StubChatClient(response));
+        var store = new RecordingUsageStore();
+        var generator = CreateGenerator("deepseek:deepseek-chat", new StubChatClient(response), store);
 
         var result = await generator.GenerateAsync("diff", CancellationToken.None);
 
@@ -55,6 +56,15 @@ public class GitCommitMessageGeneratorUnitTest
         Assert.AreEqual(60, result.Usage.CachedInputTokens);
         Assert.AreEqual(5, result.Usage.ReasoningTokens);
         Assert.AreEqual(20, result.Usage.OutputTokens);
+
+        // 执行器统一落库：用途与归属（用户/工作区/子仓库）由生成器携带的 AuxAttribution 透传
+        Assert.AreEqual(1, store.Rows.Count);
+        var row = store.Rows[0];
+        Assert.AreEqual(AuxUsagePurposes.GitCommitMessage, row.Purpose);
+        Assert.AreEqual("u1", row.UserId);
+        Assert.AreEqual("ws1", row.WorkspaceId);
+        Assert.AreEqual("sub", row.Repo);
+        Assert.AreEqual(120, row.Tokens);
     }
 
     /// <summary>
@@ -106,7 +116,10 @@ public class GitCommitMessageGeneratorUnitTest
         Assert.IsNull(result);
     }
 
-    private static GitCommitMessageGenerator CreateGenerator(string? qualifiedModel, IChatClient client)
+    private static GitCommitMessageGenerator CreateGenerator(
+        string? qualifiedModel,
+        IChatClient client,
+        RecordingUsageStore? store = null)
     {
         IAgentModelSelection? selection = qualifiedModel is null ? null : new StubSelection(qualifiedModel);
         IProviderRouter? router = qualifiedModel is null ? null : new StubRouter(client);
@@ -115,15 +128,21 @@ public class GitCommitMessageGeneratorUnitTest
             router,
             new AuxiliaryOptions(),
             new AuxLocalModelCatalog(),
-            new NoopUsageStore());
+            store ?? new RecordingUsageStore());
         return new GitCommitMessageGenerator(
             invoker,
             new AuxAttribution(UserId: "u1", WorkspaceId: "ws1", Repo: "sub"));
     }
 
-    private sealed class NoopUsageStore : IAuxUsageStore
+    private sealed class RecordingUsageStore : IAuxUsageStore
     {
-        public Task AddAsync(DbAuxUsage usage) => Task.CompletedTask;
+        public List<DbAuxUsage> Rows { get; } = [];
+
+        public Task AddAsync(DbAuxUsage usage)
+        {
+            Rows.Add(usage);
+            return Task.CompletedTask;
+        }
     }
 
     /// <summary>固定返回限定模型名的模型选择桩。</summary>

@@ -10,41 +10,38 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/22
-*描述：脚本工具（Bash/RunPython/RunLua）弹确认框前的 LLM 安全审查
+*描述：脚本工具（Bash/RunPython/RunLua）弹确认框前的辅助模型安全审查
 *
 *****************************************************************************/
 
 namespace LubanAgentWebHost.Services.Security;
 
 /// <summary>
-/// 脚本工具调用前的 LLM 安全审查：把待执行脚本交给模型一次性判定
+/// 脚本工具调用前的安全审查：把待执行脚本交给模型一次性判定
 /// <see cref="ToolSecurityVerdict.Allow"/>（低风险，放行不弹框）、<see cref="ToolSecurityVerdict.Alert"/>（有风险，弹框并展示原因）
 /// 或 <see cref="ToolSecurityVerdict.Unknown"/>（不确定，退回普通确认框）。
 /// </summary>
 /// <remarks>
 /// <para>
 /// 与 <see cref="LubanAgentWebHost.Services.Git.GitCommitMessageGenerator"/>、<c>SessionAutoNamer</c> 同口径：
-/// 走独立的宿主一次性非流式模型调用（<see cref="IAgentModelSelection"/> + <see cref="IProviderRouter"/> 直接建客户端），
+/// 走统一辅助模型执行器 <see cref="IAuxChatInvoker"/>（按 <c>tool_security_review</c> 任务配置选择 LLM 或本地模型），
 /// <b>不是</b>当前对话 agent：不装配工具、不带会话历史/记忆、不进入/不污染当前 agent 的上下文消息；
-/// 只把待审脚本包成单条 user 消息交给模型。任一环节缺失（未配置模型/供应商）返回 <c>null</c>（退回普通弹框），
-/// 绝不默认放行。审查本身有独立超时（默认 5 秒），超时/异常一律按「不确定」处理。
+/// 只把待审脚本包成单条 user 消息交给模型。任一环节缺失（未配置模型/供应商/超时/异常/解析失败）返回 <c>null</c>（退回普通弹框），
+/// 绝不默认放行。审查超时由辅助执行器统一处理（默认 5 秒），超时/异常一律按「不确定」处理。
 /// </para>
 /// <para>
-/// 与另两个辅助调用一致，本次调用消耗的 Token 计入用量统计：每次拿到供应商用量后向
+/// 本次调用消耗的 Token 由执行器统一计入用量统计：LLM 调用拿到供应商用量后向
 /// <see cref="DbAuxUsage"/> 追加一行（用途 <see cref="AuxUsagePurposes.ToolSecurityReview"/>，按用户/工作区/模型归属），
-/// 由用量总览与日趋势的「辅助调用」口径汇总；落库失败只告警，不影响审查结论与弹框。
+/// 落库失败只告警，不影响审查结论与弹框；本地非 LLM 模型不记 token。
 /// </para>
 /// </remarks>
 public sealed class ToolSecurityReviewer
 {
-    /// <summary>默认审查超时（秒）。</summary>
+    /// <summary>默认审查超时（秒）；实际以 <c>LuBanAgent:Auxiliary:Tasks:tool_security_review:TimeoutSeconds</c>（或旧 <c>ToolSecurityReview:TimeoutSeconds</c>）为准。</summary>
     public const int DefaultTimeoutSeconds = 5;
 
     /// <summary>待审脚本送入模型的最大字符数；超出截断并标注，避免超长脚本撑爆输入。</summary>
     private const int MaxScriptLength = 8192;
-
-    /// <summary>模型输出上限（只回一个很短 JSON）。</summary>
-    private const int MaxOutputTokens = 200;
 
     /// <summary>系统指令：命令安全审查器的角色、边界与三档规则。</summary>
     private const string SystemInstruction =
@@ -119,6 +116,7 @@ public sealed class ToolSecurityReviewer
 
         try
         {
+            // 输出上限（默认 200）与温度（默认 0）由 tool_security_review 任务配置提供，可被配置覆盖
             var result = await _invoker.InvokeAsync(new AuxRequest
             {
                 Purpose = AuxUsagePurposes.ToolSecurityReview,
@@ -139,13 +137,17 @@ public sealed class ToolSecurityReviewer
                 Attribution = new AuxAttribution(
                     UserId: _userId,
                     WorkspaceId: _workspaceId,
-                    SessionId: _sessionId),
-                MaxOutputTokens = MaxOutputTokens,
-                Temperature = 0
+                    SessionId: _sessionId)
             }, ct).ConfigureAwait(false);
 
             if (!result.Ok)
             {
+                if (result.Failure == AuxFailureKind.Disabled)
+                {
+                    // 功能被配置关闭：静默退回普通确认框，不刷告警日志
+                    return null;
+                }
+
                 if (result.Failure == AuxFailureKind.Timeout)
                 {
                     Logger.Warn("工具安全审查超时，退回普通确认");

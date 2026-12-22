@@ -161,7 +161,8 @@ public static class AgentHostBuilder
 
         // 一次性辅助模型调用：统一执行器（LLM 云端/本地 + 本地非 LLM 模型双后端）与配置。
         services.AddSingleton(AuxiliaryOptionsLoader.Load(configuration));
-        services.AddSingleton(sp => new AuxLocalModelCatalog(
+        // Scoped：本地模型实现可能是请求/会话级资源，避免单例目录捕获 Scoped 实例
+        services.AddScoped(sp => new AuxLocalModelCatalog(
             ((IServiceProvider)sp).GetServices<IAuxLocalModel>()));
         services.AddScoped<IAuxUsageStore, DbAuxUsageStore>();
         services.AddScoped<IAuxChatInvoker, AuxChatInvoker>();

@@ -252,8 +252,8 @@ public class AuxiliaryInvokerUnitTest
     [TestMethod]
     public async Task InvokeAsync_Auto_LocalHighConfidence_DoesNotCallLlmNorRecordUsage()
     {
-        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], _ =>
-            new AuxLocalOutput(true, "{\"verdict\":\"allow\"}", 0.95));
+        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
+            Task.FromResult(new AuxLocalOutput(true, "{\"verdict\":\"allow\"}", 0.95)));
         var selection = new FakeSelection(Model);
         var router = new FakeRouter(new FakeChatClient(Response("llm")));
         var store = new FakeUsageStore();
@@ -276,8 +276,8 @@ public class AuxiliaryInvokerUnitTest
     [TestMethod]
     public async Task InvokeAsync_Auto_LocalLowConfidence_FallsBackToLlm()
     {
-        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], _ =>
-            new AuxLocalOutput(true, "{\"verdict\":\"alert\",\"reason\":\"x\"}", 0.5));
+        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
+            Task.FromResult(new AuxLocalOutput(true, "{\"verdict\":\"alert\",\"reason\":\"x\"}", 0.5)));
         var router = new FakeRouter(new FakeChatClient(Response("llm", new UsageDetails { TotalTokenCount = 40 })));
         var store = new FakeUsageStore();
         var options = WithTask(AuxUsagePurposes.ToolSecurityReview);
@@ -295,7 +295,7 @@ public class AuxiliaryInvokerUnitTest
     [TestMethod]
     public async Task InvokeAsync_Auto_LocalThrows_FallsBackToLlm()
     {
-        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], _ =>
+        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
             throw new InvalidOperationException("onnx broken"));
         var router = new FakeRouter(new FakeChatClient(Response("llm")));
         var options = WithTask(AuxUsagePurposes.ToolSecurityReview);
@@ -310,9 +310,89 @@ public class AuxiliaryInvokerUnitTest
     }
 
     [TestMethod]
+    public async Task InvokeAsync_Auto_LocalUnavailableOrModelIdMismatch_FallsBackToLlm()
+    {
+        var unavailable = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
+            Task.FromResult(new AuxLocalOutput(true, "local", 1)), available: false);
+        var router = new FakeRouter(new FakeChatClient(Response("llm")));
+        var options = WithTask(AuxUsagePurposes.ToolSecurityReview);
+        var invoker = CreateInvoker(new FakeSelection(Model), router, options, [unavailable]);
+
+        var result = await invoker.InvokeAsync(Request(AuxUsagePurposes.ToolSecurityReview));
+
+        Assert.IsTrue(result.Ok);
+        Assert.AreEqual(AuxBackendKind.Llm, result.Backend);
+        Assert.IsFalse(unavailable.Called);
+        Assert.AreEqual(1, router.Requested.Count);
+
+        var otherModel = new FakeLocalModel("local-other", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
+            Task.FromResult(new AuxLocalOutput(true, "local", 1)));
+        var mismatchedRouter = new FakeRouter(new FakeChatClient(Response("llm")));
+        var mismatchedOptions = WithTask(AuxUsagePurposes.ToolSecurityReview, t => t.LocalModelId = "wanted-model");
+        var mismatchInvoker = CreateInvoker(new FakeSelection(Model), mismatchedRouter, mismatchedOptions, [otherModel]);
+
+        var mismatchResult = await mismatchInvoker.InvokeAsync(Request(AuxUsagePurposes.ToolSecurityReview));
+
+        Assert.IsTrue(mismatchResult.Ok);
+        Assert.AreEqual(AuxBackendKind.Llm, mismatchResult.Backend);
+        Assert.IsFalse(otherModel.Called);
+        Assert.AreEqual(1, mismatchedRouter.Requested.Count);
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_Auto_LocalBlankText_FallsBackToLlm()
+    {
+        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
+            Task.FromResult(new AuxLocalOutput(true, "   ", 0.99)));
+        var router = new FakeRouter(new FakeChatClient(Response("llm")));
+        var options = WithTask(AuxUsagePurposes.ToolSecurityReview);
+        var invoker = CreateInvoker(new FakeSelection(Model), router, options, [local]);
+
+        var result = await invoker.InvokeAsync(Request(AuxUsagePurposes.ToolSecurityReview));
+
+        Assert.IsTrue(result.Ok);
+        Assert.AreEqual(AuxBackendKind.Llm, result.Backend);
+        Assert.IsTrue(local.Called);
+        Assert.AreEqual(1, router.Requested.Count);
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_Auto_LocalTimeout_SharesOverallBudgetWithLlm()
+    {
+        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], async (_, ct) =>
+        {
+            await Task.Delay(Timeout.Infinite, ct);
+            return new AuxLocalOutput(true, "never", 1);
+        });
+        var llmSawCanceledToken = false;
+        var client = new FakeChatClient(ct =>
+        {
+            llmSawCanceledToken = ct.IsCancellationRequested;
+            if (llmSawCanceledToken)
+            {
+                throw new OperationCanceledException(ct);
+            }
+
+            return Task.FromResult(Response("llm"));
+        });
+        var router = new FakeRouter(client);
+        var options = WithTask(AuxUsagePurposes.ToolSecurityReview);
+        var invoker = CreateInvoker(new FakeSelection(Model), router, options, [local]);
+
+        var result = await invoker.InvokeAsync(
+            Request(AuxUsagePurposes.ToolSecurityReview, timeout: TimeSpan.FromMilliseconds(60)));
+
+        Assert.IsFalse(result.Ok);
+        Assert.AreEqual(AuxFailureKind.Timeout, result.Failure);
+        Assert.IsTrue(local.Called);
+        Assert.AreEqual(1, router.Requested.Count);
+        Assert.IsTrue(llmSawCanceledToken, "本地模型与回退 LLM 应共享同一整体超时预算，本地耗尽后 LLM 不得重新计时");
+    }
+
+    [TestMethod]
     public async Task InvokeAsync_LlmBackend_SkipsLocal()
     {
-        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], _ =>
+        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
             throw new InvalidOperationException("should not be called"));
         var router = new FakeRouter(new FakeChatClient(Response("llm")));
         var options = WithTask(AuxUsagePurposes.ToolSecurityReview, t => t.Backend = AuxBackendKind.Llm);
@@ -328,8 +408,8 @@ public class AuxiliaryInvokerUnitTest
     [TestMethod]
     public async Task InvokeAsync_LocalOnly_NoFallback_ReturnsNotAnsweredWithoutCallingLlm()
     {
-        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], _ =>
-            new AuxLocalOutput(true, "{\"verdict\":\"alert\",\"reason\":\"x\"}", 0.4));
+        var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
+            Task.FromResult(new AuxLocalOutput(true, "{\"verdict\":\"alert\",\"reason\":\"x\"}", 0.4)));
         var router = new FakeRouter(new FakeChatClient(Response("llm")));
         var options = WithTask(AuxUsagePurposes.ToolSecurityReview, t =>
         {
@@ -388,6 +468,9 @@ public class AuxiliaryInvokerUnitTest
         var legacy = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                // 模拟仓库 appsettings：新段已存在但未写 Enabled/TimeoutSeconds，旧键（含用户覆盖）仍须生效
+                ["LuBanAgent:Auxiliary:Tasks:tool_security_review:Backend"] = "auto",
+                ["LuBanAgent:Auxiliary:Tasks:tool_security_review:MaxOutputTokens"] = "200",
                 ["LuBanAgent:TokenBudget:AutoNameModel"] = "ollama:qwen3:4b",
                 ["LuBanAgent:ToolSecurityReview:Enabled"] = "false",
                 ["LuBanAgent:ToolSecurityReview:TimeoutSeconds"] = "7"
@@ -405,12 +488,15 @@ public class AuxiliaryInvokerUnitTest
         var overridden = new ConfigurationBuilder()
             .AddInMemoryCollection(new Dictionary<string, string?>
             {
+                ["LuBanAgent:Auxiliary:Tasks:tool_security_review:Backend"] = "auto",
+                ["LuBanAgent:Auxiliary:Tasks:tool_security_review:MaxOutputTokens"] = "200",
                 ["LuBanAgent:TokenBudget:AutoNameModel"] = "ollama:qwen3:4b",
                 ["LuBanAgent:ToolSecurityReview:Enabled"] = "false",
                 ["LuBanAgent:ToolSecurityReview:TimeoutSeconds"] = "7",
                 ["LuBanAgent:Auxiliary:Tasks:title:LlmModel"] = "deepseek:deepseek-chat",
                 ["LuBanAgent:Auxiliary:Tasks:tool_security_review:Enabled"] = "true",
-                ["LuBanAgent:Auxiliary:Tasks:tool_security_review:TimeoutSeconds"] = "9"
+                ["LuBanAgent:Auxiliary:Tasks:tool_security_review:TimeoutSeconds"] = "9",
+                ["LuBanAgent:Auxiliary:Tasks:prompt_optimize:TimeoutSeconds"] = "0"
             })
             .Build();
 
@@ -418,6 +504,34 @@ public class AuxiliaryInvokerUnitTest
         Assert.AreEqual("deepseek:deepseek-chat", newOptions.Tasks[AuxUsagePurposes.SessionTitle].LlmModel);
         Assert.IsTrue(newOptions.Tasks[AuxUsagePurposes.ToolSecurityReview].Enabled);
         Assert.AreEqual(9, newOptions.Tasks[AuxUsagePurposes.ToolSecurityReview].TimeoutSeconds);
+        Assert.AreEqual(30, newOptions.Tasks[AuxUsagePurposes.PromptOptimize].TimeoutSeconds, "非正超时应回退任务默认值而非全局默认");
+    }
+
+    [TestMethod]
+    public void OptionsLoader_BindsStringEnumsAndTaskFields()
+    {
+        var configuration = new ConfigurationBuilder()
+            .AddInMemoryCollection(new Dictionary<string, string?>
+            {
+                ["LuBanAgent:Auxiliary:DefaultBackend"] = "local",
+                ["LuBanAgent:Auxiliary:Tasks:prompt_optimize:Backend"] = "auto",
+                ["LuBanAgent:Auxiliary:Tasks:prompt_optimize:TimeoutSeconds"] = "12",
+                ["LuBanAgent:Auxiliary:Tasks:prompt_optimize:MaxOutputTokens"] = "123",
+                ["LuBanAgent:Auxiliary:Tasks:prompt_optimize:Temperature"] = "0.3",
+                ["LuBanAgent:Auxiliary:Tasks:prompt_optimize:DisableReasoning"] = "false"
+            })
+            .Build();
+
+        var options = AuxiliaryOptionsLoader.Load(configuration);
+        Assert.AreEqual(AuxBackendKind.Local, options.DefaultBackend);
+        var task = options.Tasks[AuxUsagePurposes.PromptOptimize];
+        Assert.AreEqual(AuxBackendKind.Auto, task.Backend);
+        Assert.AreEqual(12, task.TimeoutSeconds);
+        Assert.AreEqual(123, task.MaxOutputTokens);
+        Assert.AreEqual(0.3, task.Temperature);
+        Assert.IsFalse(task.DisableReasoning);
+        // 未配置的任务仍保留代码默认
+        Assert.AreEqual(32000, options.Tasks[AuxUsagePurposes.PrdSplit].MaxOutputTokens);
     }
 
     private static ChatResponse Response(string text, UsageDetails? usage = null)
@@ -531,13 +645,14 @@ public class AuxiliaryInvokerUnitTest
     private sealed class FakeLocalModel(
         string modelId,
         string[] purposes,
-        Func<AuxLocalInput, AuxLocalOutput> handler) : IAuxLocalModel
+        Func<AuxLocalInput, CancellationToken, Task<AuxLocalOutput>> handler,
+        bool available = true) : IAuxLocalModel
     {
         public string ModelId => modelId;
 
         public IReadOnlyCollection<string> Purposes => purposes;
 
-        public bool IsAvailable => true;
+        public bool IsAvailable => available;
 
         public bool Called { get; private set; }
 
@@ -545,7 +660,7 @@ public class AuxiliaryInvokerUnitTest
         {
             Called = true;
             ct.ThrowIfCancellationRequested();
-            return Task.FromResult(handler(input));
+            return handler(input, ct);
         }
     }
 }
