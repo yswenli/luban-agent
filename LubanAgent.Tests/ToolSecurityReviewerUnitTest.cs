@@ -14,7 +14,9 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Entities;
 using LubanAgentWebHost.Services.Security;
+using Microsoft.Extensions.AI;
 
 namespace LubanAgent.Tests;
 
@@ -115,5 +117,55 @@ public class ToolSecurityReviewerUnitTest
         Assert.IsNotNull(extracted);
         Assert.IsTrue(extracted.Length < 8300, "超长脚本应被截断");
         Assert.IsTrue(extracted.EndsWith("（已截断）"));
+    }
+
+    [TestMethod]
+    public void BuildAuxUsage_MapsProviderModelAndTokensWithDedicatedPurpose()
+    {
+        var usage = new UsageDetails
+        {
+            InputTokenCount = 1200,
+            OutputTokenCount = 30,
+            CachedInputTokenCount = 400,
+            ReasoningTokenCount = 0
+        };
+
+        var row = ToolSecurityReviewer.BuildAuxUsage(usage, "deepseek:deepseek-chat", "u1", "ws1");
+
+        Assert.IsNotNull(row);
+        Assert.AreEqual("u1", row.UserId);
+        Assert.AreEqual("ws1", row.WorkspaceId);
+        Assert.AreEqual(AuxUsagePurposes.ToolSecurityReview, row.Purpose);
+        Assert.AreEqual("deepseek", row.Provider);
+        Assert.AreEqual("deepseek-chat", row.ModelName);
+        Assert.AreEqual(1230, row.Tokens, "无 TotalTokenCount 时应按 input + output 回算");
+        Assert.AreEqual(1200, row.InputTokens);
+        Assert.AreEqual(30, row.OutputTokens);
+        Assert.AreEqual(400, row.CachedInputTokens);
+        Assert.AreEqual(0, row.ReasoningTokens);
+        Assert.AreEqual(1, row.RequestCount);
+    }
+
+    [TestMethod]
+    public void BuildAuxUsage_MissingUsageOrZeroTokens_ReturnsNull()
+    {
+        Assert.IsNull(ToolSecurityReviewer.BuildAuxUsage(null, "deepseek:deepseek-chat", "u1", "ws1"));
+        Assert.IsNull(ToolSecurityReviewer.BuildAuxUsage(new UsageDetails(), "deepseek:deepseek-chat", "u1", "ws1"));
+        Assert.IsNull(ToolSecurityReviewer.BuildAuxUsage(
+            new UsageDetails { InputTokenCount = 0, OutputTokenCount = 0 }, "deepseek:deepseek-chat", "u1", "ws1"));
+    }
+
+    [TestMethod]
+    public void BuildAuxUsage_ModelWithoutProviderPrefix_KeptAsModelName()
+    {
+        var row = ToolSecurityReviewer.BuildAuxUsage(
+            new UsageDetails { TotalTokenCount = 99 }, "gpt-x", null, null);
+
+        Assert.IsNotNull(row);
+        Assert.IsNull(row.Provider);
+        Assert.AreEqual("gpt-x", row.ModelName);
+        Assert.AreEqual(99, row.Tokens);
+        Assert.AreEqual(string.Empty, row.UserId);
+        Assert.AreEqual(string.Empty, row.WorkspaceId);
     }
 }

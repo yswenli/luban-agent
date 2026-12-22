@@ -518,9 +518,16 @@ public static class WebAgentService
                 TryGrantBudgetOverride(handle.Host.Services, input, resolution.SessionId);
 
                 // 脚本工具（Bash/RunPython/RunLua）弹确认框前先由 LLM 做安全审查：
-                // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框
+                // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框；
+                // 走独立一次性模型调用（不是当前 agent），不污染当前上下文，用量按辅助调用计入项目用量
                 var securityReviewer = securityReviewEnabled
-                    ? new ToolSecurityReviewer(handle.Host.Services, workspace.RootPath, resolution.SessionId, securityReviewTimeout)
+                    ? new ToolSecurityReviewer(
+                        handle.Host.Services,
+                        workspace.RootPath,
+                        resolution.SessionId,
+                        securityReviewTimeout,
+                        userId,
+                        workspace.Id)
                     : null;
 
                 var request = new AgentRunRequest

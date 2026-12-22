@@ -22,9 +22,18 @@ namespace LubanAgentWebHost.Services.Security;
 /// 或 <see cref="ToolSecurityVerdict.Unknown"/>（不确定，退回普通确认框）。
 /// </summary>
 /// <remarks>
-/// 与 <see cref="LubanAgentWebHost.Services.Git.GitCommitMessageGenerator"/> 同口径：宿主一次性非流式调用，不装配工具、不带会话历史；
-/// 模型选择与客户端创建经轮次作用域的 <see cref="IServiceProvider"/> 解析。任一环节缺失（未配置模型/供应商）返回 <c>null</c>（退回普通弹框），
+/// <para>
+/// 与 <see cref="LubanAgentWebHost.Services.Git.GitCommitMessageGenerator"/>、<c>SessionAutoNamer</c> 同口径：
+/// 走独立的宿主一次性非流式模型调用（<see cref="IAgentModelSelection"/> + <see cref="IProviderRouter"/> 直接建客户端），
+/// <b>不是</b>当前对话 agent：不装配工具、不带会话历史/记忆、不进入/不污染当前 agent 的上下文消息；
+/// 只把待审脚本包成单条 user 消息交给模型。任一环节缺失（未配置模型/供应商）返回 <c>null</c>（退回普通弹框），
 /// 绝不默认放行。审查本身有独立超时（默认 5 秒），超时/异常一律按「不确定」处理。
+/// </para>
+/// <para>
+/// 与另两个辅助调用一致，本次调用消耗的 Token 计入用量统计：每次拿到供应商用量后向
+/// <see cref="DbAuxUsage"/> 追加一行（用途 <see cref="AuxUsagePurposes.ToolSecurityReview"/>，按用户/工作区/模型归属），
+/// 由用量总览与日趋势的「辅助调用」口径汇总；落库失败只告警，不影响审查结论与弹框。
+/// </para>
 /// </remarks>
 public sealed class ToolSecurityReviewer
 {
@@ -50,6 +59,8 @@ public sealed class ToolSecurityReviewer
     private readonly string? _workspaceRoot;
     private readonly string? _sessionId;
     private readonly int _timeoutSeconds;
+    private readonly string? _userId;
+    private readonly string? _workspaceId;
 
     /// <summary>
     /// 创建审查器。
@@ -58,12 +69,22 @@ public sealed class ToolSecurityReviewer
     /// <param name="workspaceRoot">当前会话工作区根目录（写入提示词供模型判断工作区内外）。</param>
     /// <param name="sessionId">会话标识（用于解析按会话覆盖的模型）。</param>
     /// <param name="timeoutSeconds">审查超时秒数；≤0 时回退 <see cref="DefaultTimeoutSeconds"/>。</param>
-    public ToolSecurityReviewer(IServiceProvider services, string? workspaceRoot, string? sessionId, int timeoutSeconds)
+    /// <param name="userId">归属用户（辅助调用用量落库归属）。</param>
+    /// <param name="workspaceId">归属工作区（辅助调用用量落库归属）。</param>
+    public ToolSecurityReviewer(
+        IServiceProvider services,
+        string? workspaceRoot,
+        string? sessionId,
+        int timeoutSeconds,
+        string? userId,
+        string? workspaceId)
     {
         _services = services ?? throw new ArgumentNullException(nameof(services));
         _workspaceRoot = workspaceRoot;
         _sessionId = sessionId;
         _timeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : DefaultTimeoutSeconds;
+        _userId = userId;
+        _workspaceId = workspaceId;
     }
 
     /// <summary>
@@ -129,8 +150,8 @@ public sealed class ToolSecurityReviewer
             }
 
             ChatResponse? response;
-            // 辅助调用显式标注用途：审计日志不按对话轮次计入，也不占用回合预算
-            using (TokenBudgetScope.Enter(null, null, AuxUsagePurposes.ToolSecurityReview))
+            // 辅助调用显式标注用途：独立于当前回合（不占回合预算、审计可区分），并以当前会话/身份留痕
+            using (TokenBudgetScope.Enter(_sessionId, null, AuxUsagePurposes.ToolSecurityReview, null, _userId, _workspaceId))
             {
                 response = await client
                     .GetResponseAsync(
@@ -148,6 +169,8 @@ public sealed class ToolSecurityReviewer
                     .ConfigureAwait(false);
             }
 
+            // 与生成会话名称 / 生成 Git 提交信息一致：调用已发生就按供应商返回的用量记账
+            await RecordAuxUsageAsync(response?.Usage, model).ConfigureAwait(false);
             return Parse(response?.Text);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
@@ -176,6 +199,96 @@ public sealed class ToolSecurityReviewer
         "RunLuaAsync" => "RunLua",
         _ => toolName
     };
+
+    /// <summary>
+    /// 把本次审查的 Token 用量记入项目级辅助调用用量表（与 Git 提交信息生成同一口径）。
+    /// </summary>
+    /// <param name="usage">供应商返回的用量明细。</param>
+    /// <param name="qualifiedModel">限定模型名 <c>provider:model</c>。</param>
+    private async Task RecordAuxUsageAsync(UsageDetails? usage, string? qualifiedModel)
+    {
+        var row = BuildAuxUsage(usage, qualifiedModel, _userId, _workspaceId);
+        if (row is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await new AuxUsageRepository().AddAsync(row).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+        {
+            // 用量落库失败不影响审查结论与弹框
+            Logger.Warn($"安全审查用量落库失败：workspaceId={_workspaceId}, error={ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 把供应商返回的用量映射为 <see cref="DbAuxUsage"/> 行；无用量或合计为 0 时返回 <c>null</c>。
+    /// </summary>
+    /// <param name="usage">供应商用量明细。</param>
+    /// <param name="qualifiedModel">限定模型名 <c>provider:model</c>。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="workspaceId">归属工作区。</param>
+    /// <returns>待落库的辅助调用用量行；无需记账时为 <c>null</c>。</returns>
+    internal static DbAuxUsage? BuildAuxUsage(UsageDetails? usage, string? qualifiedModel, string? userId, string? workspaceId)
+    {
+        if (usage is null)
+        {
+            return null;
+        }
+
+        var input = ToInt(usage.InputTokenCount);
+        var output = ToInt(usage.OutputTokenCount);
+        var cached = ToInt(usage.CachedInputTokenCount);
+        var reasoning = ToInt(usage.ReasoningTokenCount);
+        var total = ToInt(usage.TotalTokenCount) ?? (input, output) switch
+        {
+            (null, null) => null,
+            _ => (input ?? 0) + (output ?? 0)
+        };
+        if (total is not > 0)
+        {
+            return null;
+        }
+
+        var (provider, modelName) = SplitQualifiedModel(qualifiedModel);
+        return new DbAuxUsage
+        {
+            UserId = userId ?? string.Empty,
+            WorkspaceId = workspaceId ?? string.Empty,
+            Purpose = AuxUsagePurposes.ToolSecurityReview,
+            Provider = provider,
+            ModelName = modelName,
+            Tokens = total.Value,
+            InputTokens = input,
+            CachedInputTokens = cached,
+            ReasoningTokens = reasoning,
+            OutputTokens = output,
+            RequestCount = 1,
+            CreateTime = DateTime.Now
+        };
+    }
+
+    /// <summary>供应商计数转为 int（超界钳制，非负）。</summary>
+    private static int? ToInt(long? value)
+        => value is null ? null : (int)Math.Clamp(value.Value, 0, int.MaxValue);
+
+    /// <summary>拆分限定模型名 <c>provider:model</c>；无冒号时整体作为模型名。</summary>
+    private static (string? Provider, string? ModelName) SplitQualifiedModel(string? qualified)
+    {
+        var text = qualified?.Trim();
+        if (string.IsNullOrEmpty(text))
+        {
+            return (null, null);
+        }
+
+        var idx = text.IndexOf(':');
+        return idx > 0 && idx < text.Length - 1
+            ? (text[..idx], text[(idx + 1)..])
+            : (null, text);
+    }
 
     /// <summary>
     /// 提取待审脚本：只审三个脚本工具（<c>RunShellAsync</c> 取 <c>command</c>，<c>RunPythonAsync</c>/<c>RunLuaAsync</c> 取 <c>script</c>）；
