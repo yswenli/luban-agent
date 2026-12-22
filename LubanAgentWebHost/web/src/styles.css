@@ -5306,12 +5306,38 @@ button.attachment-chip:focus-visible {
   color-scheme: light;
 }
 
-.countdown {
-  flex: 1;
-  align-self: center;
-  font-size: 12.5px;
-  color: var(--text-faint);
-  font-variant-numeric: tabular-nums;
+/* 工具确认弹窗的安全审查告警条：警示底色、标题带图标、原因正文、说明淡色 */
+.confirm-alert {
+  margin: 0 20px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+  color: var(--warn);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.confirm-alert-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirm-alert-reason {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.confirm-alert-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
 }
 
 /* ── 提问弹窗：分步向导 ─────────────────────────────────────────────────────
@@ -5600,10 +5626,6 @@ button.attachment-chip:focus-visible {
   min-width: 0;
 }
 
-.q-close {
-  flex: 0 0 auto;
-}
-
 /* 多题进度条：圆点 + 计数之下的细条，整体进度一眼可见 */
 .q-progress {
   height: 3px;
@@ -5678,38 +5700,7 @@ button.attachment-chip:focus-visible {
   gap: 8px;
 }
 
-/* 临期倒计时徽章：最后 10 秒转危险色并呼吸闪烁 */
-.q-countdown {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--text-dim);
-  font-variant-numeric: tabular-nums;
-  white-space: nowrap;
-}
-
-.q-countdown-dot {
-  width: 7px;
-  height: 7px;
-  border-radius: 999px;
-  background: var(--accent);
-}
-
-.q-countdown.urgent {
-  color: var(--danger);
-}
-
-.q-countdown.urgent .q-countdown-dot {
-  background: var(--danger);
-  animation: q-pulse 1s ease-in-out infinite;
-}
-
-@keyframes q-pulse {
-  50% {
-    opacity: 0.3;
-  }
-}
+/* 临期倒计时徽章已随弹窗永久化移除（弹窗不再倒数） */
 
 /* 提交中按钮内的旋转指示 */
 .q-spinner {

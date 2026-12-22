@@ -3190,11 +3190,7 @@ export function ChatPage(props: { sessionId: string }) {
 
       <Show when={chat.confirmation()}>
         {(request) => (
-          <ToolConfirmDialog
-            request={request()}
-            onResolve={(result) => void chat.resolveConfirm(result)}
-            onTimeout={() => chat.confirmTimeout()}
-          />
+          <ToolConfirmDialog request={request()} onResolve={(result) => void chat.resolveConfirm(result)} />
         )}
       </Show>
 
@@ -3205,7 +3201,6 @@ export function ChatPage(props: { sessionId: string }) {
             submitting={chat.questionSubmitting()}
             onSubmit={(answers) => void chat.resolveQuestion(answers)}
             onCancel={() => void chat.cancelQuestion()}
-            onTimeout={() => chat.questionTimeout()}
           />
         )}
       </Show>
@@ -3815,29 +3810,17 @@ function ToolConfirmDialog(props: {
     confirmationId: string;
     toolName: string;
     arguments: unknown;
+    /** 等待上限（秒）；0 表示永久等待，弹窗不倒数、不自动关闭。 */
     timeoutSeconds: number;
     /** 确认来源（编排子代理节点或 Task 子代理）；主代理发起时为空。 */
     origin?: { nodeId?: string | null; role?: string | null; description?: string | null; kind?: string | null } | null;
+    /** 弹框前的安全审查告警；无告警时为空。 */
+    alert?: { reason: string } | null;
   };
   onResolve: (result: 'allow' | 'deny' | 'allowAll' | 'allowSession') => void;
-  onTimeout: () => void;
 }) {
-  const [remaining, setRemaining] = createSignal(Math.max(1, props.request.timeoutSeconds));
   // 参数常显会把弹窗撑得很高、还要滚动才能看到按钮，默认折叠；点「参数」后的箭头再展开
   const [argsOpen, setArgsOpen] = createSignal(false);
-
-  onMount(() => {
-    const timer = window.setInterval(() => {
-      const next = remaining() - 1;
-      if (next <= 0) {
-        window.clearInterval(timer);
-        props.onTimeout();
-      } else {
-        setRemaining(next);
-      }
-    }, 1000);
-    onCleanup(() => window.clearInterval(timer));
-  });
 
   const argsText = createMemo(() => {
     const value = props.request.arguments;
@@ -3852,6 +3835,8 @@ function ToolConfirmDialog(props: {
 
   // 来源标注：编排子代理/Task 子代理发起时显示来源，主代理发起时为空（不占行）
   const originText = createMemo(() => formatOrigin(props.request.origin));
+  // 安全审查告警原因：有值时显示告警条，主按钮改为「仍要执行」
+  const alertReason = createMemo(() => props.request.alert?.reason?.trim() ?? '');
 
   return (
     <div class="overlay">
@@ -3865,6 +3850,17 @@ function ToolConfirmDialog(props: {
             </Show>
           </div>
         </div>
+        <Show when={alertReason()}>
+          {(reason) => (
+            <div class="confirm-alert" role="alert">
+              <div class="confirm-alert-title">
+                <Icon name="alert" size={15} /> {t('chat.securityAlertTitle')}
+              </div>
+              <div class="confirm-alert-reason">{reason()}</div>
+              <div class="confirm-alert-desc">{t('chat.securityAlertDesc')}</div>
+            </div>
+          )}
+        </Show>
         <div class="dialog-body">
           <button
             type="button"
@@ -3880,12 +3876,6 @@ function ToolConfirmDialog(props: {
           </Show>
         </div>
         <div class="dialog-foot">
-          {/* 只在最后一分钟提示：长时间等待时秒数只会占位刷屏，临期才需要提醒 */}
-          <span class="countdown">
-            <Show when={remaining() <= 60}>
-              {t('chat.rejectIn', { seconds: remaining() })}
-            </Show>
-          </span>
           <button class="btn ghost" onClick={() => props.onResolve('deny')}>
             {t('chat.deny')}
           </button>
@@ -3896,7 +3886,7 @@ function ToolConfirmDialog(props: {
             {t('chat.allowAll')}
           </button>
           <button class="btn primary" onClick={() => props.onResolve('allow')}>
-            {t('chat.allow')}
+            {alertReason() ? t('chat.proceedAnyway') : t('chat.allow')}
           </button>
         </div>
       </div>
@@ -3918,11 +3908,11 @@ function renderQuestionText(text: string) {
 
 function QuestionDialog(props: {
   request: PendingQuestionRequest;
-  /** 答案提交中：保持挂载，按钮禁用，避免失败后已填内容与倒计时被重置。 */
+  /** 答案提交中：保持挂载，按钮禁用，避免失败后已填内容被重置。 */
   submitting: boolean;
   onSubmit: (answers: UserQuestionAnswer[]) => void;
+  /** 显式放弃作答（底部「跳过」按钮，唯一出口；Esc 与右上角关闭不再生效）。 */
   onCancel: () => void;
-  onTimeout: () => void;
 }) {
   const questions = props.request.questions;
   if (questions.length === 0) return null;
@@ -3931,10 +3921,6 @@ function QuestionDialog(props: {
   const spots = questions.map((_, index) => index);
   // 分步向导：一次只呈现一题，各题答案按题号留存，来回切题不丢已填内容
   const [step, setStep] = createSignal(0);
-  // 以服务端/首帧给出的截止时刻为准：失败放回后继续按原截止时间倒数，不从满值重来
-  const [remaining, setRemaining] = createSignal(
-    Math.max(1, Math.round((props.request.expiresAt - Date.now()) / 1000)),
-  );
   const [selected, setSelected] = createSignal<string[][]>(questions.map(() => []));
   const [other, setOther] = createSignal<string[]>(questions.map(() => ''));
   // 「其它」自由输入默认折叠成一行加号按钮，点过才展开，不占常显行高
@@ -3944,23 +3930,8 @@ function QuestionDialog(props: {
   let dialogEl!: HTMLDivElement;
 
   onMount(() => {
-    // 打开即聚焦弹窗：Esc 与数字快捷键无需先点一下即可生效
+    // 打开即聚焦弹窗：数字快捷键无需先点一下即可生效
     dialogEl?.focus();
-    const timer = window.setInterval(() => {
-      const next = remaining() - 1;
-      if (next <= 0) {
-        // 提交在途：结果以服务端返回为准，定时器继续留在 1 秒，失败后仍能按截止时间收尾
-        if (props.submitting) {
-          setRemaining(1);
-          return;
-        }
-        window.clearInterval(timer);
-        props.onTimeout();
-      } else {
-        setRemaining(next);
-      }
-    }, 1000);
-    onCleanup(() => window.clearInterval(timer));
   });
 
   // 来源标注：编排子代理/Task 子代理发起时显示来源，主代理发起时为空（不占行）
@@ -3974,15 +3945,8 @@ function QuestionDialog(props: {
   const showKbd = createMemo(() => current().options.length <= 9);
   const selectedCount = createMemo(() => selected()[step()].length);
 
-  /** 弹窗内键盘操作：Esc 等同「跳过作答」；非输入态下 1–9 快速选择当前题选项。 */
+  /** 弹窗内键盘操作：非输入态下 1–9 快速选择当前题选项；Esc 不再跳过作答（只能点底部「跳过」）。 */
   function onDialogKeyDown(event: KeyboardEvent): void {
-    if (event.key === 'Escape') {
-      if (!props.submitting) {
-        event.preventDefault();
-        props.onCancel();
-      }
-      return;
-    }
     // 带 Ctrl/Cmd/Alt 的组合键（如 Ctrl+1 切标签页）不拦截，避免抢走浏览器快捷键
     if (event.ctrlKey || event.metaKey || event.altKey) return;
     const target = event.target as HTMLElement | null;
@@ -4101,16 +4065,6 @@ function QuestionDialog(props: {
             <div class="dialog-sub">{t('chat.answerHint')}</div>
             <Show when={originText()}>{(text) => <div class="dialog-sub">{text()}</div>}</Show>
           </div>
-          <button
-            type="button"
-            class="icon-btn q-close"
-            disabled={props.submitting}
-            title={t('chat.skip')}
-            aria-label={t('chat.skip')}
-            onClick={() => props.onCancel()}
-          >
-            <Icon name="close" size={16} />
-          </button>
         </div>
         <div class="dialog-body q-body" ref={(element) => (bodyEl = element)}>
           <Show when={total > 1 || isMulti()}>
@@ -4238,13 +4192,6 @@ function QuestionDialog(props: {
         </div>
         <div class="dialog-foot q-foot">
           <div class="q-foot-status">
-            {/* 只在最后一分钟提示：长时间等待时秒数只会占位刷屏，临期才需要提醒 */}
-            <Show when={remaining() <= 60}>
-              <span class={`q-countdown${remaining() <= 10 ? ' urgent' : ''}`}>
-                <span class="q-countdown-dot" aria-hidden="true" />
-                {t('chat.skipIn', { seconds: remaining() })}
-              </span>
-            </Show>
             <Show when={missing().length > 0}>
               <button
                 type="button"

@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2317 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2314 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -315,7 +315,6 @@ export type MessageKey =
   | 'chat.composerPlaceholder'
   | 'chat.composerShortcuts'
   | 'chat.compressedImages'
-  | 'chat.confirmTimeout'
   | 'chat.confirmToolSub'
   | 'chat.confirmToolTitle'
   | 'chat.connectionFailed'
@@ -379,15 +378,14 @@ export type MessageKey =
   | 'chat.plan'
   | 'chat.previous'
   | 'chat.previousRoundNotFinished'
+  | 'chat.proceedAnyway'
   | 'chat.questionCounter'
   | 'chat.questionListSeparator'
   | 'chat.questionNo'
   | 'chat.questionNoAnswered'
   | 'chat.questionNoUnanswered'
-  | 'chat.questionTimeout'
   | 'chat.queueNote'
   | 'chat.reconnecting'
-  | 'chat.rejectIn'
   | 'chat.renameSessionTitle'
   | 'chat.replyDuration'
   | 'chat.requestFailed'
@@ -414,13 +412,14 @@ export type MessageKey =
   | 'chat.searchRoleTool'
   | 'chat.searchRoleUser'
   | 'chat.searchTruncated'
+  | 'chat.securityAlertDesc'
+  | 'chat.securityAlertTitle'
   | 'chat.send'
   | 'chat.sendQueued'
   | 'chat.sending'
   | 'chat.sessionStats'
   | 'chat.skillsLoadFailed'
   | 'chat.skip'
-  | 'chat.skipIn'
   | 'chat.startHint'
   | 'chat.startTitle'
   | 'chat.statusCancelled'
@@ -1169,7 +1168,6 @@ export type MessageKey =
   | 'imageViewer.zoomIn'
   | 'imageViewer.zoomOut'
   | 'info.author'
-  | 'info.dataDir'
   | 'info.description'
   | 'info.framework'
   | 'info.help.forgotPassword'
@@ -1187,7 +1185,6 @@ export type MessageKey =
   | 'info.license'
   | 'info.listen'
   | 'info.ok'
-  | 'info.os'
   | 'info.qrHint'
   | 'info.qrTitle'
   | 'info.readmeFailed'
