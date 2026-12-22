@@ -615,8 +615,9 @@ public sealed class AgentRunHandle
             Notices = [.. _notices],
             PendingConfirmation = _pendingConfirmation,
             // 已过期的提问不再下发：子代理提问的工具收尾帧不回到父轮次，
-            // 只靠工具收尾清理会留下残留，刷新后仍会弹回
-            PendingQuestion = _pendingQuestion is { } question && question.ExpiresAt > DateTimeOffset.UtcNow
+            // 只靠工具收尾清理会留下残留，刷新后仍会弹回；ExpiresAt 为 null（永久等待）时不过滤
+            PendingQuestion = _pendingQuestion is { } question
+                && (question.ExpiresAt is null || question.ExpiresAt > DateTimeOffset.UtcNow)
                 ? question
                 : null,
             // 待办真值随快照下发：当前会话完整权威清单（可为空数组），新旧判定用 Revision
@@ -774,7 +775,8 @@ public sealed class AgentRunHandle
                         TimeoutSeconds = timeout,
                         Origin = ReadOrigin(frame.Data),
                         CallId = ReadString(frame.Data, "callId"),
-                        ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(timeout)
+                        Alert = ReadAlert(frame.Data),
+                        ExpiresAt = timeout > 0 ? DateTimeOffset.UtcNow.AddSeconds(timeout) : null
                     };
                     break;
                 }
@@ -800,7 +802,7 @@ public sealed class AgentRunHandle
                         QuestionsJson = ReadRaw(frame.Data, "questions"),
                         TimeoutSeconds = timeout,
                         Origin = ReadOrigin(frame.Data),
-                        ExpiresAt = DateTimeOffset.UtcNow.AddSeconds(timeout)
+                        ExpiresAt = timeout > 0 ? DateTimeOffset.UtcNow.AddSeconds(timeout) : null
                     };
                     // 记下发起提问的调用：只在该调用收尾时作废，避免并行编排里别的工具完成误清
                     _pendingQuestionCallId = _segments
@@ -1236,6 +1238,21 @@ public sealed class AgentRunHandle
             ReadString(origin, "role"),
             ReadString(origin, "description"),
             ReadString(origin, "kind"));
+    }
+
+    /// <summary>读取安全审查告警对象（<c>{ reason }</c>）；缺失、类型不符或 <c>reason</c> 为空白返回 <c>null</c>。</summary>
+    private static ToolSecurityAlert? ReadAlert(string data)
+    {
+        using var doc = JsonDocument.Parse(data);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("alert", out var alert)
+            || alert.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var reason = ReadString(alert, "reason");
+        return string.IsNullOrWhiteSpace(reason) ? null : new ToolSecurityAlert(reason.Trim());
     }
 
     private static int? ReadInt(string data, string name)

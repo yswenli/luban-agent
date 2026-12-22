@@ -475,6 +475,57 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
+    public async Task 永久等待的确认与提问_快照ExpiresAt为空且不过期()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirm, new
+            {
+                confirmationId = "cf-perm",
+                toolName = "RunShellAsync",
+                arguments = "{\"command\":\"rm /etc/hosts\"}",
+                timeoutSeconds = 0,
+                alert = new { reason = "写入系统目录 /etc" }
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestion, new
+            {
+                questionId = "q-perm",
+                timeoutSeconds = 0,
+                questions = new object[]
+                {
+                    new
+                    {
+                        question = "继续吗？",
+                        options = new object[] { new { label = "继续" }, new { label = "停止" } }
+                    }
+                }
+            }));
+
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            var snapshot = ReadSnapshot(attach);
+
+            var confirm = snapshot.PendingConfirmation;
+            Assert.IsNotNull(confirm);
+            Assert.AreEqual(0, confirm.TimeoutSeconds);
+            Assert.IsNull(confirm.ExpiresAt, "timeoutSeconds=0 表示永久等待，快照不应给出过期时刻");
+            Assert.IsNotNull(confirm.Alert);
+            Assert.AreEqual("写入系统目录 /etc", confirm.Alert.Reason);
+
+            var question = snapshot.PendingQuestion;
+            Assert.IsNotNull(question, "永久等待的提问不应被过期过滤");
+            Assert.AreEqual(0, question.TimeoutSeconds);
+            Assert.IsNull(question.ExpiresAt);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task 提问工具完成后快照不再带回旧提问()
     {
         var hub = NewHub();
@@ -624,10 +675,11 @@ public class AgentRunHubUnitTest
         {
             var handle = await hub.StartAsync("u", "s1", HangAsync);
             // 截止时刻已过：即使没人作答，重连也不该再弹出来陪跑到下一轮
+            // （timeoutSeconds=0 现表示永久等待，这里给 1 秒让它自然过期）
             handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestion, new
             {
                 questionId = "q-1",
-                timeoutSeconds = 0,
+                timeoutSeconds = 1,
                 questions = new object[]
                 {
                     new
@@ -637,6 +689,7 @@ public class AgentRunHubUnitTest
                     }
                 }
             }));
+            await Task.Delay(1200);
 
             var attach = handle.Subscribe(null);
             Assert.IsNotNull(attach);

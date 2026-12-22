@@ -223,9 +223,10 @@ public sealed class HttpAgentHost(
         CancellationToken ct)
     {
         var result = ConfirmResult.Deny;
-        // 来源随帧从服务端带回：在本地回调外层恢复来源作用域，
-        // 使本地确认 UI 通过 ToolConfirmationContext.CurrentOrigin 读到与发起端一致的来源。
+        // 来源与告警随帧从服务端带回：在本地回调外层恢复来源/告警作用域，
+        // 使本地确认 UI 通过 ToolConfirmationContext.CurrentOrigin / CurrentSecurityAlert 读到与发起端一致的值。
         using (ToolConfirmationContext.EnterOriginScope(pending.Origin))
+        using (ToolConfirmationContext.EnterSecurityAlertScope(pending.Alert))
         {
             try
             {

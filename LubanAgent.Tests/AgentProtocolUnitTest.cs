@@ -95,6 +95,29 @@ public class AgentProtocolUnitTest
         Assert.AreEqual(60, confirm.TimeoutSeconds);
         Assert.AreEqual("dotnet build", confirm.Arguments["command"]);
         Assert.IsNull(confirm.Origin, "旧帧没有 origin 字段时应还原为无来源");
+        Assert.IsNull(confirm.Alert, "旧帧没有 alert 字段时应还原为无告警");
+    }
+
+    [TestMethod]
+    public void 工具确认帧还原出安全审查告警()
+    {
+        var frame = AgentSseFrame.Create(
+            AgentSseEventNames.ToolConfirm,
+            new
+            {
+                confirmationId = "cf-3",
+                toolName = "RunShellAsync",
+                arguments = new { command = "rm /etc/hosts" },
+                timeoutSeconds = 0,
+                alert = new { reason = "删除工作区外文件" }
+            });
+
+        Assert.IsTrue(AgentEventTranslator.TryTranslate(frame, out var evt));
+        var confirm = evt as ToolConfirmationRequestedEvent;
+        Assert.IsNotNull(confirm);
+        Assert.AreEqual(0, confirm.TimeoutSeconds);
+        Assert.IsNotNull(confirm.Alert);
+        Assert.AreEqual("删除工作区外文件", confirm.Alert.Reason);
     }
 
     [TestMethod]

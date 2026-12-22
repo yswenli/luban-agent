@@ -100,7 +100,8 @@ public static class AgentEventTranslator
                     ReadArguments(root, "arguments"),
                     ReadInt32(root, "timeoutSeconds"),
                     ReadOrigin(root, "origin"),
-                    ReadString(root, "callId"))
+                    ReadString(root, "callId"),
+                    ReadAlert(root, "alert"))
                 {
                     LlmRound = ReadInt32(root, "llmRound")
                 };
@@ -343,6 +344,20 @@ public static class AgentEventTranslator
             ReadString(origin, "role"),
             ReadString(origin, "description"),
             ReadString(origin, "kind"));
+    }
+
+    /// <summary>读取安全审查告警对象（<c>{ reason }</c>）；缺失、类型不符或 <c>reason</c> 为空白返回 <c>null</c>。</summary>
+    private static ToolSecurityAlert? ReadAlert(JsonElement root, string propertyName)
+    {
+        if (root.ValueKind != JsonValueKind.Object
+            || !root.TryGetProperty(propertyName, out var alert)
+            || alert.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var reason = ReadString(alert, "reason");
+        return string.IsNullOrWhiteSpace(reason) ? null : new ToolSecurityAlert(reason.Trim());
     }
 
     private static int ReadInt32(JsonElement root, string propertyName)

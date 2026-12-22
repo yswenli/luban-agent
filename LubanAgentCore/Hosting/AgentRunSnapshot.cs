@@ -201,7 +201,7 @@ public sealed record AgentRunSegmentSnapshot
 }
 
 /// <summary>等待中的工具确认快照。</summary>
-/// <remarks><c>ExpiresAt</c> 让前端按剩余时间倒数，而不是从满值重来。</remarks>
+/// <remarks><c>ExpiresAt</c> 让前端按剩余时间倒数，而不是从满值重来；<c>null</c> 表示无超时（永久等待）。</remarks>
 public sealed record AgentRunConfirmationSnapshot
 {
     /// <summary>确认请求标识。</summary>
@@ -213,7 +213,7 @@ public sealed record AgentRunConfirmationSnapshot
     /// <summary>原始 JSON 文本形式的入参。</summary>
     public string Arguments { get; init; } = "";
 
-    /// <summary>原始超时秒数。</summary>
+    /// <summary>原始超时秒数；0 表示永久等待。</summary>
     public int TimeoutSeconds { get; init; }
 
     /// <summary>确认来源（编排子代理节点）；主代理发起的确认为 <c>null</c>。</summary>
@@ -222,8 +222,11 @@ public sealed record AgentRunConfirmationSnapshot
     /// <summary>本确认所属的工具调用标识；无法关联时为 <c>null</c>（旧客户端可忽略）。</summary>
     public string? CallId { get; init; }
 
-    /// <summary>过期时刻；前端据剩余时间倒数。</summary>
-    public DateTimeOffset ExpiresAt { get; init; }
+    /// <summary>弹框前的安全审查告警；无告警时为 <c>null</c>。</summary>
+    public ToolSecurityAlert? Alert { get; init; }
+
+    /// <summary>过期时刻；前端据剩余时间倒数；<c>null</c> 表示无超时（永久等待）。</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
 }
 
 /// <summary>等待用户作答的问题快照。</summary>
@@ -239,12 +242,12 @@ public sealed record AgentRunQuestionSnapshot
     /// <summary>问题数组的原始 JSON 文本。</summary>
     public string QuestionsJson { get; init; } = "";
 
-    /// <summary>原始超时秒数。</summary>
+    /// <summary>原始超时秒数；0 表示永久等待。</summary>
     public int TimeoutSeconds { get; init; }
 
     /// <summary>提问来源（编排子代理节点）；主代理发起的提问为 <c>null</c>。</summary>
     public ToolConfirmationOrigin? Origin { get; init; }
 
-    /// <summary>过期时刻；前端据剩余时间倒数。</summary>
-    public DateTimeOffset ExpiresAt { get; init; }
+    /// <summary>过期时刻；前端据剩余时间倒数；<c>null</c> 表示无超时（永久等待）。</summary>
+    public DateTimeOffset? ExpiresAt { get; init; }
 }
