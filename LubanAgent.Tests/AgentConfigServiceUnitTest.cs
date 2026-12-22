@@ -47,4 +47,38 @@ public sealed class AgentConfigServiceUnitTest
         AgentConfigService.Seed(store, """{"MaxToolLoopIterations":5000}""", "system");
         Assert.AreEqual("""{"MaxToolLoopIterations":1}""", AgentConfigService.Read(store));
     }
+
+    [TestMethod]
+    public void Save_RejectsInvalidJsonAndDoesNotWrite()
+    {
+        var store = new InMemorySettingStore();
+        var (error, saved) = AgentConfigService.Save(store, "{oops", "admin");
+        Assert.IsNotNull(error);
+        Assert.IsNull(saved);
+        Assert.IsNull(AgentConfigService.Read(store));
+    }
+
+    [TestMethod]
+    public void Save_RejectsValidationFailureAndDoesNotWrite()
+    {
+        var store = new InMemorySettingStore();
+        var (error, saved) = AgentConfigService.Save(store, """{"DefaultModel":"a:b"}""", "admin");
+        Assert.IsNotNull(error);
+        Assert.IsNull(saved);
+        Assert.IsNull(AgentConfigService.Read(store));
+    }
+
+    [TestMethod]
+    public void Save_WritesNormalizedJson()
+    {
+        var store = new InMemorySettingStore();
+        var payload = """
+        {"LuBanAgent":{"DefaultModel":"deepseek:v4.1flash","Models":[{"Provider":"deepseek","Model":"v4.1flash","ApiKey":"k"}]}}
+        """;
+        var (error, saved) = AgentConfigService.Save(store, payload, "admin");
+        Assert.IsNull(error);
+        Assert.IsNotNull(saved);
+        Assert.IsFalse(saved!.Contains("LuBanAgent"));
+        Assert.AreEqual(saved, AgentConfigService.Read(store));
+    }
 }

@@ -10,7 +10,7 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/23
-*描述：智能体全局配置在设置表中的读取与首次 seed。
+*描述：智能体全局配置在设置表中的读取、首次 seed 与保存（校验 → 写库）。
 *
 *****************************************************************************/
 
@@ -21,7 +21,7 @@ namespace LubanAgentWebHost.Services;
 using LubanAgentCore.Infrastructure.Settings;
 
 /// <summary>
-/// 智能体全局配置的仓储层：只负责「读取」与「首次 seed」，不做校验与合并。
+/// 智能体全局配置的仓储层：负责「读取」「首次 seed」与「保存」（归一化 + 校验后写库），自身不做校验与合并。
 /// </summary>
 /// <remarks>
 /// <para>
@@ -82,5 +82,36 @@ public static class AgentConfigService
         if (!NeedsSeed(store)) return;
 
         store.SetGlobal(SettingKey, seedJson, updateUser);
+    }
+
+    /// <summary>
+    /// 保存智能体全局配置：归一化 → 校验 → 通过后写库。
+    /// </summary>
+    /// <param name="store">设置存储。</param>
+    /// <param name="rawPayload">
+    /// 请求体里的 JSON 原文；容忍 <c>{"LuBanAgent":{...}}</c> 包装与裸节 <c>{...}</c> 两种写法。
+    /// </param>
+    /// <param name="updateUser">更新人。</param>
+    /// <returns>
+    /// 成功返回 <c>(null, 规范化后的裸节 JSON)</c>；失败返回 <c>(错误文案, null)</c>。
+    /// </returns>
+    /// <exception cref="ArgumentNullException"><paramref name="store"/> 为 null。</exception>
+    /// <remarks>
+    /// 失败一律不写库：非法 JSON 与校验不通过的配置都不能覆盖用户已有的合法配置。
+    /// 落库值是归一化后的裸节 JSON（不含外层 <c>LuBanAgent</c> 包装），保证库内格式单一。
+    /// </remarks>
+    public static (string? Error, string? SavedJson) Save(ISettingStore store, string rawPayload, string updateUser)
+    {
+        ArgumentNullException.ThrowIfNull(store);
+
+        var normalized = AgentConfigJson.Normalize(rawPayload);
+        if (normalized is null) return ("配置不是合法 JSON", null);
+
+        var error = AgentConfigJson.Validate(normalized);
+        if (error is not null) return (error, null);
+
+        store.SetGlobal(SettingKey, normalized, updateUser);
+
+        return (null, normalized);
     }
 }
