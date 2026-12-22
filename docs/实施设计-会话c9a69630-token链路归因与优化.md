@@ -443,4 +443,4 @@ assert S(turn1, "input") + S(turn1, "output") + S(turn2, "input") + S(turn2, "ou
 - 构建：`LuBan.AIAgent`、`LubanAgent.Tests`（连带 Core / WebHost）0 错误；前端 `tsc --noEmit` 仅剩既有 `EnvironmentTab.tsx(254,81)` 用户改动错误。
 - 单测：相关 130 项全部通过（含新增 `TokenBudgetOptimizationUnitTest` 15 项：未知预算兜底、裁剪守卫、裁剪统计回写、重复 Read 短路、提醒收敛、薄往返提示、工作记忆清单、回合/LLM 审计新字段与缺失诊断、会话解析 400 防御）；全量 1792 通过 / 1 失败，唯一失败为 `I18nCatalogUnitTest` 的 `az.json` 缺 7 条侧边栏状态键（用户未提交的 i18n WIP，与本次无关）。
 - 未运行：框架 `LuBan.XTestProject`（还原即报 NU1605 `Microsoft.AspNetCore.SignalR.Client` 11.0.1 → 10.0.11 预存降级错误，与本次无关）。
-- 说明：`LubanAgentCore.csproj` 的 `TEMP-LOCAL-VERIFY`（临时改用 `ProjectReference` 指向本地框架源码）未提交。
+- 依赖收尾（2026-12-22）：框架已发 NuGet 包，`LubanAgentCore.csproj` 已移除临时 `ProjectReference`（TEMP-LOCAL-VERIFY），四个框架包统一升级为 `2026.12.22.1`；还原后构建 0 错误，相关单测 130/130 通过。
