@@ -180,6 +180,24 @@ public static class Program
 
             // 设置存储：全局/用户设置入库；工作区根目录以库为真源、文件为投影
             var settingStore = new SqliteSettingStore();
+
+            // 智能体全局配置：表为真源、文件为兜底。首次启动把文件现值 seed 进表，之后一切以表为准。
+            // overrides（日志/审计/插件状态路径）必须最后重放，否则会被表里的旧相对路径覆盖回去。
+            // 文件里已无该段（删段后的新装环境）则不 seed，避免写入空对象。
+            {
+                var fileSection = configuration.GetSection("LuBanAgent");
+                if (fileSection.Exists())
+                {
+                    AgentConfigService.Seed(settingStore, AgentConfigJson.FromConfiguration(fileSection), "system");
+                }
+
+                // 重建配置（base → 表内 agent.config → overrides），并重新初始化依赖配置快照的静态宿主：
+                // InitConfigUtil / ProviderHelper 都在上面更早处调过一次，那次看到的是没有表叠加的旧值
+                configuration = AgentConfigOverlay.Apply(configuration, settingStore, overrides);
+                configuration.InitConfigUtil();
+                ProviderHelper.Initialize(configuration);
+            }
+
             WorkspaceRootsStore.Initialize(settingStore);
 
             // 旧数据导入设置表：键已存在即跳过，重复启动不会覆盖用户改过的值
