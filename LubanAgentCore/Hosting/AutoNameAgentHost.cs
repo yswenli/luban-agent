@@ -105,7 +105,7 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
 
         // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
         var started = !waitForFirstToken;
-        if (started) TryStartAutoName(request);
+        if (started) TryStartAutoName(request, workspace?.WorkspaceId);
 
         await foreach (var ev in inner.RunStreamingAsync(request, ct)
                            .WithCancellation(ct)
@@ -114,7 +114,7 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
             if (!started && ev is TextDeltaEvent or ThinkingDeltaEvent)
             {
                 started = true;
-                TryStartAutoName(request);
+                TryStartAutoName(request, workspace?.WorkspaceId);
             }
 
             yield return ev;
@@ -179,7 +179,7 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
     /// 依赖在起任务前解析成实例：后台任务可能在本轮作用域释放之后才跑完，
     /// 解析出的都是进程级对象（仓储 / 用户桶门面），不受作用域释放影响。
     /// </remarks>
-    private void TryStartAutoName(AgentRunRequest request)
+    private void TryStartAutoName(AgentRunRequest request, string? workspaceId)
     {
         var sessionId = request.SessionId;
         if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(request.Input)) return;
@@ -200,7 +200,7 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
         {
             try
             {
-                await runner.RunAsync(sessionId, userId!, text).ConfigureAwait(false);
+                await runner.RunAsync(sessionId, userId!, text, workspaceId).ConfigureAwait(false);
             }
             catch (Exception ex)
             {

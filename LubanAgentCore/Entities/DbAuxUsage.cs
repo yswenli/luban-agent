@@ -21,11 +21,26 @@ namespace LubanAgentCore.Entities;
 /// </summary>
 public static class AuxUsagePurposes
 {
+    /// <summary>会话自动命名（沿用既有审计用途名 "title"）。</summary>
+    public const string SessionTitle = "title";
+
     /// <summary>Git 提交信息生成。</summary>
     public const string GitCommitMessage = "git_commit_message";
 
     /// <summary>脚本工具调用前的 LLM 安全审查。</summary>
     public const string ToolSecurityReview = "tool_security_review";
+
+    /// <summary>输入框提示词改写。</summary>
+    public const string PromptOptimize = "prompt_optimize";
+
+    /// <summary>创建 Agent 的草稿对话补全。</summary>
+    public const string AgentDraft = "agent_draft";
+
+    /// <summary>PRD 拆分预览。</summary>
+    public const string PrdSplit = "prd_split";
+
+    /// <summary>迭代用例生成。</summary>
+    public const string IterationTestCases = "iteration_test_cases";
 }
 
 /// <summary>

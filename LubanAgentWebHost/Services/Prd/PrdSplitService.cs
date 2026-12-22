@@ -20,27 +20,27 @@ namespace LubanAgentWebHost.Services.Prd;
 /// PRD 拆分预览服务。
 /// </summary>
 /// <remarks>
-/// 采用宿主一次性非流式调用（与提示词改写同口径）：不装配工具、不带会话历史，
-/// 只把同步结果与补充文档交给模型，要求其直接返回 JSON 计划。
-/// 模型选择与客户端创建在请求作用域内解析，避免跨用户复用。
+/// 采用统一辅助模型执行器发起一次性非流式调用（与提示词改写同口径）：不装配工具、不带会话历史，
+/// 只把同步结果与补充文档交给模型，要求其直接返回 JSON 计划；
+/// 模型解析、客户端创建、超时与用量由执行器统一处理。
 /// </remarks>
 public sealed class PrdSplitService
 {
-    /// <summary>拆分调用整体超时。</summary>
-    private static readonly TimeSpan SplitTimeout = TimeSpan.FromSeconds(300);
-
     private readonly PrdSyncService _sync;
-    private readonly IServiceProvider _services;
+    private readonly IAuxChatInvoker _invoker;
+    private readonly IUserContext? _userContext;
 
     /// <summary>
     /// 创建拆分预览服务。
     /// </summary>
     /// <param name="sync">同步服务。</param>
-    /// <param name="services">作用域容器（按需解析模型选择与供应商路由：两者都可能因未配置而不注册）。</param>
-    public PrdSplitService(PrdSyncService sync, IServiceProvider services)
+    /// <param name="invoker">统一辅助模型调用执行器。</param>
+    /// <param name="userContext">当前用户上下文（用量归属）。</param>
+    public PrdSplitService(PrdSyncService sync, IAuxChatInvoker invoker, IUserContext? userContext = null)
     {
         _sync = sync;
-        _services = services;
+        _invoker = invoker ?? throw new ArgumentNullException(nameof(invoker));
+        _userContext = userContext;
     }
 
     /// <summary>
@@ -74,63 +74,40 @@ public sealed class PrdSplitService
             return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(400, reason);
         }
 
-        var selection = _services.GetService(typeof(IAgentModelSelection)) as IAgentModelSelection;
-        if (selection is null)
-            return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "模型能力未就绪：请先在设置里完成模型配置");
-
-        var model = await selection
-            .ResolveQualifiedModelNameAsync(null, cancellationToken)
-            .ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(model))
-            return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "尚未选择模型：请先在设置里选定模型");
-
-        var router = _services.GetService(typeof(IProviderRouter)) as IProviderRouter;
-        if (router is null)
-            return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "未配置模型供应商：请先在设置里填写模型供应商与 API Key");
-
-        IChatClient client;
-        try
-        {
-            client = router.CreateChatClient(model);
-        }
-        catch (InvalidOperationException)
-        {
-            return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "当前模型不可用：请检查供应商配置后重试");
-        }
-
         var prompt = PrdSplitPlanner.BuildUserPrompt(source, documents);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(SplitTimeout);
+        var result = await _invoker.InvokeAsync(new AuxRequest
+        {
+            Purpose = AuxUsagePurposes.PrdSplit,
+            Messages =
+            [
+                new ChatMessage(ChatRole.System, PrdSplitPlanner.SystemInstruction),
+                new ChatMessage(ChatRole.User, prompt)
+            ],
+            LocalInput = new AuxLocalInput(AuxUsagePurposes.PrdSplit, prompt),
+            Attribution = new AuxAttribution(UserId: _userContext?.UserId)
+        }, cancellationToken).ConfigureAwait(false);
 
-        ChatResponse? response;
-        try
+        if (!result.Ok)
         {
-            response = await client
-                .GetResponseAsync(
-                    [
-                        new ChatMessage(ChatRole.System, PrdSplitPlanner.SystemInstruction),
-                        new ChatMessage(ChatRole.User, prompt)
-                    ],
-                    new ChatOptions
-                    {
-                        Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
-                        // 拆分结果可能包含数十条需求与上百条任务，供应商默认输出上限（常见 1024~2048）会被截断
-                        MaxOutputTokens = 32000
-                    },
-                    timeout.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(504, "拆分超时，请稍后重试");
-        }
-        catch (Exception ex)
-        {
-            return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(502, $"模型调用失败：{ex.Message}");
+            return result.Failure switch
+            {
+                AuxFailureKind.MissingSelection or AuxFailureKind.Disabled
+                    => YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "模型能力未就绪：请先在设置里完成模型配置"),
+                AuxFailureKind.NoModelSelected
+                    => YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "尚未选择模型：请先在设置里选定模型"),
+                AuxFailureKind.MissingRouter
+                    => YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "未配置模型供应商：请先在设置里填写模型供应商与 API Key"),
+                AuxFailureKind.ModelUnavailable
+                    => YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(503, "当前模型不可用：请检查供应商配置后重试"),
+                AuxFailureKind.Timeout
+                    => YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(504, "拆分超时，请稍后重试"),
+                _ => YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(
+                    502, $"模型调用失败：{result.ErrorMessage ?? "未取得有效结果"}")
+            };
         }
 
-        var (plan, error) = PrdSplitPlanner.Parse(response?.Text);
+        var (plan, error) = PrdSplitPlanner.Parse(result.Text);
         if (plan is null)
             return YunxiaoWorkbenchResult<PrdSplitPreviewResult>.Failure(502, $"模型输出无法解析：{error}");
 

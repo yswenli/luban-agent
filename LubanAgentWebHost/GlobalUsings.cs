@@ -31,6 +31,7 @@ global using LuBan.Common.Data;
 global using LuBan.Common.IO;
 global using LuBan.DI;
 
+global using LubanAgentCore.Auxiliary;
 global using LubanAgentCore.Client;
 global using LubanAgentCore.Configuration;
 global using LubanAgentCore.Connectors.AliyunDevOps;

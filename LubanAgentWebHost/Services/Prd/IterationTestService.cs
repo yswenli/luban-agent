@@ -26,8 +26,6 @@ namespace LubanAgentWebHost.Services.Prd;
 /// </remarks>
 public sealed class IterationTestService
 {
-    private static readonly TimeSpan GenerateTimeout = TimeSpan.FromSeconds(300);
-
     private const int MaxCases = 200;
     private const int MaxPromptChars = 40_000;
 
@@ -42,7 +40,8 @@ public sealed class IterationTestService
     private readonly IProjexClient _projex;
     private readonly IYunxiaoSettingsService _settings;
     private readonly PrdReceiptStore _store;
-    private readonly IServiceProvider _services;
+    private readonly IAuxChatInvoker _invoker;
+    private readonly IUserContext? _userContext;
 
     /// <summary>
     /// 创建迭代测试服务。
@@ -51,19 +50,22 @@ public sealed class IterationTestService
     /// <param name="projex">云效研发项目域客户端。</param>
     /// <param name="settings">云效设置（取组织 ID）。</param>
     /// <param name="store">幂等回执账本。</param>
-    /// <param name="services">作用域容器（解析模型选择与供应商路由）。</param>
+    /// <param name="invoker">统一辅助模型调用执行器。</param>
+    /// <param name="userContext">当前用户上下文（用量归属）。</param>
     public IterationTestService(
         PrdSyncService sync,
         IProjexClient projex,
         IYunxiaoSettingsService settings,
         PrdReceiptStore store,
-        IServiceProvider services)
+        IAuxChatInvoker invoker,
+        IUserContext? userContext = null)
     {
         _sync = sync;
         _projex = projex;
         _settings = settings;
         _store = store;
-        _services = services;
+        _invoker = invoker ?? throw new ArgumentNullException(nameof(invoker));
+        _userContext = userContext;
     }
 
     /// <summary>
@@ -127,58 +129,38 @@ public sealed class IterationTestService
         if (string.IsNullOrWhiteSpace(prompt))
             return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(400, "所选来源没有可用的内容");
 
-        var selection = _services.GetService(typeof(IAgentModelSelection)) as IAgentModelSelection;
-        if (selection is null)
-            return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "模型能力未就绪：请先在设置里完成模型配置");
-
-        var model = await selection.ResolveQualifiedModelNameAsync(null, cancellationToken).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(model))
-            return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "尚未选择模型：请先在设置里选定模型");
-
-        var router = _services.GetService(typeof(IProviderRouter)) as IProviderRouter;
-        if (router is null)
-            return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "未配置模型供应商：请先在设置里填写模型供应商与 API Key");
-
-        IChatClient client;
-        try
+        var result = await _invoker.InvokeAsync(new AuxRequest
         {
-            client = router.CreateChatClient(model);
-        }
-        catch (InvalidOperationException)
-        {
-            return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "当前模型不可用：请检查供应商配置后重试");
-        }
+            Purpose = AuxUsagePurposes.IterationTestCases,
+            Messages =
+            [
+                new ChatMessage(ChatRole.System, SystemInstruction),
+                new ChatMessage(ChatRole.User, prompt)
+            ],
+            LocalInput = new AuxLocalInput(AuxUsagePurposes.IterationTestCases, prompt),
+            Attribution = new AuxAttribution(UserId: _userContext?.UserId)
+        }, cancellationToken).ConfigureAwait(false);
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
-        timeout.CancelAfter(GenerateTimeout);
-
-        ChatResponse? response;
-        try
+        if (!result.Ok)
         {
-            response = await client
-                .GetResponseAsync(
-                    [
-                        new ChatMessage(ChatRole.System, SystemInstruction),
-                        new ChatMessage(ChatRole.User, prompt)
-                    ],
-                    new ChatOptions
-                    {
-                        Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
-                        MaxOutputTokens = 32000
-                    },
-                    timeout.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-        {
-            return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(504, "用例生成超时，请稍后重试");
-        }
-        catch (Exception ex)
-        {
-            return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(502, $"模型调用失败：{ex.Message}");
+            return result.Failure switch
+            {
+                AuxFailureKind.MissingSelection or AuxFailureKind.Disabled
+                    => YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "模型能力未就绪：请先在设置里完成模型配置"),
+                AuxFailureKind.NoModelSelected
+                    => YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "尚未选择模型：请先在设置里选定模型"),
+                AuxFailureKind.MissingRouter
+                    => YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "未配置模型供应商：请先在设置里填写模型供应商与 API Key"),
+                AuxFailureKind.ModelUnavailable
+                    => YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(503, "当前模型不可用：请检查供应商配置后重试"),
+                AuxFailureKind.Timeout
+                    => YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(504, "用例生成超时，请稍后重试"),
+                _ => YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(
+                    502, $"模型调用失败：{result.ErrorMessage ?? "未取得有效结果"}")
+            };
         }
 
-        var (cases, error) = ParseCases(response?.Text);
+        var (cases, error) = ParseCases(result.Text);
         if (cases is null)
             return YunxiaoWorkbenchResult<IterationTestPreviewResult>.Failure(502, $"模型输出无法解析：{error}");
 

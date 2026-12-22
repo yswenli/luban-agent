@@ -142,23 +142,20 @@ public static class WebAgentDraftService
 /// </remarks>
 public sealed class WebAgentDraftModel : IAgentDraftModel
 {
-    /// <summary>单轮补全的整体超时：草稿是多轮交互，卡住就让用户重试。</summary>
-    private static readonly TimeSpan CompleteTimeout = TimeSpan.FromSeconds(90);
-
     private const string AssistantRole = "assistant";
 
-    private readonly IAgentModelSelection _selection;
-    private readonly IProviderRouter _router;
+    private readonly IAuxChatInvoker _invoker;
+    private readonly IUserContext? _userContext;
 
     /// <summary>
     /// 创建草稿模型。
     /// </summary>
-    /// <param name="selection">会话 / 全局模型选择（草稿没有会话，取全局选中项）。</param>
-    /// <param name="router">供应商路由，用于按限定模型名创建客户端。</param>
-    public WebAgentDraftModel(IAgentModelSelection selection, IProviderRouter router)
+    /// <param name="invoker">统一辅助模型调用执行器（按 agent_draft 任务配置解析全局模型）。</param>
+    /// <param name="userContext">当前用户上下文（用量归属）。</param>
+    public WebAgentDraftModel(IAuxChatInvoker invoker, IUserContext? userContext = null)
     {
-        _selection = selection ?? throw new ArgumentNullException(nameof(selection));
-        _router = router ?? throw new ArgumentNullException(nameof(router));
+        _invoker = invoker ?? throw new ArgumentNullException(nameof(invoker));
+        _userContext = userContext;
     }
 
     /// <inheritdoc />
@@ -169,25 +166,6 @@ public sealed class WebAgentDraftModel : IAgentDraftModel
     {
         ArgumentNullException.ThrowIfNull(systemPrompt);
         ArgumentNullException.ThrowIfNull(messages);
-
-        var model = await _selection
-            .ResolveQualifiedModelNameAsync(null, ct)
-            .ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            throw new InvalidOperationException("尚未选择模型：请先在设置里选定模型再创建 Agent");
-        }
-
-        IChatClient client;
-        try
-        {
-            client = _router.CreateChatClient(model);
-        }
-        catch (InvalidOperationException)
-        {
-            // 供应商被删 / 改名后路由会抛 InvalidOperationException，属于配置问题而非服务故障
-            throw new InvalidOperationException("当前模型不可用：请检查供应商配置后重试");
-        }
 
         var chat = new List<ChatMessage>(messages.Count + 1)
         {
@@ -201,30 +179,31 @@ public sealed class WebAgentDraftModel : IAgentDraftModel
             chat.Add(new ChatMessage(role, message.Content));
         }
 
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(CompleteTimeout);
-
-        ChatResponse response;
-        try
+        var result = await _invoker.InvokeAsync(new AuxRequest
         {
-            response = await client
-                .GetResponseAsync(
-                    chat,
-                    new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } },
-                    timeout.Token)
-                .ConfigureAwait(false);
-        }
-        catch (OperationCanceledException) when (!ct.IsCancellationRequested)
+            Purpose = AuxUsagePurposes.AgentDraft,
+            Messages = chat,
+            Attribution = new AuxAttribution(UserId: _userContext?.UserId)
+        }, ct).ConfigureAwait(false);
+
+        if (!result.Ok)
         {
-            throw new TimeoutException("Agent 草稿对话超时，请稍后重试");
+            switch (result.Failure)
+            {
+                case AuxFailureKind.MissingSelection:
+                case AuxFailureKind.NoModelSelected:
+                case AuxFailureKind.Disabled:
+                    throw new InvalidOperationException("尚未选择模型：请先在设置里选定模型再创建 Agent");
+                case AuxFailureKind.MissingRouter:
+                case AuxFailureKind.ModelUnavailable:
+                    throw new InvalidOperationException("当前模型不可用：请检查供应商配置后重试");
+                case AuxFailureKind.Timeout:
+                    throw new TimeoutException("Agent 草稿对话超时，请稍后重试");
+                default:
+                    throw new InvalidOperationException("Agent 草稿对话失败，请稍后重试");
+            }
         }
 
-        var usage = response.Usage;
-        var tokens = usage is null
-            ? 0
-            : (int)(usage.TotalTokenCount
-                ?? (usage.InputTokenCount ?? 0) + (usage.OutputTokenCount ?? 0));
-
-        return new AgentDraftCompletion(response.Text ?? string.Empty, tokens);
+        return new AgentDraftCompletion(result.Text ?? string.Empty, result.Usage?.TotalTokens ?? 0);
     }
 }

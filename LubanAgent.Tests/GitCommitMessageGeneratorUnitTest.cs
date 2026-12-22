@@ -14,6 +14,7 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Auxiliary;
 using LubanAgentWebHost.Services.Git;
 
 namespace LubanAgent.Tests;
@@ -40,9 +41,9 @@ public class GitCommitMessageGeneratorUnitTest
                 ReasoningTokenCount = 5
             }
         };
-        var services = new StubServices("deepseek:deepseek-chat", new StubChatClient(response));
+        var generator = CreateGenerator("deepseek:deepseek-chat", new StubChatClient(response));
 
-        var result = await new GitCommitMessageGenerator(services).GenerateAsync("diff", CancellationToken.None);
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
 
         Assert.IsNotNull(result);
         Assert.AreEqual("feat: 测试", result.Message);
@@ -63,9 +64,9 @@ public class GitCommitMessageGeneratorUnitTest
     public async Task GenerateAsync_NoUsage_ReturnsMessageWithoutUsage()
     {
         var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "fix: 修复"));
-        var services = new StubServices("gpt-5", new StubChatClient(response));
+        var generator = CreateGenerator("gpt-5", new StubChatClient(response));
 
-        var result = await new GitCommitMessageGenerator(services).GenerateAsync("diff", CancellationToken.None);
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
 
         Assert.IsNotNull(result);
         Assert.AreEqual("fix: 修复", result.Message);
@@ -82,9 +83,9 @@ public class GitCommitMessageGeneratorUnitTest
         {
             Usage = new UsageDetails { InputTokenCount = 30, OutputTokenCount = 10 }
         };
-        var services = new StubServices("gpt-5", new StubChatClient(response));
+        var generator = CreateGenerator("gpt-5", new StubChatClient(response));
 
-        var result = await new GitCommitMessageGenerator(services).GenerateAsync("diff", CancellationToken.None);
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
 
         Assert.IsNotNull(result?.Usage);
         Assert.AreEqual(40, result.Usage.TotalTokens);
@@ -98,36 +99,31 @@ public class GitCommitMessageGeneratorUnitTest
     [TestMethod]
     public async Task GenerateAsync_NoModelSelection_ReturnsNull()
     {
-        var services = new StubServices(null, new StubChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, "x"))));
+        var generator = CreateGenerator(null, new StubChatClient(new ChatResponse(new ChatMessage(ChatRole.Assistant, "x"))));
 
-        var result = await new GitCommitMessageGenerator(services).GenerateAsync("diff", CancellationToken.None);
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
 
         Assert.IsNull(result);
     }
 
-    /// <summary>按服务类型返回模型选择与路由桩。</summary>
-    private sealed class StubServices : IServiceProvider
+    private static GitCommitMessageGenerator CreateGenerator(string? qualifiedModel, IChatClient client)
     {
-        private readonly object? _selection;
-        private readonly object? _router;
+        IAgentModelSelection? selection = qualifiedModel is null ? null : new StubSelection(qualifiedModel);
+        IProviderRouter? router = qualifiedModel is null ? null : new StubRouter(client);
+        var invoker = new AuxChatInvoker(
+            selection,
+            router,
+            new AuxiliaryOptions(),
+            new AuxLocalModelCatalog(),
+            new NoopUsageStore());
+        return new GitCommitMessageGenerator(
+            invoker,
+            new AuxAttribution(UserId: "u1", WorkspaceId: "ws1", Repo: "sub"));
+    }
 
-        public StubServices(string? qualifiedModel, IChatClient client)
-        {
-            if (qualifiedModel is null)
-            {
-                return;
-            }
-
-            _selection = new StubSelection(qualifiedModel);
-            _router = new StubRouter(client);
-        }
-
-        public object? GetService(Type serviceType)
-        {
-            if (serviceType == typeof(IAgentModelSelection)) return _selection;
-            if (serviceType == typeof(IProviderRouter)) return _router;
-            return null;
-        }
+    private sealed class NoopUsageStore : IAuxUsageStore
+    {
+        public Task AddAsync(DbAuxUsage usage) => Task.CompletedTask;
     }
 
     /// <summary>固定返回限定模型名的模型选择桩。</summary>

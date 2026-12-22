@@ -45,6 +45,19 @@ public interface ISessionAutoNamer
         var title = await AutoSessionNameAsync(sessionId, text, ct).ConfigureAwait(false);
         return string.IsNullOrWhiteSpace(title) ? null : new AutoNameResult(title, null);
     }
+
+    /// <summary>
+    /// 生成会话主题并返回本次调用的 Token 用量，同时携带归属身份（用户/工作区）用于辅助用量落库。
+    /// </summary>
+    /// <param name="sessionId">会话标识；用于取该会话当前选中的模型。</param>
+    /// <param name="text">待概括的原文。</param>
+    /// <param name="attribution">归属身份（用户/工作区）。</param>
+    /// <param name="ct">取消令牌。</param>
+    /// <returns>主题与用量；无模型或调用失败时返回 null。</returns>
+    /// <remarks>默认实现退回不带归属的旧方法，旧实现（测试替身）无需改动。</remarks>
+    Task<AutoNameResult?> AutoSessionNameWithUsageAsync(
+        string? sessionId, string text, AuxAttribution attribution, CancellationToken ct = default)
+        => AutoSessionNameWithUsageAsync(sessionId, text, ct);
 }
 
 /// <summary>自动命名结果：主题 + 本次调用用量。</summary>
@@ -56,8 +69,7 @@ public sealed record AutoNameResult(string Title, int? TotalTokens);
 /// 会话自动命名实现：一次性非流式调用，不装配工具、关闭思考，与提示词改写（<c>/agent/optimize</c>）同口径。
 /// </summary>
 public sealed class SessionAutoNamer(
-    IAgentModelSelection selection,
-    IProviderRouter router,
+    IAuxChatInvoker invoker,
     TokenBudgetOptions budget) : ISessionAutoNamer
 {
     /// <summary>主题字数上限（按 Unicode 字符计，中文一字算一，英文一个字母算一）。</summary>
@@ -65,9 +77,6 @@ public sealed class SessionAutoNamer(
 
     /// <summary>输入截断长度：与提示词改写的输入上限一致，超出直接截断而不是拒绝。</summary>
     private const int MaxInputChars = 4000;
-
-    /// <summary>整体超时：命名只影响标题，卡住就放弃，不占着后台线程无限等。</summary>
-    private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     /// <summary>可剥离的输出前缀（模型偶尔会加“标题：”这类修饰）。</summary>
     private static readonly string[] OutputPrefixes = ["会话标题", "会话名称", "标题", "主题", "名称"];
@@ -100,86 +109,48 @@ public sealed class SessionAutoNamer(
         => (await AutoSessionNameWithUsageAsync(sessionId, text, ct).ConfigureAwait(false))?.Title;
 
     /// <inheritdoc />
-    public async Task<AutoNameResult?> AutoSessionNameWithUsageAsync(string? sessionId, string text, CancellationToken ct = default)
+    public Task<AutoNameResult?> AutoSessionNameWithUsageAsync(string? sessionId, string text, CancellationToken ct = default)
+        => AutoSessionNameWithUsageAsync(sessionId, text, new AuxAttribution(SessionId: sessionId), ct);
+
+    /// <inheritdoc />
+    public async Task<AutoNameResult?> AutoSessionNameWithUsageAsync(
+        string? sessionId, string text, AuxAttribution attribution, CancellationToken ct = default)
     {
         var prompt = NormalizeInput(text, budget.AutoNameMaxChars);
         if (prompt.Length == 0) return null;
 
-        string model;
+        var attr = (attribution ?? new AuxAttribution()) with
+        {
+            SessionId = sessionId ?? attribution?.SessionId
+        };
+
         try
         {
-            model = await selection.ResolveQualifiedModelNameAsync(sessionId, ct).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warn($"会话自动命名：解析模型失败。sessionId={sessionId}, error={ex.Message}");
-            return null;
-        }
-
-        if (string.IsNullOrWhiteSpace(model)) return null;
-
-        IChatClient client;
-        var namingModel = string.IsNullOrWhiteSpace(budget.AutoNameModel) ? model : budget.AutoNameModel!;
-        try
-        {
-            client = router.CreateChatClient(namingModel);
-        }
-        catch (Exception ex) when (!string.Equals(namingModel, model, StringComparison.OrdinalIgnoreCase))
-        {
-            // 专用命名模型不可用时回落到会话模型，不因为省 token 把标题丢了
-            Logger.Warn($"会话自动命名：专用模型不可用，回退会话模型。model={namingModel}, error={ex.Message}");
-            try
+            var result = await invoker.InvokeAsync(new AuxRequest
             {
-                client = router.CreateChatClient(model);
-            }
-            catch (Exception fallbackEx)
+                Purpose = AuxUsagePurposes.SessionTitle,
+                Messages =
+                [
+                    new ChatMessage(ChatRole.System, Instruction),
+                    new ChatMessage(ChatRole.User, prompt)
+                ],
+                LocalInput = new AuxLocalInput(AuxUsagePurposes.SessionTitle, prompt),
+                Attribution = attr
+            }, ct).ConfigureAwait(false);
+
+            if (!result.Ok)
             {
-                Logger.Warn($"会话自动命名：模型不可用。model={model}, error={fallbackEx.Message}");
+                Logger.Warn(
+                    $"会话自动命名：调用失败。sessionId={sessionId}, failure={result.Failure}, error={result.ErrorMessage}");
                 return null;
             }
+
+            var title = Sanitize(result.Text);
+            return string.IsNullOrWhiteSpace(title) ? null : new AutoNameResult(title, result.Usage?.TotalTokens);
         }
         catch (Exception ex)
         {
-            // 供应商被删/改名属于配置问题，不是服务故障：静默放弃，保留默认标题
-            Logger.Warn($"会话自动命名：模型不可用。model={namingModel}, error={ex.Message}");
-            return null;
-        }
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(Timeout);
-
-        try
-        {
-            // 命名是辅助调用：显式标注用途，避免被审计算进本轮回合的 token
-            ChatResponse? response;
-            using (TokenBudgetScope.Enter(sessionId, null, "title"))
-            {
-                response = await client
-                    .GetResponseAsync(
-                        [
-                            new ChatMessage(ChatRole.System, Instruction),
-                            new ChatMessage(ChatRole.User, prompt),
-                        ],
-                        new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } },
-                        timeout.Token)
-                    .ConfigureAwait(false);
-            }
-
-            var title = Sanitize(response?.Text);
-            if (string.IsNullOrWhiteSpace(title)) return null;
-
-            var usage = response?.Usage;
-            int? totalTokens = usage is null
-                ? null
-                : usage.TotalTokenCount is { } total
-                    ? (int)total
-                    : (int)((usage.InputTokenCount ?? 0) + (usage.OutputTokenCount ?? 0));
-
-            return new AutoNameResult(title, totalTokens);
-        }
-        catch (Exception ex)
-        {
-            Logger.Warn($"会话自动命名：调用失败。sessionId={sessionId}, model={model}, error={ex.Message}");
+            Logger.Warn($"会话自动命名：调用失败。sessionId={sessionId}, error={ex.Message}");
             return null;
         }
     }

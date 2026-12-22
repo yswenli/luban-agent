@@ -49,6 +49,7 @@ global using LubanAgentCore.Protocol.Dtos;
 global using LubanAgentCore.Protocol.Events;
 
 global using LubanAgentCore.Agents;
+global using LubanAgentCore.Auxiliary;
 global using LubanAgentCore.Configuration;
 global using LubanAgentCore.Context;
 global using LubanAgentCore.Entities;

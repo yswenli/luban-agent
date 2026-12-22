@@ -159,6 +159,13 @@ public static class AgentHostBuilder
         services.AddSingleton(
             configuration.GetSection("LuBanAgent:TokenBudget").Get<TokenBudgetOptions>() ?? new TokenBudgetOptions());
 
+        // 一次性辅助模型调用：统一执行器（LLM 云端/本地 + 本地非 LLM 模型双后端）与配置。
+        services.AddSingleton(AuxiliaryOptionsLoader.Load(configuration));
+        services.AddSingleton(sp => new AuxLocalModelCatalog(
+            ((IServiceProvider)sp).GetServices<IAuxLocalModel>()));
+        services.AddScoped<IAuxUsageStore, DbAuxUsageStore>();
+        services.AddScoped<IAuxChatInvoker, AuxChatInvoker>();
+
         // 方案二回合预算守卫：首期影子模式（只计数/审计，不干预请求），阈值校准后再切软提醒/强制。
         services.AddSingleton(
             configuration.GetSection("LuBanAgent:TurnBudget").Get<TurnBudgetOptions>() ?? new TurnBudgetOptions());

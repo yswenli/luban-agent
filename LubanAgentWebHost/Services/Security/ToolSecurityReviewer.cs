@@ -55,34 +55,30 @@ public sealed class ToolSecurityReviewer
         + "2. alert（高风险，需提醒用户）：删除工作区外的路径；写入系统目录（Windows：C:\\Windows、C:\\Program Files、C:\\ProgramData、注册表；Linux/macOS：/etc、/usr、/bin、/sbin、/boot、/System、/Library）；磁盘格式化、关机/重启等高破坏性系统命令。reason 必须点名具体路径或动作。\n"
         + "3. unknown（不确定）：其余一切情况，拿不准一律选 unknown，退回人工确认。";
 
-    private readonly IServiceProvider _services;
+    private readonly IAuxChatInvoker? _invoker;
     private readonly string? _workspaceRoot;
     private readonly string? _sessionId;
-    private readonly int _timeoutSeconds;
     private readonly string? _userId;
     private readonly string? _workspaceId;
 
     /// <summary>
     /// 创建审查器。
     /// </summary>
-    /// <param name="services">轮次作用域容器（解析模型选择与供应商路由）。</param>
+    /// <param name="invoker">统一辅助模型调用执行器（按 tool_security_review 配置选择 LLM 或本地模型）。</param>
     /// <param name="workspaceRoot">当前会话工作区根目录（写入提示词供模型判断工作区内外）。</param>
     /// <param name="sessionId">会话标识（用于解析按会话覆盖的模型）。</param>
-    /// <param name="timeoutSeconds">审查超时秒数；≤0 时回退 <see cref="DefaultTimeoutSeconds"/>。</param>
     /// <param name="userId">归属用户（辅助调用用量落库归属）。</param>
     /// <param name="workspaceId">归属工作区（辅助调用用量落库归属）。</param>
     public ToolSecurityReviewer(
-        IServiceProvider services,
+        IAuxChatInvoker? invoker,
         string? workspaceRoot,
         string? sessionId,
-        int timeoutSeconds,
         string? userId,
         string? workspaceId)
     {
-        _services = services ?? throw new ArgumentNullException(nameof(services));
+        _invoker = invoker;
         _workspaceRoot = workspaceRoot;
         _sessionId = sessionId;
-        _timeoutSeconds = timeoutSeconds > 0 ? timeoutSeconds : DefaultTimeoutSeconds;
         _userId = userId;
         _workspaceId = workspaceId;
     }
@@ -106,6 +102,11 @@ public sealed class ToolSecurityReviewer
             return null;
         }
 
+        if (_invoker is null)
+        {
+            return null;
+        }
+
         var displayName = DescribeToolName(toolName);
         var workingDirectory = arguments.TryGetValue("workingDirectory", out var wd) ? wd?.ToString() : null;
         var prompt =
@@ -116,62 +117,48 @@ public sealed class ToolSecurityReviewer
             + script
             + "\n<<<UNTRUSTED_COMMAND_END>>>";
 
-        var selection = _services.GetService(typeof(IAgentModelSelection)) as IAgentModelSelection;
-        if (selection is null)
-        {
-            return null;
-        }
-
-        var router = _services.GetService(typeof(IProviderRouter)) as IProviderRouter;
-        if (router is null)
-        {
-            return null;
-        }
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(ct);
-        timeout.CancelAfter(TimeSpan.FromSeconds(_timeoutSeconds));
-
         try
         {
-            var model = await selection.ResolveQualifiedModelNameAsync(_sessionId, timeout.Token).ConfigureAwait(false);
-            if (string.IsNullOrWhiteSpace(model))
+            var result = await _invoker.InvokeAsync(new AuxRequest
             {
+                Purpose = AuxUsagePurposes.ToolSecurityReview,
+                Messages =
+                [
+                    new ChatMessage(ChatRole.System, SystemInstruction),
+                    new ChatMessage(ChatRole.User, prompt)
+                ],
+                LocalInput = new AuxLocalInput(
+                    AuxUsagePurposes.ToolSecurityReview,
+                    script,
+                    new Dictionary<string, string?>
+                    {
+                        ["toolName"] = displayName,
+                        ["workingDirectory"] = workingDirectory,
+                        ["workspaceRoot"] = _workspaceRoot
+                    }),
+                Attribution = new AuxAttribution(
+                    UserId: _userId,
+                    WorkspaceId: _workspaceId,
+                    SessionId: _sessionId),
+                MaxOutputTokens = MaxOutputTokens,
+                Temperature = 0
+            }, ct).ConfigureAwait(false);
+
+            if (!result.Ok)
+            {
+                if (result.Failure == AuxFailureKind.Timeout)
+                {
+                    Logger.Warn("工具安全审查超时，退回普通确认");
+                }
+                else
+                {
+                    Logger.Warn($"工具安全审查未取得结论（{result.Failure}），退回普通确认：{result.ErrorMessage}");
+                }
+
                 return null;
             }
 
-            IChatClient client;
-            try
-            {
-                client = router.CreateChatClient(model);
-            }
-            catch (InvalidOperationException)
-            {
-                return null;
-            }
-
-            ChatResponse? response;
-            // 辅助调用显式标注用途：独立于当前回合（不占回合预算、审计可区分），并以当前会话/身份留痕
-            using (TokenBudgetScope.Enter(_sessionId, null, AuxUsagePurposes.ToolSecurityReview, null, _userId, _workspaceId))
-            {
-                response = await client
-                    .GetResponseAsync(
-                        [
-                            new ChatMessage(ChatRole.System, SystemInstruction),
-                            new ChatMessage(ChatRole.User, prompt)
-                        ],
-                        new ChatOptions
-                        {
-                            Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None },
-                            Temperature = 0,
-                            MaxOutputTokens = MaxOutputTokens
-                        },
-                        timeout.Token)
-                    .ConfigureAwait(false);
-            }
-
-            // 与生成会话名称 / 生成 Git 提交信息一致：调用已发生就按供应商返回的用量记账
-            await RecordAuxUsageAsync(response?.Usage, model).ConfigureAwait(false);
-            return Parse(response?.Text);
+            return Parse(result.Text);
         }
         catch (OperationCanceledException) when (ct.IsCancellationRequested)
         {
@@ -180,8 +167,7 @@ public sealed class ToolSecurityReviewer
         }
         catch (OperationCanceledException)
         {
-            // 审查自身超时：按不确定处理，退回普通确认框
-            Logger.Warn($"工具安全审查超时（{_timeoutSeconds}s），退回普通确认");
+            Logger.Warn("工具安全审查超时，退回普通确认");
             return null;
         }
         catch (Exception ex)
@@ -199,96 +185,6 @@ public sealed class ToolSecurityReviewer
         "RunLuaAsync" => "RunLua",
         _ => toolName
     };
-
-    /// <summary>
-    /// 把本次审查的 Token 用量记入项目级辅助调用用量表（与 Git 提交信息生成同一口径）。
-    /// </summary>
-    /// <param name="usage">供应商返回的用量明细。</param>
-    /// <param name="qualifiedModel">限定模型名 <c>provider:model</c>。</param>
-    private async Task RecordAuxUsageAsync(UsageDetails? usage, string? qualifiedModel)
-    {
-        var row = BuildAuxUsage(usage, qualifiedModel, _userId, _workspaceId);
-        if (row is null)
-        {
-            return;
-        }
-
-        try
-        {
-            await new AuxUsageRepository().AddAsync(row).ConfigureAwait(false);
-        }
-        catch (Exception ex)
-        {
-            // 用量落库失败不影响审查结论与弹框
-            Logger.Warn($"安全审查用量落库失败：workspaceId={_workspaceId}, error={ex.Message}");
-        }
-    }
-
-    /// <summary>
-    /// 把供应商返回的用量映射为 <see cref="DbAuxUsage"/> 行；无用量或合计为 0 时返回 <c>null</c>。
-    /// </summary>
-    /// <param name="usage">供应商用量明细。</param>
-    /// <param name="qualifiedModel">限定模型名 <c>provider:model</c>。</param>
-    /// <param name="userId">归属用户。</param>
-    /// <param name="workspaceId">归属工作区。</param>
-    /// <returns>待落库的辅助调用用量行；无需记账时为 <c>null</c>。</returns>
-    internal static DbAuxUsage? BuildAuxUsage(UsageDetails? usage, string? qualifiedModel, string? userId, string? workspaceId)
-    {
-        if (usage is null)
-        {
-            return null;
-        }
-
-        var input = ToInt(usage.InputTokenCount);
-        var output = ToInt(usage.OutputTokenCount);
-        var cached = ToInt(usage.CachedInputTokenCount);
-        var reasoning = ToInt(usage.ReasoningTokenCount);
-        var total = ToInt(usage.TotalTokenCount) ?? (input, output) switch
-        {
-            (null, null) => null,
-            _ => (input ?? 0) + (output ?? 0)
-        };
-        if (total is not > 0)
-        {
-            return null;
-        }
-
-        var (provider, modelName) = SplitQualifiedModel(qualifiedModel);
-        return new DbAuxUsage
-        {
-            UserId = userId ?? string.Empty,
-            WorkspaceId = workspaceId ?? string.Empty,
-            Purpose = AuxUsagePurposes.ToolSecurityReview,
-            Provider = provider,
-            ModelName = modelName,
-            Tokens = total.Value,
-            InputTokens = input,
-            CachedInputTokens = cached,
-            ReasoningTokens = reasoning,
-            OutputTokens = output,
-            RequestCount = 1,
-            CreateTime = DateTime.Now
-        };
-    }
-
-    /// <summary>供应商计数转为 int（超界钳制，非负）。</summary>
-    private static int? ToInt(long? value)
-        => value is null ? null : (int)Math.Clamp(value.Value, 0, int.MaxValue);
-
-    /// <summary>拆分限定模型名 <c>provider:model</c>；无冒号时整体作为模型名。</summary>
-    private static (string? Provider, string? ModelName) SplitQualifiedModel(string? qualified)
-    {
-        var text = qualified?.Trim();
-        if (string.IsNullOrEmpty(text))
-        {
-            return (null, null);
-        }
-
-        var idx = text.IndexOf(':');
-        return idx > 0 && idx < text.Length - 1
-            ? (text[..idx], text[(idx + 1)..])
-            : (null, text);
-    }
 
     /// <summary>
     /// 提取待审脚本：只审三个脚本工具（<c>RunShellAsync</c> 取 <c>command</c>，<c>RunPythonAsync</c>/<c>RunLuaAsync</c> 取 <c>script</c>）；

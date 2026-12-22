@@ -113,8 +113,7 @@ public static class WebAgentService
     private const int MaxOptimizeChars = 4000;
 
     /// <summary>提示词改写的整体超时：改写是即时交互，卡住就让用户重试而不是无限等待。</summary>
-    private static readonly TimeSpan OptimizeTimeout = TimeSpan.FromSeconds(30);
-
+    
     /// <summary>
     /// 改写的系统指令：只做表达重组，不执行内容。
     /// </summary>
@@ -414,13 +413,6 @@ public static class WebAgentService
             ? null
             : await WebPetService.GetMine(userId).ConfigureAwait(false);
 
-        // 脚本工具弹框前安全审查的配置：在请求线程上读取（轮次起跑后请求上下文已释放）
-        var securitySection = WebApi.Runtime.GetRequiredSingleton<IConfiguration>().GetSection("LuBanAgent:ToolSecurityReview");
-        var securityReviewEnabled = !bool.TryParse(securitySection["Enabled"], out var enabledFlag) || enabledFlag;
-        var securityReviewTimeout = int.TryParse(securitySection["TimeoutSeconds"], out var timeoutSeconds) && timeoutSeconds > 0
-            ? timeoutSeconds
-            : ToolSecurityReviewer.DefaultTimeoutSeconds;
-
         // 起轮次：作用域、宿主实例与取消源都由轮次中心持有，连接只是它的一个订阅者
         AgentRunHandle run;
         try
@@ -517,18 +509,15 @@ public static class WebAgentService
                 // #14-b2 用户“继续”提额：复用发送通道按会话写内存 Registry（失败不阻断对话）。
                 TryGrantBudgetOverride(handle.Host.Services, input, resolution.SessionId);
 
-                // 脚本工具（Bash/RunPython/RunLua）弹确认框前先由 LLM 做安全审查：
+                // 脚本工具（Bash/RunPython/RunLua）弹确认框前先做安全审查（配置与超时由统一辅助执行器按用途解析）：
                 // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框；
                 // 走独立一次性模型调用（不是当前 agent），不污染当前上下文，用量按辅助调用计入项目用量
-                var securityReviewer = securityReviewEnabled
-                    ? new ToolSecurityReviewer(
-                        handle.Host.Services,
-                        workspace.RootPath,
-                        resolution.SessionId,
-                        securityReviewTimeout,
-                        userId,
-                        workspace.Id)
-                    : null;
+                var securityReviewer = new ToolSecurityReviewer(
+                    handle.Host.Services.GetService<IAuxChatInvoker>(),
+                    workspace.RootPath,
+                    resolution.SessionId,
+                    userId,
+                    workspace.Id);
 
                 var request = new AgentRunRequest
                 {
@@ -547,7 +536,7 @@ public static class WebAgentService
                         AgentSseFrame.Create(AgentSseEventNames.PlanItem, new { toolName = DisplayToolName(toolName), arguments })),
                     OnUserDenied = (toolName, arguments) => sideFrames.Enqueue(
                         AgentSseFrame.Create(AgentSseEventNames.ToolDenied, new { toolName = DisplayToolName(toolName), arguments })),
-                    SecurityReviewer = securityReviewer is null ? null : securityReviewer.ReviewAsync
+                    SecurityReviewer = securityReviewer.ReviewAsync
                 };
 
                 try
@@ -1099,46 +1088,25 @@ public static class WebAgentService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-        if (scope.GetService(typeof(IAgentModelSelection)) is not IAgentModelSelection selection
-            || scope.GetService(typeof(IProviderRouter)) is not IProviderRouter router)
+        if (scope.GetService(typeof(IAuxChatInvoker)) is not IAuxChatInvoker invoker)
         {
             return WebApi.FailJson(503, AgentDisabled);
         }
 
-        var model = await selection
-            .ResolveQualifiedModelNameAsync(input.SessionId, WebApi.Runtime.ShutdownToken)
-            .ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(model))
-        {
-            return WebApi.FailJson(503, "尚未选择模型：请先在设置里选定模型再使用改写");
-        }
-
-        IChatClient client;
+        AuxInvocationResult result;
         try
         {
-            client = router.CreateChatClient(model);
-        }
-        catch (InvalidOperationException)
-        {
-            // 供应商被删/改名后路由会抛 InvalidOperationException，属于配置问题而非服务故障
-            return WebApi.FailJson(503, "当前模型不可用：请检查供应商配置后重试");
-        }
-
-        using var timeout = CancellationTokenSource.CreateLinkedTokenSource(WebApi.Runtime.ShutdownToken);
-        timeout.CancelAfter(OptimizeTimeout);
-
-        ChatResponse? response;
-        try
-        {
-            response = await client
-                .GetResponseAsync(
-                    [
-                        new ChatMessage(ChatRole.System, OptimizeInstruction),
-                        new ChatMessage(ChatRole.User, prompt),
-                    ],
-                    new ChatOptions { Reasoning = new ReasoningOptions { Effort = ReasoningEffort.None } },
-                    timeout.Token)
-                .ConfigureAwait(false);
+            result = await invoker.InvokeAsync(new AuxRequest
+            {
+                Purpose = AuxUsagePurposes.PromptOptimize,
+                Messages =
+                [
+                    new ChatMessage(ChatRole.System, OptimizeInstruction),
+                    new ChatMessage(ChatRole.User, prompt)
+                ],
+                LocalInput = new AuxLocalInput(AuxUsagePurposes.PromptOptimize, prompt),
+                Attribution = new AuxAttribution(UserId: WebApi.UserId, SessionId: input.SessionId)
+            }, WebApi.Runtime.ShutdownToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException) when (!WebApi.Runtime.ShutdownToken.IsCancellationRequested)
         {
@@ -1150,7 +1118,23 @@ public static class WebAgentService
             return WebApi.FailJson(502, "改写失败，请稍后重试");
         }
 
-        var text = response?.Text?.Trim() ?? "";
+        if (!result.Ok)
+        {
+            return result.Failure switch
+            {
+                AuxFailureKind.MissingSelection or AuxFailureKind.MissingRouter or AuxFailureKind.Disabled
+                    => WebApi.FailJson(503, AgentDisabled),
+                AuxFailureKind.NoModelSelected
+                    => WebApi.FailJson(503, "尚未选择模型：请先在设置里选定模型再使用改写"),
+                AuxFailureKind.ModelUnavailable
+                    => WebApi.FailJson(503, "当前模型不可用：请检查供应商配置后重试"),
+                AuxFailureKind.Timeout
+                    => WebApi.FailJson(504, "改写超时，请稍后重试"),
+                _ => WebApi.FailJson(502, "改写失败，请稍后重试")
+            };
+        }
+
+        var text = result.Text?.Trim() ?? "";
         if (text.Length == 0)
         {
             return WebApi.FailJson(502, "模型没有返回可用的改写结果");

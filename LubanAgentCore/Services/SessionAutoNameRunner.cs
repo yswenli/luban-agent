@@ -113,9 +113,11 @@ public sealed class SessionAutoNameRunner(
     /// <param name="sessionId">会话标识。</param>
     /// <param name="userId">归属用户。</param>
     /// <param name="text">首条用户消息原文。</param>
+    /// <param name="workspaceId">归属工作区（辅助用量归属）；可取不到时为空。</param>
     /// <param name="ct">取消令牌。</param>
     /// <returns>写入的新标题；未触发或失败时返回 null。</returns>
-    public async Task<string?> RunAsync(string sessionId, string userId, string text, CancellationToken ct = default)
+    public async Task<string?> RunAsync(
+        string sessionId, string userId, string text, string? workspaceId = null, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(text)) return null;
 
@@ -125,7 +127,13 @@ public sealed class SessionAutoNameRunner(
         // 只要已经有过消息（含用户重试/多端并发导致的第二次进入），就不再改名
         if (current.MessageCount > 0 || !IsDefaultTitle(current.Title)) return null;
 
-        var named = await namer.AutoSessionNameWithUsageAsync(sessionId, text, ct).ConfigureAwait(false);
+        var attribution = new AuxAttribution(
+            UserId: userId,
+            WorkspaceId: workspaceId,
+            SessionId: sessionId);
+        var named = await namer
+            .AutoSessionNameWithUsageAsync(sessionId, text, attribution, ct)
+            .ConfigureAwait(false);
         if (named is null || string.IsNullOrWhiteSpace(named.Title)) return null;
 
         // 用量与标题是否真的写回无关：调用已经发生，成本照记

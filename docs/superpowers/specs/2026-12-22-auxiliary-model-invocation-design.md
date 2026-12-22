@@ -1,7 +1,7 @@
 # 一次性辅助模型调用统一封装设计（含本地模型 / LLM 双后端）
 
 - 日期：2026-12-22
-- 状态：待确认
+- 状态：已确认
 - 涉及仓库：`luban-agent`（`LubanAgentCore` + `LubanAgentWebHost` + 配置 + 测试）
 - 不改框架仓库 `luban-framework`（`LuBan.AIAgent` 包版本不变）
 
@@ -276,7 +276,7 @@ public interface IAuxLocalModel
 ### 5.8 审计与用量
 
 - 所有 LLM 辅助调用都在 `TokenBudgetScope.Enter(sessionId, null, purpose, null, userId, workspaceId)` 内发起：JSONL 审计行带正确用途；既有 `UsageBreakdownService` 按 `purpose == "turn"` 过滤，非 turn 辅助调用不会进入会话输入构成。
-- 所有 LLM 辅助调用的项目用量统一由执行器写 `DbAuxUsage`，`UserId`/`WorkspaceId` 为空时落空串（`WebSessionService` 已按 workspace 汇总，空 workspace 行的归组行为在实现时确认；不改变表结构）。会话自动命名额外写 `DbSession.TitleTokens` 维持会话详情字段。
+- 所有 LLM 辅助调用的项目用量统一由执行器写 `DbAuxUsage`，`UserId`/`WorkspaceId` 为空时落空串；空 workspace 归属的展示按既定口径**暂不特殊处理**（实际调用基本都发生在某个工作区下），不改变表结构。会话自动命名额外写 `DbSession.TitleTokens` 维持会话详情字段。
 - 本地非 LLM 模型不写 `DbAuxUsage`，只写诊断日志；本地部署的 LLM 仍按 token 记入 `DbAuxUsage`（Provider 为对应本地 provider 名）。
 - 用量记录时机与现有口径一致：只要 LLM 调用拿到了正用量就记账，与输出是否解析成功无关；落库失败只告警。
 
@@ -297,8 +297,9 @@ public interface IAuxLocalModel
 - 角色回归（用假执行器或假后端）：标题清洗/15 字截断/失败保留默认标题；Git 提交信息一行化/失败语义；安全审查 `ExtractScript`/三档解析/`Alert` 透传/超时与取消语义；改写/草稿/PRD 拆分/迭代用例生成的超时、未配置、错误信封与结果解析不变。
 - 用量：`UsageDailyAggregationTests` 验证新增用途的 `DbAuxUsage` 行并入总览/日趋势；`WebSessionService` 相关测试确认空 workspace 归属不破坏现有汇总。
 
-## 8. 留给实现者的决定
+## 8. 已定结论与留给实现者的决定
 
+- **已定（2026-12-22）：首个本地非 LLM `IAuxLocalModel` 本批不落地具体实现**。本批只落地 `IAuxLocalModel` 契约、注册点、`llm/local/auto` 选择与置信度回退逻辑；单测用假本地模型覆盖各分支；用 `LlmModel: "ollama:<模型名>"` 的配置示例演示本地 LLM 接入。具体本地非 LLM 模型（如 ONNX/规则安全预审器）待模型与阈值评估后作为独立后续需求接入，届时无需改调用方。
+- **已定（2026-12-22）：空 workspace 归属在用量展示中暂不处理**，落空串即可。
 - 具体类名/方法签名可在保持上述职责边界的前提下微调（如 `AuxChatInvoker` 与 `AuxInvocationResult` 的字段命名）。
-- 首个本地非 LLM `IAuxLocalModel` 实现是否本次一并落地（如基于现有 ONNX 嵌入模型/规则的安全审查预审器）；未落地时只提供接口与注册点，配置示例以本地 LLM（Ollama）演示。
 - 会话自动命名 `userId/workspaceId` 的取法（`AutoNameAgentHost` 传入或由实现从上下文读取），以“后台任务启动前已解析、归属尽量准确”为准。

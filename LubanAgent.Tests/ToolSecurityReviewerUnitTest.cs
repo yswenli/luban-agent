@@ -14,6 +14,7 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Auxiliary;
 using LubanAgentCore.Entities;
 using LubanAgentWebHost.Services.Security;
 using Microsoft.Extensions.AI;
@@ -130,7 +131,11 @@ public class ToolSecurityReviewerUnitTest
             ReasoningTokenCount = 0
         };
 
-        var row = ToolSecurityReviewer.BuildAuxUsage(usage, "deepseek:deepseek-chat", "u1", "ws1");
+        var mapped = AuxUsageMapper.FromUsage(usage, "deepseek:deepseek-chat");
+        var row = AuxUsageMapper.ToRow(
+            mapped,
+            AuxUsagePurposes.ToolSecurityReview,
+            new AuxAttribution(UserId: "u1", WorkspaceId: "ws1"));
 
         Assert.IsNotNull(row);
         Assert.AreEqual("u1", row.UserId);
@@ -149,17 +154,19 @@ public class ToolSecurityReviewerUnitTest
     [TestMethod]
     public void BuildAuxUsage_MissingUsageOrZeroTokens_ReturnsNull()
     {
-        Assert.IsNull(ToolSecurityReviewer.BuildAuxUsage(null, "deepseek:deepseek-chat", "u1", "ws1"));
-        Assert.IsNull(ToolSecurityReviewer.BuildAuxUsage(new UsageDetails(), "deepseek:deepseek-chat", "u1", "ws1"));
-        Assert.IsNull(ToolSecurityReviewer.BuildAuxUsage(
-            new UsageDetails { InputTokenCount = 0, OutputTokenCount = 0 }, "deepseek:deepseek-chat", "u1", "ws1"));
+        Assert.IsNull(AuxUsageMapper.FromUsage(null, "deepseek:deepseek-chat"));
+        Assert.IsNull(AuxUsageMapper.FromUsage(new UsageDetails(), "deepseek:deepseek-chat"));
+        Assert.IsNull(AuxUsageMapper.FromUsage(
+            new UsageDetails { InputTokenCount = 0, OutputTokenCount = 0 }, "deepseek:deepseek-chat"));
+        Assert.IsNull(AuxUsageMapper.ToRow(null, AuxUsagePurposes.ToolSecurityReview, new AuxAttribution()));
     }
 
     [TestMethod]
     public void BuildAuxUsage_ModelWithoutProviderPrefix_KeptAsModelName()
     {
-        var row = ToolSecurityReviewer.BuildAuxUsage(
-            new UsageDetails { TotalTokenCount = 99 }, "gpt-x", null, null);
+        var mapped = AuxUsageMapper.FromUsage(
+            new UsageDetails { TotalTokenCount = 99 }, "gpt-x");
+        var row = AuxUsageMapper.ToRow(mapped, AuxUsagePurposes.ToolSecurityReview, new AuxAttribution());
 
         Assert.IsNotNull(row);
         Assert.IsNull(row.Provider);
@@ -167,5 +174,58 @@ public class ToolSecurityReviewerUnitTest
         Assert.AreEqual(99, row.Tokens);
         Assert.AreEqual(string.Empty, row.UserId);
         Assert.AreEqual(string.Empty, row.WorkspaceId);
+    }
+
+    [TestMethod]
+    public async Task ReviewAsync_InvokerSuccess_ParsesVerdictAndPassesScriptMetadata()
+    {
+        AuxRequest? captured = null;
+        var invoker = new FakeInvoker(req =>
+        {
+            captured = req;
+            return new AuxInvocationResult
+            {
+                Ok = true,
+                Text = "{\"verdict\":\"alert\",\"reason\":\"删除工作区外文件\"}",
+                Backend = AuxBackendKind.Llm,
+                Model = "deepseek:deepseek-chat"
+            };
+        });
+        var reviewer = new ToolSecurityReviewer(invoker, "/repo", "s1", "u1", "ws1");
+
+        var review = await reviewer.ReviewAsync(
+            "RunShellAsync",
+            new Dictionary<string, object?> { ["command"] = "rm -rf /etc" },
+            CancellationToken.None);
+
+        Assert.IsNotNull(review);
+        Assert.AreEqual(ToolSecurityVerdict.Alert, review.Verdict);
+        Assert.AreEqual("删除工作区外文件", review.Reason);
+        Assert.IsNotNull(captured);
+        Assert.AreEqual(AuxUsagePurposes.ToolSecurityReview, captured.Purpose);
+        Assert.AreEqual("s1", captured.Attribution.SessionId);
+        Assert.AreEqual("ws1", captured.Attribution.WorkspaceId);
+        Assert.AreEqual("rm -rf /etc", captured.LocalInput?.Text);
+        Assert.AreEqual("Bash", captured.LocalInput?.Metadata?["toolName"]);
+    }
+
+    [TestMethod]
+    public async Task ReviewAsync_InvokerFailureOrMissing_ReturnsNull()
+    {
+        var reviewer = new ToolSecurityReviewer(
+            new FakeInvoker(_ => new AuxInvocationResult { Ok = false, Failure = AuxFailureKind.Timeout }),
+            "/repo", "s1", "u1", "ws1");
+        Assert.IsNull(await reviewer.ReviewAsync(
+            "RunShellAsync", new Dictionary<string, object?> { ["command"] = "git status" }, CancellationToken.None));
+
+        var noInvoker = new ToolSecurityReviewer(null, "/repo", "s1", "u1", "ws1");
+        Assert.IsNull(await noInvoker.ReviewAsync(
+            "RunShellAsync", new Dictionary<string, object?> { ["command"] = "git status" }, CancellationToken.None));
+    }
+
+    private sealed class FakeInvoker(Func<AuxRequest, AuxInvocationResult> handler) : IAuxChatInvoker
+    {
+        public Task<AuxInvocationResult> InvokeAsync(AuxRequest request, CancellationToken ct = default)
+            => Task.FromResult(handler(request));
     }
 }
