@@ -8,8 +8,9 @@ const [plugins, setPlugins] = createSignal<PluginItem[]>([]);
 const [rootPath, setRootPath] = createSignal('');
 const [loading, setLoading] = createSignal(false);
 const [loaded, setLoaded] = createSignal(false);
+const [error, setError] = createSignal<string | null>(null);
 
-export { plugins, rootPath, loading };
+export { plugins, rootPath, loading, error };
 
 /** 是否已完成过一次列表加载；插件页面据此区分「还没拉到列表」与「确实没有该插件」。 */
 export const pluginsLoaded = loaded;
@@ -22,13 +23,16 @@ export const pluginsLoaded = loaded;
  */
 export async function refreshPlugins(): Promise<void> {
   setLoading(true);
+  setError(null);
   try {
     const data = await pluginsApi.list();
     setPlugins(data?.items ?? []);
     setRootPath(data?.rootPath ?? '');
     setLoaded(true);
-  } catch (error) {
-    showToast((error as Error).message, 'error');
+  } catch (cause) {
+    const message = cause instanceof Error ? cause.message : String(cause);
+    setError(message);
+    showToast(message, 'error');
   } finally {
     setLoading(false);
   }

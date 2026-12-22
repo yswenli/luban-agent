@@ -2,6 +2,7 @@ import { createResource, createSignal, Show } from 'solid-js';
 
 import { ConfirmActionDialog, Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
+import { AsyncState } from '../../components/LoadingMask';
 import { LocaleMenu } from '../../components/LocaleMenu';
 import { t } from '../../i18n';
 import { copyText } from '../../lib/copyText';
@@ -273,11 +274,17 @@ export function AccountInfoTab(props: { onUsersChanged?: () => void }) {
       </Show>
 
       <Show when={!awaitingSelection()}>
-        <Show when={summary.error}>
-          <div class="notice warn">{t('profile.account.summaryError')}</div>
-        </Show>
+        <AsyncState
+          loading={summary.loading}
+          error={summary.error}
+          onRetry={() => void refetchSummary()}
+          mask={false}
+        />
 
-        <Show when={info()} fallback={<div class="placeholder-card">{t('common.loading')}</div>}>
+        <Show
+          when={info()}
+          fallback={summary.error || summary.loading ? null : <div class="placeholder-card">{t('common.loading')}</div>}
+        >
         {(data) => (
           <>
             <div class="profile-account-card">

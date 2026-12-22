@@ -6,6 +6,7 @@ import { ComposerEditor, type ComposerAnchor, type ComposerAttachment, type Comp
 import { SkillChip, type SkillChipInfo } from '../components/SkillChip';
 import { ConfirmActionDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
+import { AsyncState } from '../components/LoadingMask';
 import { Markdown } from '../components/Markdown';
 import { PopMenu, menuAt } from '../components/PopMenu';
 import { ProjectSidebar } from '../components/ProjectSidebar';
@@ -1892,10 +1893,14 @@ export function ChatPage(props: { sessionId: string }) {
     if (!text.trim() || optimizing() || chat.pending().length > 0) return;
     setOptimizing(true);
     try {
-      const result = await post<{ text: string }>('/agent/optimize', {
-        prompt: text,
-        sessionId: props.sessionId,
-      });
+      const result = await post<{ text: string }>(
+        '/agent/optimize',
+        {
+          prompt: text,
+          sessionId: props.sessionId,
+        },
+        { timeoutMs: 0 },
+      );
       if (result.text) {
         // 改写结果用纯文本整段回填：能解析到的 `@id` 会重新变成胶囊
         composerApi?.setText(result.text);
@@ -2187,12 +2192,12 @@ export function ChatPage(props: { sessionId: string }) {
         <div class="chat-scroll" ref={(element) => (scrollEl = element)}>
           <div class="thread" ref={(element) => (threadEl = element)}>
             <Show when={!chat.loadingHistory()} fallback={<div class="loading-line">{t('chat.loadingMessages')}</div>}>
-              <Show when={chat.historyError()}>
-                <div class="notice error">
-                  <Icon name="alert" size={16} />
-                  <span>{chat.historyError()}</span>
-                </div>
-              </Show>
+              <AsyncState
+                error={chat.historyError()}
+                onRetry={() => void chat.loadHistory(true)}
+                mask={false}
+                variant="press"
+              />
 
               <Show when={chat.items().length === 0 && !chat.historyError()}>
                 <div class="empty">

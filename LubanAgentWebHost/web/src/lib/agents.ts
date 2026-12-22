@@ -100,7 +100,7 @@ export function startAgentDraft(): Promise<AgentDraftStart> {
 
 /** 推进一步草稿对话。 */
 export function chatAgentDraft(draftId: string, message: string): Promise<AgentDraftChat> {
-  return post<AgentDraftChat>('/agent/chatDraft', { draftId, message });
+  return post<AgentDraftChat>('/agent/chatDraft', { draftId, message }, { timeoutMs: 0 });
 }
 
 /** 结束草稿对话并按草稿新建 Agent；`draft` 为草稿卡上的最终字段，缺省时用服务端草稿。 */

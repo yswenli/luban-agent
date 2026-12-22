@@ -14,6 +14,7 @@ import { showToast } from '../stores/app';
 
 import { ConfirmActionDialog } from './Dialog';
 import { Icon } from './Icons';
+import { ErrorBlock } from './LoadingMask';
 
 export interface WorkspaceGitConflictProps {
   workspaceId: string | null | undefined;
@@ -210,11 +211,12 @@ export function WorkspaceGitConflict(props: WorkspaceGitConflictProps): JSX.Elem
         </button>
       </div>
 
-      <Show when={error()}>
-        {(message) => (
-          <div class="ws-git-empty">{t('workspaceGit.diffFailed', { message: message() })}</div>
-        )}
-      </Show>
+      <ErrorBlock
+        when={!!error()}
+        message={t('workspaceGit.diffFailed', { message: error() ?? '' })}
+        onRetry={() => void reload()}
+        variant="press"
+      />
 
       <Show when={!error() && loading()}>
         <div class="ws-git-empty">{t('workspaceGit.loading')}</div>

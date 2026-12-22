@@ -4510,6 +4510,17 @@ button.attachment-chip:focus-visible {
   color: var(--text);
 }
 
+/* 可用时星形图标用主题绿（--accent 跟随主题：深色下为提亮亮绿，浅色下为深绿保证对比度）；
+   禁用态不匹配 :not(:disabled)，仍走下方 :disabled 规则保持灰色现状 */
+.composer-optimize:not(:disabled) {
+  color: var(--accent);
+}
+
+.composer-optimize:not(:disabled):hover {
+  background: var(--surface-3);
+  color: var(--accent-hover);
+}
+
 .composer-optimize:active {
   transform: scale(0.94);
 }
@@ -11972,6 +11983,7 @@ a.nav-item {
   display: flex;
   gap: 8px;
   align-items: center;
+  margin-left: auto;
 }
 
 .section-title {

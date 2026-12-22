@@ -6,6 +6,7 @@ import { closeFilePreview, filePreview } from '../stores/filePreview';
 import { openImageViewer } from '../stores/imageViewer';
 import { Modal } from './Dialog';
 import { FilePreviewActions, previewPlainText } from './FilePreviewActions';
+import { ErrorBlock } from './LoadingMask';
 import { Markdown } from './Markdown';
 import { t } from '../i18n';
 
@@ -20,6 +21,7 @@ export function FilePreviewDialog() {
   const [content, setContent] = createSignal<FilePreviewContent | null>(null);
   const [error, setError] = createSignal<string | null>(null);
   const [loading, setLoading] = createSignal(false);
+  const [reloadToken, setReloadToken] = createSignal(0);
   // Markdown / HTML 的「渲染态 ↔ 源码」切换；换文件时回到渲染态
   const [showingSource, setShowingSource] = createSignal(false);
 
@@ -41,6 +43,7 @@ export function FilePreviewDialog() {
 
   createEffect(() => {
     const target = filePreview();
+    reloadToken();
     sequence += 1;
     const requestId = sequence;
     releaseObjectUrl();
@@ -96,7 +99,11 @@ export function FilePreviewDialog() {
             <div class="file-preview-state">{t('filePreview.reading')}</div>
           </Show>
 
-          <Show when={error()}>{(message) => <div class="file-preview-state is-error">{message()}</div>}</Show>
+          <ErrorBlock
+            when={!!error()}
+            message={error() ?? undefined}
+            onRetry={() => setReloadToken((value) => value + 1)}
+          />
 
           <Show when={kind() === 'markdown'}>
             <Show

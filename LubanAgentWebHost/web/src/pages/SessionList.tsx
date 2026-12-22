@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, onMount, Sh
 import type { JSX } from 'solid-js';
 
 import { Icon } from '../components/Icons';
+import { AsyncState } from '../components/LoadingMask';
 import { get } from '../lib/api';
 import type { SessionSearchResult, SessionSearchSession } from '../lib/types';
 import { splitSessionSearchHighlight, type SessionSearchScope } from '../lib/sessionSearch';
@@ -696,12 +697,12 @@ export function SessionListPage(props: { main?: JSX.Element }) {
               </Show>
 
               <div class="session-list-body" classList={{ hidden: searchActive() }}>
-                <Show when={sessionsError()}>
-                  <div class="notice error" style={{ 'margin-bottom': '12px' }}>
-                    <Icon name="alert" size={16} />
-                    <span>{sessionsError()}</span>
-                  </div>
-                </Show>
+                <AsyncState
+                  error={sessionsError()}
+                  onRetry={() => void refreshSessions()}
+                  mask={false}
+                  variant="press"
+                />
 
                 <Show when={!sessionsLoading() && !(browsing() && pageLoading())} fallback={<div class="loading-line">{t('sessionList.loading')}</div>}>
                 <Show

@@ -178,17 +178,25 @@ export function commitGit(
   message: string,
   paths: string[],
 ): Promise<{ committed: boolean }> {
-  return post<{ committed: boolean }>('/git/commit', {
-    workspaceId: workspaceId ?? undefined,
-    repo,
-    message,
-    paths,
-  });
+  return post<{ committed: boolean }>(
+    '/git/commit',
+    {
+      workspaceId: workspaceId ?? undefined,
+      repo,
+      message,
+      paths,
+    },
+    { timeoutMs: 0 },
+  );
 }
 
 /** 推送当前分支到上游；无上游或推送被拒绝时回 400，消息里带 git stderr。 */
 export function pushGit(workspaceId: string | null | undefined, repo: string): Promise<{ pushed: boolean }> {
-  return post<{ pushed: boolean }>('/git/push', { workspaceId: workspaceId ?? undefined, repo });
+  return post<{ pushed: boolean }>(
+    '/git/push',
+    { workspaceId: workspaceId ?? undefined, repo },
+    { timeoutMs: 0 },
+  );
 }
 
 /**
@@ -201,7 +209,11 @@ export function pullGit(
   workspaceId: string | null | undefined,
   repo: string,
 ): Promise<{ conflicts: string[] }> {
-  return post<{ conflicts: string[] }>('/git/pull', { workspaceId: workspaceId ?? undefined, repo });
+  return post<{ conflicts: string[] }>(
+    '/git/pull',
+    { workspaceId: workspaceId ?? undefined, repo },
+    { timeoutMs: 0 },
+  );
 }
 
 /** 切换到已存在的本地分支；分支名非法或不存在回 400。 */
@@ -282,11 +294,15 @@ export function generateGitCommitMessage(
   repo: string,
   paths: string[],
 ): Promise<{ message: string }> {
-  return post<{ message: string }>('/git/generateCommitMessage', {
-    workspaceId: workspaceId ?? undefined,
-    repo,
-    paths,
-  });
+  return post<{ message: string }>(
+    '/git/generateCommitMessage',
+    {
+      workspaceId: workspaceId ?? undefined,
+      repo,
+      paths,
+    },
+    { timeoutMs: 0 },
+  );
 }
 
 /** 仓库分组标题：根仓库（`"."`）显示工作区名，其余直接用相对路径。 */

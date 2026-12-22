@@ -1,5 +1,6 @@
 import { ApiError, toApiError } from './api';
 import { t } from '../i18n';
+import { createTimeoutSignal } from './requestTimeout';
 
 /** 弹层里正在预览的文件：`path` 是会话链接里的原值，`workspaceId` 决定解析根目录。 */
 export interface FilePreviewTarget {
@@ -87,15 +88,20 @@ export async function loadFilePreview(target: FilePreviewTarget): Promise<FilePr
   if (media) return { kind: media, url: fileReadUrl(target) };
 
   let response: Response;
+  const timeout = createTimeoutSignal(undefined, 30_000);
   try {
     response = await fetch(fileReadUrl(target), {
       headers: { Accept: '*/*' },
       // 门禁认 HttpOnly Cookie，必须带同源凭据
       credentials: 'same-origin',
+      signal: timeout.signal,
     });
   } catch (error) {
+    if (timeout.timedOut) throw new ApiError(0, t('api.networkFailed'));
     if ((error as { name?: string })?.name === 'AbortError') throw error;
     throw new ApiError(0, t('api.networkFailed'));
+  } finally {
+    timeout.clear();
   }
 
   if (!response.ok) {

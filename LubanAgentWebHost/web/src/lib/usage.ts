@@ -88,5 +88,5 @@ export interface SessionCompactResult {
 
 /** 手动压缩会话上下文（摘要 + 归档）。 */
 export function compactSession(sessionId: string): Promise<SessionCompactResult> {
-  return post<SessionCompactResult>('/session/compact', { sessionId });
+  return post<SessionCompactResult>('/session/compact', { sessionId }, { timeoutMs: 0 });
 }

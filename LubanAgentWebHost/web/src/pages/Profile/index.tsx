@@ -51,6 +51,13 @@ const TAB_SUBTITLE_KEYS: Partial<Record<string, MessageKey>> = {
   environment: 'profile.subtitle.environment',
 };
 
+/** 能力类页签使用各自的说明作为页头副标题，避免与页内标题重复。 */
+const CAPABILITY_SUBTITLE_KEYS: Partial<Record<string, MessageKey>> = {
+  rule: 'capability.rule.sub',
+  skill: 'capability.skill.sub',
+  mcp: 'capability.mcp.sub',
+};
+
 /**
  * 个人中心：设置类页面的唯一入口，作为独立视图渲染在主壳内。
  *
@@ -96,7 +103,8 @@ export function Profile(props: { tab: string }) {
   const subtitle = () => {
     const tab = activeTab();
     if (isCapabilityTab(tab.id)) {
-      return t('profile.capabilityHint');
+      const capabilitySubtitleKey = CAPABILITY_SUBTITLE_KEYS[tab.id];
+      return capabilitySubtitleKey ? t(capabilitySubtitleKey) : t('profile.capabilityHint');
     }
     const key = TAB_SUBTITLE_KEYS[tab.id];
     return key ? t(key) : t('profile.subtitle');

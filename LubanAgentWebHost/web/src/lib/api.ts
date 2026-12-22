@@ -1,6 +1,7 @@
 import { blockForAuth } from '../stores/session';
-import type { ApiEnvelope } from './types';
 import { locale, t } from '../i18n';
+import { createTimeoutSignal } from './requestTimeout';
+import type { ApiEnvelope } from './types';
 
 export class ApiError extends Error {
   constructor(
@@ -89,9 +90,14 @@ async function parseEnvelope<T>(response: Response, blockOnAuth = true): Promise
   return envelope.data as T;
 }
 
+const DEFAULT_GET_TIMEOUT_MS = 20_000;
+const DEFAULT_POST_TIMEOUT_MS = 30_000;
+
 export interface RequestOptions {
   /** 收到 401 是否触发整页「会话已过期」；仅登录 / 注册 / 状态查询等公开接口传 false。 */
   blockOnAuth?: boolean;
+  /** 请求超时毫秒数；传 0 表示不启用超时，供长时间运行的导入、生成、Git 等接口使用。 */
+  timeoutMs?: number;
 }
 
 /**
@@ -99,14 +105,18 @@ export interface RequestOptions {
  *
  * fetch 在服务不可达时抛 TypeError('Failed to fetch')，直接把 message 展示给用户
  * 会变成英文技术错误；这里统一换成可读文案。主动取消（AbortError）保持原样抛出，
- * 避免打断 SSE 停止流程。
+ * 避免打断 SSE 停止流程。内部超时也归一为网络失败，让页面可以停止 loading 并提示重试。
  */
-async function send(url: string, init: RequestInit): Promise<Response> {
+async function send(url: string, init: RequestInit, timeoutMs?: number): Promise<Response> {
+  const timeout = createTimeoutSignal(init.signal ?? undefined, timeoutMs);
   try {
-    return await fetch(url, init);
+    return await fetch(url, { ...init, signal: timeout.signal });
   } catch (error) {
+    if (timeout.timedOut) throw new ApiError(0, t('api.networkFailed'));
     if ((error as { name?: string })?.name === 'AbortError') throw error;
     throw new ApiError(0, t('api.networkFailed'));
+  } finally {
+    timeout.clear();
   }
 }
 
@@ -115,26 +125,34 @@ export async function get<T>(
   params?: Record<string, string | number | boolean | null | undefined>,
   options?: RequestOptions,
 ): Promise<T> {
-  const response = await send(`${path}${buildQuery(params)}`, {
-    method: 'GET',
-    headers: authHeaders(),
-    // 访问令牌放在 HttpOnly Cookie 里，必须带上同源凭据
-    credentials: 'same-origin',
-  });
+  const response = await send(
+    `${path}${buildQuery(params)}`,
+    {
+      method: 'GET',
+      headers: authHeaders(),
+      // 访问令牌放在 HttpOnly Cookie 里，必须带上同源凭据
+      credentials: 'same-origin',
+    },
+    options?.timeoutMs ?? DEFAULT_GET_TIMEOUT_MS,
+  );
   return parseEnvelope<T>(response, options?.blockOnAuth ?? true);
 }
 
 export async function post<T>(path: string, body: unknown = {}, options?: RequestOptions): Promise<T> {
-  const response = await send(path, {
-    method: 'POST',
-    headers: {
-      ...authHeaders(),
-      // SAEA.MVC 只在 Content-Type 精确含这个子串时才绑定 JSON 到动作参数
-      'Content-Type': 'application/json; charset=utf-8',
+  const response = await send(
+    path,
+    {
+      method: 'POST',
+      headers: {
+        ...authHeaders(),
+        // SAEA.MVC 只在 Content-Type 精确含这个子串时才绑定 JSON 到动作参数
+        'Content-Type': 'application/json; charset=utf-8',
+      },
+      body: JSON.stringify({ payload: JSON.stringify(body) }),
+      credentials: 'same-origin',
     },
-    body: JSON.stringify({ payload: JSON.stringify(body) }),
-    credentials: 'same-origin',
-  });
+    options?.timeoutMs ?? DEFAULT_POST_TIMEOUT_MS,
+  );
   return parseEnvelope<T>(response, options?.blockOnAuth ?? true);
 }
 

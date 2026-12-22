@@ -147,7 +147,7 @@ export const settingsApi = {
   agentsMdInfo: (workspaceId: string): Promise<AgentsMdInfo> =>
     post<AgentsMdInfo>('/workspace/agents-md/info', { workspaceId }),
   agentsMdGenerate: (body: Record<string, unknown>): Promise<AgentsMdResult> =>
-    post<AgentsMdResult>('/workspace/agents-md/generate', body),
+    post<AgentsMdResult>('/workspace/agents-md/generate', body, { timeoutMs: 0 }),
   agentsMdSave: (body: Record<string, unknown>): Promise<AgentsMdResult> =>
     post<AgentsMdResult>('/workspace/agents-md/save', body),
 

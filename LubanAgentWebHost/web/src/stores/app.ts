@@ -367,17 +367,21 @@ export interface CreateWorkspaceResult {
  */
 export async function createWorkspace(input: CreateWorkspaceInput): Promise<CreateWorkspaceResult> {
   try {
-    const workspace = await post<{ workspaceId?: string } | null>('/workspace/create', {
-      name: input.name?.trim() || null,
-      source: input.source,
-      rootPath: input.rootPath?.trim() || null,
-      subPath: input.subPath?.trim() || null,
-      gitUrl: input.source === 'git' ? input.gitUrl?.trim() : null,
-      gitCredential: input.source === 'git' ? input.gitCredential ?? null : null,
-      reuseExisting: input.source === 'git' && input.reuseExisting === true,
-      shareExisting: input.shareExisting === true,
-      type: 'Normal',
-    });
+    const workspace = await post<{ workspaceId?: string } | null>(
+      '/workspace/create',
+      {
+        name: input.name?.trim() || null,
+        source: input.source,
+        rootPath: input.rootPath?.trim() || null,
+        subPath: input.subPath?.trim() || null,
+        gitUrl: input.source === 'git' ? input.gitUrl?.trim() : null,
+        gitCredential: input.source === 'git' ? input.gitCredential ?? null : null,
+        reuseExisting: input.source === 'git' && input.reuseExisting === true,
+        shareExisting: input.shareExisting === true,
+        type: 'Normal',
+      },
+      { timeoutMs: 0 },
+    );
     await refreshWorkspaces();
     const workspaceId = workspace?.workspaceId;
     if (workspaceId) {

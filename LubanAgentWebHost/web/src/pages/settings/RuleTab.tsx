@@ -2,7 +2,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
-import { ErrorBlock, LoadingMask } from '../../components/LoadingMask';
+import { AsyncState, LoadingMask } from '../../components/LoadingMask';
 import { capabilityApi } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
@@ -136,10 +136,6 @@ export function RuleTab() {
   return (
     <div class="settings-section">
       <div class="section-head">
-        <div>
-          <div class="section-title">{t('capability.rule.title')}</div>
-          <div class="section-sub">{t('capability.rule.sub')}</div>
-        </div>
         <div class="section-actions">
           <button class="btn" onClick={openCreate}>
             <Icon name="plus" size={15} />
@@ -152,10 +148,10 @@ export function RuleTab() {
         <div class="notice warn">{error()}</div>
       </Show>
 
-      <ErrorBlock
-        when={!!list.error && !list.loading}
-        message={t('common.loadFailed')}
+      <AsyncState
+        error={list.error}
         onRetry={() => void reload()}
+        mask={false}
       />
 
       <div class="table has-loading-mask" classList={{ 'is-first-load': list.loading && items().length === 0 }}>

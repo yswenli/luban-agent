@@ -251,7 +251,7 @@ export function EnvironmentTab() {
                             <span class="env-chip">{item.version}</span>
                           </Show>
                           <Show when={item.expectedVersion}>
-                            <span class="env-chip">{t('environment.expected', { version: item.expectedVersion })}</span>
+                            <span class="env-chip">{t('environment.expected', { version: item.expectedVersion ?? '' })}</span>
                           </Show>
                         </div>
                         <div class="env-sub">{item.detail}</div>

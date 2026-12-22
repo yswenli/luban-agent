@@ -1,6 +1,7 @@
 import { createEffect, createMemo, createSignal, Match, Switch } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
+import { createTimeoutSignal } from '../../lib/requestTimeout';
 import { openPlugins, openSessions } from '../../lib/router';
 import { applyThemeTo } from '../../lib/theme';
 import type { PluginPageInfo } from '../../lib/types';
@@ -63,8 +64,9 @@ export function PluginPage(props: { pluginId: string; entryId: string }) {
     if (!url) return;
 
     let cancelled = false;
+    const timeout = createTimeoutSignal(undefined, 15_000);
     setState({ kind: 'loading' });
-    void fetch(url, { credentials: 'same-origin', cache: 'no-store' })
+    void fetch(url, { credentials: 'same-origin', cache: 'no-store', signal: timeout.signal })
       .then((response) => {
         if (cancelled) return;
         if (response.ok) {
@@ -81,10 +83,12 @@ export function PluginPage(props: { pluginId: string; entryId: string }) {
       .catch(() => {
         if (cancelled) return;
         setState({ kind: 'error', message: t('plugins.page.loadFailed') });
-      });
+      })
+      .finally(() => timeout.clear());
 
     return () => {
       cancelled = true;
+      timeout.clear();
     };
   });
 

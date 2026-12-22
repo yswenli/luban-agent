@@ -2,7 +2,7 @@ import { createEffect, createMemo, createSignal, For, onMount, Show } from 'soli
 
 import { ConfirmActionDialog, Modal, TextPromptDialog } from '../components/Dialog';
 import { Icon } from '../components/Icons';
-import { ErrorBlock, LoadingMask } from '../components/LoadingMask';
+import { AsyncState, ErrorBlock, LoadingMask } from '../components/LoadingMask';
 import { PopMenu, menuAt } from '../components/PopMenu';
 import { ProjectSidebar } from '../components/ProjectSidebar';
 import { SideResizer } from '../components/SideResizer';
@@ -93,6 +93,7 @@ export function LlmWikiPage() {
   const [listLoading, setListLoading] = createSignal(true);
   const [listError, setListError] = createSignal<string | null>(null);
   const [detailLoading, setDetailLoading] = createSignal(false);
+  const [detailError, setDetailError] = createSignal<string | null>(null);
   const [collapsedSections, setCollapsedSections] = createSignal<string[]>([]);
   const [collapsedGroups, setCollapsedGroups] = createSignal<string[]>([]);
 
@@ -138,21 +139,26 @@ export function LlmWikiPage() {
     setLint(null);
     setReport('');
     setFileFilter('');
+    setDetailError(null);
     setDetailLoading(true);
     try {
-      await loadStatus(workspaceId);
-      await loadFiles(workspaceId);
-      await loadPages(workspaceId);
+      await Promise.all([loadStatus(workspaceId), loadFiles(workspaceId), loadPages(workspaceId)]);
     } finally {
       setDetailLoading(false);
     }
+  };
+
+  const reportDetailError = (error: unknown) => {
+    const message = error instanceof Error ? error.message : t('common.loadFailed');
+    setDetailError((current) => current ?? message);
+    showToast(message, 'error');
   };
 
   const loadStatus = async (workspaceId: string) => {
     try {
       setStatus(await wikiApi.status(workspaceId));
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      reportDetailError(error);
     }
   };
 
@@ -160,7 +166,7 @@ export function LlmWikiPage() {
     try {
       setFiles(await wikiApi.listFiles(workspaceId));
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      reportDetailError(error);
     }
   };
 
@@ -168,7 +174,7 @@ export function LlmWikiPage() {
     try {
       setPages(await wikiApi.listPages(workspaceId));
     } catch (error) {
-      showToast((error as Error).message, 'error');
+      reportDetailError(error);
     }
   };
 
@@ -662,9 +668,15 @@ export function LlmWikiPage() {
             {(workspace) => (
               <>
                 <div class="home-scroll wiki-main-scroll has-loading-mask" classList={{ 'is-first-load': detailLoading() && files().length === 0 }}>
-                  <Show when={detailLoading() && files().length === 0}>
-                    <LoadingMask when />
-                  </Show>
+                  <AsyncState
+                    loading={detailLoading() && files().length === 0}
+                    error={detailError()}
+                    onRetry={() => {
+                      const workspaceId = selected();
+                      if (workspaceId) void select(workspaceId);
+                    }}
+                    variant={files().length > 0 ? 'press' : 'inline'}
+                  />
                   <div class="wiki-head">
                     <Show when={narrow()}>
                       <button class="btn ghost" onClick={() => setSelected(null)}>

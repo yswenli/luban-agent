@@ -48,12 +48,13 @@ export const wikiApi = {
   listPages: async (workspaceId: string): Promise<WikiPageInfo[]> =>
     (await get<WikiPageInfo[]>('/llmwiki/listPages', { workspaceId })) ?? [],
   index: (workspaceId: string, glob?: string): Promise<IndexReport> =>
-    post<IndexReport>('/llmwiki/index', { workspaceId, glob: glob?.trim() || null }),
+    post<IndexReport>('/llmwiki/index', { workspaceId, glob: glob?.trim() || null }, { timeoutMs: 0 }),
   search: (workspaceId: string, query: string, scope?: string): Promise<RetrievalHit[]> =>
     post<RetrievalHit[]>('/llmwiki/search', { workspaceId, query, scope: scope ?? null }),
   status: (workspaceId: string): Promise<WikiStatus> => get<WikiStatus>('/llmwiki/status', { workspaceId }),
   lint: (workspaceId: string): Promise<WikiLintReport> => post<WikiLintReport>('/llmwiki/lint', { workspaceId }),
-  rebuild: (workspaceId: string): Promise<IndexReport> => post<IndexReport>('/llmwiki/rebuild', { workspaceId }),
+  rebuild: (workspaceId: string): Promise<IndexReport> =>
+    post<IndexReport>('/llmwiki/rebuild', { workspaceId }, { timeoutMs: 0 }),
   clear: (workspaceId: string): Promise<void> => post<void>('/llmwiki/clear', { workspaceId }),
 };
 

@@ -136,12 +136,8 @@ export function AboutDialog(props: { onClose: () => void }) {
               <dd>LuBan.AIAgent {info().frameworkVersion}</dd>
               <dt>{t('info.runtime')}</dt>
               <dd>{info().dotnetVersion}</dd>
-              <dt>{t('info.os')}</dt>
-              <dd>{info().osDescription}</dd>
               <dt>{t('info.listen')}</dt>
               <dd>{`${info().useHttps ? 'https' : 'http'}://*:${info().port}`}</dd>
-              <dt>{t('info.dataDir')}</dt>
-              <dd>{info().dataDirectory}</dd>
             </>
           )}
         </Show>

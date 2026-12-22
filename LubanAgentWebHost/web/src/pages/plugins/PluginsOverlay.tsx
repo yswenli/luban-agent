@@ -1,11 +1,13 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 
 import { Icon } from '../../components/Icons';
+import { AsyncState } from '../../components/LoadingMask';
 import { fileToBase64, pluginStateLabel, pluginsApi } from '../../lib/plugins';
 import type { PluginChangeResult, PluginItem } from '../../lib/types';
 import { showToast } from '../../stores/app';
 import {
   ensurePluginsLoaded,
+  error,
   loading,
   plugins,
   refreshPlugins,
@@ -115,12 +117,21 @@ export function PluginsOverlay(props: { onClose: () => void }) {
             <div class="settings-list-head">
               <span class="section-label">{t('plugins.installedCount', { count: plugins().length })}</span>
             </div>
+            <AsyncState
+              loading={loading()}
+              error={error()}
+              onRetry={() => void refreshPlugins()}
+              mask={false}
+              variant={plugins().length > 0 ? 'press' : 'inline'}
+            />
             <Show
               when={plugins().length > 0}
               fallback={
-                <div class="side-hint faint">
-                  {t('plugins.emptyList')}
-                </div>
+                <Show when={!error() && !loading()}>
+                  <div class="side-hint faint">
+                    {t('plugins.emptyList')}
+                  </div>
+                </Show>
               }
             >
               <For each={plugins()}>

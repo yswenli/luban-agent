@@ -11,9 +11,9 @@ import { t } from '../i18n';
 export const pluginsApi = {
   list: (): Promise<PluginList> => get<PluginList>('/plugin/list'),
   install: (body: { fileName: string; contentBase64: string }): Promise<PluginChangeResult> =>
-    post<PluginChangeResult>('/plugin/install', body),
+    post<PluginChangeResult>('/plugin/install', body, { timeoutMs: 0 }),
   upgrade: (body: { id: string; fileName: string; contentBase64: string }): Promise<PluginChangeResult> =>
-    post<PluginChangeResult>('/plugin/upgrade', body),
+    post<PluginChangeResult>('/plugin/upgrade', body, { timeoutMs: 0 }),
   enable: (id: string): Promise<PluginChangeResult> => post<PluginChangeResult>('/plugin/enable', { id }),
   disable: (id: string): Promise<PluginChangeResult> => post<PluginChangeResult>('/plugin/disable', { id }),
   uninstall: (id: string): Promise<PluginChangeResult> => post<PluginChangeResult>('/plugin/uninstall', { id }),

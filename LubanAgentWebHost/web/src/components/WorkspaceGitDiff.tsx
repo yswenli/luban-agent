@@ -4,6 +4,7 @@ import type { JSX } from 'solid-js';
 import { t } from '../i18n';
 import { ApiError } from '../lib/api';
 import { getGitDiff, type GitDiff } from '../lib/gitPanel';
+import { ErrorBlock } from './LoadingMask';
 
 export interface WorkspaceGitDiffProps {
   workspaceId: string | null | undefined;
@@ -85,11 +86,12 @@ export function WorkspaceGitDiff(props: WorkspaceGitDiffProps): JSX.Element {
       <Show when={loading()}>
         <div class="ws-git-diff-loading">{t('workspaceGit.loading')}</div>
       </Show>
-      <Show when={error()}>
-        {(message) => (
-          <div class="ws-git-empty">{t('workspaceGit.diffFailed', { message: message() })}</div>
-        )}
-      </Show>
+      <ErrorBlock
+        when={!!error()}
+        message={t('workspaceGit.diffFailed', { message: error() ?? '' })}
+        onRetry={() => void load()}
+        variant="press"
+      />
       <Show when={diff()}>
         {(loaded) => (
           <Show

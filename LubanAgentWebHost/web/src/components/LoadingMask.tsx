@@ -67,3 +67,46 @@ export function ErrorBlock(props: {
     </Show>
   );
 }
+
+/**
+ * 页面/区块异步状态的统一入口：加载中 + 失败 + 重试。
+ *
+ * 新页面优先使用本组件；旧页面继续使用 LoadingMask / ErrorBlock 也会共享同一套样式与文案。
+ * `mask` 为 true 时使用覆盖式遮罩，false 时使用行内加载文案，适合嵌在已有布局中。
+ */
+export function AsyncState(props: {
+  loading?: boolean;
+  error?: unknown;
+  onRetry?: () => void;
+  loadingText?: string;
+  errorMessage?: string;
+  variant?: 'inline' | 'press';
+  mask?: boolean;
+  tone?: 'page' | 'refresh';
+}) {
+  const errorMessage = () => {
+    if (props.errorMessage) return props.errorMessage;
+    if (props.error instanceof Error && props.error.message) return props.error.message;
+    if (typeof props.error === 'string' && props.error) return props.error;
+    return undefined;
+  };
+
+  return (
+    <>
+      <Show when={props.loading && props.mask !== false}>
+        <LoadingMask when text={props.loadingText} tone={props.tone} />
+      </Show>
+      <Show when={props.loading && props.mask === false}>
+        <div class="loading-line" role="status" aria-live="polite">
+          {props.loadingText ?? t('common.loading')}
+        </div>
+      </Show>
+      <ErrorBlock
+        when={!!props.error && !props.loading}
+        message={errorMessage()}
+        onRetry={props.onRetry}
+        variant={props.variant}
+      />
+    </>
+  );
+}
