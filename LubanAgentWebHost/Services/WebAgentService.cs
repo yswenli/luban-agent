@@ -1144,7 +1144,7 @@ public static class WebAgentService
     });
 
     /// <summary>
-    /// 把一段对话内容概括成不超过 15 字的会话主题。
+    /// 把一段对话内容概括成不超过 25 字的会话主题。
     /// </summary>
     /// <param name="payload">包装后的 <see cref="AgentAutoSessionNameRequest"/> JSON。</param>
     /// <returns>主题（标题）。</returns>

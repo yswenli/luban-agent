@@ -92,7 +92,7 @@ public sealed class AgentController : Controller
     [HttpPost]
     public Task<ActionResult> Optimize(string payload) => WebAgentService.OptimizeAsync(payload);
 
-    /// <summary>把一段对话内容概括成不超过 15 字的会话主题（不装配工具、不读会话历史）。</summary>
+    /// <summary>把一段对话内容概括成不超过 25 字的会话主题（不装配工具、不读会话历史）。</summary>
     /// <param name="payload">包装后的 <see cref="AgentAutoSessionNameRequest"/> JSON。</param>
     /// <returns>主题（标题）。</returns>
     [HttpPost]

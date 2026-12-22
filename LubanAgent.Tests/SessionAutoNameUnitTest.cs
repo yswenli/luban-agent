@@ -32,21 +32,21 @@ public class SessionAutoNameUnitTest
     }
 
     [TestMethod]
-    public void Sanitize_压空白并截断到十五字()
+    public void Sanitize_压空白并截断到二十五字()
     {
         var title = SessionAutoNamer.Sanitize("帮我\n\n把  这个   需求拆成 可执行的开发任务清单并排优先级");
 
-        Assert.AreEqual("帮我 把 这个 需求拆成 可执", title);
+        Assert.AreEqual("帮我 把 这个 需求拆成 可执行的开发任务清单并排", title);
     }
 
     [TestMethod]
     public void Sanitize_超长按字符截断不切半个字符()
     {
-        // 8 个 emoji（每个占两个 UTF-16 码元）+ 10 个汉字：按 Unicode 字符应截到 15 个
-        var title = SessionAutoNamer.Sanitize("😀😀😀😀😀😀😀😀一二三四五六七八九十");
+        // 8 个 emoji（每个占两个 UTF-16 码元）+ 20 个汉字：按 Unicode 字符应截到 25 个
+        var title = SessionAutoNamer.Sanitize("😀😀😀😀😀😀😀😀一二三四五六七八九十一二三四五六七八九十");
 
-        Assert.AreEqual("😀😀😀😀😀😀😀😀一二三四五六七", title);
-        Assert.AreEqual(23, title!.Length);
+        Assert.AreEqual("😀😀😀😀😀😀😀😀一二三四五六七八九十一二三四五六七", title);
+        Assert.AreEqual(33, title!.Length);
     }
 
     [TestMethod]
@@ -54,6 +54,13 @@ public class SessionAutoNameUnitTest
     {
         Assert.IsNull(SessionAutoNamer.Sanitize("   "));
         Assert.IsNull(SessionAutoNamer.Sanitize("标题："));
+    }
+
+    [TestMethod]
+    public void Instruction_字数上限为二十五字且与常量一致()
+    {
+        Assert.AreEqual(25, SessionAutoNamer.MaxTitleChars);
+        StringAssert.Contains(SessionAutoNamer.Instruction, $"不超过 {SessionAutoNamer.MaxTitleChars} 个字");
     }
 
     [TestMethod]

@@ -10,7 +10,7 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/19
-*描述：会话自动命名：把一段对话内容概括成不超过 15 字的主题
+*描述：会话自动命名：把一段对话内容概括成不超过 25 字的主题
 *
 *****************************************************************************/
 
@@ -73,7 +73,7 @@ public sealed class SessionAutoNamer(
     TokenBudgetOptions budget) : ISessionAutoNamer
 {
     /// <summary>主题字数上限（按 Unicode 字符计，中文一字算一，英文一个字母算一）。</summary>
-    public const int MaxTitleChars = 15;
+    public const int MaxTitleChars = 25;
 
     /// <summary>输入截断长度：与提示词改写的输入上限一致，超出直接截断而不是拒绝。</summary>
     private const int MaxInputChars = 4000;
@@ -92,13 +92,14 @@ public sealed class SessionAutoNamer(
     /// </summary>
     /// <remarks>
     /// 固定写在服务端而不是由调用方传入：标题形态直接体现产品行为，放开给终端等于让三端口径各自漂移。
+    /// 字数上限用 <see cref="MaxTitleChars"/> 插值，改上限只需改常量一处。
     /// </remarks>
-    public const string Instruction = """
+    public static readonly string Instruction = $$"""
         你是会话命名助手。用户会发来一段对话内容，你的唯一任务是为这段内容起一个简短的主题名称。
 
         必须遵守：
         1. 只输出主题名称本身：不要加引号、书名号、序号、前缀（例如“标题：”）或任何解释。
-        2. 不超过 15 个字：中文按字计，英文按字母计。
+        2. 不超过 {{MaxTitleChars}} 个字：中文按字计，英文按字母计。
         3. 抓住这段内容的主要意图或对象，不要照抄整句，不要臆造用户没有提到的具体信息。
         4. 不要以句号、问号、感叹号等标点结尾。
         5. 使用与用户输入相同的语言。
@@ -168,7 +169,7 @@ public sealed class SessionAutoNamer(
     }
 
     /// <summary>
-    /// 清洗模型输出：去装饰前缀、包裹引号与末尾标点，压空白后截到 15 字；空结果返回 null。
+    /// 清洗模型输出：去装饰前缀、包裹引号与末尾标点，压空白后截到 <see cref="MaxTitleChars"/> 字；空结果返回 null。
     /// </summary>
     public static string? Sanitize(string? raw)
     {

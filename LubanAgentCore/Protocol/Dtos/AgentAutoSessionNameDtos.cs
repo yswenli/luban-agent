@@ -31,5 +31,5 @@ public sealed record AgentAutoSessionNameRequest
 /// <summary>
 /// 会话自动命名的结果。
 /// </summary>
-/// <param name="Title">不超过 15 字的主题，已去除装饰与末尾标点。</param>
+/// <param name="Title">不超过 25 字的主题，已去除装饰与末尾标点。</param>
 public sealed record AgentAutoSessionNameResponse(string Title);
