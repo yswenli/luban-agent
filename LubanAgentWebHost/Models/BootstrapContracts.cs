@@ -98,7 +98,7 @@ public sealed record AttachmentPolicyDto(
     long MaxImagePixels);
 
 /// <summary>工具确认策略。</summary>
-/// <param name="TimeoutSeconds">等待上限（秒），超时按拒绝处理。</param>
+/// <param name="TimeoutSeconds">等待上限（秒）；0 表示无超时（永久等待），其余超时按拒绝处理。</param>
 public sealed record ConfirmationPolicyDto(int TimeoutSeconds);
 
 /// <summary>仓库 README。</summary>

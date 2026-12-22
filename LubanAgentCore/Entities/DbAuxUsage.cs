@@ -23,6 +23,9 @@ public static class AuxUsagePurposes
 {
     /// <summary>Git 提交信息生成。</summary>
     public const string GitCommitMessage = "git_commit_message";
+
+    /// <summary>脚本工具调用前的 LLM 安全审查。</summary>
+    public const string ToolSecurityReview = "tool_security_review";
 }
 
 /// <summary>

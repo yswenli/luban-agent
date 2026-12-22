@@ -22,6 +22,7 @@ using LuBan.AIAgent.Tools.Todo;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
 using LubanAgentWebHost.I18n;
+using LubanAgentWebHost.Services.Security;
 
 namespace LubanAgentWebHost.Services;
 
@@ -413,6 +414,13 @@ public static class WebAgentService
             ? null
             : await WebPetService.GetMine(userId).ConfigureAwait(false);
 
+        // 脚本工具弹框前安全审查的配置：在请求线程上读取（轮次起跑后请求上下文已释放）
+        var securitySection = WebApi.Runtime.GetRequiredSingleton<IConfiguration>().GetSection("LuBanAgent:ToolSecurityReview");
+        var securityReviewEnabled = !bool.TryParse(securitySection["Enabled"], out var enabledFlag) || enabledFlag;
+        var securityReviewTimeout = int.TryParse(securitySection["TimeoutSeconds"], out var timeoutSeconds) && timeoutSeconds > 0
+            ? timeoutSeconds
+            : ToolSecurityReviewer.DefaultTimeoutSeconds;
+
         // 起轮次：作用域、宿主实例与取消源都由轮次中心持有，连接只是它的一个订阅者
         AgentRunHandle run;
         try
@@ -509,6 +517,12 @@ public static class WebAgentService
                 // #14-b2 用户“继续”提额：复用发送通道按会话写内存 Registry（失败不阻断对话）。
                 TryGrantBudgetOverride(handle.Host.Services, input, resolution.SessionId);
 
+                // 脚本工具（Bash/RunPython/RunLua）弹确认框前先由 LLM 做安全审查：
+                // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框
+                var securityReviewer = securityReviewEnabled
+                    ? new ToolSecurityReviewer(handle.Host.Services, workspace.RootPath, resolution.SessionId, securityReviewTimeout)
+                    : null;
+
                 var request = new AgentRunRequest
                 {
                     Input = preparedPrompt,
@@ -525,7 +539,8 @@ public static class WebAgentService
                     OnPlannedAction = (toolName, arguments) => sideFrames.Enqueue(
                         AgentSseFrame.Create(AgentSseEventNames.PlanItem, new { toolName = DisplayToolName(toolName), arguments })),
                     OnUserDenied = (toolName, arguments) => sideFrames.Enqueue(
-                        AgentSseFrame.Create(AgentSseEventNames.ToolDenied, new { toolName = DisplayToolName(toolName), arguments }))
+                        AgentSseFrame.Create(AgentSseEventNames.ToolDenied, new { toolName = DisplayToolName(toolName), arguments })),
+                    SecurityReviewer = securityReviewer is null ? null : securityReviewer.ReviewAsync
                 };
 
                 try
