@@ -1,5 +1,5 @@
 import type { JSX } from 'solid-js';
-import { createEffect, createSignal, onCleanup, onMount, Show } from 'solid-js';
+import { createEffect, createSignal, createUniqueId, onCleanup, onMount, Show } from 'solid-js';
 import { Portal } from 'solid-js/web';
 
 import { t } from '../../i18n';
@@ -15,7 +15,16 @@ interface BubbleBox {
 }
 
 /**
- * 字段说明图标：标签名后紧跟的 14px 圆钮，悬停 / 聚焦 / 点击弹出说明气泡。
+ * 字段说明图标：标签名后紧跟的 14px 圆钮，**悬停 / 聚焦 / 点击**都会弹出同一种说明气泡。
+ *
+ * 点击与悬停的冲突：真实事件顺序是 `mouseenter → focus → click`，所以 click 触发时气泡
+ * 早已被 hover/focus 打开。因此 click **不做** `open` 的 toggle，而是维护独立的 `pinned`
+ * 标记：未钉住 → 钉住并保持打开（触屏 tap、键盘 Enter/Space 同理，气泡不会在点下的瞬间消失）；
+ * 已钉住 → 再点一次收起。钉住后 `mouseleave` 不再收起，由再次点击 / 失焦 / Esc / 滚动收起。
+ *
+ * 无障碍：气泡是 `role="tooltip"` 且带 `id`，触发器用 `aria-describedby` 指向它，
+ * 使真正的说明文本能被读屏播出（按钮的可访问名称只有「关于 X」这类模板文案）。
+ * 气泡只在打开时挂载，故 `aria-describedby` 也随之出现，避免指向不存在的 id。
  *
  * 气泡挂在 `document.body` 的 `position: fixed` 浮层里，**不能**用 `absolute`：
  * 本页在 `.settings-body`（`overflow-y: auto`）里滚动，`absolute` 会被滚动容器裁掉。
@@ -26,7 +35,12 @@ interface BubbleBox {
  */
 export function FieldHelp(props: { label: string; text: string; code?: string }): JSX.Element {
   const [open, setOpen] = createSignal(false);
+  /** 是否被「点击」钉住：钉住后悬停移出不收起，只有再次点击 / 失焦 / Esc / 滚动才收。 */
+  const [pinned, setPinned] = createSignal(false);
   const [box, setBox] = createSignal<BubbleBox>({ left: 0, top: 0, placement: 'bottom' });
+
+  // 气泡的 id：写进 `role="tooltip"` 的 div，并由触发器的 aria-describedby 引用
+  const tipId = createUniqueId();
 
   let trigger!: HTMLButtonElement;
   let bubble: HTMLDivElement | undefined;
@@ -57,17 +71,35 @@ export function FieldHelp(props: { label: string; text: string; code?: string })
     place();
   });
 
+  /** 悬停 / 聚焦打开（不钉住）。 */
   const show = (): void => {
     setOpen(true);
   };
 
+  /** 收起并解除钉住。 */
   const hide = (): void => {
+    setPinned(false);
     setOpen(false);
   };
 
-  const toggle = (): void => {
-    if (open()) hide();
-    else show();
+  /** 鼠标移出：只有未被点击钉住时才收起。 */
+  const onPointerLeave = (): void => {
+    if (!pinned()) setOpen(false);
+  };
+
+  /**
+   * 点击：**不**基于 `open` 做 toggle（click 时 open 通常已因 hover/focus 为 true，
+   * toggle 会让气泡在点下的瞬间消失，触屏与键盘都踩）。改为按 `pinned` 切换：
+   * 未钉住 → 钉住保持打开；已钉住 → 收起。
+   */
+  const onClick = (event: MouseEvent): void => {
+    event.preventDefault();
+    if (pinned()) {
+      hide();
+    } else {
+      setPinned(true);
+      show();
+    }
   };
 
   onMount(() => {
@@ -93,14 +125,12 @@ export function FieldHelp(props: { label: string; text: string; code?: string })
         tabindex="0"
         aria-label={t('profile.agentConfig.helpAria', { label: props.label })}
         aria-expanded={open()}
+        aria-describedby={open() ? tipId : undefined}
         onMouseEnter={show}
-        onMouseLeave={hide}
+        onMouseLeave={onPointerLeave}
         onFocus={show}
         onBlur={hide}
-        onClick={(event) => {
-          event.preventDefault();
-          toggle();
-        }}
+        onClick={onClick}
       >
         ?
       </button>
@@ -108,6 +138,7 @@ export function FieldHelp(props: { label: string; text: string; code?: string })
         <Portal mount={document.body}>
           <div
             ref={bubble}
+            id={tipId}
             class="tip-bubble show"
             role="tooltip"
             data-placement={box().placement}
