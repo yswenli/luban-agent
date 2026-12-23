@@ -72,6 +72,8 @@
 
 **seed 规则**：与 `SettingsMigrator` 同口径——**表内已存在 `agent.config` 即跳过**，重复启动不覆盖用户改过的值。首次启动时的取值来源为「`LuBanAgentOptions` 默认值 + 文件残余值」合并后的结果，序列化为裸节 JSON 写入。
 
+**seed 不得包含宿主现算的路径**（实现校正）：seed 的取值来源必须是**叠加宿主 overrides 之前**的配置文件配置（`Program.cs` 里 `AgentConfigOverlay` 那一层之前）。`LuBanAgent:Plugins:StateFile` 与 `LuBanAgent:TokenBudget:AuditDirectory` 是宿主每次启动按数据根现算的绝对路径，固化进表后换机器/换用户就指向别人目录。
+
 `Also`：`appsettings.json` 的 `LuBanAgent` 段**只能在上表全部落表并验证后**才可删除，删除与 seed 落库不能在同一提交里只改其中一半。
 
 ### 3.3 删除文件段后的键缺失处理
@@ -116,10 +118,10 @@ A 阶段涉及框架公开行为变更，**必须单独提 spec 并评审**，�
 
 校验必须在写库前执行，失败则整体拒绝、不落库。规则来源对齐 `LuBanAgentConfigResolver.Validate`：
 
-1. `Models` 非空。
+1. `Models` **可省略**（实现校正）——本产品 WebHost 的模型清单在用户级 `provider.list`（`ConfigManager.CreateChatClient`），`LuBanAgent` 配置节里从不携带顶层 `Models`；若给出则必须是数组，并按下述 2–4 条校验。
 2. 自定义 Provider 必须显式配置 `BaseUrl`。
 3. 同一 Provider 下的凭据必须一致。
-4. `DefaultModel` 必须能在 `Models` 中找到。
+4. `DefaultModel` 必须是 `provider:model` 格式；仅当 `Models` 非空时才校验其归属。
 
 该校验当前作用于 `LuBanAgentStartupOptions`。本设计把校验抽成独立可复用方法（放在产品侧 `LubanAgentCore` 或 WebHost，避免改框架），接受「`LuBanAgent` 段的 JSON」作为输入。
 
