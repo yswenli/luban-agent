@@ -465,16 +465,18 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                                   {formatRelative(time)}
                                 </span>
                               </Show>
-                              <span class="session-actions">
-                                <button
-                                  class="icon-btn"
-                                  title={t('common.more')}
-                                  aria-label={t('common.more')}
-                                  onClick={(event) => sessionActions.openMenu(event, session)}
-                                >
-                                  <Icon name="more" size={15} />
-                                </button>
-                              </span>
+                              <Show when={!getLiveStatus()}>
+                                <span class="session-actions">
+                                  <button
+                                    class="icon-btn"
+                                    title={t('common.more')}
+                                    aria-label={t('common.more')}
+                                    onClick={(event) => sessionActions.openMenu(event, session)}
+                                  >
+                                    <Icon name="more" size={15} />
+                                  </button>
+                                </span>
+                              </Show>
                             </div>
                           );
                         }}
@@ -572,16 +574,18 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                             {formatRelative(time)}
                           </span>
                         </Show>
-                        <span class="session-actions">
-                          <button
-                            class="icon-btn"
-                            title={t('common.more')}
-                            aria-label={t('common.more')}
-                            onClick={(event) => sessionActions.openMenu(event, session)}
-                          >
-                            <Icon name="more" size={15} />
-                          </button>
-                        </span>
+                        <Show when={!getLiveStatus()}>
+                          <span class="session-actions">
+                            <button
+                              class="icon-btn"
+                              title={t('common.more')}
+                              aria-label={t('common.more')}
+                              onClick={(event) => sessionActions.openMenu(event, session)}
+                            >
+                              <Icon name="more" size={15} />
+                            </button>
+                          </span>
+                        </Show>
                       </div>
                     );
                   }}

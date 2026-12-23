@@ -1138,9 +1138,9 @@ body:has(.side-resizer.dragging) * {
   opacity: 0;
 }
 
-/* 方案 A：会话行内状态胶囊。状态行不渲染相对时间，并给 hover 操作按钮预留右侧空间 */
+/* 方案 A：会话行内状态指示。状态行不渲染相对时间，也不渲染「…」按钮，右侧只预留状态图标位置 */
 .side-session.has-status {
-  padding-right: 30px;
+  padding-right: 22px;
 }
 
 .side-session.has-status.waiting_approval {
@@ -1172,12 +1172,6 @@ body:has(.side-resizer.dragging) * {
   pointer-events: none;
 }
 
-.side-session-status-label {
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
 .side-session-status-icon {
   flex: 0 0 auto;
 }
@@ -1186,6 +1180,23 @@ body:has(.side-resizer.dragging) * {
   color: var(--accent);
   background: var(--accent-soft);
   border-color: var(--accent-border);
+}
+
+/* 状态指示统一定位到行最右侧（脱离 flex 流，标题占满剩余宽度） */
+.side-session.has-status .side-session-status {
+  position: absolute;
+  right: 8px;
+  top: 50%;
+  transform: translateY(-50%);
+  max-width: none;
+}
+
+/* 运行中：仅保留 spinner 动图，去掉胶囊底色、边框与文字 */
+.side-session-status.running.bare {
+  height: auto;
+  padding: 0;
+  background: transparent;
+  border-color: transparent;
 }
 
 .side-session-status.waiting_approval {
