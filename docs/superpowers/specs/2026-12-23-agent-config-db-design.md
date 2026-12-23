@@ -222,21 +222,24 @@ JSON 兜底视图额外做一次**语法校验**（`JsonDocument.Parse`），语
 
 | 文件 | 改动 |
 |---|---|
-| `LubanAgentWebHost/Program.cs` | 在 `:178` 后插入 `AgentConfigOverlay.Apply`；确认 `:698` / `:744` 两处分支是否同样需要 |
-| `LubanAgentWebHost/Services/AgentConfigService.cs`（新） | 读取/归一化/校验/深合并/写入 |
-| `LubanAgentWebHost/Services/AgentConfigSeed.cs`（新） | 首次启动 seed，表内已存在即跳过 |
+| `LubanAgentWebHost/Program.cs` | 在 `settingStore` 创建后插入 seed + `AgentConfigOverlay.Apply` 并重跑 `InitConfigUtil()`/`ProviderHelper.Initialize()`；`:698`/`:744` 两处 CLI 分支已核实无需改造 |
+| `LubanAgentWebHost/Services/AgentConfigJson.cs`（新） | 归一化（包装/裸节两种写法）、`FromConfiguration` 展平、深合并、校验 |
+| `LubanAgentWebHost/Services/AgentConfigService.cs`（新） | 读取 / seed（表内已存在即跳过）/ 保存（校验通过才落库） |
+| `LubanAgentWebHost/Services/AgentConfigOverlay.cs`（新） | `Apply(base, store, overrides)`：base → DB → overrides 重放 |
+| `LubanAgentWebHost/Controllers/AgentConfigController.cs`（新） | `setting/agent-config` 与 `setting/agent-config/save`，端点开销 `RequireAdminAsync` |
 | `LubanAgentWebHost/Controllers/SettingController.cs` 或新增 Controller | 两个端点 + 管理员鉴权 |
 | `LubanAgentWebHost/appsettings.json` | seed 验证通过后删除整个 `LuBanAgent` 段（`Providers` 已确认一并删除） |
 | `luban-framework/.../ProviderDefaults.cs` | `DefaultModels` 补 `ark` / `bailian` 两项（否则删 `Providers` 后这两厂商零预设模型）——需人工发包，agent 侧再提 `LuBan.AIAgent` 版本 |
 | `web/src/pages/Profile/tabs.ts` | 追加 `agent-config` 页签定义 |
 | `web/src/pages/Profile/index.tsx` | `<Switch>` 加 `Match`；`TAB_SUBTITLE_KEYS` 加副标题键 |
-| `web/src/pages/Profile/settings/AgentConfigTab.tsx`（新） | 分组表单 + JSON 折叠块 |
+| `web/src/pages/Profile/AgentConfigTab.tsx`（新） | 分组表单 + JSON 折叠块 |
+| `web/src/pages/Profile/FieldHelp.tsx`（新） | 字段说明图标与气泡 |
 | `web/src/i18n/*` | 新增页签名、副标题、分组名、字段标签与 hint |
 
 ## 9. 风险
 
 1. **删段即降级**：若 seed 未覆盖第 3.2 节清单，`ConcurrentToolInvocation` 退回 `false`、`IdleUnloadMinutes` 退回 60、`MaxToolLoopIterations` 退回 10、`ToolPreset` 退回默认档，行为静默变化。→ 必须「先 seed 验证、后删段」。
-2. **多入口遗漏**：`Program.cs` 有三处构建 configuration，只改主路径会导致其他启动方式读不到 DB 配置。
+2. **多入口遗漏**：`Program.cs` 的 `:698`/`:744` 两处 `BuildConfiguration` 是 CLI 工具分支（已核实不构建 Agent 宿主，无需 overlay），主路径是唯一需要改造的入口。
 3. **覆盖顺序错误**：DB 源若放在宿主 overrides 之后，日志/审计目录被库内旧值覆盖，可能出现「日志写不进去」或「审计落错盘」。
 4. **A 阶段 `IOptions` 缓存**：不做 `IOptionsMonitor` 改造时 reload 无效，会表现为「保存成功但行为不变」。
 5. **表单读-改-写**：若误用整体替换，表单未渲染的约 300 个键会被清空。
@@ -250,6 +253,6 @@ JSON 兜底视图额外做一次**语法校验**（`JsonDocument.Parse`），语
 
 ## 11. 未决项
 
-1. `LuBanAgent.Providers` 是否也迁入本页面（当前由用户级 `provider.list` 承载，改则涉及用户维度语义，需单独决策）。
+1. ~~`LuBanAgent.Providers` 是否也迁入本页面~~ —— 已决策：随 `appsettings.json` 段一并删除，`ark`/`bailian` 的端点与模型表补进 `ProviderDefaults`（`luban-framework`，需人工发包）。
 2. A 阶段是否值得做：若保存频率极低，B 阶段的「重启生效」可能已足够，A 阶段可无限期推迟。
 3. 字段元数据（标签、hint、默认值）的来源：硬编码在 `AgentConfigTab.tsx`，还是由服务端随 JSON 下发？倾向前者（前端改动即可增删字段），但需确认 i18n 是否要求中英双语同步。
