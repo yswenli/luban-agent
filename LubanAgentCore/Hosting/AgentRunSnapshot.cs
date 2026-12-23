@@ -67,10 +67,18 @@ public sealed record AgentRunSnapshot
     /// <summary>前端呈现为独立提示条目的帧（原文保留，由前端用同一套渲染逻辑回放）。</summary>
     public List<AgentRunNoticeSnapshot> Notices { get; init; } = [];
 
-    /// <summary>当前等待中的工具确认；无则为 null。</summary>
+    /// <summary>
+    /// 等待中的工具确认（按发生顺序）；并行子代理可同时挂起多条。无则为空列表。
+    /// </summary>
+    public List<AgentRunConfirmationSnapshot> PendingConfirmations { get; init; } = [];
+
+    /// <summary>等待用户作答的问题（按发生顺序）；无则为空列表。</summary>
+    public List<AgentRunQuestionSnapshot> PendingQuestions { get; init; } = [];
+
+    /// <summary>队列头确认（兼容旧读取方）；无则为 null。</summary>
     public AgentRunConfirmationSnapshot? PendingConfirmation { get; init; }
 
-    /// <summary>当前等待用户作答的问题；无则为 null。</summary>
+    /// <summary>队列头提问（兼容旧读取方）；无则为 null。</summary>
     public AgentRunQuestionSnapshot? PendingQuestion { get; init; }
 
     /// <summary>服务端权威待办清单（当前会话完整清单，不再限本轮写过）；从未建立待办时为 null。</summary>

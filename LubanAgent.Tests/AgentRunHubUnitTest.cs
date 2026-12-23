@@ -1204,6 +1204,96 @@ public class AgentRunHubUnitTest
         }
     }
 
+    [TestMethod]
+    public async Task 并行子代理多条确认与提问进入快照队列()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirm, new
+            {
+                confirmationId = "cf1",
+                toolName = "shell",
+                arguments = "{}",
+                timeoutSeconds = 60
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirm, new
+            {
+                confirmationId = "cf2",
+                toolName = "write",
+                arguments = "{}",
+                timeoutSeconds = 60
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestion, new
+            {
+                questionId = "q1",
+                timeoutSeconds = 120,
+                questions = new object[]
+                {
+                    new { question = "选 A？", options = new object[] { new { label = "A" }, new { label = "B" } } }
+                }
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestion, new
+            {
+                questionId = "q2",
+                timeoutSeconds = 120,
+                questions = new object[]
+                {
+                    new { question = "选 C？", options = new object[] { new { label = "C" } } }
+                }
+            }));
+
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            var snapshot = ReadSnapshot(attach);
+
+            // 并行挂起的多条确认/提问都要保留，不能被后到的单条覆盖
+            Assert.AreEqual(2, snapshot.PendingConfirmations.Count);
+            Assert.AreEqual("cf1", snapshot.PendingConfirmations[0].ConfirmationId);
+            Assert.AreEqual("cf2", snapshot.PendingConfirmations[1].ConfirmationId);
+            // 队列头兼容旧读取方
+            Assert.AreEqual("cf1", snapshot.PendingConfirmation!.ConfirmationId);
+
+            Assert.AreEqual(2, snapshot.PendingQuestions.Count);
+            Assert.AreEqual("q1", snapshot.PendingQuestions[0].QuestionId);
+            Assert.AreEqual("q2", snapshot.PendingQuestions[1].QuestionId);
+            Assert.AreEqual("q1", snapshot.PendingQuestion!.QuestionId);
+
+            // 撤回第一条确认：只出队 cf1，cf2 保留并升为队头
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirmCancelled, new { confirmationId = "cf1" }));
+            var afterCancel = handle.Subscribe(null);
+            Assert.IsNotNull(afterCancel);
+            var cancelled = ReadSnapshot(afterCancel);
+            Assert.AreEqual(1, cancelled.PendingConfirmations.Count);
+            Assert.AreEqual("cf2", cancelled.PendingConfirmations[0].ConfirmationId);
+            Assert.AreEqual("cf2", cancelled.PendingConfirmation!.ConfirmationId);
+
+            // 作答第一条提问：按标识出队，q2 保留
+            Assert.IsTrue(handle.ClearPendingQuestion("q1"));
+            var afterAnswer = handle.Subscribe(null);
+            Assert.IsNotNull(afterAnswer);
+            var answered = ReadSnapshot(afterAnswer);
+            Assert.AreEqual(1, answered.PendingQuestions.Count);
+            Assert.AreEqual("q2", answered.PendingQuestions[0].QuestionId);
+
+            // 拒绝/取消回合：整列清空
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolDenied, new { toolName = "shell", arguments = "{}" }));
+            var denied = handle.Subscribe(null);
+            Assert.IsNotNull(denied);
+            var deniedSnapshot = ReadSnapshot(denied);
+            Assert.AreEqual(0, deniedSnapshot.PendingConfirmations.Count);
+            Assert.AreEqual(0, deniedSnapshot.PendingQuestions.Count);
+            Assert.IsNull(deniedSnapshot.PendingConfirmation);
+            Assert.IsNull(deniedSnapshot.PendingQuestion);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
     /// <summary>把订阅通道里剩余的帧全部读出；通道完成后返回。</summary>
     private static async Task<List<AgentSseFrame>> DrainAsync(AgentRunSubscription subscription)
     {

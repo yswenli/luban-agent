@@ -140,11 +140,13 @@ public sealed class AgentRunHandle
 
     // 正文/思考不再单独用 StringBuilder 累积：_segments 已经是权威时间线，
     // 流式阶段再存一份等于把整轮文本翻倍。读取快照/中断落库时按需从 _segments 派生。
-    private AgentRunConfirmationSnapshot? _pendingConfirmation;
-    private AgentRunQuestionSnapshot? _pendingQuestion;
+    // 并行子代理可同时挂起多条确认 / 提问：按标识维护有序队列，而不是单字段覆盖。
+    // 入队按帧顺序追加；同标识重复帧替换条目；cancelled / denied / 作答收尾按标识出队。
+    private readonly List<AgentRunConfirmationSnapshot> _pendingConfirmations = new();
+    private readonly List<AgentRunQuestionSnapshot> _pendingQuestions = new();
 
-    /// <summary>发起提问的工具调用标识；该调用完成/失败即代表提问已结束，待回答提问随之作废。</summary>
-    private string? _pendingQuestionCallId;
+    /// <summary>提问标识 → 发起提问的工具调用标识；该调用完成 / 失败即代表对应提问已结束。</summary>
+    private readonly Dictionary<string, string> _pendingQuestionCallIds = new(StringComparer.Ordinal);
 
     /// <summary>提问工具的注册名（工具组以该名暴露给模型，见 InteractionToolPlugin）。</summary>
     private const string AskUserQuestionToolName = "AskUserQuestion";
@@ -613,13 +615,15 @@ public sealed class AgentRunHandle
             AttachmentsAdded = _attachmentsAdded,
             AttachmentsSkipped = _attachmentsSkipped,
             Notices = [.. _notices],
-            PendingConfirmation = _pendingConfirmation,
+            PendingConfirmations = [.. _pendingConfirmations],
             // 已过期的提问不再下发：子代理提问的工具收尾帧不回到父轮次，
             // 只靠工具收尾清理会留下残留，刷新后仍会弹回；ExpiresAt 为 null（永久等待）时不过滤
-            PendingQuestion = _pendingQuestion is { } question
-                && (question.ExpiresAt is null || question.ExpiresAt > DateTimeOffset.UtcNow)
-                ? question
-                : null,
+            PendingQuestions = [.. _pendingQuestions.Where(q =>
+                q.ExpiresAt is null || q.ExpiresAt > DateTimeOffset.UtcNow)],
+            // 队列头兼容旧读取方；提问头同样剔除已过期项
+            PendingConfirmation = _pendingConfirmations.FirstOrDefault(),
+            PendingQuestion = _pendingQuestions.FirstOrDefault(q =>
+                q.ExpiresAt is null || q.ExpiresAt > DateTimeOffset.UtcNow),
             // 待办真值随快照下发：当前会话完整权威清单（可为空数组），新旧判定用 Revision
             Todos = _todoSnapshot is { } todo ? ToRunTodos(todo.Todos) : null,
             TodoUpdatedAt = _todoSnapshot?.UpdatedAt ?? 0,
@@ -689,7 +693,6 @@ public sealed class AgentRunHandle
                         Tool = tool
                     });
 
-                    _pendingConfirmation = null;
                     break;
                 }
 
@@ -767,7 +770,7 @@ public sealed class AgentRunHandle
                 case AgentSseEventNames.ToolConfirm:
                 {
                     var timeout = ReadInt(frame.Data, "timeoutSeconds") ?? 0;
-                    _pendingConfirmation = new AgentRunConfirmationSnapshot
+                    var confirmation = new AgentRunConfirmationSnapshot
                     {
                         ConfirmationId = ReadString(frame.Data, "confirmationId") ?? "",
                         ToolName = ReadString(frame.Data, "toolName") ?? "",
@@ -778,17 +781,21 @@ public sealed class AgentRunHandle
                         Alert = ReadAlert(frame.Data),
                         ExpiresAt = timeout > 0 ? DateTimeOffset.UtcNow.AddSeconds(timeout) : null
                     };
+                    ReplaceOrAdd(_pendingConfirmations, c => c.ConfirmationId, confirmation);
                     break;
                 }
 
                 case AgentSseEventNames.ToolConfirmCancelled:
                 {
                     var cancelledId = ReadString(frame.Data, "confirmationId") ?? "";
-                    if (_pendingConfirmation is not null
-                        && (cancelledId.Length == 0
-                            || string.Equals(_pendingConfirmation.ConfirmationId, cancelledId, StringComparison.Ordinal)))
+                    if (cancelledId.Length == 0)
                     {
-                        _pendingConfirmation = null;
+                        _pendingConfirmations.Clear();
+                    }
+                    else
+                    {
+                        _pendingConfirmations.RemoveAll(c =>
+                            string.Equals(c.ConfirmationId, cancelledId, StringComparison.Ordinal));
                     }
                     break;
                 }
@@ -796,26 +803,32 @@ public sealed class AgentRunHandle
                 case AgentSseEventNames.ToolQuestion:
                 {
                     var timeout = ReadInt(frame.Data, "timeoutSeconds") ?? 0;
-                    _pendingQuestion = new AgentRunQuestionSnapshot
+                    var questionId = ReadString(frame.Data, "questionId") ?? "";
+                    var question = new AgentRunQuestionSnapshot
                     {
-                        QuestionId = ReadString(frame.Data, "questionId") ?? "",
+                        QuestionId = questionId,
                         QuestionsJson = ReadRaw(frame.Data, "questions"),
                         TimeoutSeconds = timeout,
                         Origin = ReadOrigin(frame.Data),
                         ExpiresAt = timeout > 0 ? DateTimeOffset.UtcNow.AddSeconds(timeout) : null
                     };
+                    ReplaceOrAdd(_pendingQuestions, q => q.QuestionId, question);
                     // 记下发起提问的调用：只在该调用收尾时作废，避免并行编排里别的工具完成误清
-                    _pendingQuestionCallId = _segments
+                    var callId = _segments
                         .LastOrDefault(x => x.Tool is { Status: "running" }
                             && string.Equals(x.Tool.Name, AskUserQuestionToolName, StringComparison.Ordinal))
                         ?.Tool?.CallId;
+                    if (callId is not null)
+                    {
+                        _pendingQuestionCallIds[questionId] = callId;
+                    }
                     break;
                 }
 
                 case AgentSseEventNames.ToolDenied:
-                    _pendingConfirmation = null;
-                    _pendingQuestion = null;
-                    _pendingQuestionCallId = null;
+                    _pendingConfirmations.Clear();
+                    _pendingQuestions.Clear();
+                    _pendingQuestionCallIds.Clear();
                     AddNotice(new AgentRunNoticeSnapshot { Event = frame.Name, Data = frame.Data });
                     break;
 
@@ -1167,33 +1180,57 @@ public sealed class AgentRunHandle
     {
         lock (_gate)
         {
-            if (_pendingQuestion is null)
+            if (_pendingQuestions.Count == 0)
             {
                 return false;
             }
 
-            if (!string.IsNullOrEmpty(questionId)
-                && !string.Equals(_pendingQuestion.QuestionId, questionId, StringComparison.Ordinal))
+            if (string.IsNullOrEmpty(questionId))
             {
-                return false;
+                _pendingQuestions.Clear();
+                _pendingQuestionCallIds.Clear();
+                return true;
             }
 
-            _pendingQuestion = null;
-            _pendingQuestionCallId = null;
-            return true;
+            var hit = _pendingQuestions.RemoveAll(q =>
+                string.Equals(q.QuestionId, questionId, StringComparison.Ordinal));
+            _pendingQuestionCallIds.Remove(questionId);
+            return hit > 0;
         }
     }
 
-    /// <summary>提问工具调用收尾：仅当该调用就是发起提问的那次时才作废待回答提问。</summary>
+    /// <summary>提问工具调用收尾：作废由该调用发起的待回答提问（按 callId 映射匹配）。</summary>
     private void ClearQuestionOnToolEnd(string callId)
     {
-        if (_pendingQuestion is null || _pendingQuestionCallId is null)
+        if (string.IsNullOrEmpty(callId))
+        {
             return;
-        if (!string.Equals(_pendingQuestionCallId, callId, StringComparison.Ordinal))
-            return;
+        }
 
-        _pendingQuestion = null;
-        _pendingQuestionCallId = null;
+        var ids = _pendingQuestionCallIds
+            .Where(kv => string.Equals(kv.Value, callId, StringComparison.Ordinal))
+            .Select(kv => kv.Key)
+            .ToList();
+        foreach (var id in ids)
+        {
+            _pendingQuestions.RemoveAll(q => string.Equals(q.QuestionId, id, StringComparison.Ordinal));
+            _pendingQuestionCallIds.Remove(id);
+        }
+    }
+
+    /// <summary>同标识条目替换，否则按发生顺序追加。</summary>
+    private static void ReplaceOrAdd<T>(List<T> list, Func<T, string> getId, T item)
+    {
+        var id = getId(item);
+        for (var i = 0; i < list.Count; i++)
+        {
+            if (string.Equals(getId(list[i]), id, StringComparison.Ordinal))
+            {
+                list[i] = item;
+                return;
+            }
+        }
+        list.Add(item);
     }
 
     private static string? ReadString(string data, string name)

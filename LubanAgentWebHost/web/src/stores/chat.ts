@@ -762,11 +762,65 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
   const [loadingEarlier, setLoadingEarlier] = createSignal(false);
   const [streaming, setStreaming] = createSignal(false);
   const [runId, setRunId] = createSignal<string | null>(null);
-  const [confirmation, setConfirmation] = createSignal<ToolConfirmRequest | null>(null);
-  const [pendingQuestion, setPendingQuestion] = createSignal<PendingQuestionRequest | null>(null);
+  // 并行子代理可同时挂起多条确认 / 提问：内部按 id 维护有序队列，
+  // 对外只暴露队列头（confirmation / pendingQuestion），兼容既有弹窗渲染与侧栏状态。
+  const [confirmQueue, setConfirmQueue] = createSignal<ToolConfirmRequest[]>([]);
+  const [questionQueue, setQuestionQueue] = createSignal<PendingQuestionRequest[]>([]);
+  /** 队列头确认；队列为空返回 null。 */
+  const confirmation = (): ToolConfirmRequest | null => confirmQueue()[0] ?? null;
+  /** 队列头提问；队列为空返回 null。 */
+  const pendingQuestion = (): PendingQuestionRequest | null => questionQueue()[0] ?? null;
   /** 提问答案提交中：弹窗保持挂载（已填选项与自由输入不丢），按钮禁用防重复提交。 */
   const [questionSubmitting, setQuestionSubmitting] = createSignal(false);
   const [pending, setPending] = createSignal<PendingAttachment[]>([]);
+
+  /** 把确认请求入队；同 id 重复帧替换条目，否则追加到队尾。 */
+  function enqueueConfirm(req: ToolConfirmRequest): void {
+    setConfirmQueue((queue) => {
+      const idx = queue.findIndex((x) => x.confirmationId === req.confirmationId);
+      if (idx >= 0) {
+        const next = queue.slice();
+        next[idx] = req;
+        return next;
+      }
+      return [...queue, req];
+    });
+  }
+
+  /** 按确认标识出队；空标识清空整列。 */
+  function removeConfirm(id: string): void {
+    setConfirmQueue((queue) =>
+      id.length === 0 ? [] : queue.filter((x) => x.confirmationId !== id),
+    );
+  }
+
+  function clearConfirmQueue(): void {
+    setConfirmQueue([]);
+  }
+
+  /** 把提问请求入队；同 id 重复帧替换条目，否则追加到队尾。 */
+  function enqueueQuestion(req: PendingQuestionRequest): void {
+    setQuestionQueue((queue) => {
+      const idx = queue.findIndex((x) => x.questionId === req.questionId);
+      if (idx >= 0) {
+        const next = queue.slice();
+        next[idx] = req;
+        return next;
+      }
+      return [...queue, req];
+    });
+  }
+
+  /** 按提问标识出队；空标识清空整列。 */
+  function removeQuestion(id: string): void {
+    setQuestionQueue((queue) =>
+      id.length === 0 ? [] : queue.filter((x) => x.questionId !== id),
+    );
+  }
+
+  function clearQuestionQueue(): void {
+    setQuestionQueue([]);
+  }
 
   /**
    * 把本会话的流式 / 授权 / 提问状态同步到全局会话状态表，
@@ -1317,7 +1371,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
 
       case 'tool.confirm': {
         const callId = payload.callId === null || payload.callId === undefined ? null : String(payload.callId);
-        setConfirmation({
+        enqueueConfirm({
           confirmationId: String(payload.confirmationId ?? ''),
           toolName: String(payload.toolName ?? t('chat.toolCallFallback')),
           arguments: payload.arguments,
@@ -1342,10 +1396,10 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       case 'tool.confirm.cancelled': {
         // 子代理超时/回合取消后服务端主动撤回授权请求：关闭对应弹窗并恢复计时
         const cancelledId = String(payload.confirmationId ?? '');
-        const current = confirmation();
-        if (current && (cancelledId.length === 0 || current.confirmationId === cancelledId)) {
-          setConfirmation(null);
-          resumeTool(current.callId);
+        const cancelled = confirmQueue().find((x) => cancelledId.length === 0 || x.confirmationId === cancelledId);
+        if (cancelled) {
+          removeConfirm(cancelledId);
+          resumeTool(cancelled.callId);
         }
         return false;
       }
@@ -1357,7 +1411,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         // 0（或旧帧缺省）= 永久等待，无过期时刻
         const timeoutSeconds = Number(payload.timeoutSeconds ?? 0);
         setQuestionSubmitting(false);
-        setPendingQuestion({
+        enqueueQuestion({
           questionId: String(payload.questionId ?? ''),
           questions,
           timeoutSeconds,
@@ -1576,44 +1630,52 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     // 计数按快照里的总条数对齐（不回退：快照理论上不会比已渲染的更少）
     renderedNotices = Math.max(alreadyRendered, notices.length);
 
-    const pendingConfirm = payload.pendingConfirmation as Record<string, unknown> | null | undefined;
-    if (pendingConfirm) {
-      setConfirmation({
-        confirmationId: String(pendingConfirm.confirmationId ?? ''),
-        toolName: String(pendingConfirm.toolName ?? t('chat.toolCallFallback')),
-        arguments: pendingConfirm.arguments,
-        // 直接保留服务端原始超时秒数（0 = 永久等待），弹窗不再倒数，无需按 expiresAt 换算剩余时间
-        timeoutSeconds: Number(pendingConfirm.timeoutSeconds ?? 0),
-        origin: (pendingConfirm.origin as ToolConfirmOrigin | null | undefined) ?? null,
-        callId:
+    // 确认队列：优先取新列表，兼容旧单字段；快照是服务端真值，整体重建本地队列。
+    // 字段缺失（undefined）时不覆盖本地；为 null / 空数组时清空，避免留下提交必 404 的弹窗。
+    const confirmRaw = payload.pendingConfirmations ?? payload.pendingConfirmation;
+    if (confirmRaw !== undefined) {
+      const confirmList = Array.isArray(confirmRaw) ? confirmRaw : confirmRaw ? [confirmRaw] : [];
+      const restoredConfirms: ToolConfirmRequest[] = [];
+      for (const raw of confirmList) {
+        const pendingConfirm = raw as Record<string, unknown>;
+        const callId =
           pendingConfirm.callId === null || pendingConfirm.callId === undefined
             ? null
-            : String(pendingConfirm.callId),
-        alert: normalizeAlert(pendingConfirm.alert),
-      });
-      // 刷新后仍在等确认：该次调用同样停表（已过去的等待时长无法回溯，只能从此处续算）
-      if (pendingConfirm.callId) {
-        const callId = String(pendingConfirm.callId);
-        const pausedAt = Date.now();
-        // 子代理内部的确认没有独立卡片：记到派发它的 Task 行上
-        markTool(subAgentToolOwner.get(callId) ?? callId, (tool) => {
-          tool.pausedAt = pausedAt;
+            : String(pendingConfirm.callId);
+        restoredConfirms.push({
+          confirmationId: String(pendingConfirm.confirmationId ?? ''),
+          toolName: String(pendingConfirm.toolName ?? t('chat.toolCallFallback')),
+          arguments: pendingConfirm.arguments,
+          // 直接保留服务端原始超时秒数（0 = 永久等待），弹窗不再倒数，无需按 expiresAt 换算剩余时间
+          timeoutSeconds: Number(pendingConfirm.timeoutSeconds ?? 0),
+          origin: (pendingConfirm.origin as ToolConfirmOrigin | null | undefined) ?? null,
+          callId,
+          alert: normalizeAlert(pendingConfirm.alert),
         });
+        // 刷新后仍在等确认：该次调用同样停表（已过去的等待时长无法回溯，只能从此处续算）
+        if (callId) {
+          const pausedAt = Date.now();
+          // 子代理内部的确认没有独立卡片：记到派发它的 Task 行上
+          markTool(subAgentToolOwner.get(callId) ?? callId, (tool) => {
+            tool.pausedAt = pausedAt;
+          });
+        }
       }
-    } else if (pendingConfirm === null) {
-      // 快照是服务端真值：重连期间本地保留的确认若已不在快照里（已超时或被作废），
-      // 必须收掉，否则会留一个提交必 404 的弹窗
-      setConfirmation(null);
+      setConfirmQueue(restoredConfirms);
     }
 
-    const pendingQuestion = payload.pendingQuestion as Record<string, unknown> | null | undefined;
-    if (pendingQuestion) {
-      const timeoutSeconds = Number(pendingQuestion.timeoutSeconds ?? 0);
-      const parsedExpiresAt = Date.parse(String(pendingQuestion.expiresAt ?? ''));
-      const questions = parseQuestions(pendingQuestion.questionsJson);
-      if (questions.length > 0) {
-        setQuestionSubmitting(false);
-        setPendingQuestion({
+    // 提问队列：同样优先列表，兼容旧单字段；解析不出问题的条目丢弃。
+    const questionRaw = payload.pendingQuestions ?? payload.pendingQuestion;
+    if (questionRaw !== undefined) {
+      const questionList = Array.isArray(questionRaw) ? questionRaw : questionRaw ? [questionRaw] : [];
+      const restoredQuestions: PendingQuestionRequest[] = [];
+      for (const raw of questionList) {
+        const pendingQuestion = raw as Record<string, unknown>;
+        const timeoutSeconds = Number(pendingQuestion.timeoutSeconds ?? 0);
+        const parsedExpiresAt = Date.parse(String(pendingQuestion.expiresAt ?? ''));
+        const questions = parseQuestions(pendingQuestion.questionsJson);
+        if (questions.length === 0) continue;
+        restoredQuestions.push({
           questionId: String(pendingQuestion.questionId ?? ''),
           questions,
           // 原始超时秒数（0 = 永久等待）；仅有限超时才给过期时刻，永久等待为 undefined
@@ -1626,7 +1688,11 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
               : undefined,
           origin: (pendingQuestion.origin as ToolConfirmOrigin | null | undefined) ?? null,
         });
-        // 子代理在等作答：同样从它的执行时长里扣掉等待（按活动流找归属）
+      }
+      setQuestionSubmitting(false);
+      setQuestionQueue(restoredQuestions);
+      // 子代理在等作答：同样从它的执行时长里扣掉等待（按活动流找归属；仅匹配第一条）
+      if (restoredQuestions.length > 0) {
         const askedBy = findPendingQuestionOwner(restoredActivities);
         if (askedBy) {
           const pausedAt = Date.now();
@@ -1635,9 +1701,6 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
           });
         }
       }
-    } else if (pendingQuestion === null) {
-      // 同理：服务端已无此提问，本地保留的那条不能继续挂着
-      clearQuestion();
     }
 
     if (typeof payload.runId === 'string') setRunId(payload.runId);
@@ -1694,7 +1757,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     setStreaming(false);
     setRunId(null);
     if (!keepInteraction) {
-      setConfirmation(null);
+      clearConfirmQueue();
       clearQuestion();
     }
     controller = null;
@@ -1782,7 +1845,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       );
       if (hasLocalBubble || !historyLoaded() || items().length === 0) await loadHistory(true);
       // 轮次已不在服务端：重连过渡期保留的提问/确认已无从提交，一并收掉，避免留下答不上的弹窗
-      setConfirmation(null);
+      clearConfirmQueue();
       clearQuestion();
       return true;
     }
@@ -2275,19 +2338,20 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
   async function resolveConfirm(result: 'allow' | 'deny' | 'allowAll' | 'allowSession'): Promise<void> {
     const request = confirmation();
     if (!request) return;
-    setConfirmation(null);
     try {
       await post('/agent/confirm', {
         sessionId,
         confirmationId: request.confirmationId,
         result,
       });
-      // 确认已回到服务端：该工具从「等待」转回执行，计时续上
+      // 确认已回到服务端：该工具从「等待」转回执行，计时续上；当前头出队，队列切到下一条
+      removeConfirm(request.confirmationId);
       resumeTool(request.callId);
       if (result === 'deny') {
         showToast(t('chat.toolDenied'), 'info');
       }
     } catch (error) {
+      // 失败保留当前头：弹窗仍在，用户可直接重试；404 由快照/撤回帧兜底出队
       showToast((error as Error).message, 'error');
     }
   }
@@ -2330,7 +2394,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
 
   /** 清空待作答提问并复位提交态。 */
   function clearQuestion(): void {
-    setPendingQuestion(null);
+    clearQuestionQueue();
     setQuestionSubmitting(false);
   }
 
@@ -2346,11 +2410,12 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         questionId: request.questionId,
         answers,
       });
-      clearQuestion();
+      removeQuestion(request.questionId);
+      setQuestionSubmitting(false);
     } catch (error) {
       // 404 = 服务端已无此提问（过期或已作答），重试没有意义；其余失败保留弹窗让用户重试
       if (error instanceof ApiError && error.code === 404) {
-        clearQuestion();
+        removeQuestion(request.questionId);
       } else {
         setQuestionSubmitting(false);
         restoreQuestion(request);
@@ -2370,10 +2435,11 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         questionId: request.questionId,
         cancelled: true,
       });
-      clearQuestion();
+      removeQuestion(request.questionId);
+      setQuestionSubmitting(false);
     } catch (error) {
       if (error instanceof ApiError && error.code === 404) {
-        clearQuestion();
+        removeQuestion(request.questionId);
       } else {
         setQuestionSubmitting(false);
         restoreQuestion(request);
@@ -2386,10 +2452,10 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
   function restoreQuestion(request: PendingQuestionRequest): void {
     // 无论是否放回，提交态都要复位，否则下次进出弹窗仍是禁用状态
     setQuestionSubmitting(false);
-    if (pendingQuestion()) return;
+    if (questionQueue().some((x) => x.questionId === request.questionId)) return;
     // 本轮已收尾（done / 断线收尾已清空提问）：再放回只会留下一个答不上的弹窗
     if (!streaming()) return;
-    setPendingQuestion(request);
+    setQuestionQueue((queue) => [request, ...queue]);
   }
 
   /**
@@ -2731,6 +2797,10 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     runId,
     confirmation,
     pendingQuestion,
+    /** 待处理确认条数；弹窗在多条并行时提示「共 N 个」。 */
+    confirmQueueCount: () => confirmQueue().length,
+    /** 待作答提问条数。 */
+    questionQueueCount: () => questionQueue().length,
     questionSubmitting,
     pending,
     composerDraft,
