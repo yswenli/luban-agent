@@ -85,7 +85,7 @@ public class SessionAutoNameUnitTest
     [TestMethod]
     public async Task RunAsync_首条消息且默认标题_写入并广播()
     {
-        var store = new FakeTitleStore("新对话", 0);
+        var store = new FakeTitleStore("新对话", false);
         var namer = new FakeNamer("修复登录页滑块验证");
         var notifier = new SessionTitleNotifier();
         var published = new List<SessionTitleChanged>();
@@ -102,9 +102,9 @@ public class SessionAutoNameUnitTest
     }
 
     [TestMethod]
-    public async Task RunAsync_已有消息_不再触发也不调用模型()
+    public async Task RunAsync_已有助手回复_不再触发也不调用模型()
     {
-        var store = new FakeTitleStore("新对话", 2);
+        var store = new FakeTitleStore("新对话", true);
         var namer = new FakeNamer("不该出现");
 
         var title = await new SessionAutoNameRunner(store, namer)
@@ -118,7 +118,7 @@ public class SessionAutoNameUnitTest
     [TestMethod]
     public async Task RunAsync_标题已被手动改过_不再触发()
     {
-        var store = new FakeTitleStore("我自己起的名字", 0);
+        var store = new FakeTitleStore("我自己起的名字", false);
         var namer = new FakeNamer("不该出现");
 
         var title = await new SessionAutoNameRunner(store, namer)
@@ -132,7 +132,7 @@ public class SessionAutoNameUnitTest
     [TestMethod]
     public async Task RunAsync_命名失败_保留默认标题且不广播()
     {
-        var store = new FakeTitleStore("新对话", 0);
+        var store = new FakeTitleStore("新对话", false);
         var namer = new FakeNamer(null);
         var notifier = new SessionTitleNotifier();
         var published = 0;
@@ -149,7 +149,7 @@ public class SessionAutoNameUnitTest
     [TestMethod]
     public async Task RunAsync_生成期间用户抢先改名_条件更新失败不广播()
     {
-        var store = new FakeTitleStore("新对话", 0) { AcceptWrite = false };
+        var store = new FakeTitleStore("新对话", false) { AcceptWrite = false };
         var namer = new FakeNamer("自动主题");
         var notifier = new SessionTitleNotifier();
         var published = 0;
@@ -163,7 +163,7 @@ public class SessionAutoNameUnitTest
         Assert.AreEqual(0, published);
     }
 
-    private sealed class FakeTitleStore(string? title, int messageCount) : IAutoTitleStore
+    private sealed class FakeTitleStore(string? title, bool hasAssistantReply) : IAutoTitleStore
     {
         public string? Written { get; private set; }
 
@@ -171,8 +171,8 @@ public class SessionAutoNameUnitTest
 
         public bool AcceptWrite { get; init; } = true;
 
-        public Task<(string? Title, int MessageCount)?> GetAutoTitleStateAsync(string sessionId, string userId)
-            => Task.FromResult<(string? Title, int MessageCount)?>((title, messageCount));
+        public Task<(string? Title, bool HasAssistantReply)?> GetAutoTitleStateAsync(string sessionId, string userId)
+            => Task.FromResult<(string? Title, bool HasAssistantReply)?>((title, hasAssistantReply));
 
         public Task<bool> UpdateTitleIfDefaultAsync(
             string sessionId, string userId, IReadOnlyList<string> defaultTitles, string newTitle)

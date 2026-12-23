@@ -3758,6 +3758,157 @@ button.attachment-chip:focus-visible {
   color: var(--ok);
 }
 
+/* ── Agent 提问与作答留痕卡片（方案 B：问题 + 答案合并一张卡片） ── */
+.msg-qa {
+  width: 100%;
+}
+
+.qa-card {
+  width: 100%;
+  border: 1px solid var(--border);
+  background: var(--surface);
+  border-radius: var(--radius);
+  overflow: hidden;
+}
+
+.qa-card-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--border);
+}
+
+.qa-card-icon {
+  display: inline-flex;
+  color: var(--question);
+}
+
+.qa-card-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.qa-card-status {
+  font-size: 11px;
+  padding: 1px 8px;
+  border-radius: 6px;
+}
+
+.qa-card-status.skipped {
+  color: var(--text-faint);
+  background: var(--surface-3);
+}
+
+.qa-card-time {
+  margin-left: auto;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.qa-card-body {
+  padding: 11px 13px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.qa-q-item {
+  padding: 2px 0;
+}
+
+.qa-q-item + .qa-q-item {
+  border-top: 1px dashed var(--border);
+  padding-top: 10px;
+}
+
+.qa-q-head {
+  display: flex;
+  align-items: baseline;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* 题型角标：单选蓝 / 多选紫 / 问答橙 */
+.qa-q-type {
+  display: inline-flex;
+  align-items: center;
+  flex: 0 0 auto;
+  font-size: 10.5px;
+  line-height: 1.5;
+  padding: 1px 7px;
+  border-radius: 6px;
+}
+
+.qa-q-type.single {
+  color: var(--ring-2);
+  background: color-mix(in srgb, var(--ring-2) 12%, transparent);
+}
+
+.qa-q-type.multi {
+  color: var(--question);
+  background: var(--question-soft);
+  border: 1px solid var(--question-border);
+}
+
+.qa-q-type.text {
+  color: var(--warn);
+  background: var(--warn-soft);
+  border: 1px solid var(--warn-border);
+}
+
+.qa-q-header {
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.qa-q-text {
+  font-size: 12.5px;
+  color: var(--text);
+}
+
+.qa-q-ans {
+  margin-top: 6px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.qa-ans-inline {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  align-items: center;
+}
+
+.qa-ans-chip {
+  display: inline-flex;
+  align-items: center;
+  font-size: 12.5px;
+  color: var(--ok);
+  background: var(--ok-soft);
+  border: 1px solid var(--ok-border);
+  border-radius: 8px;
+  padding: 5px 10px;
+}
+
+.qa-ans-text {
+  font-size: 12.5px;
+  color: var(--text);
+  background: var(--surface-2);
+  border-left: 2px solid var(--ok);
+  border-radius: 6px;
+  padding: 7px 10px;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.qa-ans-skipped {
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
 /*
  * 上下文压缩分隔条：一条横贯对话流的细线，文案居中。
  * 压缩是对话的分界而不是一条提示，所以不用 .notice 的边框与图标。

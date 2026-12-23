@@ -47,3 +47,6 @@
 /.verify-out/Debug/net10.0
 /.trae/specs/pet-name-interaction
 /artifacts
+
+# 框架 NuGet 包反编译临时产物
+/.decomp/

@@ -37,6 +37,15 @@ public sealed record AgentRunSnapshot
     /// <summary>生成快照时已发布的帧序号；其后只补 <c>seq &gt; Seq</c> 的帧。</summary>
     public int Seq { get; init; }
 
+    /// <summary>
+    /// 本轮用户提问原文。
+    /// </summary>
+    /// <remarks>
+    /// 用户消息只在轮次收尾时落库，轮次运行中刷新页面历史里没有这一句；
+    /// 前端据此在 assistant 气泡前补回用户气泡，避免提问「凭空消失」。为空表示未记录。
+    /// </remarks>
+    public string UserPrompt { get; init; } = "";
+
     /// <summary>已累积的正文。</summary>
     public string Text { get; init; } = "";
 

@@ -132,6 +132,15 @@ public sealed class AgentRunHandle
     /// <summary>本轮用户原始输入；由宿主在起跑时设置，仅用于中断兜底落库。</summary>
     private string? _pendingUserInput;
 
+    /// <summary>
+    /// 本轮用户提问（用户敲下的原文）；随快照下发，供运行中刷新页面重建用户气泡。
+    /// </summary>
+    /// <remarks>
+    /// 用户消息只在轮次收尾时落库（正常收尾由历史提供者写、中断由本轮兜底写），
+    /// 轮次仍在跑时历史里根本没有这一句；不随快照带出去，刷新后提问就会凭空消失。
+    /// </remarks>
+    private string? _userPrompt;
+
     /// <summary>段落 JSON 传输口径：camelCase、不转义中文，与历史接口、前端字段一致。</summary>
     private static readonly JsonSerializerOptions SegmentJsonOptions = new(JsonSerializerDefaults.Web)
     {
@@ -281,6 +290,12 @@ public sealed class AgentRunHandle
     /// </summary>
     /// <param name="input">用户原始输入；正常收尾时由历史提供者写库，这里只做中断兜底。</param>
     public void SetPendingUserInput(string? input) => _pendingUserInput = input;
+
+    /// <summary>
+    /// 记录本轮用户提问原文，随快照下发给前端重建用户气泡。
+    /// </summary>
+    /// <param name="prompt">用户敲下的原文（未经附件解析改写）；为空时不还原。</param>
+    public void SetUserPrompt(string? prompt) => _userPrompt = prompt;
 
     /// <summary>
     /// 把非正常结束的本轮内容补进会话历史。
@@ -605,6 +620,7 @@ public sealed class AgentRunHandle
             SessionId = SessionId,
             StartedAt = StartedAt,
             Seq = _seq,
+            UserPrompt = _userPrompt ?? "",
             Text = BuildText(),
             Thinking = BuildThinking(),
             Tools = [.. _segments.Where(x => x.Tool != null).Select(x => x.Tool!)],

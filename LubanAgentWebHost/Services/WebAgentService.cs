@@ -19,6 +19,7 @@ using System.Text.Json;
 
 using LuBan.AIAgent.Orchestration.Models;
 using LuBan.AIAgent.Tools.Todo;
+using LubanAgentCore.Services;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
 using LubanAgentWebHost.I18n;
@@ -393,9 +394,26 @@ public static class WebAgentService
                 WebApi.Runtime.Settings.UseHttps);
             run = await WebApi.Runtime.Runs.StartAsync(userId, resolution.SessionId, async (handle, ct) =>
             {
+                // 发送即落库：本轮提问先写进历史。框架只在收尾时一次性写用户 + 助手两条，
+                // 轮次运行中刷新或重开页面时历史里没有这一句，用户看到的就是「自己的提问凭空消失」。
+                if (handle.Host.Services.GetService(typeof(IPendingUserMessageStore)) is IPendingUserMessageStore pendingUserStore)
+                {
+                    try
+                    {
+                        await pendingUserStore.SaveUserMessageOnSendAsync(resolution.SessionId, preparedPrompt).ConfigureAwait(false);
+                    }
+                    catch (Exception ex)
+                    {
+                        AgentWebRuntime.Log($"本轮提问落库失败：sessionId={resolution.SessionId} {ex.Message}");
+                    }
+                }
+
                 // 用户原始输入：正常收尾由历史提供者写库，中断时由轮次收尾兜底补写，
                 // 否则刷新后用户消息会随未落库的助手气泡一起消失
                 handle.SetPendingUserInput(preparedPrompt);
+                // 同时把用户敲下的原文交给快照：轮次运行中刷新页面时，历史里还没有这一轮的用户消息，
+                // 只能靠快照把提问还原出来（否则重开后自己的输入看不见）
+                handle.SetUserPrompt(prompt);
 
                 // 轮次体内读取会话权威待办快照：此时抢占等待已完成，上一轮的写入已落库
                 var initialTodo = await LoadTodoSnapshotAsync(handle.Host.Services, resolution.SessionId, ct)
@@ -813,12 +831,87 @@ public static class WebAgentService
             // 提问已收尾：立即从轮次快照里摘掉，并广播关闭帧让其他窗口收起同一弹窗。
             // 子智能体提问没有父级工具卡，只靠 tool.completed 永远清不到，同一轮内刷新仍会弹回
             WebApi.Runtime.Runs.Find(WebApi.UserId, sessionId)?.ResolvePendingQuestion(questionId);
+
+            // 把问题与作答作为留痕卡片写入会话历史（刷新 / 重进 / 历史回放仍可见）；落库失败不影响作答主链路
+            LuBan.AIAgent.Sessions.SessionMessage? qaMessage = null;
+            try
+            {
+                qaMessage = await PersistQaRecordAsync(scope, input).ConfigureAwait(false);
+            }
+            catch (Exception ex)
+            {
+                Logger.Warn($"写入问答留痕失败：sessionId={sessionId}, questionId={questionId}, {ex.Message}");
+            }
+
+            return WebApi.OkJson(new { resolved = true, qaMessageId = qaMessage?.Id });
         }
 
-        return resolved
-            ? WebApi.OkJson(new { resolved = true })
-            : WebApi.FailJson(404, "提问不存在、已过期或答案与会话/问题不匹配");
+        return WebApi.FailJson(404, "提问不存在、已过期或答案与会话/问题不匹配");
     });
+
+    /// <summary>问答留痕卡片的单题记录（落库 segments，前端按 camelCase 还原）。</summary>
+    private sealed record QaQuestionRecord(
+        string Question,
+        string? Header,
+        string Kind,
+        IReadOnlyList<string> Labels,
+        string? FreeText);
+
+    private static readonly JsonSerializerOptions QaRecordJsonOptions = new(JsonSerializerDefaults.Web);
+
+    /// <summary>把已收尾的提问与作答写入会话历史，作为 qa 留痕消息；失败不影响作答主链路。返回落库消息（失败为 null）。</summary>
+    private static async Task<LuBan.AIAgent.Sessions.SessionMessage?> PersistQaRecordAsync(IServiceProvider scope, AgentAnswerRequest input)
+    {
+        var manager = scope.GetRequiredService<LuBan.AIAgent.Sessions.ISessionManager>();
+        var answers = input.Answers ?? [];
+
+        IReadOnlyList<QaQuestionRecord> questions;
+        if ((input.Questions ?? []).Count > 0)
+        {
+            questions = input.Questions.Select(meta =>
+            {
+                var answer = answers.FirstOrDefault(a =>
+                    string.Equals(a.Question, meta.Question, StringComparison.Ordinal));
+                var kind = meta.Options.Count == 0 ? "text" : meta.MultiSelect ? "multi" : "single";
+                return new QaQuestionRecord(
+                    meta.Question,
+                    meta.Header,
+                    kind,
+                    NormalizeQaLabels(answer?.Labels),
+                    NormalizeQaFreeText(answer?.FreeText));
+            }).ToList();
+        }
+        else
+        {
+            // 未带题目元数据（如 CLI 客户端）：退化为按答案内容推断题型
+            questions = answers.Select(a => new QaQuestionRecord(
+                a.Question,
+                null,
+                a.Labels.Count > 0 ? "single" : "text",
+                NormalizeQaLabels(a.Labels),
+                NormalizeQaFreeText(a.FreeText))).ToList();
+        }
+
+        var segments = JsonSerializer.Serialize(new { cancelled = input.Cancelled, questions }, QaRecordJsonOptions);
+        var content = input.Cancelled ? "已跳过作答" : $"已作答 {questions.Count} 题";
+        return await manager.AddMessageAsync(
+            input.SessionId.Trim(),
+            "qa",
+            content,
+            tokens: null,
+            segments: segments).ConfigureAwait(false);
+    }
+
+    /// <summary>规整留痕选项：去空、去首尾空白，与作答主链路的答案口径一致。</summary>
+    private static IReadOnlyList<string> NormalizeQaLabels(IReadOnlyList<string>? labels) =>
+        (labels ?? Array.Empty<string>())
+            .Where(l => !string.IsNullOrWhiteSpace(l))
+            .Select(l => l.Trim())
+            .ToList();
+
+    /// <summary>规整留痕自由文本：纯空白转 null。</summary>
+    private static string? NormalizeQaFreeText(string? text) =>
+        string.IsNullOrWhiteSpace(text) ? null : text.Trim();
 
     /// <summary>取消指定会话正在进行的回合。</summary>
     /// <param name="payload">包装后的 <see cref="AgentCancelRequest"/> JSON。</param>

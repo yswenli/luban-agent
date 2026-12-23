@@ -103,9 +103,21 @@ public static class SessionExportMarkdown
     private static void AppendMessage(StringBuilder builder, SessionMessage message)
     {
         var stamp = message.CreatedAt.ToString("yyyy-MM-dd HH:mm:ss");
-        var status = string.IsNullOrWhiteSpace(message.Status) ? string.Empty : $"（{message.Status}）";
+        // 状态只对助手气泡有意义（中断轮次）；用户行的 pending 是「发送即落库、尚未收尾」的内部标记，
+        // 导出时不该把落库细节写进正文标题
+        var status = string.Equals(message.Role, "assistant", StringComparison.OrdinalIgnoreCase)
+            && !string.IsNullOrWhiteSpace(message.Status)
+            ? $"（{message.Status}）"
+            : string.Empty;
         builder.Append("## ").Append(RoleLabel(message.Role)).Append(" · ").Append(stamp).AppendLine(status);
         builder.AppendLine();
+
+        if (string.Equals(message.Role, "qa", StringComparison.OrdinalIgnoreCase))
+        {
+            AppendQaRecord(builder, message);
+            AppendAttachments(builder, message.Attachments);
+            return;
+        }
 
         var segments = TryParseArray(message.Segments);
         var renderedFromSegments = false;
@@ -243,6 +255,63 @@ public static class SessionExportMarkdown
         AppendDetails(builder, $"工具调用（{lines.Count}）", string.Join('\n', lines));
     }
 
+    /// <summary>渲染 qa 留痕卡片：逐题列出题型、问题与答案；取消作答逐题标注已跳过。</summary>
+    private static void AppendQaRecord(StringBuilder builder, SessionMessage message)
+    {
+        if (!TryParseQa(message.Segments, out var cancelled, out var questions))
+        {
+            // segments 损坏时退回正文摘要，保证不丢行
+            if (!string.IsNullOrWhiteSpace(message.Content))
+            {
+                builder.AppendLine(message.Content.TrimEnd());
+                builder.AppendLine();
+            }
+            return;
+        }
+
+        if (questions.Count == 0)
+        {
+            builder.AppendLine(cancelled ? "已跳过作答" : "已作答 0 题");
+            builder.AppendLine();
+            return;
+        }
+
+        foreach (var question in questions)
+        {
+            var kind = GetString(question, "kind");
+            var header = GetString(question, "header");
+            var text = GetString(question, "question");
+            var line = new StringBuilder("- ");
+            line.Append('【').Append(QaKindLabel(kind)).Append('】');
+            if (!string.IsNullOrWhiteSpace(header))
+            {
+                line.Append(header.Trim()).Append("：");
+            }
+            line.Append(string.IsNullOrWhiteSpace(text) ? "（未命名问题）" : text.Trim());
+            builder.AppendLine(line.ToString());
+
+            if (cancelled)
+            {
+                builder.AppendLine("  - 已跳过");
+                continue;
+            }
+
+            var labels = GetStringArray(question, "labels");
+            if (labels.Count > 0)
+            {
+                builder.AppendLine("  - 选择：" + string.Join("、", labels));
+            }
+
+            var freeText = GetString(question, "freeText");
+            if (!string.IsNullOrWhiteSpace(freeText))
+            {
+                builder.AppendLine("  - 文本：" + freeText.Trim());
+            }
+        }
+
+        builder.AppendLine();
+    }
+
     /// <summary>附件文件名列表；解析失败或无文件名整段省略。</summary>
     private static void AppendAttachments(StringBuilder builder, string? raw)
     {
@@ -288,6 +357,7 @@ public static class SessionExportMarkdown
         "assistant" => "助手",
         "system" => "系统",
         "summary" => "摘要",
+        "qa" => "问答",
         _ => role,
     };
 
@@ -323,6 +393,99 @@ public static class SessionExportMarkdown
             return null;
         }
     }
+
+    /// <summary>解析 qa 留痕 segments：结构为 <c>{ cancelled, questions:[{question,header,kind,labels,freeText}] }</c>。</summary>
+    private static bool TryParseQa(string? raw, out bool cancelled, out IReadOnlyList<JsonElement> questions)
+    {
+        cancelled = false;
+        questions = Array.Empty<JsonElement>();
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return false;
+        }
+
+        try
+        {
+            using var document = JsonDocument.Parse(raw);
+            if (document.RootElement.ValueKind != JsonValueKind.Object)
+            {
+                return false;
+            }
+
+            cancelled = GetBool(document.RootElement, "cancelled");
+            if (document.RootElement.TryGetProperty("questions", out var qs) && qs.ValueKind == JsonValueKind.Array)
+            {
+                var list = new List<JsonElement>();
+                foreach (var item in qs.EnumerateArray())
+                {
+                    if (item.ValueKind == JsonValueKind.Object)
+                    {
+                        list.Add(item.Clone());
+                    }
+                }
+                questions = list;
+            }
+
+            return true;
+        }
+        catch (JsonException)
+        {
+            return false;
+        }
+    }
+
+    /// <summary>取布尔属性，缺省 false。</summary>
+    private static bool GetBool(JsonElement element, string name)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                return property.Value.ValueKind == JsonValueKind.True;
+            }
+        }
+
+        return false;
+    }
+
+    /// <summary>取字符串数组属性，缺省空列表；逐项去空白。</summary>
+    private static IReadOnlyList<string> GetStringArray(JsonElement element, string name)
+    {
+        foreach (var property in element.EnumerateObject())
+        {
+            if (!string.Equals(property.Name, name, StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            if (property.Value.ValueKind != JsonValueKind.Array)
+            {
+                return Array.Empty<string>();
+            }
+
+            var list = new List<string>();
+            foreach (var item in property.Value.EnumerateArray())
+            {
+                var value = item.ValueKind == JsonValueKind.String ? item.GetString() : item.ToString();
+                if (!string.IsNullOrWhiteSpace(value))
+                {
+                    list.Add(value.Trim());
+                }
+            }
+
+            return list;
+        }
+
+        return Array.Empty<string>();
+    }
+
+    /// <summary>qa 题型角标文案（导出 Markdown 口径）。</summary>
+    private static string QaKindLabel(string? kind) => kind switch
+    {
+        "multi" => "多选",
+        "text" => "问答",
+        _ => "单选",
+    };
 
     /// <summary>按名取字符串属性；对象属性大小写不敏感（segments/toolCalls camelCase、attachments PascalCase 并存）。</summary>
     private static string? GetString(JsonElement element, string name)

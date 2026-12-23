@@ -172,4 +172,47 @@ public class SessionExportMarkdownUnitTest
         StringAssert.Contains(markdown, new string('x', 200) + "…");
         Assert.IsFalse(markdown.Contains(new string('x', 201)));
     }
+
+    [TestMethod]
+    public void qa留痕_逐题渲染题型问题与答案()
+    {
+        var segments = """
+            {
+              "cancelled": false,
+              "questions": [
+                {"question":"用哪个库？","header":"数据库","kind":"single","labels":["PostgreSQL"],"freeText":null},
+                {"question":"补充说明","kind":"text","labels":[],"freeText":"自建 MySQL 8"}
+              ]
+            }
+            """;
+        var markdown = SessionExportMarkdown.Build("测试会话", "s-1", [Message("qa", "已作答 2 题", segments: segments)]);
+
+        StringAssert.Contains(markdown, "## 问答 · 2026-12-15 13:58:00");
+        StringAssert.Contains(markdown, "【单选】数据库：用哪个库？");
+        StringAssert.Contains(markdown, "选择：PostgreSQL");
+        StringAssert.Contains(markdown, "【问答】补充说明");
+        StringAssert.Contains(markdown, "文本：自建 MySQL 8");
+    }
+
+    [TestMethod]
+    public void qa留痕_取消作答逐题标注已跳过()
+    {
+        var segments = """
+            {"cancelled":true,"questions":[{"question":"是否批准？","kind":"single","labels":[],"freeText":null}]}
+            """;
+        var markdown = SessionExportMarkdown.Build("测试会话", "s-1", [Message("qa", "已跳过作答", segments: segments)]);
+
+        StringAssert.Contains(markdown, "【单选】是否批准？");
+        StringAssert.Contains(markdown, "已跳过");
+        Assert.IsFalse(markdown.Contains("选择："));
+    }
+
+    [TestMethod]
+    public void qa留痕_segments损坏退回正文摘要()
+    {
+        var markdown = SessionExportMarkdown.Build("测试会话", "s-1",
+            [Message("qa", "已跳过作答", segments: "{坏了")]);
+
+        StringAssert.Contains(markdown, "已跳过作答");
+    }
 }

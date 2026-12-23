@@ -103,6 +103,15 @@ export type ChatItem =
       kind: 'divider';
       id: string;
       state: 'running' | 'done' | 'failed';
+    }
+  | {
+      /** Agent 提问与用户作答的留痕卡片：问题 + 答案聚在同一张卡片内。 */
+      kind: 'qa';
+      id: string;
+      time: string;
+      /** 用户跳过 / 取消作答；true 时 answers 为空，卡片标注「已跳过」。 */
+      cancelled: boolean;
+      questions: QaAnswerItem[];
     };
 
 export interface ToolConfirmOrigin {
@@ -170,6 +179,23 @@ export interface UserQuestionAnswer {
   /** 选中的选项文案，必须属于该题选项。 */
   labels: string[];
   /** 「其它」自由输入；未填写为 null。 */
+  freeText?: string | null;
+}
+
+/** 问答留痕卡片里的单题题型：单选 / 多选 / 自由问答。 */
+export type QaQuestionKind = 'single' | 'multi' | 'text';
+
+/** 留存在对话流里的单题问答记录（问题元数据 + 用户作答）。 */
+export interface QaAnswerItem {
+  /** 问题正文。 */
+  question: string;
+  /** 短标题角标。 */
+  header?: string | null;
+  /** 题型。 */
+  kind: QaQuestionKind;
+  /** 选中的选项文案；自由问答题为空。 */
+  labels: string[];
+  /** 自由输入文本；未填写为 null。 */
   freeText?: string | null;
 }
 
@@ -567,6 +593,65 @@ function snapshotBlocks(raw: unknown): AssistantBlock[] | null {
   return blocks.length > 0 ? blocks : null;
 }
 
+/** 按选项与多选标记判定单题题型：无选项视为自由问答。 */
+function classifyQaKind(question: UserQuestion): QaQuestionKind {
+  if (question.options.length === 0) return 'text';
+  return question.multiSelect === true ? 'multi' : 'single';
+}
+
+/** 随作答请求回传的题目元数据（后端落库留痕用）。 */
+function questionMetaList(request: PendingQuestionRequest) {
+  return request.questions.map((q) => ({
+    question: q.question,
+    header: q.header ?? null,
+    multiSelect: q.multiSelect === true,
+    options: q.options.map((o) => o.label),
+  }));
+}
+
+/** 把待作答题目快照与用户答案拼成留痕卡片的单题记录。 */
+function buildQaAnswers(
+  request: PendingQuestionRequest,
+  answers: UserQuestionAnswer[] | null,
+): QaAnswerItem[] {
+  return request.questions.map((question): QaAnswerItem => {
+    const answer = answers?.find((item) => item.question === question.question);
+    return {
+      question: question.question,
+      header: question.header ?? null,
+      kind: classifyQaKind(question),
+      labels: answer?.labels ?? [],
+      freeText: answer?.freeText ?? null,
+    };
+  });
+}
+
+/** 历史 qa 消息的 segments 结构：{ cancelled, questions }。 */
+interface QaSegments {
+  cancelled?: boolean;
+  questions?: QaAnswerItem[];
+}
+
+/** 容错解析历史 qa 消息的 segments；解析失败降级为空留痕。 */
+function parseQaSegments(segments: string | null | undefined): { cancelled: boolean; questions: QaAnswerItem[] } {
+  if (!segments) return { cancelled: false, questions: [] };
+  try {
+    const raw = JSON.parse(segments) as QaSegments;
+    const questions: QaAnswerItem[] = (Array.isArray(raw.questions) ? raw.questions : [])
+      .filter((item) => item && typeof item.question === 'string')
+      .map((item): QaAnswerItem => ({
+        question: item.question,
+        header: item.header ?? null,
+        kind: item.kind === 'multi' || item.kind === 'text' ? item.kind : 'single',
+        labels: Array.isArray(item.labels) ? item.labels : [],
+        freeText: item.freeText ?? null,
+      }));
+    return { cancelled: raw.cancelled === true, questions };
+  } catch {
+    return { cancelled: false, questions: [] };
+  }
+}
+
 function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
   return messages.map<ChatItem>((message) => {
     const time = message.createdAt;
@@ -605,6 +690,17 @@ function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
       };
     }
 
+    if (message.role === 'qa') {
+      const qa = parseQaSegments(message.segments);
+      return {
+        kind: 'qa',
+        id: `msg-${message.id}`,
+        time,
+        cancelled: qa.cancelled,
+        questions: qa.questions,
+      };
+    }
+
     return {
       kind: 'notice',
       id: `msg-${message.id}`,
@@ -638,6 +734,48 @@ function findAssistantForRun(
     }
   }
   return historyMatch;
+}
+
+/** 发送即落库的用户气泡与轮次起点的最大时间差：写库在起跑后毫秒级完成，留足时钟偏差余量。 */
+const PromptProximityMs = 5 * 60 * 1000;
+
+/**
+ * 快照回带的本轮提问：在 assistant 气泡前补一条同轮用户气泡。
+ *
+ * 服务端发送时就把提问写进了历史，正常路径下这条只是兜底（写库失败、或写库与快照之间刷新）。
+ * 判定「已经有了」不能只比正文：历史里的正文是剥掉 `@` 引用的版本，而快照带的是用户原文，
+ * 两边不等时会把同一条提问画成两个气泡。因此以「锚点前一条就是本轮的用户气泡」为准——
+ * 它的时间与轮次起点只差毫秒级，而上一轮的提问后必然隔着上一轮的助手气泡。
+ */
+function insertSnapshotPrompt(
+  list: ChatItem[],
+  assistantId: string,
+  prompt: unknown,
+  runStartedAtMs: number | undefined,
+): ChatItem[] {
+  const text = typeof prompt === 'string' ? prompt.trim() : '';
+  if (!text) return list;
+
+  const index = list.findIndex((item) => item.kind === 'assistant' && item.id === assistantId);
+  if (index < 0) return list;
+
+  const previous = index > 0 ? list[index - 1] : undefined;
+  if (previous?.kind === 'user') {
+    if (previous.text.trim() === text) return list;
+    const at = Date.parse(previous.time);
+    if (Number.isFinite(at) && runStartedAtMs !== undefined && Math.abs(at - runStartedAtMs) <= PromptProximityMs) {
+      return list;
+    }
+  }
+
+  const item: ChatItem = {
+    kind: 'user',
+    id: `snapshot-prompt-${assistantId}`,
+    text,
+    attachments: [],
+    time: new Date(runStartedAtMs ?? Date.now()).toISOString(),
+  };
+  return [...list.slice(0, index), item, ...list.slice(index)];
 }
 
 function fileToBase64(file: File): Promise<string> {
@@ -1609,8 +1747,9 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       // 找不到再按轮次身份匹配，避免误替换另一轮的气泡。
       const target = list.find((item) => item.kind === 'assistant' && item.id === assistantId);
       const existing = target ?? findAssistantForRun(list, snapshotRunId, snapshotStartedAtMs);
-      if (!existing) return [...list, bubble];
-      return list.map((item) => (item === existing ? bubble : item));
+      const next = !existing ? [...list, bubble] : list.map((item) => (item === existing ? bubble : item));
+      // 运行中刷新时本轮用户消息还没落库：用快照里的提问把用户气泡补回来
+      return insertSnapshotPrompt(next, assistantId, payload.userPrompt, snapshotStartedAtMs);
     });
     setPlans(Array.isArray(payload.plans) ? (payload.plans as PlanEntry[]) : []);
     setProgress(Array.isArray(payload.progress) ? (payload.progress as string[]) : []);
@@ -2433,6 +2572,26 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     setQuestionSubmitting(false);
   }
 
+  /** 作答 / 取消收尾后，把问题与答案作为留痕卡片追加到对话流（乐观记录，刷新后由历史消息还原）。 */
+  function appendQaItem(
+    cancelled: boolean,
+    request: PendingQuestionRequest,
+    answers: UserQuestionAnswer[] | null,
+    messageId?: number | string,
+  ): void {
+    const questions = buildQaAnswers(request, answers);
+    setItems((list) => [
+      ...list,
+      {
+        kind: 'qa',
+        id: messageId != null ? `msg-${messageId}` : `qa-${request.questionId}`,
+        time: new Date().toISOString(),
+        cancelled,
+        questions,
+      },
+    ]);
+  }
+
   /** 回传问题答案；answers 必须覆盖本次提问的每一题（服务端按问题正文校验）。 */
   async function resolveQuestion(answers: UserQuestionAnswer[]): Promise<void> {
     const request = pendingQuestion();
@@ -2440,12 +2599,14 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     // 提交期间不卸载弹窗：失败时选项、自由输入与剩余时间都还在，可直接重试
     setQuestionSubmitting(true);
     try {
-      await post('/agent/answer', {
+      const result = await post<{ resolved: boolean; qaMessageId?: number }>('/agent/answer', {
         sessionId,
         questionId: request.questionId,
         answers,
+        questions: questionMetaList(request),
       });
       removeQuestion(request.questionId);
+      appendQaItem(false, request, answers, result?.qaMessageId);
       setQuestionSubmitting(false);
     } catch (error) {
       // 404 = 服务端已无此提问（过期或已在别处作答），重试没有意义：直接收起弹窗、不弹错误，
@@ -2467,12 +2628,14 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     if (!request || questionSubmitting()) return;
     setQuestionSubmitting(true);
     try {
-      await post('/agent/answer', {
+      const result = await post<{ resolved: boolean; qaMessageId?: number }>('/agent/answer', {
         sessionId,
         questionId: request.questionId,
         cancelled: true,
+        questions: questionMetaList(request),
       });
       removeQuestion(request.questionId);
+      appendQaItem(true, request, null, result?.qaMessageId);
       setQuestionSubmitting(false);
     } catch (error) {
       // 与作答同一口径：404 说明提问已在别处收尾，静默收起，不再弹错误

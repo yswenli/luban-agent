@@ -57,12 +57,16 @@ public sealed class SessionTitleNotifier
 public interface IAutoTitleStore
 {
     /// <summary>
-    /// 取会话当前的标题与消息数。
+    /// 取会话当前的标题，以及这一轮之前是否已经有过助手回复。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
     /// <param name="userId">归属用户。</param>
     /// <returns>会话不存在或已删除时返回 null。</returns>
-    Task<(string? Title, int MessageCount)?> GetAutoTitleStateAsync(string sessionId, string userId);
+    /// <remarks>
+    /// 判「是不是首条消息」只能看助手回复，不能看消息数：用户消息在发送时就落库了，
+    /// 首个 token 触发的命名会看到 1 条用户消息，按消息数判断会把真正的第一条也当成「已有消息」而永不命名。
+    /// </remarks>
+    Task<(string? Title, bool HasAssistantReply)?> GetAutoTitleStateAsync(string sessionId, string userId);
 
     /// <summary>
     /// 仅当标题仍是默认值时覆盖标题。
@@ -124,8 +128,9 @@ public sealed class SessionAutoNameRunner(
         var state = await store.GetAutoTitleStateAsync(sessionId, userId).ConfigureAwait(false);
         if (state is not { } current) return null;
 
-        // 只要已经有过消息（含用户重试/多端并发导致的第二次进入），就不再改名
-        if (current.MessageCount > 0 || !IsDefaultTitle(current.Title)) return null;
+        // 只要已经有过助手回复（含用户重试/多端并发导致的第二次进入），或者标题已被改过，就不再命名。
+        // 不按消息数判断：用户消息现在发送即落库，首个 token 触发时库里已经有 1 条用户消息了。
+        if (current.HasAssistantReply || !IsDefaultTitle(current.Title)) return null;
 
         var attribution = new AuxAttribution(
             UserId: userId,

@@ -232,6 +232,10 @@ public static class AgentHostBuilder
         services.AddScoped<IInterruptedMessageStore>(sp =>
             sp.GetRequiredService<ISessionManager>() as IInterruptedMessageStore
             ?? NullInterruptedMessageStore.Instance);
+        // 发送即落库：本轮提问先写成一条用户消息，收尾时由框架的用户写入补全（同上，HTTP 客户端注册空实现）
+        services.AddScoped<IPendingUserMessageStore>(sp =>
+            sp.GetRequiredService<ISessionManager>() as IPendingUserMessageStore
+            ?? NullPendingUserMessageStore.Instance);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
             .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).WorkspaceManager);
         // 能力配置改由数据表提供：只覆盖规则/技能/MCP 三类集合，供应商与模型仍走 ConfigManager。

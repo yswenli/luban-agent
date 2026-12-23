@@ -228,10 +228,14 @@ public sealed class HttpSessionManager(AgentServerClient client) : ISessionManag
 
     /// <inheritdoc />
     public async Task<IEnumerable<SessionMessage>> GetActiveMessagesAsync(string sessionId)
-        => await client.GetAsync<List<SessionMessage>>(
+    {
+        var messages = await client.GetAsync<List<SessionMessage>>(
             AgentApiRoutes.Session.ActiveMessages,
             new Dictionary<string, string?> { ["sessionId"] = sessionId })
             .ConfigureAwait(false);
+        // qa 留痕卡片只用于历史展示，不作为活跃上下文喂给模型
+        return messages.Where(m => m.Role != "qa");
+    }
 
     /// <inheritdoc />
     public async Task MarkMessagesCompactedAsync(string sessionId, IEnumerable<long> messageIds)

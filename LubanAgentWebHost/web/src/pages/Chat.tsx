@@ -60,7 +60,14 @@ import {
   workspaceOpen,
   workspaceWidth,
 } from '../lib/workspacePanel';
-import type { AssistantBlock, ChatItem, PendingQuestionRequest, ToolCard, UserQuestionAnswer } from '../stores/chat';
+import type {
+  AssistantBlock,
+  ChatItem,
+  PendingQuestionRequest,
+  QaQuestionKind,
+  ToolCard,
+  UserQuestionAnswer,
+} from '../stores/chat';
 import { dropChat, getChat } from '../stores/chats';
 import { openImageViewer, type ImageViewerItem } from '../stores/imageViewer';
 import { rememberSession } from '../stores/tabs';
@@ -3187,6 +3194,11 @@ export function ChatPage(props: { sessionId: string }) {
           <QuestionDialog
             request={request()}
             submitting={chat.questionSubmitting()}
+            subtitle={
+              workspaceName(session()?.workspaceId)
+                ? `${title()} / ${workspaceName(session()?.workspaceId)}`
+                : title()
+            }
             onSubmit={(answers) => void chat.resolveQuestion(answers)}
             onCancel={() => void chat.cancelQuestion()}
           />
@@ -3342,6 +3354,17 @@ function ChatRow(props: {
     const value = props.item();
     return value.kind === 'divider' ? value : null;
   };
+  const qa = () => {
+    const value = props.item();
+    return value.kind === 'qa' ? value : null;
+  };
+
+  /** 题型角标文案。 */
+  function qaKindLabel(kind: QaQuestionKind): string {
+    if (kind === 'multi') return t('chat.qaKindMulti');
+    if (kind === 'text') return t('chat.qaKindText');
+    return t('chat.qaKindSingle');
+  }
 
   /** 用户消息文本 → 文本 / 技能胶囊 / 附件胶囊片段；技能表异步到位后会重新切分。 */
   const userSegments = createMemo<InlineSegment[]>(() => {
@@ -3422,6 +3445,59 @@ function ChatRow(props: {
               <Icon name={item().tone === 'error' || item().tone === 'warn' ? 'alert' : 'help'} size={15} />
             </span>
             <span>{item().text}</span>
+          </div>
+        )}
+      </Show>
+
+      <Show when={qa()}>
+        {(item) => (
+          <div class="msg msg-qa" data-msg-role="qa" data-msg-id={item().id} data-msg-time={item().time}>
+            <div class="qa-card">
+              <div class="qa-card-head">
+                <span class="qa-card-icon">
+                  <Icon name="help" size={14} />
+                </span>
+                <span class="qa-card-name">{t('chat.qaCardTitle', { count: item().questions.length })}</span>
+                <Show when={item().cancelled}>
+                  <span class="qa-card-status skipped">{t('chat.qaSkipped')}</span>
+                </Show>
+                <span class="qa-card-time">{formatMessageTime(item().time)}</span>
+              </div>
+              <div class="qa-card-body">
+                <Index each={item().questions}>
+                  {(question) => (
+                    <div class="qa-q-item">
+                      <div class="qa-q-head">
+                        <span class={`qa-q-type q-type ${question().kind}`}>{qaKindLabel(question().kind)}</span>
+                        <Show when={question().header?.trim()}>
+                          <span class="qa-q-header">{question().header}</span>
+                        </Show>
+                        <span class="qa-q-text">{question().question}</span>
+                      </div>
+                      <div class="qa-q-ans">
+                        <Switch fallback={null}>
+                          <Match when={item().cancelled}>
+                            <span class="qa-ans-skipped">{t('chat.qaSkipped')}</span>
+                          </Match>
+                          <Match when={true}>
+                            <Show when={question().labels.length > 0}>
+                              <div class="qa-ans-inline">
+                                <Index each={question().labels}>
+                                  {(label) => <span class="qa-ans-chip">✓ {label()}</span>}
+                                </Index>
+                              </div>
+                            </Show>
+                            <Show when={question().freeText?.trim()}>
+                              <div class="qa-ans-text">{question().freeText}</div>
+                            </Show>
+                          </Match>
+                        </Switch>
+                      </div>
+                    </div>
+                  )}
+                </Index>
+              </div>
+            </div>
           </div>
         )}
       </Show>
@@ -3955,6 +4031,8 @@ function QuestionDialog(props: {
   request: PendingQuestionRequest;
   /** 答案提交中：保持挂载，按钮禁用，避免失败后已填内容被重置。 */
   submitting: boolean;
+  /** 副标题：会话名 / 项目名。 */
+  subtitle: string;
   onSubmit: (answers: UserQuestionAnswer[]) => void;
   /** 显式放弃作答（底部「跳过」按钮，唯一出口；Esc 与右上角关闭不再生效）。 */
   onCancel: () => void;
@@ -4107,7 +4185,7 @@ function QuestionDialog(props: {
             <div class="dialog-title" id="q-dialog-title">
               {total > 1 ? t('chat.agentQuestions', { count: total }) : t('chat.agentConfirm')}
             </div>
-            <div class="dialog-sub">{t('chat.answerHint')}</div>
+            <div class="dialog-sub">{props.subtitle || t('chat.answerHint')}</div>
             <Show when={originText()}>{(text) => <div class="dialog-sub">{text()}</div>}</Show>
           </div>
         </div>

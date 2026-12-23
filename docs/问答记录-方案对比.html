@@ -1,0 +1,623 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>问答记录在对话流中的呈现 · 方案对比</title>
+<style>
+  :root {
+    --page-bg: #0f1216;
+    --surface: #161c24;
+    --surface-2: #1b222b;
+    --surface-3: #222a33;
+    --border: #2a3441;
+    --border-strong: #3a4756;
+    --text: #e8edf3;
+    --text-dim: #9aa7b5;
+    --text-faint: #6b7784;
+    --green: #55d18a;
+    --green-deep: #2f6b3c;
+    --green-soft: rgba(85, 209, 138, .12);
+    --green-line: rgba(85, 209, 138, .36);
+    --amber: #f5b84d;
+    --amber-soft: rgba(245, 184, 77, .12);
+    --amber-line: rgba(245, 184, 77, .38);
+    --violet: #b18cff;
+    --violet-soft: rgba(177, 140, 255, .13);
+    --violet-line: rgba(177, 140, 255, .38);
+    --blue: #5ab0ff;
+    --blue-soft: rgba(90, 176, 255, .12);
+    --red: #ff7b72;
+    --radius: 14px;
+    --radius-sm: 9px;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+
+    --app-bg: #14171b;
+    --app-surface: #1b1f25;
+    --app-surface-2: #22272f;
+    --app-border: #31363f;
+    --app-text: #e7e9ec;
+    --app-text-dim: #a2a8b3;
+    --app-text-faint: #727a86;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  html, body { min-height: 100%; }
+  body {
+    background:
+      radial-gradient(900px 420px at 85% -10%, rgba(85,209,138,.10), transparent 60%),
+      radial-gradient(760px 380px at 8% 0%, rgba(90,176,255,.08), transparent 55%),
+      var(--page-bg);
+    color: var(--text);
+    font: 14.5px/1.7 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    padding: 34px 20px 84px;
+  }
+  .wrap { max-width: 1280px; margin: 0 auto; }
+  header { margin-bottom: 24px; }
+  .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--green); text-transform: uppercase; font-weight: 700; }
+  h1 { font-size: 29px; line-height: 1.35; margin: 8px 0 12px; font-weight: 700; letter-spacing: -.01em; }
+  .lead {
+    margin-top: 14px; padding: 16px 18px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--green);
+    color: var(--text-dim); font-size: 14px;
+  }
+  .lead b { color: var(--text); font-weight: 650; }
+  .lead ul { margin: 8px 0 0 18px; }
+  .lead li { margin: 4px 0; }
+  .chips { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 13px; }
+  .chip { font-size: 12.5px; padding: 4px 11px; border-radius: 999px; background: var(--surface-2); border: 1px solid var(--border); color: var(--text-dim); }
+  .chip.ok { border-color: var(--green-line); background: var(--green-soft); color: var(--green); }
+  .chip.warn { border-color: var(--amber-line); background: var(--amber-soft); color: var(--amber); }
+  .chip.info { border-color: var(--violet-line); background: var(--violet-soft); color: var(--violet); }
+
+  .section-title { display: flex; align-items: baseline; gap: 10px; margin: 36px 0 14px; }
+  .section-title h2 { font-size: 19px; font-weight: 700; }
+  .section-title span { color: var(--text-faint); font-size: 12.5px; }
+
+  /* ── 对话框原型（Before / After） �────────────────────────────── */
+  .dialog-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .dialog-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px;
+  }
+  .dialog-card h3 { font-size: 15px; margin-bottom: 12px; color: var(--text); }
+  .dialog-card h3 .tag { font-size: 11.5px; color: var(--text-faint); font-weight: 400; margin-left: 8px; }
+  .dialog-mock {
+    background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 12px;
+    padding: 18px 18px 14px;
+  }
+  .d-head { display: flex; gap: 11px; margin-bottom: 14px; }
+  .d-head-icon {
+    width: 30px; height: 30px; border-radius: 9px; background: var(--violet-soft);
+    border: 1px solid var(--violet-line); display: flex; align-items: center; justify-content: center;
+    color: var(--violet); flex: 0 0 auto;
+  }
+  .d-title { font-size: 15px; font-weight: 700; color: var(--app-text); }
+  .d-sub { font-size: 12.5px; color: var(--app-text-faint); margin-top: 2px; }
+  .d-sub .slash { margin: 0 4px; opacity: .6; }
+  .d-tag { display: inline-block; font-size: 12px; color: var(--blue); background: var(--blue-soft); border-radius: 6px; padding: 2px 8px; margin-bottom: 8px; }
+  .d-q { font-size: 13.5px; color: var(--app-text); margin-bottom: 14px; }
+  .d-opt {
+    display: flex; gap: 10px; align-items: flex-start; border: 1px solid var(--app-border); border-radius: 10px;
+    padding: 10px 12px; margin-bottom: 8px; background: var(--app-surface);
+  }
+  .d-opt.on { border-color: var(--green-line); background: var(--green-soft); }
+  .d-mark { width: 16px; height: 16px; border-radius: 50%; border: 1.5px solid var(--border-strong); margin-top: 2px; flex: 0 0 auto; position: relative; }
+  .d-opt.on .d-mark { border-color: var(--green); }
+  .d-opt.on .d-mark::after { content: ""; position: absolute; inset: 3px; border-radius: 50%; background: var(--green); }
+  .d-opt-body { flex: 1; }
+  .d-opt-label { font-size: 13px; color: var(--app-text); }
+  .d-opt-desc { font-size: 12px; color: var(--app-text-faint); margin-top: 2px; }
+  .d-foot { display: flex; justify-content: space-between; align-items: center; margin-top: 14px; }
+  .d-foot-left { font-size: 12px; color: var(--amber); }
+  .d-btns { display: flex; gap: 8px; }
+  .btn { font-size: 12.5px; padding: 6px 13px; border-radius: 8px; border: 1px solid var(--app-border); background: var(--app-surface-2); color: var(--app-text-dim); }
+  .btn.primary { background: var(--green-deep); color: #fff; border-color: transparent; }
+  .note { font-size: 12.5px; color: var(--text-faint); margin-top: 10px; }
+
+  /* ── 对话流方案卡片 ─────────────────────────────────────────── */
+  .scheme-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; }
+  .scheme-card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 17px; display: flex; flex-direction: column; gap: 14px;
+  }
+  .scheme-card.rec { border-color: var(--green-line); box-shadow: 0 0 0 1px rgba(85,209,138,.10), 0 14px 34px rgba(0,0,0,.22); }
+  .scheme-head { display: flex; align-items: center; gap: 9px; }
+  .scheme-badge { font-size: 11.5px; font-weight: 700; padding: 2px 9px; border-radius: 6px; background: var(--surface-3); color: var(--text-dim); }
+  .scheme-card.rec .scheme-badge { background: var(--green-soft); color: var(--green); }
+  .scheme-head h3 { font-size: 15px; }
+  .scheme-head .rec { margin-left: auto; font-size: 11.5px; color: var(--green); }
+  .scheme-desc { font-size: 13px; color: var(--text-dim); }
+
+  .flow {
+    background: var(--app-bg); border: 1px solid var(--app-border); border-radius: 12px;
+    padding: 16px 14px; display: flex; flex-direction: column; gap: 14px; min-height: 330px;
+  }
+  .msg { display: flex; flex-direction: column; max-width: 100%; }
+  .msg.user { align-items: flex-end; }
+  .msg.assistant { align-items: flex-start; }
+  .bubble {
+    max-width: 88%; padding: 9px 13px; border-radius: 14px; font-size: 13px; line-height: 1.6;
+    white-space: pre-wrap; word-break: break-word;
+  }
+  .msg.user .bubble { background: var(--app-surface-2); border: 1px solid var(--app-border); border-radius: 14px 14px 4px 14px; color: var(--app-text); }
+  .msg.assistant .bubble { background: transparent; color: var(--app-text); }
+
+  /* 助手侧「提问块」 */
+  .ask-block {
+    width: 100%; border: 1px solid var(--violet-line); background: var(--violet-soft); border-radius: 12px;
+    padding: 11px 13px;
+  }
+  .ask-label { display: inline-flex; align-items: center; gap: 6px; font-size: 11.5px; color: var(--violet); margin-bottom: 7px; }
+  .ask-label .dot { width: 6px; height: 6px; border-radius: 50%; background: var(--violet); }
+
+  /* 答案 chips */
+  .ans-chips { display: flex; flex-direction: column; gap: 6px; margin-top: 8px; }
+  .ans-chip {
+    display: inline-flex; align-items: center; gap: 7px; align-self: flex-start;
+    font-size: 12.5px; color: var(--green); background: var(--green-soft); border: 1px solid var(--green-line);
+    border-radius: 8px; padding: 5px 10px;
+  }
+  .ans-chip.neutral { color: var(--app-text-dim); background: var(--app-surface-2); border-color: var(--app-border); }
+  .ans-quote { font-size: 11.5px; color: var(--app-text-faint); margin-bottom: 6px; }
+
+  /* 题型角标：单选 / 多选 / 问答 */
+  .q-type {
+    display: inline-flex; align-items: center; flex: 0 0 auto;
+    font-size: 10.5px; padding: 1px 7px; border-radius: 6px;
+  }
+  .q-type.single { color: var(--blue); background: var(--blue-soft); }
+  .q-type.multi { color: var(--violet); background: var(--violet-soft); }
+  .q-type.text { color: var(--amber); background: var(--amber-soft); }
+
+  /* 多选方框标记 */
+  .d-mark.check { border-radius: 5px; }
+  .d-opt.on .d-mark.check::after {
+    content: ""; position: absolute; left: 4.5px; top: 1.5px; width: 5px; height: 9px;
+    border: solid #06240f; border-width: 0 2px 2px 0; transform: rotate(45deg); background: transparent;
+  }
+
+  /* 弹窗步骤条 */
+  .q-steps-mock { display: flex; align-items: center; gap: 9px; margin-bottom: 12px; }
+  .q-dots { display: flex; gap: 6px; }
+  .q-dot { width: 8px; height: 8px; border-radius: 50%; background: var(--border-strong); }
+  .q-dot.done { background: var(--green); }
+  .q-dot.now { background: var(--violet); }
+  .q-counter { font-size: 11.5px; color: var(--app-text-faint); }
+
+  /* 自由文本答案块 */
+  .ans-text {
+    font-size: 12.5px; color: var(--app-text); background: var(--app-surface-2);
+    border-left: 2px solid var(--green-line); border-radius: 6px; padding: 7px 10px;
+    white-space: pre-wrap; word-break: break-word;
+  }
+
+  /* 对话流多题条目 */
+  .qa-q-item { padding: 8px 0; }
+  .qa-q-item + .qa-q-item { border-top: 1px dashed var(--app-border); margin-top: 8px; padding-top: 8px; }
+  .qa-q-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6px; }
+  .qa-q-text { font-size: 12.5px; color: var(--app-text); }
+  .qa-q-ans { margin-top: 6px; display: flex; flex-direction: column; gap: 6px; }
+  .qa-q-ans .inline { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+  /* 合并卡片 */
+  .qa-card {
+    width: 100%; border: 1px solid var(--border-strong); background: var(--app-surface); border-radius: 12px;
+    overflow: hidden;
+  }
+  .qa-card-head { display: flex; align-items: center; gap: 8px; padding: 10px 13px; border-bottom: 1px solid var(--app-border); }
+  .qa-card-head .ic { color: var(--violet); }
+  .qa-card-head .name { font-size: 12.5px; color: var(--app-text); font-weight: 600; }
+  .qa-card-head .time { margin-left: auto; font-size: 11px; color: var(--app-text-faint); }
+  .qa-card-body { padding: 11px 13px; }
+
+  .meta-row { display: flex; flex-wrap: wrap; gap: 7px; }
+  .meta-row .chip { font-size: 11.5px; }
+  .pros-cons { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+  .pc { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; font-size: 12.5px; }
+  .pc.good { background: var(--green-soft); border-color: var(--green-line); }
+  .pc.bad { background: var(--surface-2); border-color: var(--border); }
+  .pc b { display: block; margin-bottom: 5px; font-size: 12px; }
+  .pc.good b { color: var(--green); }
+  .pc.bad b { color: var(--text-dim); }
+  .pc ul { margin-left: 16px; color: var(--text-dim); }
+  .cost { display: flex; flex-wrap: wrap; gap: 10px; font-size: 12px; color: var(--text-faint); }
+  .cost b { color: var(--text-dim); }
+
+  /* ── 持久化档位 ───────────────────────────────────────────── */
+  .store-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; }
+  .store-card { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 17px; }
+  .store-card h3 { font-size: 15px; margin-bottom: 8px; }
+  .store-card p { font-size: 13px; color: var(--text-dim); }
+  .store-card ul { margin: 8px 0 0 18px; color: var(--text-dim); font-size: 13px; }
+  .store-card li { margin: 5px 0; }
+
+  .decision {
+    margin-top: 30px; padding: 18px 20px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--green-line);
+  }
+  .decision h3 { font-size: 16px; margin-bottom: 8px; color: var(--green); }
+  .decision p { color: var(--text-dim); font-size: 13.5px; }
+  .decision .chips { margin-top: 10px; }
+  table.cmp { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: 12.5px; }
+  table.cmp th, table.cmp td { padding: 8px 10px; border-bottom: 1px solid var(--border); text-align: left; color: var(--text-dim); }
+  table.cmp th { color: var(--text); font-weight: 600; }
+  table.cmp td:first-child { color: var(--text); }
+
+  @media (max-width: 1080px) {
+    .scheme-grid, .dialog-grid, .store-grid { grid-template-columns: 1fr; }
+  }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <header>
+    <div class="eyebrow">LubanAgent · Chat UX</div>
+    <h1>问答记录在对话流中的呈现 · 方案对比</h1>
+    <div class="lead">
+      <b>背景：</b>Agent 在执行过程中会弹出确认 / 提问对话框（单题或多题，含选项与自由文本），用户作答后 Agent 继续执行。当前链路存在两点：
+      <ul>
+        <li><b>弹窗文案：</b>标题为「Agent 想请你确认」，副标题为「回答后 Agent 会继续执行」。</li>
+        <li><b>对话流不留痕：</b>提交答案只调用 <span class="chip" style="margin:0 4px">/agent/answer</span>，前端消息流不追加记录；后端也未把问答写入会话历史，刷新或重进后看不到这次问答。</li>
+      </ul>
+      <div class="chips">
+        <span class="chip ok">诉求 1：标题改为「LubanAgent正在询问」</span>
+        <span class="chip ok">诉求 2：副标题改为「会话名 / 项目名」</span>
+        <span class="chip info">诉求 3：作答后，问题与回答都要在对话流中展示</span>
+      </div>
+    </div>
+  </header>
+
+  <!-- ─────────────── 一、弹窗文案改造 ─────────────── -->
+  <div class="section-title">
+    <h2>一、弹窗文案改造</h2>
+    <span>Before / After，对话框其余结构保持不变</span>
+  </div>
+  <div class="dialog-grid">
+    <div class="dialog-card">
+      <h3>现状（Before）<span class="tag">标题 / 副标题来自 i18n</span></h3>
+      <div class="dialog-mock">
+        <div class="d-head">
+          <div class="d-head-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.34c-.7.32-.9.78-.9 1.16"/><circle cx="12" cy="16.5" r=".5" fill="currentColor"/></svg></div>
+          <div>
+            <div class="d-title">Agent 想请你确认</div>
+            <div class="d-sub">回答后 Agent 会继续执行</div>
+          </div>
+        </div>
+        <div class="d-tag">设计文档确认</div>
+        <div class="d-q">设计文档是否批准？（批准后我才开始改代码）</div>
+        <div class="d-opt on">
+          <span class="d-mark"></span>
+          <div class="d-opt-body">
+            <div class="d-opt-label">批准，开始实施</div>
+            <div class="d-opt-desc">按文档进入实施：写计划 → 改代码 → 补测试 → 跑测试 → 产出前端接口文档。</div>
+          </div>
+        </div>
+        <div class="d-opt">
+          <span class="d-mark"></span>
+          <div class="d-opt-body">
+            <div class="d-opt-label">需要修改</div>
+            <div class="d-opt-desc">请指出需修改的点（字段、四态 SQL 写法、选项形态、草稿处理等）。</div>
+          </div>
+        </div>
+        <div class="d-foot">
+          <span class="d-foot-left">本题未作答</span>
+          <div class="d-btns"><span class="btn">跳过作答</span><span class="btn primary">提交</span></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="dialog-card">
+      <h3>改造后（After）<span class="tag">副标题取当前会话名 / 所属项目名</span></h3>
+      <div class="dialog-mock">
+        <div class="d-head">
+          <div class="d-head-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.34c-.7.32-.9.78-.9 1.16"/><circle cx="12" cy="16.5" r=".5" fill="currentColor"/></svg></div>
+          <div>
+            <div class="d-title">LubanAgent正在询问</div>
+            <div class="d-sub">LuBanAgent配置迁移与<span class="slash">/</span>lubanagent工作目录</div>
+          </div>
+        </div>
+        <div class="d-tag">设计文档确认</div>
+        <div class="d-q">设计文档是否批准？（批准后我才开始改代码）</div>
+        <div class="d-opt on">
+          <span class="d-mark"></span>
+          <div class="d-opt-body">
+            <div class="d-opt-label">批准，开始实施</div>
+            <div class="d-opt-desc">按文档进入实施：写计划 → 改代码 → 补测试 → 跑测试 → 产出前端接口文档。</div>
+          </div>
+        </div>
+        <div class="d-opt">
+          <span class="d-mark"></span>
+          <div class="d-opt-body">
+            <div class="d-opt-label">需要修改</div>
+            <div class="d-opt-desc">请指出需修改的点（字段、四态 SQL 写法、选项形态、草稿处理等）。</div>
+          </div>
+        </div>
+        <div class="d-foot">
+          <span></span>
+          <div class="d-btns"><span class="btn">跳过作答</span><span class="btn primary">提交</span></div>
+        </div>
+      </div>
+      <div class="note">说明：标题在多题时沿用现有「LubanAgent正在询问（N）」类文案；若提问来自子智能体，原有「来源」行可与副标题并列保留。</div>
+    </div>
+
+    <div class="dialog-card">
+      <h3>多题向导<span class="tag">单选 + 多选 + 问答，当前第 2 题（多选）</span></h3>
+      <div class="dialog-mock">
+        <div class="d-head">
+          <div class="d-head-icon"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/><path d="M9.5 9.5a2.5 2.5 0 1 1 3.4 2.34c-.7.32-.9.78-.9 1.16"/><circle cx="12" cy="16.5" r=".5" fill="currentColor"/></svg></div>
+          <div>
+            <div class="d-title">LubanAgent正在询问</div>
+            <div class="d-sub">LuBanAgent配置迁移与<span class="slash">/</span>lubanagent工作目录</div>
+          </div>
+        </div>
+        <div class="q-steps-mock">
+          <div class="q-dots"><span class="q-dot done"></span><span class="q-dot now"></span><span class="q-dot"></span></div>
+          <span class="q-counter">2 / 3</span>
+          <span class="q-type multi">多选</span>
+        </div>
+        <div class="d-tag">交付物清单</div>
+        <div class="d-q">上线前需要补充哪些交付物？（可多选）</div>
+        <div class="d-opt on">
+          <span class="d-mark check"></span>
+          <div class="d-opt-body"><div class="d-opt-label">接口文档</div></div>
+        </div>
+        <div class="d-opt on">
+          <span class="d-mark check"></span>
+          <div class="d-opt-body"><div class="d-opt-label">回归用例</div></div>
+        </div>
+        <div class="d-opt">
+          <span class="d-mark check"></span>
+          <div class="d-opt-body"><div class="d-opt-label">单元测试</div></div>
+        </div>
+        <div class="d-opt">
+          <span class="d-mark check"></span>
+          <div class="d-opt-body"><div class="d-opt-label">部署说明</div></div>
+        </div>
+        <div class="d-foot">
+          <span class="btn">上一题</span>
+          <div class="d-btns"><span class="btn">跳过作答</span><span class="btn primary">下一题</span></div>
+        </div>
+      </div>
+      <div class="note">本题组共 3 题：① 单选 · 设计文档确认；② 多选 · 交付物清单；③ 问答 · 补充说明（自由文本输入）。</div>
+    </div>
+  </div>
+
+  <!-- ─────────────── 二、对话流呈现方案 ─────────────── -->
+  <div class="section-title">
+    <h2>二、作答后在对话流中的三种呈现方案</h2>
+    <span>下图均为作答提交成功后的对话流状态，示例含单选、多选、问答三种题型，共 3 题</span>
+  </div>
+  <div class="scheme-grid">
+
+    <!-- 方案 A -->
+    <div class="scheme-card rec">
+      <div class="scheme-head">
+        <span class="scheme-badge">方案 A</span>
+        <h3>对话对式</h3>
+        <span class="rec">推荐</span>
+      </div>
+      <div class="scheme-desc">问题作为助手侧消息，回答作为右侧用户气泡，与普通「我问 Agent 答」的结构完全对称。</div>
+      <div class="flow">
+        <div class="msg assistant">
+          <div class="bubble">我已完成侧边栏状态展示改造，接下来需要你确认这份设计文档后再动手。</div>
+        </div>
+        <div class="msg assistant">
+          <div class="ask-block">
+            <div class="ask-label"><span class="dot"></span>询问 · 共 3 题</div>
+            <div class="qa-q-item">
+              <div class="qa-q-head"><span class="q-type single">单选</span><span class="qa-q-text">设计文档是否批准？（批准后我才开始改代码）</span></div>
+            </div>
+            <div class="qa-q-item">
+              <div class="qa-q-head"><span class="q-type multi">多选</span><span class="qa-q-text">上线前需要补充哪些交付物？</span></div>
+            </div>
+            <div class="qa-q-item">
+              <div class="qa-q-head"><span class="q-type text">问答</span><span class="qa-q-text">还有哪些补充说明或注意事项？</span></div>
+            </div>
+          </div>
+        </div>
+        <div class="msg user">
+          <div class="bubble">
+            <div class="ans-chips">
+              <div class="qa-q-ans">
+                <div class="inline"><span class="q-type single">单选</span><span class="ans-chip">✓ 批准，开始实施</span></div>
+              </div>
+              <div class="qa-q-ans">
+                <div class="inline"><span class="q-type multi">多选</span><span class="ans-chip">✓ 接口文档</span><span class="ans-chip">✓ 回归用例</span></div>
+              </div>
+              <div class="qa-q-ans">
+                <div class="inline"><span class="q-type text">问答</span></div>
+                <div class="ans-text">接口文档里标注一下四态 SQL 的字段口径。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg assistant">
+          <div class="bubble">好的，按文档开始实施：先写计划，再改代码并补测试。</div>
+        </div>
+      </div>
+      <div class="pros-cons">
+        <div class="pc good"><b>优点</b><ul>
+          <li>符合现有对话习惯，阅读成本最低</li>
+          <li>复用现有 user / assistant 块，前端增量小</li>
+        </ul></div>
+        <div class="pc bad"><b>不足</b><ul>
+          <li>一问一答占两条消息，流会被拉长</li>
+          <li>多题时需决定合并还是逐题成对</li>
+        </ul></div>
+      </div>
+      <div class="cost">
+        <span><b>前端成本：</b>低</span>
+        <span><b>后端成本：</b>视持久化档位</span>
+      </div>
+    </div>
+
+    <!-- 方案 B -->
+    <div class="scheme-card">
+      <div class="scheme-head">
+        <span class="scheme-badge">方案 B</span>
+        <h3>合并式问答卡片</h3>
+      </div>
+      <div class="scheme-desc">新增一种 Q&amp;A 块：问题与回答聚合在同一张卡片内，上下文集中，支持多题分组折叠。</div>
+      <div class="flow">
+        <div class="msg assistant">
+          <div class="bubble">我已完成侧边栏状态展示改造，接下来需要你确认这份设计文档后再动手。</div>
+        </div>
+        <div class="msg assistant">
+          <div class="qa-card">
+            <div class="qa-card-head">
+              <span class="ic"><svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="9"/></svg></span>
+              <span class="name">LubanAgent 询问 · 共 3 题</span>
+              <span class="time">刚刚</span>
+            </div>
+            <div class="qa-card-body">
+              <div class="qa-q-item">
+                <div class="qa-q-head"><span class="q-type single">单选</span><span class="qa-q-text">设计文档是否批准？（批准后我才开始改代码）</span></div>
+                <div class="qa-q-ans"><div class="inline"><span class="ans-chip">✓ 批准，开始实施</span></div></div>
+              </div>
+              <div class="qa-q-item">
+                <div class="qa-q-head"><span class="q-type multi">多选</span><span class="qa-q-text">上线前需要补充哪些交付物？</span></div>
+                <div class="qa-q-ans"><div class="inline"><span class="ans-chip">✓ 接口文档</span><span class="ans-chip">✓ 回归用例</span></div></div>
+              </div>
+              <div class="qa-q-item">
+                <div class="qa-q-head"><span class="q-type text">问答</span><span class="qa-q-text">还有哪些补充说明或注意事项？</span></div>
+                <div class="qa-q-ans"><div class="ans-text">接口文档里标注一下四态 SQL 的字段口径。</div></div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg assistant">
+          <div class="bubble">好的，按文档开始实施：先写计划，再改代码并补测试。</div>
+        </div>
+      </div>
+      <div class="pros-cons">
+        <div class="pc good"><b>优点</b><ul>
+          <li>问答聚成一组，回溯上下文最清晰</li>
+          <li>多题可在卡片内分组 / 折叠，版式最紧凑</li>
+        </ul></div>
+        <div class="pc bad"><b>不足</b><ul>
+          <li>需新增消息块类型与样式，改动面最大</li>
+          <li>历史回放映射要同步支持新类型</li>
+        </ul></div>
+      </div>
+      <div class="cost">
+        <span><b>前端成本：</b>中高</span>
+        <span><b>后端成本：</b>视持久化档位</span>
+      </div>
+    </div>
+
+    <!-- 方案 C -->
+    <div class="scheme-card">
+      <div class="scheme-head">
+        <span class="scheme-badge">方案 C</span>
+        <h3>用户气泡内嵌问答</h3>
+      </div>
+      <div class="scheme-desc">只追加一条用户气泡：上方小字引用问题摘要，下方放答案，问题正文不单独成块。</div>
+      <div class="flow">
+        <div class="msg assistant">
+          <div class="bubble">我已完成侧边栏状态展示改造，接下来需要你确认这份设计文档后再动手。</div>
+        </div>
+        <div class="msg user">
+          <div class="bubble">
+            <div class="ans-chips">
+              <div class="qa-q-ans">
+                <div class="ans-quote">单选 · 设计文档是否批准？</div>
+                <div class="inline"><span class="ans-chip">✓ 批准，开始实施</span></div>
+              </div>
+              <div class="qa-q-ans">
+                <div class="ans-quote">多选 · 上线前需要补充哪些交付物？</div>
+                <div class="inline"><span class="ans-chip">✓ 接口文档</span><span class="ans-chip">✓ 回归用例</span></div>
+              </div>
+              <div class="qa-q-ans">
+                <div class="ans-quote">问答 · 还有哪些补充说明或注意事项？</div>
+                <div class="ans-text">接口文档里标注一下四态 SQL 的字段口径。</div>
+              </div>
+            </div>
+          </div>
+        </div>
+        <div class="msg assistant">
+          <div class="bubble">好的，按文档开始实施：先写计划，再改代码并补测试。</div>
+        </div>
+      </div>
+      <div class="pros-cons">
+        <div class="pc good"><b>优点</b><ul>
+          <li>改动最小，不新增块类型</li>
+          <li>不增加额外消息条目</li>
+        </ul></div>
+        <div class="pc bad"><b>不足</b><ul>
+          <li>问题正文被截断折叠，回溯上下文弱</li>
+          <li>问题归属「用户侧」，语义上略勉强</li>
+        </ul></div>
+      </div>
+      <div class="cost">
+        <span><b>前端成本：</b>最低</span>
+        <span><b>后端成本：</b>视持久化档位</span>
+      </div>
+    </div>
+  </div>
+
+  <!-- ─────────────── 三、持久化档位 ─────────────── -->
+  <div class="section-title">
+    <h2>三、留痕范围：两个持久化档位</h2>
+    <span>三种呈现方案都可挂载下列任一档位</span>
+  </div>
+  <div class="store-grid">
+    <div class="store-card">
+      <h3>档位 1：仅前端即时记录</h3>
+      <p>提交成功后在当前消息流追加问答块；不写后端历史。</p>
+      <ul>
+        <li>改动集中在前端 store：`resolveQuestion` 成功后追加本地块</li>
+        <li>刷新页面、重进会话后记录消失，历史回放仍看不到</li>
+        <li>适合先快速补齐「当下可见」的体验</li>
+      </ul>
+    </div>
+    <div class="store-card">
+      <h3>档位 2：持久化到会话历史</h3>
+      <p>后端在回答提交时把问答写入会话消息，历史回放时原样还原。</p>
+      <ul>
+        <li>`AnswerAsync` 除 `TryResolve` 外，落一条结构化记录（问题 + 所选标签 + 自由文本 + 是否取消）</li>
+        <li>历史消息映射（`SessionMessage → ChatItem`）支持新类型，刷新 / 重进可见</li>
+        <li>长会话上下文压缩、导出 Markdown 时需同步考虑该记录的处理</li>
+      </ul>
+    </div>
+  </div>
+
+  <!-- ─────────────── 四、横向对比与推荐 ─────────────── -->
+  <div class="decision">
+    <h3>横向对比与推荐建议</h3>
+    <table class="cmp">
+      <thead>
+        <tr><th>维度</th><th>方案 A 对话对式</th><th>方案 B 合并卡片</th><th>方案 C 内嵌气泡</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>阅读习惯</td><td>与现有对话对称，最自然</td><td>分组聚焦，回溯清晰</td><td>问题可读性弱</td></tr>
+        <tr><td>消息占用</td><td>一问一答两条</td><td>一问一答一条卡片</td><td>仅一条用户消息</td></tr>
+        <tr><td>前端改动量</td><td>低</td><td>中高（新块类型）</td><td>最低</td></tr>
+        <tr><td>多题适配</td><td>需定合并 / 拆分规则</td><td>卡片内分组折叠，最适合</td><td>多题罗列拥挤</td></tr>
+        <tr><td>题型适配</td><td>单选 / 多选 chips + 问答文本块均可承载</td><td>按题型分组展示，最清晰</td><td>问答长文本在气泡内偏挤</td></tr>
+        <tr><td>历史回放兼容</td><td>复用现有映射</td><td>需新增映射分支</td><td>复用现有映射</td></tr>
+      </tbody>
+    </table>
+    <div class="chips">
+      <span class="chip ok">推荐：方案 A + 档位 2（持久化）</span>
+      <span class="chip info">若会话多题场景占比高，可升级为方案 B</span>
+      <span class="chip warn">若工期优先，可先上方案 A + 档位 1，后续再补落库</span>
+    </div>
+  </div>
+
+  <div class="section-title">
+    <h2>待确认事项</h2>
+  </div>
+  <div class="lead">
+    <ul>
+      <li><b>多题呈现：</b>一次提问包含多道时，是每题一条问答，还是合并为一条聚合记录？</li>
+      <li><b>取消 / 跳过：</b>「跳过作答」是否也要在对话流留一条记录（标注已取消），还是完全不留痕？</li>
+      <li><b>自由文本：</b>选择「其它答案」时，自由文本是否随答案一起展示在流中？</li>
+      <li><b>持久化：</b>本轮先做前端即时记录（档位 1），还是直接一并落库（档位 2）？</li>
+      <li><b>副标题取值：</b>会话名取当前会话标题，项目名取所属工作区名称；未归属会话时副标题如何显示？</li>
+    </ul>
+  </div>
+
+</div>
+</body>
+</html>

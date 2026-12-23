@@ -280,15 +280,29 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
-    /// 取会话当前的标题与消息数（限所属用户），供自动命名判定「是否是首条消息 + 是否仍是默认标题」。
+    /// 取会话当前标题，以及是否已经有过助手回复（自动命名的「首条消息」判定）。
     /// </summary>
-    public async Task<(string? Title, int MessageCount)?> GetAutoTitleStateAsync(string sessionId, string userId)
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <returns>会话不存在或已删除时为 null。</returns>
+    /// <remarks>
+    /// 不用 message_count：用户消息在发送时就落库，MessageCount 在首个 token 时已经是 1，
+    /// 按它判断会让每个新会话都被误认成「已有消息」，自动命名永远不会触发。
+    /// 中断轮次的助手行同样算「已回复过」。
+    /// </remarks>
+    public async Task<(string? Title, bool HasAssistantReply)?> GetAutoTitleStateAsync(string sessionId, string userId)
     {
         if (string.IsNullOrEmpty(sessionId)) return null;
 
         var session = await GetFirstAsync(
             s => s.SessionId == sessionId && s.UserId == userId && !s.IsDelete);
-        return session is null ? null : (session.Title, session.MessageCount);
+        if (session is null) return null;
+
+        var replies = await Context.Queryable<DbSessionMessage>()
+            .Where(m => m.SessionId == sessionId && m.Role == "assistant")
+            .CountAsync();
+
+        return (session.Title, replies > 0);
     }
 
     /// <summary>
@@ -958,6 +972,82 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
     }
 
     /// <summary>
+    /// 按主键取一条消息。
+    /// </summary>
+    /// <param name="id">消息主键。</param>
+    /// <returns>消息行；不存在时为 null。</returns>
+    public async Task<DbSessionMessage?> GetMessageByIdAsync(long id)
+    {
+        return await GetFirstAsync(m => m.Id == id);
+    }
+
+    /// <summary>
+    /// 取会话里「待收尾」的用户消息（最新一条）。
+    /// </summary>
+    /// <remarks>
+    /// 发送即落库的用户行带 pending 状态：收尾时由这里找到并就地补全，而不是再插一行，
+    /// 否则历史里同一句提问会出现两条。
+    /// </remarks>
+    /// <param name="sessionId">会话标识。</param>
+    /// <returns>待收尾的提问行；没有时为 null。</returns>
+    public async Task<DbSessionMessage?> GetPendingUserMessageAsync(string sessionId)
+    {
+        return await AsQueryable()
+            .Where(m => m.SessionId == sessionId
+                && m.Role == "user"
+                && m.Status == Services.SessionManager.PendingUserMessageStatus)
+            .OrderBy(m => m.Id, OrderByType.Desc)
+            .FirstAsync();
+    }
+
+    /// <summary>
+    /// 把「发送即落库」的提问行转正：清掉待收尾状态，并补全 token 与附件。
+    /// </summary>
+    /// <remarks>
+    /// 正文不参与更新：发送时写入的就是用户看到的那句，收尾换成「剥离 @ 引用后的版本」会让
+    /// 历史在刷新前后跳一次字。状态写空串而不是 NULL（显式 SET NULL 依赖 ORM 对 null 列的处理）。
+    /// </remarks>
+    /// <param name="id">消息主键。</param>
+    /// <param name="tokens">Token 数；null 表示不更新。</param>
+    /// <param name="attachments">附件 JSON；空表示不更新。</param>
+    public async Task FinalizeUserMessageAsync(long id, int? tokens, string? attachments)
+    {
+        var update = Context.Updateable<DbSessionMessage>()
+            .SetColumns(m => m.Status == string.Empty)
+            .Where(m => m.Id == id);
+
+        if (tokens.HasValue)
+        {
+            update = update.SetColumns(m => m.Tokens == tokens.Value);
+        }
+
+        if (!string.IsNullOrEmpty(attachments))
+        {
+            update = update.SetColumns(m => m.Attachments == attachments);
+        }
+
+        await update.ExecuteCommandAsync();
+    }
+
+    /// <summary>
+    /// 清掉会话里遗留的待收尾状态（新提问进来之前调用）。
+    /// </summary>
+    /// <remarks>
+    /// 上一轮在收尾前就没了（进程退出、轮次中心异常）：这些行不会再等到收尾写入，
+    /// 留在 pending 状态就永远进不了模型上下文，等于用户那句话在下一轮被无视。
+    /// </remarks>
+    /// <param name="sessionId">会话标识。</param>
+    public async Task FinalizePendingUserMessagesAsync(string sessionId)
+    {
+        await Context.Updateable<DbSessionMessage>()
+            .SetColumns(m => m.Status == string.Empty)
+            .Where(m => m.SessionId == sessionId
+                && m.Role == "user"
+                && m.Status == Services.SessionManager.PendingUserMessageStatus)
+            .ExecuteCommandAsync();
+    }
+
+    /// <summary>
     /// 获取会话消息
     /// </summary>
     /// <remarks>按创建时间正序，同一毫秒内按自增主键兜底：中断轮次的用户消息与助手消息是连写的，不能靠时间区分先后。</remarks>
@@ -1113,8 +1203,8 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
 
         foreach (var stat in stats)
         {
-            if (stat.Role == "skill")
-                continue;   // Skill 上下文记录不计入消息数与 token 统计
+            if (stat.Role == "skill" || stat.Role == "qa")
+                continue;   // Skill 上下文记录与 qa 留痕不计入消息数与 token 统计
 
             totalTokens += stat.Tokens;
 

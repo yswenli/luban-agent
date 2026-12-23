@@ -312,6 +312,47 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
+    public async Task 快照回带本轮用户提问_供刷新后重建用户气泡()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            handle.SetUserPrompt("给图文管理加自动推送字段");
+            handle.Publish(TextDelta("先看代码"));
+
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            var snapshot = ReadSnapshot(attach);
+
+            // 提问在发送时就落库，快照里的提问是兜底（落库失败或写库与快照之间刷新）
+            Assert.AreEqual("给图文管理加自动推送字段", snapshot.UserPrompt);
+            Assert.AreEqual("先看代码", snapshot.Text);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 未设置用户提问时快照不带提问()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            Assert.AreEqual(string.Empty, ReadSnapshot(attach).UserPrompt);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task 快照按帧时间戳记录思考段与工具耗时()
     {
         var hub = NewHub();

@@ -19,8 +19,17 @@ namespace LubanAgentCore.Services;
 /// <summary>
 /// Session 管理服务实现 - 使用 SQLite 数据库
 /// </summary>
-public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAgent.Sessions.ISessionUsageStore, ICurrentSessionNotifier, IWorkspaceSessionCleaner, IInterruptedMessageStore
+public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAgent.Sessions.ISessionUsageStore, ICurrentSessionNotifier, IWorkspaceSessionCleaner, IInterruptedMessageStore, IPendingUserMessageStore
 {
+    /// <summary>
+    /// 「发送即落库」但尚未收尾的用户消息状态值。
+    /// </summary>
+    /// <remarks>
+    /// 落库即带此状态，收尾收编时清掉（写空串而不是 NULL，见 <c>SetAgentIdAsync</c> 的说明）。
+    /// 带此状态的行只用于历史展示，不进入模型上下文：它已经作为本轮输入送进模型一次了。
+    /// </remarks>
+    public const string PendingUserMessageStatus = "pending";
+
     private readonly SessionRepository _sessionRepo;
     private readonly SessionMessageRepository _messageRepo;
     private readonly SessionDataPurger _purger;
@@ -202,6 +211,29 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
         => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls: null, segments, durationMs, SessionMessageStatus.Interrupted);
 
     /// <summary>
+    /// 发送即落库：写入本轮用户提问，标记为「待收尾」。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="content">本轮提问（与收尾写入同口径的正文）。</param>
+    /// <remarks>
+    /// 先清掉上一轮遗留的待收尾行（进程在收尾前退出等）：它的正文早已在库里，
+    /// 留着会与本轮这条一起被当成「同一条」收编。
+    /// </remarks>
+    public async Task SaveUserMessageOnSendAsync(string sessionId, string content)
+    {
+        // 越权防护：转正遗留行会改别的会话的落库状态，必须先确认会话属于当前用户
+        if (!await _sessionRepo.ExistsForUserAsync(sessionId, _userId).ConfigureAwait(false))
+        {
+            Logger.Warn($"发送时写入用户提问被拒：会话不属于当前用户或不存在。sessionId={sessionId}, userId={_userId}");
+            return;
+        }
+
+        await _messageRepo.FinalizePendingUserMessagesAsync(sessionId).ConfigureAwait(false);
+
+        await AddMessageCoreAsync(sessionId, "user", content, EstimateTokens(content), thinking: null, attachments: null, toolCalls: null, segments: null, durationMs: null, status: PendingUserMessageStatus).ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// 添加消息到会话（带消息状态）。
     /// </summary>
     private async Task<SessionMessage> AddMessageCoreAsync(string sessionId, string role, string content, int? tokens, string? thinking, string? attachments, string? toolCalls, string? segments, int? durationMs, string? status, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null)
@@ -234,6 +266,23 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
                 Status = status,
                 CreatedAt = DateTime.Now
             };
+        }
+
+        // 发送时已经把本轮提问写进库：收尾写入不再插第二行，改为补全同一条（附件/用量）。
+        // 否则历史里同一句会出现两条用户消息，刷新后用户会以为重发了两次。
+        // 发送这一次自己也要写，不参与收编（status 就是待收尾），否则新提问会被上一条遗留吞掉。
+        if (string.Equals(role, "user", StringComparison.Ordinal)
+            && !string.Equals(status, PendingUserMessageStatus, StringComparison.Ordinal)
+            && await _messageRepo.GetPendingUserMessageAsync(sessionId).ConfigureAwait(false) is { } pendingUser)
+        {
+            await _messageRepo.FinalizeUserMessageAsync(pendingUser.Id, tokens, attachments).ConfigureAwait(false);
+            var written = await _messageRepo.GetMessageByIdAsync(pendingUser.Id).ConfigureAwait(false);
+            if (written is not null)
+            {
+                return ToSessionMessage(written);
+            }
+
+            // 行已被删除（用户清空历史等）：退回普通插入，至少不让本轮提问彻底丢失
         }
 
         var message = new DbSessionMessage
@@ -274,9 +323,9 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
                 _currentSession.TotalTokens += tokens ?? 0;
             }
         }
-        else if (role == "skill")
+        else if (role == "skill" || role == "qa")
         {
-            // Skill 记录：会话级上下文元数据，不计入消息数与 token 累计
+            // Skill 记录：会话级上下文元数据；qa 记录：问答留痕卡片。二者都不计入消息数与 token 累计
         }
         else
         {
@@ -457,7 +506,12 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             return Enumerable.Empty<SessionMessage>();
 
         var messages = await _messageRepo.GetActiveMessagesAsync(sessionId);
-        return messages.Select(ToSessionMessage);
+        // 待收尾的提问已经作为本轮输入送进模型一次了，再当历史回放就是把同一句话喂两遍；
+        // 收尾收编后状态清掉，下一轮自然进入上下文。
+        // qa 留痕卡片只用于对话历史展示，不作为活跃上下文喂给模型（与 skill 同等待遇）
+        return messages
+            .Where(m => m.Role != "qa" && !string.Equals(m.Status, PendingUserMessageStatus, StringComparison.Ordinal))
+            .Select(ToSessionMessage);
     }
 
     /// <summary>

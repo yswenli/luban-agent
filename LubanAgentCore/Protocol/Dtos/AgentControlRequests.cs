@@ -42,6 +42,22 @@ public sealed record AgentQuestionAnswer
     public string? FreeText { get; init; }
 }
 
+/// <summary>提问题目元数据（随作答请求回传，用于在对话历史中还原题型与角标）。</summary>
+public sealed record AgentQuestionMeta
+{
+    /// <summary>问题正文。</summary>
+    public string Question { get; init; } = "";
+
+    /// <summary>短标题（≤12 字），用作标签页/角标。</summary>
+    public string? Header { get; init; }
+
+    /// <summary>是否多选。</summary>
+    public bool MultiSelect { get; init; }
+
+    /// <summary>候选项文案；为空表示自由问答题。</summary>
+    public IReadOnlyList<string> Options { get; init; } = [];
+}
+
 /// <summary>回传用户对提问的回答。</summary>
 public sealed record AgentAnswerRequest
 {
@@ -56,6 +72,9 @@ public sealed record AgentAnswerRequest
 
     /// <summary>逐题回答。</summary>
     public IReadOnlyList<AgentQuestionAnswer> Answers { get; init; } = [];
+
+    /// <summary>题目元数据快照；用于落库留痕时还原题型与角标，CLI 等客户端可留空。</summary>
+    public IReadOnlyList<AgentQuestionMeta> Questions { get; init; } = [];
 }
 
 /// <summary>取消指定会话正在进行的回合。</summary>

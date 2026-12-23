@@ -147,7 +147,7 @@ public sealed class ContextCompactor
     {
         var active = (await _sessions.GetActiveMessagesAsync(sessionId).ConfigureAwait(false)).ToList();
         var messages = active
-            .Where(m => m.Role != "summary" && m.Role != "skill" && !IsInterrupted(m))
+            .Where(m => m.Role != "summary" && m.Role != "skill" && m.Role != "qa" && !IsInterrupted(m))
             .ToList();
 
         var activeBodyTokens = EstimateMessagesTokens(messages);
@@ -201,8 +201,8 @@ public sealed class ContextCompactor
         // 中断轮次的部分输出只用于回放：不参与摘要归约（半截正文与没有配对的工具调用
         // 混进摘要会污染后续上下文），但随本次归档一并标记已压缩，避免长期留在活跃集合里
         var interrupted = active.Where(IsInterrupted).ToList();
-        // Skill 记录（role=skill）是会话级上下文元数据，不参与摘要归约与归档
-        var messages = active.Where(m => m.Role != "summary" && m.Role != "skill" && !IsInterrupted(m)).ToList();
+        // Skill 记录（role=skill）是会话级上下文元数据，qa 留痕卡片只用于对话历史展示，二者都不参与摘要归约与归档
+        var messages = active.Where(m => m.Role != "summary" && m.Role != "skill" && m.Role != "qa" && !IsInterrupted(m)).ToList();
 
         var before = EstimateMessagesTokens(active) + EstimateTokens(incoming);
         // Skill 记录保留活跃并每轮注入，压缩后估算必须继续计入，避免 TokensAfter 低估
