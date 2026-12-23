@@ -985,7 +985,9 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       });
     } else if (running) {
       setSessionStatus(sessionId, { kind: 'running' });
-    } else {
+    } else if (resumeProbed) {
+      // 只有探活得出过结论才收掉状态；尚未 resume 的实例（如顶栏标签预热）保留
+      // 服务端批量播种的等待 / 运行指示，避免被新建实例的空状态立刻抹掉。
       clearSessionStatus(sessionId);
     }
   }
@@ -1065,6 +1067,8 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
   let recovering = false;
   /** 会话实例是否已销毁（关标签）：销毁后不再挂新的订阅。 */
   let disposed = false;
+  /** 已完成首次探活（resume 得出结论）：在此之前不清空服务端播种的全局状态。 */
+  let resumeProbed = false;
   /** 本轮已实时渲染的提示条数；快照回放时跳过这段前缀，避免同页重连重复显示。 */
   let renderedNotices = 0;
   /** 本轮已收到的最大帧序号（服务端 `id:` 行）；续流时作为 `fromSeq`，缺省表示内存为空需快照。 */
@@ -2000,6 +2004,8 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
 
     // 探活本身失败（网络未恢复）：状态未知，交给调用方决定是否重试
     if (!probe) return false;
+    // 探活已得出结论：本实例可以据此收敛全局状态（空闲时清掉）
+    resumeProbed = true;
 
     if (!probe.active) {
       // 轮次已结束（跑完 / 被停止 / 失败）：历史是唯一真值，必须回读。
@@ -2389,6 +2395,8 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     // 新一轮的内部调用标识从零开始，旧的归属不能留到下一轮
     subAgentToolOwner.clear();
     setStreaming(true);
+    // 本地发起的轮次同样由本实例收敛状态：收尾空闲时可以清掉全局指示
+    resumeProbed = true;
     setRunId(null);
     controller = new AbortController();
     activeAssistantId = assistantId;

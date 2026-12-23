@@ -51,6 +51,11 @@ export function peekChat(sessionId: string): ChatStore | undefined {
   return pool.get(sessionId);
 }
 
+/** 本地池当前存活的会话标识集合（批量播种状态时保留这些实例自管的条目）。 */
+export function liveSessionIds(): Set<string> {
+  return new Set(pool.keys());
+}
+
 /**
  * 从最久未访问的一端淘汰直到回到上限，被淘汰实例统一走 `dispose()`
  * （中止在途 SSE、回收预览 URL）。

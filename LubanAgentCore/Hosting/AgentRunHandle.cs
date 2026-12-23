@@ -213,6 +213,32 @@ public sealed class AgentRunHandle
     /// <summary>轮次开始时间。</summary>
     public DateTimeOffset StartedAt { get; }
 
+    /// <summary>队列头未过期确认；无则为 <c>null</c>（只读投影，供侧栏批量展示等待态）。</summary>
+    public AgentRunConfirmationSnapshot? PendingConfirmationHead
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pendingConfirmations.FirstOrDefault(c =>
+                    c.ExpiresAt is null || c.ExpiresAt > DateTimeOffset.UtcNow);
+            }
+        }
+    }
+
+    /// <summary>队列头未过期提问；无则为 <c>null</c>（只读投影，供侧栏批量展示等待态）。</summary>
+    public AgentRunQuestionSnapshot? PendingQuestionHead
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _pendingQuestions.FirstOrDefault(q =>
+                    q.ExpiresAt is null || q.ExpiresAt > DateTimeOffset.UtcNow);
+            }
+        }
+    }
+
     /// <summary>本轮取消令牌；对话体用它。宿主关闭时会一并取消。</summary>
     public CancellationToken Token => _runCts.Token;
 

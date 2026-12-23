@@ -69,3 +69,52 @@ export function clearSessionStatus(sessionId: string, kind?: SessionLiveStatusKi
     return next;
   });
 }
+
+/** 服务端批量活跃状态条目（JSON 原始口径，字段 camelCase）。 */
+export interface ServerActiveStatusItem {
+  sessionId: string;
+  runId: string;
+  startedAt: string;
+  kind: SessionLiveStatusKind;
+  interactionId?: string | null;
+  toolName?: string | null;
+  questionCount?: number | null;
+  /** 等待交互截止时刻（ISO 字符串）；永久等待或运行中为空。 */
+  expiresAt?: string | null;
+}
+
+/**
+ * 用服务端权威活跃集合播种全局状态表。
+ *
+ * - 集合内会话写入 / 覆盖；
+ * - 集合外会话只有在本地池没有存活实例时才清除：存活实例由自身 SSE 收敛，
+ *   避免一次批量拉取把正在跑的本地状态抹掉。
+ *
+ * @param items 服务端返回的活跃会话状态集合。
+ * @param liveSessionIds 本地池当前存活的会话标识。
+ */
+export function applyServerActiveStatuses(
+  items: ServerActiveStatusItem[],
+  liveSessionIds: ReadonlySet<string>,
+): void {
+  const alive = new Set(items.map((x) => x.sessionId));
+  setStatusMap((map) => {
+    const next: Record<string, SessionLiveStatus> = {};
+    for (const [sessionId, status] of Object.entries(map)) {
+      if (alive.has(sessionId) || liveSessionIds.has(sessionId)) next[sessionId] = status;
+    }
+    for (const item of items) {
+      const expiresAt = item.expiresAt ? Date.parse(item.expiresAt) : undefined;
+      next[item.sessionId] = {
+        sessionId: item.sessionId,
+        kind: item.kind,
+        interactionId: item.interactionId ?? undefined,
+        toolName: item.toolName ?? undefined,
+        questionCount: item.questionCount ?? undefined,
+        expiresAt: Number.isFinite(expiresAt) ? expiresAt : undefined,
+        updatedAt: Date.now(),
+      };
+    }
+    return next;
+  });
+}

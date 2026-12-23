@@ -23,6 +23,7 @@ using LubanAgentCore.Services;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
 using LubanAgentWebHost.I18n;
+using LubanAgentWebHost.Models;
 using LubanAgentWebHost.Services.Security;
 
 namespace LubanAgentWebHost.Services;
@@ -652,6 +653,55 @@ public static class WebAgentService
         var run = WebApi.Runtime.Runs.Find(WebApi.UserId, input.SessionId.Trim());
         return Task.FromResult(WebApi.OkJson(new { active = run is not null, runId = run?.RunId, startedAt = run?.StartedAt }));
     });
+
+    /// <summary>列出当前用户正在进行的回合及其等待状态，供侧栏首屏渲染运行指示。</summary>
+    /// <returns>活跃会话状态集合；无则空数组。</returns>
+    public static Task<ActionResult> ActiveListAsync() => WebApi.RunGuardedAsync(() =>
+    {
+        var items = WebApi.Runtime.Runs.ListActive(WebApi.UserId)
+            .Select(run =>
+            {
+                var confirm = run.PendingConfirmationHead;
+                var question = run.PendingQuestionHead;
+                if (confirm is not null)
+                {
+                    return new AgentActiveStatusItem(
+                        run.SessionId, run.RunId, run.StartedAt,
+                        "waiting_approval", confirm.ConfirmationId, confirm.ToolName, null, confirm.ExpiresAt);
+                }
+
+                if (question is not null)
+                {
+                    return new AgentActiveStatusItem(
+                        run.SessionId, run.RunId, run.StartedAt,
+                        "waiting_question", question.QuestionId, null, QuestionCount(question.QuestionsJson), question.ExpiresAt);
+                }
+
+                return new AgentActiveStatusItem(
+                    run.SessionId, run.RunId, run.StartedAt,
+                    "running", null, null, null, null);
+            })
+            .ToList();
+
+        return Task.FromResult(WebApi.OkJson(items));
+    });
+
+    /// <summary>从提问 JSON 数组解析问题数量；解析失败按 1 兜底。</summary>
+    private static int QuestionCount(string questionsJson)
+    {
+        if (string.IsNullOrWhiteSpace(questionsJson)) return 1;
+        try
+        {
+            using var document = JsonDocument.Parse(questionsJson);
+            return document.RootElement.ValueKind == JsonValueKind.Array
+                ? document.RootElement.GetArrayLength()
+                : 1;
+        }
+        catch
+        {
+            return 1;
+        }
+    }
 
     /// <summary>接上该会话正在进行的回合（SSE）。</summary>
     /// <param name="payload">包装后的 <see cref="AgentAttachRequest"/> JSON。</param>

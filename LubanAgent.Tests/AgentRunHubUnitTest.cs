@@ -1167,6 +1167,31 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
+    public async Task 按用户枚举活跃轮次_不混入他人会话()
+    {
+        var hub = NewHub();
+        try
+        {
+            await hub.StartAsync("u1", "s1", HangAsync);
+            await hub.StartAsync("u1", "s2", HangAsync);
+            await hub.StartAsync("u2", "s3", HangAsync);
+
+            var mine = hub.ListActive("u1");
+            CollectionAssert.AreEquivalent(new[] { "s1", "s2" }, mine.Select(x => x.SessionId).ToArray());
+            CollectionAssert.AreEquivalent(new[] { "s3" }, hub.ListActive("u2").Select(x => x.SessionId).ToArray());
+            Assert.IsEmpty(hub.ListActive("u3"));
+
+            Assert.IsTrue(await hub.CancelAndWaitAsync("u1", "s1"));
+            var afterCancel = hub.ListActive("u1");
+            CollectionAssert.AreEquivalent(new[] { "s2" }, afterCancel.Select(x => x.SessionId).ToArray());
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task 工作区判定不区分用户()
     {
         var hub = NewHub();

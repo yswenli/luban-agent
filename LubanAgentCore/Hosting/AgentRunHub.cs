@@ -234,6 +234,22 @@ public sealed class AgentRunHub : IAsyncDisposable
     /// <returns>是否有轮次在跑。</returns>
     public bool IsRunning(string userId, string sessionId) => Find(userId, sessionId) is not null;
 
+    /// <summary>列出指定用户当前未完成的轮次句柄（供侧栏批量展示运行态，避免逐会话探活）。</summary>
+    /// <param name="userId">用户标识。</param>
+    /// <returns>未完成的轮次句柄集合；调用方只读，不要在枚举期间登记 / 取消。</returns>
+    public IReadOnlyList<AgentRunHandle> ListActive(string userId)
+    {
+        var matches = new List<AgentRunHandle>();
+        foreach (var handle in _runs.Values)
+        {
+            if (!handle.IsCompleted && string.Equals(handle.UserId, userId, StringComparison.Ordinal))
+            {
+                matches.Add(handle);
+            }
+        }
+        return matches;
+    }
+
     /// <summary>给定会话中是否有任一在跑（工作区连带删除判定用）。</summary>
     /// <param name="userId">用户标识。</param>
     /// <param name="sessionIds">会话集合。</param>

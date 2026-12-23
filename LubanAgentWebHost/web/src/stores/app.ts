@@ -10,8 +10,9 @@ import {
 import type { Bootstrap, LlmWikiBase, PermissionMode, PagedSessionSummaries, SessionGenerationSettings, SessionSummary, WebCommand, Workspace } from '../lib/types';
 import { wikiApi } from '../lib/wiki';
 import { openDraftSession } from '../lib/router';
-import { peekChat } from './chats';
+import { liveSessionIds, peekChat } from './chats';
 import { forgetSession, pruneSessions } from './tabs';
+import { applyServerActiveStatuses, type ServerActiveStatusItem } from './sessionStatus';
 import { t, type MessageKey } from '../i18n';
 
 export interface ToastItem {
@@ -156,10 +157,22 @@ export async function refreshSessions(): Promise<void> {
     pruneSessions(list.map((session) => session.sessionId));
     // 会话归属变了（删除项目、首次加载）后重新校验左栏选中项
     selectValidProject();
+    // 用服务端权威活跃集合播种侧栏运行 / 等待指示；失败不影响列表展示
+    await syncActiveStatuses();
   } catch (error) {
     setSessionsError((error as Error).message);
   } finally {
     setSessionsLoading(false);
+  }
+}
+
+/** 拉取当前用户正在进行的回合及其等待状态，灌入全局状态表。 */
+export async function syncActiveStatuses(): Promise<void> {
+  try {
+    const items = (await post<ServerActiveStatusItem[]>('/agent/activeList', {})) ?? [];
+    applyServerActiveStatuses(items, liveSessionIds());
+  } catch {
+    // 状态指示是附属信息：接口不可用或未登录时侧栏退化为普通时间行即可
   }
 }
 

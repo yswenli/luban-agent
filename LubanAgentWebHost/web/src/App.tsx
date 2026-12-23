@@ -22,7 +22,7 @@ import { PluginPage } from './pages/plugins/PluginPage';
 import { PluginsOverlay } from './pages/plugins/PluginsOverlay';
 import { SessionListPage } from './pages/SessionList';
 import { Profile } from './pages/Profile';
-import { bootstrap, bootError, booting, loadBootstrap, markBootSkipped } from './stores/app';
+import { bootstrap, bootError, booting, loadBootstrap, markBootSkipped, syncActiveStatuses } from './stores/app';
 import { authError, authStatus, currentUser, loadAuthStatus } from './stores/auth';
 import { authBlocked, clearAuthBlock } from './stores/session';
 import { rememberSession } from './stores/tabs';
@@ -87,6 +87,8 @@ export function App() {
 
     if (!authBlocked()) {
       renewSession();
+      // 后台期间可能有轮次收尾 / 等待交互落定：补一次批量状态收敛侧栏指示
+      void syncActiveStatuses();
       return;
     }
 

@@ -90,6 +90,27 @@ public sealed record AgentCatalogResponse(
     IReadOnlyList<AgentCapability> Mcps,
     IReadOnlyList<AgentCapability> Connectors);
 
+/// <summary>
+/// 单条活跃会话状态（侧栏批量展示运行 / 待授权 / 待提问指示）。
+/// </summary>
+/// <param name="SessionId">所属会话。</param>
+/// <param name="RunId">本轮标识。</param>
+/// <param name="StartedAt">轮次开始时间。</param>
+/// <param name="Kind">状态：<c>running</c> / <c>waiting_approval</c> / <c>waiting_question</c>。</param>
+/// <param name="InteractionId">授权 / 提问交互标识。</param>
+/// <param name="ToolName">待授权工具名。</param>
+/// <param name="QuestionCount">待回答问题数量。</param>
+/// <param name="ExpiresAt">等待交互截止时刻；永久等待或运行中为空。</param>
+public sealed record AgentActiveStatusItem(
+    string SessionId,
+    string RunId,
+    DateTimeOffset StartedAt,
+    string Kind,
+    string? InteractionId,
+    string? ToolName,
+    int? QuestionCount,
+    DateTimeOffset? ExpiresAt);
+
 /// <summary>开始草稿对话的响应。</summary>
 /// <param name="DraftId">草稿标识。</param>
 /// <param name="Reply">固定开场白。</param>

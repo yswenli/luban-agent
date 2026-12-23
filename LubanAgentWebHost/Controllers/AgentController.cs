@@ -43,6 +43,11 @@ public sealed class AgentController : Controller
     [HttpPost]
     public Task<ActionResult> Active(string payload) => WebAgentService.ActiveAsync(payload);
 
+    /// <summary>列出当前用户正在进行的回合及其等待状态（侧栏批量运行指示）。</summary>
+    /// <returns>活跃会话状态集合；无则空数组。</returns>
+    [HttpPost]
+    public Task<ActionResult> ActiveList() => WebAgentService.ActiveListAsync();
+
     /// <summary>接上该会话正在进行的回合（SSE）；无活跃回合返回 204。</summary>
     /// <param name="payload">包装后的 <see cref="AgentAttachRequest"/> JSON。</param>
     /// <returns>SSE 标记结果。</returns>
