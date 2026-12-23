@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "關閉",
     "workspacePanel.closeTabsLeft": "關閉左側選項卡",
     "workspacePanel.closeTabsRight": "關閉右側選項卡",
+    "workspacePanel.closeOtherTabs": "關閉其他選項卡",
     "workspacePanel.closeAllTabs": "關閉全部選項卡",
     "workspacePanel.unsavedTabs": "開啟的選項卡中有未儲存的修改，確定放棄嗎？",
     "workspacePanel.saveConfirmTitle": "儲存修改",

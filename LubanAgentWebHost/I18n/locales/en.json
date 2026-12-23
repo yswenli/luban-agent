@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Close",
     "workspacePanel.closeTabsLeft": "Close tabs to the left",
     "workspacePanel.closeTabsRight": "Close tabs to the right",
+    "workspacePanel.closeOtherTabs": "Close other tabs",
     "workspacePanel.closeAllTabs": "Close all tabs",
     "workspacePanel.unsavedTabs": "Some open tabs have unsaved changes. Discard them?",
     "workspacePanel.saveConfirmTitle": "Save changes",

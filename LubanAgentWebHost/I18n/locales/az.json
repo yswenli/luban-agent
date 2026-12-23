@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Bağla",
     "workspacePanel.closeTabsLeft": "Soldakı tabları bağla",
     "workspacePanel.closeTabsRight": "Sağdakı tabları bağla",
+    "workspacePanel.closeOtherTabs": "Digər tabları bağla",
     "workspacePanel.closeAllTabs": "Bütün tabları bağla",
     "workspacePanel.unsavedTabs": "Açıq tablarda yadda saxlanmamış dəyişikliklər var. Onları ləğv etmək?",
     "workspacePanel.saveConfirmTitle": "Dəyişiklikləri yadda saxla",

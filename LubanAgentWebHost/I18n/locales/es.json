@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Cerrar",
     "workspacePanel.closeTabsLeft": "Cerrar pestañas a la izquierda",
     "workspacePanel.closeTabsRight": "Cerrar pestañas a la derecha",
+    "workspacePanel.closeOtherTabs": "Cerrar otras pestañas",
     "workspacePanel.closeAllTabs": "Cerrar todas las pestañas",
     "workspacePanel.unsavedTabs": "Algunas pestañas abiertas tienen cambios sin guardar. ¿Descartarlos?",
     "workspacePanel.saveConfirmTitle": "Guardar cambios",

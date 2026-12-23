@@ -104,12 +104,12 @@ export function TopBar(props: { activeSessionId: string | null }) {
     closeMany([sessionId]);
   }
 
-  /** 标签右键菜单：关闭当前 / 左侧全部 / 右侧全部 / 全部。 */
+  /** 标签右键菜单：关闭当前 / 左侧全部 / 右侧全部 / 其他 / 全部。 */
   function openTabMenu(event: MouseEvent, sessionId: string): void {
     event.preventDefault();
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    setTabMenu({ ...menuAt(rect, { width: 208, height: 168 }), sessionId });
+    setTabMenu({ ...menuAt(rect, { width: 208, height: 208 }), sessionId });
   }
 
   /** 右键菜单按被点中的标签拆出左 / 右两侧的关闭范围。 */
@@ -121,6 +121,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
     return {
       left: index > 0 ? list.slice(0, index) : [],
       right: index >= 0 ? list.slice(index + 1) : [],
+      other: list.filter((id) => id !== menu.sessionId),
       all: list,
     };
   };
@@ -183,7 +184,7 @@ export function TopBar(props: { activeSessionId: string | null }) {
         </For>
       </div>
 
-      {/* 标签右键菜单：关闭 / 左侧全部 / 右侧全部 / 全部 */}
+      {/* 标签右键菜单：关闭 / 左侧全部 / 右侧全部 / 其他 / 全部 */}
       <Show when={tabMenu()}>
         {(menu) => (
           <PopMenu
@@ -209,6 +210,14 @@ export function TopBar(props: { activeSessionId: string | null }) {
             >
               <Icon name="close" size={14} />
               <span>{t('workspacePanel.closeTabsRight')}</span>
+            </button>
+            <button
+              class="menu-item"
+              disabled={!tabMenuLists()?.other.length}
+              onClick={() => closeFromMenu(tabMenuLists()?.other ?? [])}
+            >
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeOtherTabs')}</span>
             </button>
             <button class="menu-item" onClick={() => closeFromMenu(tabMenuLists()?.all ?? [])}>
               <Icon name="close" size={14} />

@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "닫기",
     "workspacePanel.closeTabsLeft": "왼쪽 탭 닫기",
     "workspacePanel.closeTabsRight": "오른쪽 탭 닫기",
+    "workspacePanel.closeOtherTabs": "다른 탭 닫기",
     "workspacePanel.closeAllTabs": "모든 탭 닫기",
     "workspacePanel.unsavedTabs": "열린 탭에 저장하지 않은 변경 사항이 있습니다. 버릴까요?",
     "workspacePanel.saveConfirmTitle": "변경 사항 저장",

@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "ปิด",
     "workspacePanel.closeTabsLeft": "ปิดแท็บด้านซ้าย",
     "workspacePanel.closeTabsRight": "ปิดแท็บด้านขวา",
+    "workspacePanel.closeOtherTabs": "ปิดแท็บอื่น ๆ",
     "workspacePanel.closeAllTabs": "ปิดแท็บทั้งหมด",
     "workspacePanel.unsavedTabs": "แท็บที่เปิดอยู่มีการแก้ไขที่ยังไม่ได้บันทึก จะทิ้งหรือไม่?",
     "workspacePanel.saveConfirmTitle": "บันทึกการแก้ไข",

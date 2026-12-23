@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Tutup",
     "workspacePanel.closeTabsLeft": "Tutup tab di kiri",
     "workspacePanel.closeTabsRight": "Tutup tab di kanan",
+    "workspacePanel.closeOtherTabs": "Tutup tab lainnya",
     "workspacePanel.closeAllTabs": "Tutup semua tab",
     "workspacePanel.unsavedTabs": "Beberapa tab yang terbuka memiliki perubahan yang belum disimpan. Buang?",
     "workspacePanel.saveConfirmTitle": "Simpan perubahan",

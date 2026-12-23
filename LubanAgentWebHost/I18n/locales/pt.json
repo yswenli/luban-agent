@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Fechar",
     "workspacePanel.closeTabsLeft": "Fechar abas à esquerda",
     "workspacePanel.closeTabsRight": "Fechar abas à direita",
+    "workspacePanel.closeOtherTabs": "Fechar outras abas",
     "workspacePanel.closeAllTabs": "Fechar todas as abas",
     "workspacePanel.unsavedTabs": "Algumas abas abertas têm alterações não guardadas. Descartar?",
     "workspacePanel.saveConfirmTitle": "Guardar alterações",

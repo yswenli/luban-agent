@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "閉じる",
     "workspacePanel.closeTabsLeft": "左側のタブを閉じる",
     "workspacePanel.closeTabsRight": "右側のタブを閉じる",
+    "workspacePanel.closeOtherTabs": "他のタブを閉じる",
     "workspacePanel.closeAllTabs": "すべてのタブを閉じる",
     "workspacePanel.unsavedTabs": "開いているタブに未保存の変更があります。破棄しますか？",
     "workspacePanel.saveConfirmTitle": "変更を保存",

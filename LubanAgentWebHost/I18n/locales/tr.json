@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Kapat",
     "workspacePanel.closeTabsLeft": "Soldaki sekmeleri kapat",
     "workspacePanel.closeTabsRight": "Sağdaki sekmeleri kapat",
+    "workspacePanel.closeOtherTabs": "Diğer sekmeleri kapat",
     "workspacePanel.closeAllTabs": "Tüm sekmeleri kapat",
     "workspacePanel.unsavedTabs": "Açık sekmelerde kaydedilmemiş değişiklikler var. Vazgeçilsin mi?",
     "workspacePanel.saveConfirmTitle": "Değişiklikleri kaydet",

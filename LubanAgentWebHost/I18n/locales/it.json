@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Chiudi",
     "workspacePanel.closeTabsLeft": "Chiudi schede a sinistra",
     "workspacePanel.closeTabsRight": "Chiudi schede a destra",
+    "workspacePanel.closeOtherTabs": "Chiudi altre schede",
     "workspacePanel.closeAllTabs": "Chiudi tutte le schede",
     "workspacePanel.unsavedTabs": "Alcune schede aperte hanno modifiche non salvate. Scartarle?",
     "workspacePanel.saveConfirmTitle": "Salva modifiche",

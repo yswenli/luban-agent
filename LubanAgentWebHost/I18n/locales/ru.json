@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Закрыть",
     "workspacePanel.closeTabsLeft": "Закрыть вкладки слева",
     "workspacePanel.closeTabsRight": "Закрыть вкладки справа",
+    "workspacePanel.closeOtherTabs": "Закрыть остальные вкладки",
     "workspacePanel.closeAllTabs": "Закрыть все вкладки",
     "workspacePanel.unsavedTabs": "На открытых вкладках есть несохранённые изменения. Отменить их?",
     "workspacePanel.saveConfirmTitle": "Сохранить изменения",

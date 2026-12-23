@@ -396,6 +396,7 @@
     "workspacePanel.closeTab": "Zamknij",
     "workspacePanel.closeTabsLeft": "Zamknij karty po lewej",
     "workspacePanel.closeTabsRight": "Zamknij karty po prawej",
+    "workspacePanel.closeOtherTabs": "Zamknij pozostałe karty",
     "workspacePanel.closeAllTabs": "Zamknij wszystkie karty",
     "workspacePanel.unsavedTabs": "Niektóre otwarte karty mają niezapisane zmiany. Odrzucić?",
     "workspacePanel.saveConfirmTitle": "Zapisz zmiany",

@@ -927,12 +927,12 @@ export function WorkspacePanel(props: {
     });
   }
 
-  /** 标题右键菜单：关闭当前 / 左侧 / 右侧 / 全部。 */
+  /** 标题右键菜单：关闭当前 / 左侧 / 右侧 / 其他 / 全部。 */
   function openTabMenu(event: MouseEvent, path: string): void {
     event.preventDefault();
     event.stopPropagation();
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    setTabMenu({ ...menuAt(rect, { width: 208, height: 168 }), path });
+    setTabMenu({ ...menuAt(rect, { width: 208, height: 208 }), path });
   }
 
   /** 右键菜单按被点中的选项卡拆出左 / 右两侧的关闭范围。 */
@@ -944,6 +944,7 @@ export function WorkspacePanel(props: {
     return {
       left: index > 0 ? list.slice(0, index) : [],
       right: index >= 0 ? list.slice(index + 1) : [],
+      other: list.filter((path) => path !== menu.path),
       all: list,
     };
   };
@@ -2206,7 +2207,7 @@ export function WorkspacePanel(props: {
           />
         </div>
       </Show>
-      {/* 选项卡标题右键菜单：关闭 / 左侧 / 右侧 / 全部 */}
+      {/* 选项卡标题右键菜单：关闭 / 左侧 / 右侧 / 其他 / 全部 */}
       <Show when={tabMenu()}>
         {(menu) => (
           <PopMenu
@@ -2232,6 +2233,14 @@ export function WorkspacePanel(props: {
             >
               <Icon name="close" size={14} />
               <span>{t('workspacePanel.closeTabsRight')}</span>
+            </button>
+            <button
+              class="menu-item"
+              disabled={!tabMenuLists()?.other.length}
+              onClick={() => requestCloseTabs(tabMenuLists()?.other ?? [])}
+            >
+              <Icon name="close" size={14} />
+              <span>{t('workspacePanel.closeOtherTabs')}</span>
             </button>
             <button class="menu-item" onClick={() => requestCloseTabs(tabs())}>
               <Icon name="close" size={14} />
