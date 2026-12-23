@@ -1,0 +1,754 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<title>智能体配置 · 个人信息管理</title>
+<style>
+/* ═══ 令牌：逐行抄自 web/src/styles.css:6-125 ═══════════════════════════ */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eef0f4;
+  --border: #e5e7eb;
+  --border-strong: #d5d9e0;
+  --text: #17191d;
+  --text-dim: #5f6670;
+  --text-faint: #9aa1ab;
+  --green: #00ff3e;
+  --green-deep: #22512a;
+  --green-deep-hover: #1a3f21;
+  --green-soft: #e9f2ea;
+  --green-fill: var(--green-deep);
+  --green-fill-hover: var(--green-deep-hover);
+  --green-border: #b3cbb7;
+  --accent: var(--green-deep);
+  --accent-soft: var(--green-soft);
+  --control-accent: var(--green);
+  --ok: #067647;
+  --danger: #d92d20;
+  --warn: #b54708;
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 10px 30px rgba(16, 24, 40, 0.07);
+  --shadow-soft: 0 2px 10px rgba(16, 24, 40, 0.05);
+  --accent-fill: var(--green-fill);
+  --accent-fill-hover: var(--green-fill-hover);
+  --on-accent: #ffffff;
+  --font: 'Microsoft YaHei', 'NSimSun', '新宋体', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Cascadia Code', monospace;
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #16181c;
+  --surface: #1c1f24;
+  --surface-2: #21252b;
+  --surface-3: #272c33;
+  --border: #31363f;
+  --border-strong: #3f4652;
+  --text: #e7e9ec;
+  --text-dim: #a2a8b3;
+  --text-faint: #727a86;
+  --green-deep: #7fbf8f;
+  --green-deep-hover: #93d3a3;
+  --green-soft: #1e3325;
+  --green-fill: #2f6b3c;
+  --green-fill-hover: #367a45;
+  --green-border: #3a5a41;
+  --shadow-soft: 0 2px 10px rgba(0, 0, 0, 0.3);
+}
+
+* { box-sizing: border-box; }
+html, body { height: 100%; }
+body {
+  margin: 0;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: 13px;
+  line-height: 1.55;
+  -webkit-font-smoothing: antialiased;
+}
+a { color: inherit; text-decoration: none; }
+button { font-family: inherit; font-size: inherit; cursor: pointer; }
+
+/* ═══ 外壳：模拟应用侧栏 + 个人信息管理 ══════════════════════════════════ */
+.app-shell { display: flex; height: 100vh; overflow: hidden; }
+
+/* 外层应用侧栏（仅用于还原图1 的三栏观感，真实产品里已存在，不需要新写） */
+.app-rail {
+  flex: 0 0 56px;
+  background: var(--surface-2);
+  border-right: 1px solid var(--border);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 12px 0;
+}
+.app-rail .rail-btn {
+  width: 34px; height: 34px;
+  border-radius: var(--radius-sm);
+  border: none;
+  background: transparent;
+  color: var(--text-dim);
+  display: flex; align-items: center; justify-content: center;
+  font-size: 15px;
+}
+.app-rail .rail-btn.active { background: var(--accent-soft); color: var(--accent); }
+
+/* 个人信息管理容器 = .profile-page + .settings-layout */
+.profile-page { display: flex; flex-direction: column; flex: 1 1 auto; min-width: 0; background: var(--surface); }
+.settings-layout { display: flex; align-items: stretch; flex: 1 1 auto; min-height: 0; gap: 0; }
+
+/* 左导航：flex 0 0 var(--profile-nav-width, 208px)；padding 14px 10px（styles.css:6317） */
+.settings-nav {
+  flex: 0 0 var(--profile-nav-width, 208px);
+  width: var(--profile-nav-width, 208px);
+  min-width: 0;
+  border-right: 1px solid var(--border);
+  padding: 14px 10px;
+  overflow-y: auto;
+}
+/* 分组小标题：11px faint / padding 10px 10px 4px（styles.css:6978） */
+.settings-group {
+  padding: 10px 10px 4px;
+  font-size: 11px;
+  color: var(--text-faint);
+  letter-spacing: 0.02em;
+}
+/* 条目：padding 8px 10px / gap 9px / 13.5px / radius-sm（styles.css:6332） */
+.nav-item {
+  display: flex; align-items: center; gap: 9px;
+  width: 100%;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  color: var(--text-dim);
+  text-align: left;
+  font-size: 13.5px;
+  border: none;
+  background: transparent;
+}
+.nav-item:hover { background: var(--surface-2); color: var(--text); }
+.nav-item.active { background: var(--accent-soft); color: var(--accent); font-weight: 500; }
+.nav-item .ico { width: 16px; text-align: center; flex: 0 0 16px; font-size: 13px; opacity: .85; }
+/* 返回区：margin-top 18px / padding-top 10px / 上边框（styles.css:6243） */
+.profile-nav-back { margin-top: 18px; padding-top: 10px; border-top: 1px solid var(--border); }
+
+/* 内容区：padding 22px 26px，自身滚动（styles.css:6355） */
+.settings-body { flex: 1 1 auto; min-width: 0; padding: 22px 26px; overflow-y: auto; }
+/* 页头：gap 12px / margin-bottom 18px（styles.css:6362） */
+.settings-head { display: flex; align-items: center; gap: 12px; margin-bottom: 18px; }
+.dialog-title { font-size: 15.5px; font-weight: 650; letter-spacing: -0.01em; }
+.dialog-sub { margin-top: 2px; font-size: 12.5px; color: var(--text-dim); }
+
+/* 分组标题行：margin-bottom 10px；标题 13px/600；计数 11.5px faint */
+.section-block { margin-bottom: 22px; }
+.section-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.section-title { font-size: 13px; font-weight: 600; }
+.group-count { font-size: 11.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.group-count.changed { color: var(--accent); }
+
+/* 表单栅格：2 列 / gap 12px 14px（styles.css:7083） */
+.field-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 14px; }
+.field { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+.field-grid > .wide { grid-column: 1 / -1; }
+.field-label { font-size: 12.5px; color: var(--text-dim); }
+.field-hint { font-size: 11.5px; color: var(--text-faint); line-height: 1.5; }
+
+/* 输入：高 40px / padding 0 12px / border-strong / focus 3px 光环（styles.css:6841） */
+.text-input, select.text-input {
+  width: 100%; height: 40px; padding: 0 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  outline: none;
+  font-family: inherit; font-size: 13px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+.text-input:focus, select.text-input:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+textarea.text-area {
+  width: 100%; padding: 9px 12px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text);
+  outline: none; resize: vertical; line-height: 1.6;
+  font-family: inherit; font-size: 13px;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+textarea.text-area:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+textarea.text-area.mono { font-family: var(--mono); font-size: 12.5px; }
+/* 勾选项：与同排输入基线对齐（styles.css:7142） */
+.check-field { display: flex; align-items: center; gap: 8px; font-size: 13px; padding-top: 18px; }
+.check-field input { accent-color: var(--control-accent); width: 15px; height: 15px; }
+.check-field .field-hint { margin-left: 4px; }
+
+/* 改动标记：只做细边框 + 色点，不给文字提示 */
+.field.changed .text-input, .field.changed select.text-input, .field.changed textarea.text-area { border-color: var(--green-border); }
+.field.changed .field-label::after {
+  content: ""; display: inline-block; width: 5px; height: 5px; margin-left: 6px;
+  border-radius: 50%; background: var(--accent); vertical-align: 2px;
+}
+
+/* 底部操作条：gap 10px / margin-top 18px / padding-top 14px / 上边框（styles.css:7177） */
+.settings-actions { display: flex; gap: 10px; margin-top: 18px; padding-top: 14px; border-top: 1px solid var(--border); }
+/* 按钮：高 34px / padding 0 14px（styles.css:273） */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px;
+  height: 34px; padding: 0 14px;
+  border-radius: var(--radius-sm);
+  border: 1px solid var(--border-strong);
+  background: var(--surface);
+  color: var(--text);
+  font-weight: 500;
+  transition: background .15s ease, border-color .15s ease;
+}
+.btn:hover { background: var(--surface-2); }
+.btn.primary { justify-content: center; font-weight: 600; background: var(--accent-fill); border-color: var(--accent-fill); color: var(--on-accent); }
+.btn.primary:hover { background: var(--accent-fill-hover); }
+.btn.ghost { border-color: transparent; background: transparent; }
+.btn.ghost:hover { background: var(--surface-3); }
+
+/* JSON 折叠区：复用现有 details 风格 */
+.adv-config { margin-top: 22px; border-top: 1px solid var(--border); padding-top: 14px; }
+.adv-config summary {
+  cursor: pointer; list-style: none;
+  font-size: 13px; font-weight: 600; color: var(--text);
+  display: flex; align-items: center; gap: 8px;
+}
+.adv-config summary::-webkit-details-marker { display: none; }
+.adv-config summary::before { content: "▸"; font-size: 11px; color: var(--text-faint); }
+.adv-config[open] summary::before { content: "▾"; }
+.adv-config .adv-body { margin-top: 10px; }
+.adv-config .adv-tools { display: flex; gap: 8px; margin-top: 8px; }
+.adv-config .text-area { min-height: 240px; }
+
+/* 主题切换：仅用于核对两种主题，不属于产品 UI */
+.theme-switch {
+  position: fixed; right: 14px; bottom: 14px; z-index: 10;
+  background: var(--surface);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius);
+  box-shadow: var(--shadow-soft);
+  padding: 6px;
+}
+
+/* 字段说明图标：与主按钮同色（浅 #22512a / 深 #2f6b3c），白色问号，随主题切换 */
+.field-label-row { display: flex; align-items: center; gap: 4px; }
+.help-tip {
+  flex: 0 0 auto; width: 14px; height: 14px; padding: 0;
+  display: inline-flex; align-items: center; justify-content: center;
+  border: 0; border-radius: 50%;
+  background: var(--accent-fill); color: var(--on-accent);
+  font-size: 10px; font-weight: 700; line-height: 1; cursor: help;
+  transition: background .15s ease;
+}
+.help-tip:hover { background: var(--accent-fill-hover); }
+.help-tip:focus-visible { outline: none; box-shadow: 0 0 0 3px var(--accent-soft); }
+/* tip 气泡：独立浮层，避免被 .settings-body 的滚动容器裁掉 */
+.tip-bubble {
+  position: fixed; z-index: 90; max-width: 280px;
+  padding: 8px 10px; border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text);
+  border: 1px solid var(--border-strong);
+  box-shadow: var(--shadow);
+  font-size: 11.5px; line-height: 1.55;
+  pointer-events: none; opacity: 0; transform: translateY(2px);
+  transition: opacity .12s ease, transform .12s ease;
+}
+.tip-bubble.show { opacity: 1; transform: translateY(0); }
+.tip-bubble b { display: block; font-size: 12px; font-weight: 600; margin-bottom: 2px; }
+.tip-bubble code { display: block; margin-top: 4px; font-family: var(--mono); font-size: 11px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+<div class="app-shell">
+
+  <!-- 应用侧栏（还原图1 的观感，产品内已有） -->
+  <nav class="app-rail" aria-hidden="true">
+    <button class="rail-btn" title="会话">▤</button>
+    <button class="rail-btn" title="工作区">◫</button>
+    <button class="rail-btn" title="任务">✓</button>
+    <button class="rail-btn active" title="个人信息管理">☰</button>
+  </nav>
+
+  <div class="profile-page">
+    <div class="settings-layout">
+
+      <!-- ═══ 左导航：6 分组 15 页签，新增「智能体配置」在 admin 组 ═══ -->
+      <div class="settings-nav">
+        <div class="settings-group">模型接入</div>
+        <button class="nav-item"><span class="ico">▤</span>供应商</button>
+        <button class="nav-item"><span class="ico">◇</span>模型</button>
+
+        <div class="settings-group">个人</div>
+        <button class="nav-item"><span class="ico">○</span>账号</button>
+        <button class="nav-item"><span class="ico">▦</span>词元用量</button>
+
+        <div class="settings-group">凭据与连接</div>
+        <button class="nav-item"><span class="ico">⑂</span>Git 凭据</button>
+        <button class="nav-item"><span class="ico">⊕</span>连接器</button>
+
+        <div class="settings-group">我的能力</div>
+        <button class="nav-item"><span class="ico">⛨</span>规则</button>
+        <button class="nav-item"><span class="ico">✦</span>技能</button>
+        <button class="nav-item"><span class="ico">⚙</span>MCP</button>
+
+        <div class="settings-group">环境</div>
+        <button class="nav-item"><span class="ico">🔔</span>通知</button>
+        <button class="nav-item"><span class="ico">🐾</span>桌宠</button>
+        <button class="nav-item"><span class="ico">⚒</span>运行环境</button>
+        <button class="nav-item"><span class="ico">▦</span>数据与用量</button>
+
+        <div class="settings-group">管理</div>
+        <button class="nav-item"><span class="ico">⚿</span>邀请码</button>
+        <button class="nav-item"><span class="ico">▤</span>工作区根目录</button>
+        <button class="nav-item active"><span class="ico">⚙</span>智能体配置</button>
+
+        <div class="profile-nav-back">
+          <button class="nav-item"><span class="ico">←</span>返回会话</button>
+        </div>
+      </div>
+
+      <!-- ═══ 内容区：页头 + 5 个分组 + 底部操作 ═══ -->
+      <div class="settings-body">
+        <div class="settings-head">
+          <div>
+            <div class="dialog-title">智能体配置</div>
+            <div class="dialog-sub">本机全局参数，影响所有用户</div>
+          </div>
+        </div>
+
+        <!-- ① 模型与提示词 -->
+        <div class="section-block">
+          <div class="section-head">
+            <div class="section-title">模型与提示词</div>
+            <div class="group-count">9 项</div>
+          </div>
+          <div class="field-grid">
+
+            <div class="field changed">
+              <div class="field-label-row"><label class="field-label" for="f-default-model">默认模型</label><button type="button" class="help-tip" tabindex="0" aria-label="默认模型 说明" data-tip="&lt;b&gt;默认模型&lt;/b&gt;未显式指定模型时使用，格式 provider:model&lt;code&gt;DefaultModel&lt;/code&gt;">?</button></div>
+              <select class="text-input" id="f-default-model">
+                <option selected>deepseek:v4.1flash</option>
+                <option>deepseek:deepseek-reasoner</option>
+                <option>openai:gpt-5.1</option>
+                <option>anthropic:claude-sonnet-4.5</option>
+              </select>
+              <div class="field-hint">未显式指定模型时使用；格式为 provider:model</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-effort">默认推理强度</label><button type="button" class="help-tip" tabindex="0" aria-label="默认推理强度 说明" data-tip="&lt;b&gt;默认推理强度&lt;/b&gt;思考强度默认值；留空表示跟随模型&lt;code&gt;TokenBudget:DefaultReasoningEffort&lt;/code&gt;">?</button></div>
+              <select class="text-input" id="f-effort">
+                <option>跟随模型</option>
+                <option selected>medium（中等）</option>
+                <option>high（高）</option>
+                <option>low（低）</option>
+              </select>
+              <div class="field-hint">越高越谨慎，耗时与费用也越高</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-maxloop">最大工具循环轮次</label><button type="button" class="help-tip" tabindex="0" aria-label="最大工具循环轮次 说明" data-tip="&lt;b&gt;最大工具循环轮次&lt;/b&gt;总轮次硬上限，代码默认 10；WebHost 配为 5000&lt;code&gt;MaxToolLoopIterations&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-maxloop" type="number" value="5000" />
+              <div class="field-hint">单轮对话内工具调用与模型往返的总上限</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-desc">应用名称</label><button type="button" class="help-tip" tabindex="0" aria-label="应用名称 说明" data-tip="&lt;b&gt;应用名称&lt;/b&gt;Agent 描述，对外展示的名称&lt;code&gt;Description&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-desc" type="text" value="LuBan AI Agent" />
+              <div class="field-hint">对外展示的智能体名称</div>
+            </div>
+
+            <div class="field wide">
+              <div class="field-label-row"><label class="field-label" for="f-sysprompt">系统提示词</label><button type="button" class="help-tip" tabindex="0" aria-label="系统提示词 说明" data-tip="&lt;b&gt;系统提示词&lt;/b&gt;智能体的系统提示词&lt;code&gt;SystemPrompt&lt;/code&gt;">?</button></div>
+              <textarea class="text-area" id="f-sysprompt" rows="3">你是一个智能助手，可以帮助用户完成各种任务。</textarea>
+              <div class="field-hint">每轮对话都置于最前面的系统指令</div>
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-concurrent" checked />
+                <label for="f-concurrent">并发执行同一轮的多个工具调用</label><button type="button" class="help-tip" tabindex="0" aria-label="并发执行同一轮的多个工具调用 说明" data-tip="&lt;b&gt;并发执行同一轮的多个工具调用&lt;/b&gt;默认 false（逐个串行）；开启后多个 Task 子代理真正同时推进，文件系统 / 脚本 / Git 工具仍按工作区串行&lt;code&gt;ConcurrentToolInvocation&lt;/code&gt;">?</button>
+              </div>
+              <div class="field-hint" style="margin-left:26px">文件系统 / 脚本 / Git 工具仍按工作区串行，避免并发写冲突</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-retry">接口重试次数</label><button type="button" class="help-tip" tabindex="0" aria-label="接口重试次数 说明" data-tip="&lt;b&gt;接口重试次数&lt;/b&gt;最大尝试次数含首次调用，代码默认 3；瞬时错误按 1s/2s/4s 退避&lt;code&gt;ApiRetry:MaxAttempts&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-retry" type="number" value="4" />
+              <div class="field-hint">含首次尝试；瞬时错误按 1s / 2s / 4s 退避</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-retrymax">单次重试最长等待（毫秒）</label><button type="button" class="help-tip" tabindex="0" aria-label="单次重试最长等待（毫秒） 说明" data-tip="&lt;b&gt;单次重试最长等待（毫秒）&lt;/b&gt;指数退避的单次等待上限（毫秒）&lt;code&gt;ApiRetry:MaxDelayMs&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-retrymax" type="number" value="30000" />
+              <div class="field-hint">指数退避的上限</div>
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-debug" checked />
+                <label for="f-debug">记录工具调用调试日志</label><button type="button" class="help-tip" tabindex="0" aria-label="记录工具调用调试日志 说明" data-tip="&lt;b&gt;记录工具调用调试日志&lt;/b&gt;调试模式下所有工具调用都会记入日志&lt;code&gt;DebugMode&lt;/code&gt;">?</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ② 会话与压缩 -->
+        <div class="section-block">
+          <div class="section-head">
+            <div class="section-title">会话与压缩</div>
+            <div class="group-count">8 项</div>
+          </div>
+          <div class="field-grid">
+
+            <div class="field changed">
+              <div class="field-label-row"><label class="field-label" for="f-idle">空闲卸载阈值（分钟）</label><button type="button" class="help-tip" tabindex="0" aria-label="空闲卸载阈值（分钟） 说明" data-tip="&lt;b&gt;空闲卸载阈值（分钟）&lt;/b&gt;会话运行时空闲卸载阈值；代码默认 60，WebHost 取 30 以压低常驻内存&lt;code&gt;Session:IdleUnloadMinutes&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-idle" type="number" value="30" />
+              <div class="field-hint">超时后释放会话运行时以压低常驻内存</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-compact-target">压缩目标消息数</label><button type="button" class="help-tip" tabindex="0" aria-label="压缩目标消息数 说明" data-tip="&lt;b&gt;压缩目标消息数&lt;/b&gt;压缩后保留的消息条数，代码默认 20&lt;code&gt;Session:CompactTargetMessages&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-compact-target" type="number" value="200" />
+              <div class="field-hint">压缩后保留的最近消息条数</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-keep">压缩后保留原文（Token）</label><button type="button" class="help-tip" tabindex="0" aria-label="压缩后保留原文（Token） 说明" data-tip="&lt;b&gt;压缩后保留原文（Token）&lt;/b&gt;压缩后保留的最近原文 token 数&lt;code&gt;Compaction:KeepTokens&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-keep" type="number" value="30000" />
+              <div class="field-hint">最近一段对话按原文保留，不做摘要</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-buffer">触发留白比例（%）</label><button type="button" class="help-tip" tabindex="0" aria-label="触发留白比例（%） 说明" data-tip="&lt;b&gt;触发留白比例（%）&lt;/b&gt;触发线距窗口顶端的留白比例，15 即窗口用到 85% 时触发&lt;code&gt;Compaction:BufferPercent&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-buffer" type="number" value="15" />
+              <div class="field-hint">窗口用到 85% 时开始压缩</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-minbuffer">留白下限（Token）</label><button type="button" class="help-tip" tabindex="0" aria-label="留白下限（Token） 说明" data-tip="&lt;b&gt;留白下限（Token）&lt;/b&gt;留白下限；小窗口按比例算出的余量过小时用它兜住&lt;code&gt;Compaction:MinBufferTokens&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-minbuffer" type="number" value="16000" />
+              <div class="field-hint">小窗口按比例算出余量过小时兜底</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-summarize">摘要输入上限（Token）</label><button type="button" class="help-tip" tabindex="0" aria-label="摘要输入上限（Token） 说明" data-tip="&lt;b&gt;摘要输入上限（Token）&lt;/b&gt;摘要输入硬上限；另受 SummarizePercent=80（占触发阈值比例）约束&lt;code&gt;Compaction:SummarizeMaxTokens&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-summarize" type="number" value="60000" />
+              <div class="field-hint">避免大窗口下一次摘要喂入过多内容</div>
+            </div>
+
+            <div class="field wide">
+              <div class="field-label-row"><label class="field-label" for="f-summarizer">摘要专用模型</label><button type="button" class="help-tip" tabindex="0" aria-label="摘要专用模型 说明" data-tip="&lt;b&gt;摘要专用模型&lt;/b&gt;生成摘要专用模型，留空沿用会话模型；配置的模型不可用时自动回落&lt;code&gt;Compaction:SummarizerModel&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-summarizer" type="text" placeholder="留空则沿用会话模型" />
+              <div class="field-hint">配置的模型不可用时自动回落到会话模型</div>
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-autocompact" checked />
+                <label for="f-autocompact">达到阈值时自动压缩上下文</label><button type="button" class="help-tip" tabindex="0" aria-label="达到阈值时自动压缩上下文 说明" data-tip="&lt;b&gt;达到阈值时自动压缩上下文&lt;/b&gt;超出保留消息数多少条后触发压缩，代码默认 10&lt;code&gt;Session:CompactThreshold&lt;/code&gt;">?</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ③ 上下文与预算 -->
+        <div class="section-block">
+          <div class="section-head">
+            <div class="section-title">上下文与预算</div>
+            <div class="group-count">10 项</div>
+          </div>
+          <div class="field-grid">
+
+            <div class="field changed">
+              <div class="field-label-row"><label class="field-label" for="f-preset">工具组预设</label><button type="button" class="help-tip" tabindex="0" aria-label="工具组预设 说明" data-tip="&lt;b&gt;工具组预设&lt;/b&gt;工具组预设 full/balanced/coding/office/minimal；每种预设都保留 MCP、连接器、Skill 管理组，full 不裁剪&lt;code&gt;TokenBudget:ToolPreset&lt;/code&gt;">?</button></div>
+              <select class="text-input" id="f-preset">
+                <option selected>full（全部工具组）</option>
+                <option>balanced（均衡）</option>
+                <option>coding（编码）</option>
+                <option>office（办公）</option>
+                <option>minimal（最小）</option>
+              </select>
+              <div class="field-hint">裁剪可用工具组，MCP 与连接器始终保留</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-tier">默认上下文档位</label><button type="button" class="help-tip" tabindex="0" aria-label="默认上下文档位 说明" data-tip="&lt;b&gt;默认上下文档位&lt;/b&gt;未显式选档时的首选档位，0 表示跟随模型窗口末档&lt;code&gt;TokenBudget:DefaultContextTier&lt;/code&gt;">?</button></div>
+              <select class="text-input" id="f-tier">
+                <option selected>跟随模型窗口</option>
+                <option>128K</option>
+                <option>256K</option>
+                <option>1M</option>
+              </select>
+              <div class="field-hint">未显式选档时生效</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-resultmax">单条工具结果上限（Token）</label><button type="button" class="help-tip" tabindex="0" aria-label="单条工具结果上限（Token） 说明" data-tip="&lt;b&gt;单条工具结果上限（Token）&lt;/b&gt;单条工具结果硬上限，超过即截断或落盘压成预览&lt;code&gt;TokenBudget:ToolResultMaxTokens&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-resultmax" type="number" value="12000" />
+              <div class="field-hint">超出后截断或落盘压成预览</div>
+            </div>
+
+            <div class="field changed">
+              <div class="field-label-row"><label class="field-label" for="f-spill">结果落盘阈值（Token）</label><button type="button" class="help-tip" tabindex="0" aria-label="结果落盘阈值（Token） 说明" data-tip="&lt;b&gt;结果落盘阈值（Token）&lt;/b&gt;超限全文落到工作区 .luban-agent/temp/tool-output，只把预览与路径回给模型&lt;code&gt;TokenBudget:ToolResultSpillThresholdTokens&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-spill" type="number" value="12000" />
+              <div class="field-hint">超限全文落到工作区临时目录，只回传预览与路径</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-trigger">总量触发线（%）</label><button type="button" class="help-tip" tabindex="0" aria-label="总量触发线（%） 说明" data-tip="&lt;b&gt;总量触发线（%）&lt;/b&gt;总量触发线按会话压缩阈值的百分比派生；百分比 &lt;= 0 或预算不可解析时才用固定回退值&lt;code&gt;TokenBudget:ToolResultTriggerPercent&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-trigger" type="number" value="60" />
+              <div class="field-hint">按会话压缩阈值的百分比派生</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-currentturn">本轮结果占比上限（%）</label><button type="button" class="help-tip" tabindex="0" aria-label="本轮结果占比上限（%） 说明" data-tip="&lt;b&gt;本轮结果占比上限（%）&lt;/b&gt;本轮工具结果总量硬上限占会话阈值的比例，并夹在 [4000, 120000] 之间&lt;code&gt;TokenBudget:ToolResultCurrentTurnPercent&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-currentturn" type="number" value="40" />
+              <div class="field-hint">最后一条用户消息之后的工具结果总量</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-keepcurrent">本轮保留原文条数</label><button type="button" class="help-tip" tabindex="0" aria-label="本轮保留原文条数 说明" data-tip="&lt;b&gt;本轮保留原文条数&lt;/b&gt;本轮最近 N 条结果尽量保留原文；仅在突破硬上限且压完更早结果仍超限时降级为头尾截断&lt;code&gt;TokenBudget:ToolResultKeepCurrentTurn&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-keepcurrent" type="number" value="12" />
+              <div class="field-hint">本轮最近 N 条结果尽量保留原样</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-unknown">未知预算兜底窗口（Token）</label><button type="button" class="help-tip" tabindex="0" aria-label="未知预算兜底窗口（Token） 说明" data-tip="&lt;b&gt;未知预算兜底窗口（Token）&lt;/b&gt;会话预算不可解析时的兜底窗口；1000000 → 触发线 51 万，本轮仍受 12 万上限约束&lt;code&gt;TokenBudget:ToolResultUnknownBudgetWindowTokens&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-unknown" type="number" value="1000000" />
+              <div class="field-hint">会话预算不可解析时用它派生触发线</div>
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-audit" checked />
+                <label for="f-audit">记录 Token 用量审计</label><button type="button" class="help-tip" tabindex="0" aria-label="记录 Token 用量审计 说明" data-tip="&lt;b&gt;记录 Token 用量审计&lt;/b&gt;只记元数据（token / 字符数 / 哈希），不记对话正文&lt;code&gt;TokenBudget:AuditEnabled&lt;/code&gt;">?</button>
+              </div>
+              <div class="field-hint" style="margin-left:26px">只记元数据（Token / 字符数 / 哈希），不记对话正文</div>
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-dedup" checked />
+                <label for="f-dedup">同回合重复读取文件时返回短指针</label><button type="button" class="help-tip" tabindex="0" aria-label="同回合重复读取文件时返回短指针 说明" data-tip="&lt;b&gt;同回合重复读取文件时返回短指针&lt;/b&gt;同回合内同一文件同一区间重复 Read 且文件未变更时返回短指针&lt;code&gt;TokenBudget:ReadDedupEnabled&lt;/code&gt;">?</button>
+              </div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ④ 工具与安全 -->
+        <div class="section-block">
+          <div class="section-head">
+            <div class="section-title">工具与安全</div>
+            <div class="group-count">7 项</div>
+          </div>
+          <div class="field-grid">
+
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-conftimeout" checked />
+                <label for="f-conftimeout">工具确认永久等待</label><button type="button" class="help-tip" tabindex="0" aria-label="工具确认永久等待 说明" data-tip="&lt;b&gt;工具确认永久等待&lt;/b&gt;TimeoutSeconds = -1 表示永久等待（不超时，仅用户操作或回合取消结束等待）；0 视为未配置回退 60 秒；&gt;0 为超时秒数，超时按拒绝处理&lt;code&gt;Confirmation:TimeoutSeconds&lt;/code&gt;">?</button>
+              </div>
+              <div class="field-hint" style="margin-left:26px">等待工具确认时不超时</div>
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-intertimeout" checked />
+                <label for="f-intertimeout">交互提问永久等待</label><button type="button" class="help-tip" tabindex="0" aria-label="交互提问永久等待 说明" data-tip="&lt;b&gt;交互提问永久等待&lt;/b&gt;-1 表示永久等待（不超时，需用户显式作答或跳过）；未配置(0) 则沿用工具确认的超时设置&lt;code&gt;Interaction:TimeoutSeconds&lt;/code&gt;">?</button>
+              </div>
+              <div class="field-hint" style="margin-left:26px">等待用户作答时不超时</div>
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-secreview" checked />
+                <label for="f-secreview">脚本工具调用前做 LLM 安全审查</label><button type="button" class="help-tip" tabindex="0" aria-label="脚本工具调用前做 LLM 安全审查 说明" data-tip="&lt;b&gt;脚本工具调用前做 LLM 安全审查&lt;/b&gt;Bash/RunPython/RunLua 弹确认框前先做安全审查：低风险直接放行、有风险带告警原因弹框、不确定/超时/异常退回普通确认框&lt;code&gt;ToolSecurityReview:Enabled&lt;/code&gt;">?</button>
+              </div>
+              <div class="field-hint" style="margin-left:26px">仅对脚本类工具生效</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-secreviewtimeout">安全审查超时（秒）</label><button type="button" class="help-tip" tabindex="0" aria-label="安全审查超时（秒） 说明" data-tip="&lt;b&gt;安全审查超时（秒）&lt;/b&gt;单次安全审查的超时上限，超时按「不确定」处理并退回普通确认框&lt;code&gt;ToolSecurityReview:TimeoutSeconds&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-secreviewtimeout" type="number" value="5" />
+            </div>
+
+            <div class="field wide">
+              <div class="check-field">
+                <input type="checkbox" id="f-deferred" checked />
+                <label for="f-deferred">工具延迟加载</label><button type="button" class="help-tip" tabindex="0" aria-label="工具延迟加载 说明" data-tip="&lt;b&gt;工具延迟加载&lt;/b&gt;核心工具常驻，其余工具按需加载（search_tools / load_tools）。全量工具 schema 约占 3.7 万字符，是每轮请求的主要固定开销&lt;code&gt;DeferredTools:Enabled&lt;/code&gt;">?</button>
+              </div>
+              <div class="field-hint" style="margin-left:26px">减少每轮请求的固定开销</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-deferredmax">延迟加载搜索结果上限</label><button type="button" class="help-tip" tabindex="0" aria-label="延迟加载搜索结果上限 说明" data-tip="&lt;b&gt;延迟加载搜索结果上限&lt;/b&gt;按关键词搜索延迟加载工具时最多返回的条数&lt;code&gt;DeferredTools:MaxSearchResults&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-deferredmax" type="number" value="8" />
+            </div>
+
+            <div class="field wide">
+              <div class="field-label-row"><label class="field-label" for="f-autoconfirm">自动确认的工具</label><button type="button" class="help-tip" tabindex="0" aria-label="自动确认的工具 说明" data-tip="&lt;b&gt;自动确认的工具&lt;/b&gt;加入免确认名单的工具调用不再弹确认框；只免除「询问」，Plan 模式下仍只记录计划项、不执行&lt;code&gt;Confirmation:AutoConfirmTools&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-autoconfirm" type="text" value="CompactContextAsync" />
+              <div class="field-hint">多个工具名用英文逗号分隔</div>
+            </div>
+
+          </div>
+        </div>
+
+        <!-- ⑤ 编排与辅助 -->
+        <div class="section-block">
+          <div class="section-head">
+            <div class="section-title">编排与辅助</div>
+            <div class="group-count">6 项</div>
+          </div>
+          <div class="field-grid">
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-subs">最大并发子代理</label><button type="button" class="help-tip" tabindex="0" aria-label="最大并发子代理 说明" data-tip="&lt;b&gt;最大并发子代理&lt;/b&gt;图级并行度上限，代码默认 5；0 表示不限（此时只受 MaxNodes 约束，默认 10）。appsettings 未显式配置此项&lt;code&gt;Orchestration:MaxParallelism&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-subs" type="number" value="4" />
+              <div class="field-hint">并行派发子任务的数量上限</div>
+            </div>
+
+            <div class="field">
+                          <div class="field">
+                          <div class="field">
+                          <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-autoname">会话自动命名上限（字符）</label><button type="button" class="help-tip" tabindex="0" aria-label="会话自动命名上限（字符） 说明" data-tip="&lt;b&gt;会话自动命名上限（字符）&lt;/b&gt;会话自动命名的字符上限，超出部分不参与命名&lt;code&gt;TokenBudget:AutoNameMaxChars&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-autoname" type="number" value="800" />
+              <div class="field-hint">超出后的内容不参与命名</div>
+            </div>
+
+            <div class="field">
+              <div class="field-label-row"><label class="field-label" for="f-auxmax">辅助任务最大输出（Token）</label><button type="button" class="help-tip" tabindex="0" aria-label="辅助任务最大输出（Token） 说明" data-tip="&lt;b&gt;辅助任务最大输出（Token）&lt;/b&gt;逐任务配置：git_commit_message=2048、prd_split=32000、tool_security_review=200&lt;code&gt;Auxiliary:Tasks:&amp;lt;task&amp;gt;:MaxOutputTokens&lt;/code&gt;">?</button></div>
+              <input class="text-input" id="f-auxmax" type="number" value="2000" />
+              <div class="field-hint">提交信息生成、技能评审等辅助任务</div>
+            </div>
+
+                      </div>
+        </div>
+
+        <!-- 底部操作条 -->
+        <div class="settings-actions">
+          <button class="btn primary">保存</button>
+          <button class="btn">还原</button>
+          <button class="btn ghost">全部恢复默认</button>
+        </div>
+
+        <!-- JSON 兜底：折叠在表单末尾 -->
+        <details class="adv-config">
+          <summary>高级配置（JSON）</summary>
+          <div class="adv-body">
+            <textarea class="text-area mono" spellcheck="false">{
+  "DefaultModel": "deepseek:v4.1flash",
+  "SystemPrompt": "你是一个智能助手，可以帮助用户完成各种任务。",
+  "Description": "LuBan AI Agent",
+  "MaxToolLoopIterations": 5000,
+  "ConcurrentToolInvocation": true,
+  "DebugMode": true,
+  "Session": {
+    "CompactTargetMessages": 200,
+    "CompactThreshold": 20,
+    "IdleUnloadMinutes": 30
+  },
+  "Compaction": {
+    "BufferPercent": 15,
+    "MinBufferTokens": 16000,
+    "KeepTokens": 30000,
+    "SummarizePercent": 80,
+    "SummarizeMaxTokens": 60000,
+    "SummarizerModel": ""
+  },
+  "TokenBudget": {
+    "Enabled": true,
+    "DefaultReasoningEffort": "medium",
+    "ToolPreset": "full",
+    "ToolResultMaxTokens": 12000,
+    "ToolResultSpillThresholdTokens": 12000
+  },
+  "DeferredTools": {
+    "Enabled": true,
+    "MaxSearchResults": 8
+  },
+  "Confirmation": {
+    "TimeoutSeconds": -1,
+    "AutoConfirmTools": [ "CompactContextAsync" ]
+  },
+  "ToolSecurityReview": {
+    "Enabled": true,
+    "TimeoutSeconds": 5
+  },
+  "Orchestration": {
+    "Enabled": true,
+    "PlannerReasoningEffort": "None",
+    "MaxNodes": 20
+  }
+}</textarea>
+            <div class="adv-tools">
+              <button class="btn">格式化</button>
+              <button class="btn ghost">复制</button>
+            </div>
+          </div>
+        </details>
+
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 仅用于核对深浅主题，不属于产品 UI -->
+<div class="theme-switch">
+  <button class="btn" id="theme-toggle">切换主题</button>
+</div>
+
+<script>
+  document.getElementById('theme-toggle').addEventListener('click', () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+  });
+
+  // 字段说明气泡：hover / focus 显示，固定定位不随滚动裁切
+  (() => {
+    const bubble = document.createElement('div');
+    bubble.className = 'tip-bubble';
+    document.body.appendChild(bubble);
+    let current = null;
+    const show = (el) => {
+      current = el;
+      bubble.innerHTML = el.dataset.tip || '';
+      bubble.classList.add('show');
+      const r = el.getBoundingClientRect();
+      const w = bubble.offsetWidth, h = bubble.offsetHeight;
+      let left = r.left + r.width / 2 - w / 2;
+      left = Math.max(8, Math.min(left, window.innerWidth - w - 8));
+      let top = r.bottom + 8;
+      if (top + h > window.innerHeight - 8) top = r.top - h - 8;
+      bubble.style.left = left + 'px';
+      bubble.style.top = top + 'px';
+    };
+    const hide = () => { current = null; bubble.classList.remove('show'); };
+    document.querySelectorAll('.help-tip').forEach((el) => {
+      el.addEventListener('mouseenter', () => show(el));
+      el.addEventListener('focus', () => show(el));
+      el.addEventListener('mouseleave', hide);
+      el.addEventListener('blur', hide);
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        current === el ? hide() : show(el);
+      });
+    });
+    document.addEventListener('keydown', (e) => { if (e.key === 'Escape') hide(); });
+    window.addEventListener('scroll', hide, true);
+  })();
+</script>
+</body>
+</html>
