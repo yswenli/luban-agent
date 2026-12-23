@@ -170,9 +170,7 @@ public sealed class UserContextRegistry
 
         var providerRouter = BuildProviderRouter(
             config,
-            _root.GetService<TokenBudgetOptions>() ?? new TokenBudgetOptions(),
-            _root.GetService<TurnBudgetOptions>() ?? new TurnBudgetOptions(),
-            _root.GetService<TurnBudgetOverrideRegistry>());
+            _root.GetService<TokenBudgetOptions>() ?? new TokenBudgetOptions());
 
         // 会话/工作区管理器：远程客户端用注入的工厂（数据在宿主侧，本进程没有数据库），
         // 本地宿主按本进程数据库构造
@@ -203,9 +201,7 @@ public sealed class UserContextRegistry
 
     private static IProviderRouter BuildProviderRouter(
         ConfigManager config,
-        TokenBudgetOptions tokenBudget,
-        TurnBudgetOptions turnBudget,
-        TurnBudgetOverrideRegistry? overrideRegistry = null)
+        TokenBudgetOptions tokenBudget)
     {
         var providers = new Dictionary<string, (OpenAI.OpenAIClient, OpenAI.OpenAIClientOptions?)>();
         foreach (var p in config.Providers)
@@ -236,8 +232,6 @@ public sealed class UserContextRegistry
                 tokenBudget,
                 workspaceRoot: () => TokenBudgetScope.ToolOutputRoot,
                 sessionBudget: _ => new ValueTask<ContextBudget?>(TokenBudgetScope.SessionContextBudget),
-                turnBudget: turnBudget,
-                overrideRegistry: overrideRegistry,
                 model: () => modelKey));
     }
 }

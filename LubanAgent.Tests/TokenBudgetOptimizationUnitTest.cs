@@ -134,7 +134,7 @@ public class TokenBudgetOptimizationUnitTest
     {
         var messages = HistoryOnlyMessages(4, 12_000);
         using var scope = TokenBudgetScope.Enter("s-trim", null, "turn");
-        var state = TokenBudgetScope.TurnBudget!;
+        var state = TokenBudgetScope.TurnMetrics!;
         var client = new ToolResultBudgetChatClient(new RecordingChatClient(), CleanupOptions(oldestFirst: false));
 
         await client.GetResponseAsync(messages);
@@ -159,7 +159,7 @@ public class TokenBudgetOptimizationUnitTest
             await File.WriteAllTextAsync(file, "console.log(1);");
             var interceptor = new ReadDedupToolInterceptor(new FakeSessionContext(dir));
             using var scope = TokenBudgetScope.Enter("s-dedup", null, "turn");
-            var state = TokenBudgetScope.TurnBudget!;
+            var state = TokenBudgetScope.TurnMetrics!;
 
             // 首次：缓存为空，放行给真实工具
             Assert.IsNull(await interceptor.TryInterceptAsync(ReadContext("c1", "a.ts"), CancellationToken.None));
@@ -214,14 +214,14 @@ public class TokenBudgetOptimizationUnitTest
             {
                 // 失败结果：不登记锚点
                 interceptor.OnInvoked(ReadContext("c1", "a.ts"), ToolResult.Fail<string>("读取失败"));
-                Assert.IsFalse(TokenBudgetScope.TurnBudget!.ReadCache.Any(), "失败结果不应登记缓存");
+                Assert.IsFalse(TokenBudgetScope.TurnMetrics!.ReadCache.Any(), "失败结果不应登记缓存");
 
                 interceptor.OnInvoked(ReadContext("c1", "a.ts"), ToolResult.Ok("x"));
-                TokenBudgetScope.TurnBudget!.LiveToolCallIds = new HashSet<string>(StringComparer.Ordinal) { "c1" };
+                TokenBudgetScope.TurnMetrics!.LiveToolCallIds = new HashSet<string>(StringComparer.Ordinal) { "c1" };
                 Assert.IsNotNull(await interceptor.TryInterceptAsync(ReadContext("c2", "a.ts"), CancellationToken.None));
             }
 
-            // 回合结束后没有 TurnBudgetState：放行
+            // 回合结束后没有 TurnMetrics：放行
             Assert.IsNull(await interceptor.TryInterceptAsync(ReadContext("c3", "a.ts"), CancellationToken.None),
                 "回合外（无回合状态）不生效");
         }
@@ -231,153 +231,73 @@ public class TokenBudgetOptimizationUnitTest
         }
     }
 
-    // ---------------- P1-2 / P1-3 / P2-2 回合守卫新能力 ----------------
+    // ---------------- 回合 token 观测（只记录，不拦截） ----------------
 
     [TestMethod]
-    public async Task 提醒收敛_按间隔重复注入当前最高级别提醒()
+    public void 回合作用域_每个turn独立计量_辅助用途也独立()
     {
-        using var scope = TokenBudgetScope.Enter("s-repeat", null, "turn");
-        var inner = new RecordingChatClient();
-        var client = new TurnBudgetChatClient(inner, new TurnBudgetOptions
+        using var outer = TokenBudgetScope.Enter("s-nest", null, "turn");
+        var outerMetrics = TokenBudgetScope.TurnMetrics;
+        Assert.IsNotNull(outerMetrics);
+
+        using (TokenBudgetScope.Enter("s-nest", null, "turn"))
         {
-            InterventionMode = TurnBudgetInterventionMode.Soft,
-            SoftRequests = 1,
-            ReminderRepeatEveryRequests = 2,
-            AuditEnabled = false
-        });
+            Assert.AreNotSame(outerMetrics, TokenBudgetScope.TurnMetrics, "每个轮次作用域独立计量，避免并发轮次串账");
+        }
 
-        var messages = new List<ChatMessage> { new(ChatRole.User, "q") };
+        using (TokenBudgetScope.Enter("s-nest", null, "compaction"))
+        {
+            Assert.IsNotNull(TokenBudgetScope.TurnMetrics);
+            Assert.AreNotSame(outerMetrics, TokenBudgetScope.TurnMetrics, "compaction 等辅助用途应独立计量");
+        }
 
-        await client.GetResponseAsync(messages); // req1：首次触软 → 注入
-        Assert.AreEqual(2, inner.LastMessages!.Count, "第 1 次触软应追加提醒");
-
-        await client.GetResponseAsync(messages); // req2：间隔 1 < 2 → 不注入
-        Assert.AreEqual(1, inner.LastMessages!.Count, "未到重复间隔不重复提醒");
-
-        await client.GetResponseAsync(messages); // req3：间隔 2 ≥ 2 → 再注入一次
-        Assert.AreEqual(2, inner.LastMessages!.Count, "达到重复间隔应再次注入同级提醒");
-        StringAssert.Contains(TextOf(inner.LastMessages![1]), "回合预算提醒");
-
-        await client.GetResponseAsync(messages); // req4：间隔 1 → 不注入
-        Assert.AreEqual(1, inner.LastMessages!.Count);
+        Assert.AreSame(outerMetrics, TokenBudgetScope.TurnMetrics, "内层退出后应恢复外层计量");
     }
 
     [TestMethod]
-    public async Task 薄往返抑制_连续单工具调用后追加批量提示_并发后复位且影子模式不注入()
+    public async Task 回合审计_只记录token累计_不裁剪工具也不改消息()
     {
-        using var scope = TokenBudgetScope.Enter("s-batch", null, "turn");
-        var inner = new RecordingChatClient();
-        var client = new TurnBudgetChatClient(inner, new TurnBudgetOptions
-        {
-            InterventionMode = TurnBudgetInterventionMode.Soft,
-            SoftRequests = 100,
-            HardRequests = 100,
-            SoftToolCalls = 100,
-            HardToolCalls = 100,
-            BatchHintEnabled = true,
-            BatchHintAfterSingleRequests = 3,
-            AuditEnabled = false
-        });
-
-        // 前两条请求：上一轮助手只发了 1 个工具调用 → 计数 1、2
-        var single = SingleToolMessages("c1");
-        Assert.AreEqual(3, single.Count);
-        await client.GetResponseAsync(single);
-        Assert.AreEqual(3, inner.LastMessages!.Count, "计数 1 未达门槛不提示");
-        await client.GetResponseAsync(SingleToolMessages("c2"));
-        Assert.AreEqual(3, inner.LastMessages!.Count, "计数 2 未达门槛不提示");
-        // 第三次：计数 3 → 注入批量提示
-        await client.GetResponseAsync(single);
-        Assert.AreEqual(4, inner.LastMessages!.Count, "连续 3 次单工具请求应追加批量调用提示");
-        StringAssert.Contains(TextOf(inner.LastMessages![^1]), "批量调用提醒");
-        Assert.AreEqual(TurnBudgetLevel.None, TokenBudgetScope.TurnBudget!.InjectedLevel, "批量提示不是预算提醒，不升级 InjectedLevel");
-
-        // 下一轮助手并发 2 个调用 → 连续计数清零，不再提示
-        await client.GetResponseAsync(MultiToolMessages("d1", "d2"));
-        Assert.AreEqual(3, inner.LastMessages!.Count, "并发调用后连续计数清零");
-        Assert.AreEqual(0, TokenBudgetScope.TurnBudget!.ConsecutiveSingleToolRequests);
-    }
-
-    [TestMethod]
-    public async Task 工作记忆清单_达到请求门槛后每次请求附带已读已改与清理状态()
-    {
-        using var scope = TokenBudgetScope.Enter("s-memory", null, "turn");
-        var inner = new RecordingChatClient();
-        var client = new TurnBudgetChatClient(inner, new TurnBudgetOptions
-        {
-            InterventionMode = TurnBudgetInterventionMode.Soft,
-            SoftRequests = 100,
-            HardRequests = 100,
-            SoftToolCalls = 100,
-            HardToolCalls = 100,
-            BatchHintEnabled = false,
-            WorkingMemoryDigestEnabled = true,
-            WorkingMemoryAfterRequests = 2,
-            AuditEnabled = false
-        });
-
-        var messages = new List<ChatMessage>
-        {
-            new(ChatRole.User, "优化页面"),
-            new(ChatRole.Assistant, [new FunctionCallContent("r1", "Read", new Dictionary<string, object?> { ["path"] = "src/a.ts" })]),
-            new(ChatRole.Tool, [new FunctionResultContent("r1", "export const a = 1;")]),
-            new(ChatRole.Assistant, [new FunctionCallContent("e1", "Edit", new Dictionary<string, object?> { ["path"] = "src/a.ts" })]),
-            new(ChatRole.Tool, [new FunctionResultContent("e1", "ok")]),
-            new(ChatRole.Assistant, [new FunctionCallContent("r2", "Read", new Dictionary<string, object?> { ["path"] = "src/b.ts" })]),
-            new(ChatRole.Tool, [new FunctionResultContent("r2", "[上下文预算：已清理 Read 的旧结果，原始 3,000 tokens；如仍需要，请重新调用该工具。]")]),
-            new(ChatRole.Assistant, [new FunctionCallContent("r3", "Read", new Dictionary<string, object?> { ["path"] = "src/c.ts" })]),
-            new(ChatRole.Tool, [new FunctionResultContent("r3", "current content")])
-        };
-
-        // req1：请求数 1 < 2，不注入
-        await client.GetResponseAsync(messages);
-        Assert.AreEqual(messages.Count, inner.LastMessages!.Count, "未达门槛不附带工作记忆清单");
-
-        // 实时结果集合：r2 已被预算清理，不应算作仍在上下文
-        var state = TokenBudgetScope.TurnBudget!;
-        Assert.IsTrue(state.LiveToolCallIds.Contains("r1"));
-        Assert.IsFalse(state.LiveToolCallIds.Contains("r2"), "已被预算替换的结果不属于仍在上下文");
-        Assert.IsTrue(state.LiveToolCallIds.Contains("r3"));
-
-        // req2：请求数 2 ≥ 2 → 追加清单（User 消息，不改原列表）
-        await client.GetResponseAsync(messages);
-        Assert.AreEqual(messages.Count, messages.Count, "原列表不应被修改");
-        Assert.AreEqual(messages.Count + 1, inner.LastMessages!.Count, "达到门槛应追加一条工作记忆清单");
-        var digest = inner.LastMessages![^1];
-        Assert.AreEqual(ChatRole.User, digest.Role);
-        var text = TextOf(digest);
-        StringAssert.Contains(text, "工作记忆清单");
-        StringAssert.Contains(text, "已修改文件");
-        StringAssert.Contains(text, "src/a.ts");
-        StringAssert.Contains(text, "已读文件·内容仍在上下文中");
-        StringAssert.Contains(text, "src/c.ts");
-        StringAssert.Contains(text, "src/b.ts");
-        StringAssert.Contains(text, "结果已被上下文预算清理");
-    }
-
-    [TestMethod]
-    public async Task 回合审计_记录作用域来源与连续单工具计数()
-    {
-        var dir = Path.Combine(Path.GetTempPath(), "luban-turn-audit-" + Guid.NewGuid().ToString("N"));
+        var dir = Path.Combine(Path.GetTempPath(), "luban-turn-token-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
-            using var scope = TokenBudgetScope.Enter("s-audit", null, "turn");
-            var client = new TurnBudgetChatClient(new RecordingChatClient(), new TurnBudgetOptions
+            using var scope = TokenBudgetScope.Enter("s-token", null, "turn");
+            var options = new TokenBudgetOptions { Enabled = true, AuditEnabled = true, AuditDirectory = dir };
+            var inner = new ReasoningStreamingChatClient();
+            var client = new LlmCallAuditChatClient(new TurnMetricsChatClient(inner), options, () => "s-token", () => "m1");
+            var tools = new List<AITool>
             {
-                InterventionMode = TurnBudgetInterventionMode.Shadow,
-                AuditEnabled = true,
-                AuditDirectory = dir
-            });
+                AIFunctionFactory.Create((Func<string, string>)(_ => "ok"), "Write"),
+                AIFunctionFactory.Create((Func<string, string>)(_ => "ok"), "Bash")
+            };
+            var messages = new List<ChatMessage>
+            {
+                new(ChatRole.User, "改文件"),
+                new(ChatRole.Assistant,
+                [
+                    new FunctionCallContent("c1", "Write", new Dictionary<string, object?> { ["path"] = "a.txt" }),
+                    new FunctionCallContent("c2", "Bash", new Dictionary<string, object?> { ["command"] = "ls" })
+                ])
+            };
+            var chatOptions = new ChatOptions { Tools = tools };
 
-            await client.GetResponseAsync(SingleToolMessages("c1"));
+            await foreach (var _ in client.GetStreamingResponseAsync(messages, chatOptions))
+            {
+            }
 
-            var line = (await File.ReadAllLinesAsync(Directory.GetFiles(dir, "turn-budget-audit-*.jsonl").Single()))[0];
-            using var doc = JsonDocument.Parse(line);
-            Assert.AreEqual("ok", doc.RootElement.GetProperty("scope").GetString());
-            Assert.AreEqual("ambient", doc.RootElement.GetProperty("scopeSource").GetString(),
-                "未注入会话提供器时使用回合作用域（ambient）");
-            Assert.AreEqual(1, doc.RootElement.GetProperty("consecutiveSingleTools").GetInt32());
+            Assert.AreEqual(messages.Count, inner.LastMessages!.Count, "观测层不得改消息条数");
+            Assert.AreEqual(2, inner.LastOptions!.Tools!.Count, "观测层不得裁剪工具");
+
+            var root = JsonDocument.Parse((await File.ReadAllLinesAsync(
+                Directory.GetFiles(dir, "turn-token-audit-*.jsonl").Single()))[^1]).RootElement;
+            Assert.AreEqual("turn-request", root.GetProperty("eventName").GetString());
+            Assert.AreEqual(1, root.GetProperty("requests").GetInt32());
+            Assert.AreEqual(2, root.GetProperty("toolCalls").GetInt32(), "最后一条 user 之后有 2 个工具调用");
+            Assert.AreEqual(100, root.GetProperty("turnInput").GetInt64());
+            Assert.AreEqual(20, root.GetProperty("turnOutput").GetInt64());
+            Assert.AreEqual(120, root.GetProperty("turnTotal").GetInt64());
+            Assert.AreEqual(1, root.GetProperty("turnMeasured").GetInt32());
+            Assert.AreEqual(2, root.GetProperty("tools").GetInt32());
         }
         finally
         {
@@ -386,33 +306,155 @@ public class TokenBudgetOptimizationUnitTest
     }
 
     [TestMethod]
-    public async Task 回合审计_作用域缺失时写诊断行不再静默无痕()
+    public async Task 回合观测_超过旧硬阈值仍不裁剪工具也不注入收尾()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-turn-nohard-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var scope = TokenBudgetScope.Enter("s-nohard", null, "turn");
+            var options = new TokenBudgetOptions { Enabled = true, AuditEnabled = true, AuditDirectory = dir };
+            var inner = new ReasoningStreamingChatClient();
+            var client = new LlmCallAuditChatClient(
+                new TurnMetricsChatClient(inner), options, () => "s-nohard", () => "m-nohard");
+            var tools = new List<AITool>
+            {
+                AIFunctionFactory.Create((Func<string, string>)(_ => "ok"), "Read"),
+                AIFunctionFactory.Create((Func<string, string>)(_ => "ok"), "Write"),
+                AIFunctionFactory.Create((Func<string, string>)(_ => "ok"), "Bash")
+            };
+            var messages = new List<ChatMessage> { new(ChatRole.User, "跑一个长任务") };
+            var chatOptions = new ChatOptions { Tools = tools };
+
+            // 旧 Hard 档阈值是 16 请求/24 工具；这里跑 20 个请求，验证观测层不再触发任何收尾或裁剪。
+            for (var i = 0; i < 20; i++)
+            {
+                await foreach (var _ in client.GetStreamingResponseAsync(messages, chatOptions))
+                {
+                }
+            }
+
+            Assert.AreEqual(messages.Count, inner.LastMessages!.Count, "20 个请求后仍不得追加收尾消息");
+            Assert.IsFalse(
+                inner.LastMessages.Any(m => m.Text?.Contains("回合预算上限", StringComparison.Ordinal) == true),
+                "不得再出现旧硬阈值收尾指令");
+            Assert.AreEqual(3, inner.LastOptions!.Tools!.Count, "20 个请求后仍不得裁剪工具");
+
+            var rows = await File.ReadAllLinesAsync(
+                Directory.GetFiles(dir, "turn-token-audit-*.jsonl").Single());
+            Assert.AreEqual(20, rows.Length, "每个请求一行回合观测");
+            var last = JsonDocument.Parse(rows[^1]).RootElement;
+            Assert.AreEqual(20, last.GetProperty("requests").GetInt32());
+            Assert.AreEqual(3, last.GetProperty("tools").GetInt32());
+            Assert.AreEqual(2000, last.GetProperty("turnInput").GetInt64());
+            Assert.AreEqual(400, last.GetProperty("turnOutput").GetInt64());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响测试结论 */ }
+        }
+    }
+
+    [TestMethod]
+    public async Task 回合审计_两次请求累计token且最后一行为回合总量()
+    {
+        var dir = Path.Combine(Path.GetTempPath(), "luban-turn-sum-" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        try
+        {
+            using var scope = TokenBudgetScope.Enter("s-sum", null, "turn");
+            var options = new TokenBudgetOptions { Enabled = true, AuditEnabled = true, AuditDirectory = dir };
+            var client = new LlmCallAuditChatClient(new TurnMetricsChatClient(new ReasoningStreamingChatClient()), options, () => "s-sum", () => "m2");
+            var messages = new List<ChatMessage> { new(ChatRole.User, "q") };
+
+            await foreach (var _ in client.GetStreamingResponseAsync(messages))
+            {
+            }
+
+            await foreach (var _ in client.GetStreamingResponseAsync(messages))
+            {
+            }
+
+            var lines = await File.ReadAllLinesAsync(Directory.GetFiles(dir, "turn-token-audit-*.jsonl").Single());
+            Assert.AreEqual(2, lines.Length);
+            var last = JsonDocument.Parse(lines[^1]).RootElement;
+            Assert.AreEqual(2, last.GetProperty("requests").GetInt32());
+            Assert.AreEqual(200, last.GetProperty("turnInput").GetInt64());
+            Assert.AreEqual(240, last.GetProperty("turnTotal").GetInt64());
+        }
+        finally
+        {
+            try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响测试结论 */ }
+        }
+    }
+
+    [TestMethod]
+    public async Task 回合审计_作用域缺失写诊断行且不计入任何回合()
     {
         var dir = Path.Combine(Path.GetTempPath(), "luban-turn-gap-" + Guid.NewGuid().ToString("N"));
         Directory.CreateDirectory(dir);
         try
         {
             // 故意不进入 TokenBudgetScope：模拟回合请求丢了作用域
-            var client = new TurnBudgetChatClient(new RecordingChatClient(), new TurnBudgetOptions
+            var options = new TokenBudgetOptions { Enabled = true, AuditEnabled = true, AuditDirectory = dir };
+            var client = new LlmCallAuditChatClient(new TurnMetricsChatClient(new ReasoningStreamingChatClient()), options);
+
+            await foreach (var _ in client.GetStreamingResponseAsync([new ChatMessage(ChatRole.User, "q")]))
             {
-                AuditEnabled = true,
-                AuditDirectory = dir
-            });
+            }
 
-            await client.GetResponseAsync([new ChatMessage(ChatRole.User, "q")]);
-
-            var files = Directory.GetFiles(dir, "turn-budget-audit-*.jsonl");
-            Assert.AreEqual(1, files.Length, "作用域缺失时应写一条诊断行");
-            var line = (await File.ReadAllLinesAsync(files[0]))[0];
-            using var doc = JsonDocument.Parse(line);
-            Assert.AreEqual("missing", doc.RootElement.GetProperty("scope").GetString());
-            Assert.AreEqual("missing-scope", doc.RootElement.GetProperty("reason").GetString());
+            var lines = await File.ReadAllLinesAsync(Directory.GetFiles(dir, "turn-token-audit-*.jsonl").Single());
+            Assert.AreEqual(1, lines.Length, "作用域缺失时应写一条诊断行");
+            var root = JsonDocument.Parse(lines[0]).RootElement;
+            Assert.AreEqual("scope-gap", root.GetProperty("eventName").GetString());
+            Assert.AreEqual("no-session-scope", root.GetProperty("reason").GetString());
         }
         finally
         {
             try { Directory.Delete(dir, recursive: true); } catch { /* 清理失败不影响测试结论 */ }
         }
     }
+
+
+    [TestMethod]
+    public async Task 回合计量_审计关闭仍更新存活工具结果()
+    {
+        using var scope = TokenBudgetScope.Enter("s-live", null, "turn");
+        var options = new TokenBudgetOptions
+        {
+            Enabled = true,
+            AuditEnabled = false,
+            ToolResultBudgetEnabled = false,
+            RecallRelocationEnabled = false
+        };
+        var client = TokenBudgetPipeline.Wrap(new ReasoningStreamingChatClient(), options, () => "s-live");
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "读文件"),
+            new(ChatRole.Assistant,
+            [
+                new FunctionCallContent("c1", "Read", new Dictionary<string, object?> { ["path"] = "a.txt" }),
+                new FunctionCallContent("c2", "Read", new Dictionary<string, object?> { ["path"] = "b.txt" })
+            ]),
+            new(ChatRole.Tool,
+            [
+                new FunctionResultContent("c1", "文件内容"),
+                new FunctionResultContent("c2", "[上下文预算：已落盘到 pointer.txt]")
+            ])
+        };
+
+        await foreach (var _ in client.GetStreamingResponseAsync(messages))
+        {
+        }
+
+        var metrics = TokenBudgetScope.TurnMetrics!;
+        Assert.AreEqual(1, metrics.Requests, "审计关闭不影响请求计数");
+        Assert.AreEqual(2, metrics.ToolCalls);
+        Assert.AreEqual(100, metrics.InputTokens);
+        Assert.IsTrue(metrics.LiveToolCallIds.Contains("c1"), "结果仍在上下文的调用应进入存活集合");
+        Assert.IsFalse(metrics.LiveToolCallIds.Contains("c2"), "已被上下文预算替换为指针的结果不得作为重复 Read 锚点");
+    }
+
 
     // ---------------- P2-1 审计字段 ----------------
 
@@ -678,6 +720,10 @@ public class TokenBudgetOptimizationUnitTest
     /// <summary>带思考正文与 usage 的流式假客户端（验证 thinkingChars / usage 审计）。</summary>
     private sealed class ReasoningStreamingChatClient : IChatClient
     {
+        public IReadOnlyList<ChatMessage>? LastMessages { get; private set; }
+
+        public ChatOptions? LastOptions { get; private set; }
+
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
@@ -689,6 +735,8 @@ public class TokenBudgetOptimizationUnitTest
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
+            LastMessages = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
+            LastOptions = options;
             yield return new ChatResponseUpdate(ChatRole.Assistant, [new TextReasoningContent("先想一下再回答")]);
             yield return new ChatResponseUpdate(ChatRole.Assistant, "ok")
             {

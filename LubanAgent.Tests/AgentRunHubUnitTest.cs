@@ -134,6 +134,31 @@ public class AgentRunHubUnitTest
     private static Task HangAsync(AgentRunHandle _, CancellationToken ct) => Task.Delay(Timeout.Infinite, ct);
 
     [TestMethod]
+    public async Task 轮次体全程处于会话作用域_用于消除scope缺口()
+    {
+        var hub = NewHub();
+        try
+        {
+            string? seenSession = null;
+            var seenMetrics = false;
+            var handle = await hub.StartAsync("u", "s-scope", (_, _) =>
+            {
+                seenSession = LubanAgentCore.Infrastructure.TokenBudgetScope.SessionId;
+                seenMetrics = LubanAgentCore.Infrastructure.TokenBudgetScope.TurnMetrics is not null;
+                return Task.CompletedTask;
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual("s-scope", seenSession, "轮次体必须在会话作用域内运行");
+            Assert.IsTrue(seenMetrics, "轮次体必须持有回合计量实例");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task 续帧自带序号_可直接作为fromSeq()
     {
         var hub = NewHub();

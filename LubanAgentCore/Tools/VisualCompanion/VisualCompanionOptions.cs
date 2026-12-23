@@ -20,8 +20,8 @@ namespace LubanAgentCore.Tools.VisualCompanion;
 /// 视觉伴侣（浏览器可视化面板）配置。取自 <c>LuBanAgent:VisualCompanion</c>。
 /// </summary>
 /// <remarks>
-/// 除 <see cref="OpenBrowser"/> 外都只影响 node 实现（CLI/桌面端）：Web 宿主用自身 HTTP 端口出面板，
-/// 既不定位 node、也不监听独立端口。默认值以 <c>LubanAgentWebHost/appsettings.json</c> 为准。
+/// 这些选项仅作用于 node 实现（CLI/桌面端）；Web 宿主使用自身 HTTP 端口提供面板，不读取该配置段。
+/// 默认值见 <see cref="VisualCompanionOptions"/> 的属性初始化器。
 /// </remarks>
 public sealed class VisualCompanionOptions
 {

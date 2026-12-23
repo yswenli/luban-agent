@@ -10,9 +10,9 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/8
-*描述：以 AsyncLocal 传递当前回合的会话标识、工具输出根目录、用途、上下文预算与用户/工作区身份。
+*描述：以 AsyncLocal 传递当前回合的会话标识、工具输出根目录、用途、上下文预算、身份与回合计量。
 *      审计、预算等装饰器在 ProviderRouter 创建出的客户端上也能拿到会话与身份，从而把 token 归因到
-*      具体会话，并支持 #14-b2 按会话/用户/工作区灰度白名单。
+*      具体会话；回合计量只观测，不参与任何拦截。
 *
 *****************************************************************************/
 
@@ -37,7 +37,7 @@ public static class TokenBudgetScope
     private static readonly AsyncLocal<string?> CurrentToolOutputRoot = new();
     private static readonly AsyncLocal<string?> CurrentPurpose = new();
     private static readonly AsyncLocal<Configuration.ContextBudget?> CurrentContextBudget = new();
-    private static readonly AsyncLocal<TurnBudgetState?> CurrentTurnBudget = new();
+    private static readonly AsyncLocal<TurnMetrics?> CurrentTurnMetrics = new();
     private static readonly AsyncLocal<string?> CurrentUserId = new();
     private static readonly AsyncLocal<string?> CurrentWorkspaceId = new();
 
@@ -59,15 +59,15 @@ public static class TokenBudgetScope
     public static Configuration.ContextBudget? SessionContextBudget => CurrentContextBudget.Value;
 
     /// <summary>
-    /// 当前回合的请求/工具预算计数；每个 turn 作用域新建，compaction/title 等辅助作用域各自独立。
-    /// 回合预算守卫（<see cref="TurnBudgetChatClient"/>）据此计数，不在回合内时为 null。
+    /// 当前回合的请求/工具/token 计量；每个作用域独立（compaction/title 等辅助作用域各自分开），
+    /// 由 <see cref="TurnMetricsChatClient"/> 在模型请求返回后累加。不在回合内时为 null。
     /// </summary>
-    public static TurnBudgetState? TurnBudget => CurrentTurnBudget.Value;
+    public static TurnMetrics? TurnMetrics => CurrentTurnMetrics.Value;
 
-    /// <summary>当前回合的用户标识（#14-b2 白名单 C3）；不在回合内时为 null。</summary>
+    /// <summary>当前回合的用户标识（审计归因）；不在回合内时为 null。</summary>
     public static string? UserId => CurrentUserId.Value;
 
-    /// <summary>当前回合的工作区标识（#14-b2 白名单 C3）；不在回合内时为 null。</summary>
+    /// <summary>当前回合的工作区标识（审计归因）；不在回合内时为 null。</summary>
     public static string? WorkspaceId => CurrentWorkspaceId.Value;
 
     /// <summary>
@@ -77,8 +77,8 @@ public static class TokenBudgetScope
     /// <param name="toolOutputRoot">工具输出根目录；空白按 null 处理。</param>
     /// <param name="purpose">用途；空白按 null 处理。</param>
     /// <param name="contextBudget">会话生效上下文预算（token 口径）；未解析时为 null。</param>
-    /// <param name="userId">用户标识（#14-b2 白名单）；空白按 null 处理。</param>
-    /// <param name="workspaceId">工作区标识（#14-b2 白名单）；空白按 null 处理。</param>
+    /// <param name="userId">用户标识（审计归因）；空白按 null 处理。</param>
+    /// <param name="workspaceId">工作区标识（审计归因）；空白按 null 处理。</param>
     /// <returns>作用域；必须 <c>using</c>。</returns>
     public static IDisposable Enter(
         string? sessionId,
@@ -95,7 +95,7 @@ public static class TokenBudgetScope
         private readonly string? _previousToolOutputRoot;
         private readonly string? _previousPurpose;
         private readonly Configuration.ContextBudget? _previousContextBudget;
-        private readonly TurnBudgetState? _previousTurnBudget;
+        private readonly TurnMetrics? _previousTurnMetrics;
         private readonly string? _previousUserId;
         private readonly string? _previousWorkspaceId;
 
@@ -111,7 +111,7 @@ public static class TokenBudgetScope
             _previousToolOutputRoot = CurrentToolOutputRoot.Value;
             _previousPurpose = CurrentPurpose.Value;
             _previousContextBudget = CurrentContextBudget.Value;
-            _previousTurnBudget = CurrentTurnBudget.Value;
+            _previousTurnMetrics = CurrentTurnMetrics.Value;
             _previousUserId = CurrentUserId.Value;
             _previousWorkspaceId = CurrentWorkspaceId.Value;
 
@@ -121,8 +121,9 @@ public static class TokenBudgetScope
             CurrentContextBudget.Value = contextBudget;
             CurrentUserId.Value = Normalize(userId);
             CurrentWorkspaceId.Value = Normalize(workspaceId);
-            // 每个作用域（含嵌套的 compaction/title）独立计数；Dispose 时恢复外层 turn 状态。
-            CurrentTurnBudget.Value = new TurnBudgetState();
+            // 每个作用域独立计量：轮次入口（AgentRunHub）只负责会话归属，
+            // 真正的模型调用都发生在 AutoNameAgentHost 的 turn 作用域内，避免并发轮次串账。
+            CurrentTurnMetrics.Value = new TurnMetrics();
         }
 
         public void Dispose()
@@ -131,7 +132,7 @@ public static class TokenBudgetScope
             CurrentToolOutputRoot.Value = _previousToolOutputRoot;
             CurrentPurpose.Value = _previousPurpose;
             CurrentContextBudget.Value = _previousContextBudget;
-            CurrentTurnBudget.Value = _previousTurnBudget;
+            CurrentTurnMetrics.Value = _previousTurnMetrics;
             CurrentUserId.Value = _previousUserId;
             CurrentWorkspaceId.Value = _previousWorkspaceId;
         }

@@ -172,14 +172,14 @@ pwsh scripts/token-audit-session.ps1 `
   -Session '<sessionId 通配>' `
   -OutMarkdown 'artifacts/baseline/T01-<sessionId>.md'
 
-# (a2) 可选：叠加回合守卫审计（#14-b3）与只读 DB 实际工具调用分布
+# (a2) 可选：叠加回合 token 观测（2026-12-22 起替代 TurnBudget 守卫审计）
 pwsh scripts/token-audit-session.ps1 `
   -Path 'LubanAgentWebHost/bin/Debug/net10.0/logs' `
-  -Session '<sessionId 通配>' -TurnOnly -TurnBudget -IncludeDb `
+  -Session '<sessionId 通配>' -TurnOnly -TurnTokens -IncludeDb `
   -OutMarkdown 'artifacts/baseline/T01-<sessionId>.md'
-#   -TurnBudget：聚合 turn-budget-audit（请求/工具峰值、level、Shadow/干预、rollout、override、toolsClipped）
+#   -TurnTokens：聚合 turn-token-audit（请求/工具峰值、输入/输出/累计 token、scope-gap）
 #   -IncludeDb ：经 py/python 以 mode=ro 打开 ~/.luban-agent/luban-ai-agent.db，补会话元数据与真实工具名频次（依赖 py）
-#   不带 -TurnBudget/-IncludeDb 时脚本行为与旧版完全一致（纯 JSONL、零额外依赖）。
+#   不带 -TurnTokens/-IncludeDb 时脚本行为与旧版完全一致（纯 JSONL、零额外依赖）。
 
 # (b) 面板用量（累计/末次/请求/工具轮次，方案B 已落码）
 #     浏览器打开（端口以实际为准）：

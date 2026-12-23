@@ -132,38 +132,6 @@ public static class WebAgentService
         5. 只输出改写后的正文：不要加引号、标题、序号、前缀或任何说明，语言与用户输入保持一致。
         """;
 
-    /// <summary>
-    /// #14-b2 发送通道提额：若本轮携带 BudgetOverride 且服务端允许，按会话写跨 turn 内存 grant。
-    /// 仅在 Hard 裁剪启用时被守卫消费；任何异常都不得阻断正常对话（提额是增强而非主路径）。
-    /// </summary>
-    private static void TryGrantBudgetOverride(IServiceProvider services, AgentChatRequest input, string sessionId)
-    {
-        try
-        {
-            if (input.BudgetOverride is null || string.IsNullOrWhiteSpace(sessionId))
-            {
-                return;
-            }
-
-            var options = services.GetService<LubanAgentCore.Configuration.TurnBudgetOptions>();
-            var registry = services.GetService<LubanAgentCore.Infrastructure.TurnBudgetOverrideRegistry>();
-            if (options is null || registry is null || !options.AllowUserOverride)
-            {
-                return;
-            }
-
-            registry.Grant(
-                sessionId,
-                input.BudgetOverride.ExtraRequests,
-                input.BudgetOverride.ExtraToolCalls,
-                input.BudgetOverride.Source ?? "user");
-        }
-        catch
-        {
-            // 提额写入失败静默忽略：守卫在无 grant 时按默认阈值运行，不影响本轮对话。
-        }
-    }
-
     /// <summary>非流式对话（不装配工具，返回正文 + 思考 + 附件摘要）。</summary>
     /// <param name="payload">包装后的 <see cref="AgentChatRequest"/> JSON。</param>
     /// <returns>对话结果。</returns>
@@ -446,25 +414,24 @@ public static class WebAgentService
                 using var retryScope = ApiRetryScope.Begin(
                     notice => sideFrames.Enqueue(ApiRetryScope.CreateFrame(notice)));
 
-                // 编排进度：子代理在工具调用内部执行，进度不进对话流；
-                // 订阅本轮作用域内的出口，逐条转成 orchestration.progress 帧
+                // 编排进度：子智能体在工具调用内部执行，进度不进对话流。
+                // 出口是单例总线（发布侧的会话归属由框架作用域里的适配器给出），这里按本会话订阅，
+                // 逐条转成 orchestration.progress 帧
                 var progressSink = handle.Host.Services.GetService<HostOrchestrationProgressSink>();
                 void OnProgress(OrchestrationProgressEvent progress) => handle.Publish(
                     AgentSseFrame.Create(AgentSseEventNames.OrchestrationProgress, OrchestrationProgressPayload.From(progress)));
-                if (progressSink is not null)
-                {
-                    progressSink.Progress += OnProgress;
-                }
+                // 订阅接口要求会话标识非空；解析结果为空（理论上不会）时宁可少一帧进度，也不能让对话因 UI 管道抛错中断
+                var canSubscribe = !string.IsNullOrWhiteSpace(resolution.SessionId);
+                var progressSubscription = canSubscribe ? progressSink?.Subscribe(resolution.SessionId, OnProgress) : null;
 
-                // Task 子代理活动：同样在工具调用内部执行；按派发它的工具调用标识归组，
-                // 逐条转成 subagent.activity 帧，前端据此在子任务行里展开明细
+                // Task 子智能体活动：同样在工具调用内部执行；按派发它的工具调用标识归组，
+                // 逐条转成 subagent.activity 帧，前端据此在子任务行里展开明细。
+                // 同样订阅单例总线：不能取按作用域创建的对象，Task 工具是在会话运行时作用域里解析出口的，
+                // 两端作用域不同，各取一份就永远收不到
                 var subAgentSink = handle.Host.Services.GetService<HostSubAgentActivitySink>();
                 void OnSubAgentActivity(string callId, NodeActivityItem activity) => handle.Publish(
                     AgentSseFrame.Create(AgentSseEventNames.SubAgentActivity, ToSubAgentActivityPayload(callId, activity)));
-                if (subAgentSink is not null)
-                {
-                    subAgentSink.Activity += OnSubAgentActivity;
-                }
+                var subAgentSubscription = canSubscribe ? subAgentSink?.Subscribe(resolution.SessionId, OnSubAgentActivity) : null;
 
                 // 自动命名在首条消息进入回合后异步完成：完成时本轮流仍开着就补一帧，
                 // 流已收尾时 Publish 自动丢弃（前端会在回合结束刷新会话列表时带出）
@@ -505,9 +472,6 @@ public static class WebAgentService
                     agent?.Name,
                     agent?.Definition,
                     allowAgent: !workspace.ReadOnly && workspace.Type == WorkspaceTypes.Normal);
-
-                // #14-b2 用户“继续”提额：复用发送通道按会话写内存 Registry（失败不阻断对话）。
-                TryGrantBudgetOverride(handle.Host.Services, input, resolution.SessionId);
 
                 // 脚本工具（Bash/RunPython/RunLua）弹确认框前先做安全审查（配置与超时由统一辅助执行器按用途解析）：
                 // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框；
@@ -570,15 +534,8 @@ public static class WebAgentService
                 }
                 finally
                 {
-                    if (progressSink is not null)
-                    {
-                        progressSink.Progress -= OnProgress;
-                    }
-
-                    if (subAgentSink is not null)
-                    {
-                        subAgentSink.Activity -= OnSubAgentActivity;
-                    }
+                    progressSubscription?.Dispose();
+                    subAgentSubscription?.Dispose();
 
                     if (titleNotifier is not null)
                     {
@@ -844,7 +801,7 @@ public static class WebAgentService
 
         if (resolved)
         {
-            // 提问已收尾：立即从轮次快照里摘掉。子代理提问没有父级工具卡，
+            // 提问已收尾：立即从轮次快照里摘掉。子智能体提问没有父级工具卡，
             // 只靠 tool.completed 永远清不到，同一轮内刷新仍会弹回
             WebApi.Runtime.Runs.Find(WebApi.UserId, sessionId)?.ClearPendingQuestion(questionId);
         }
@@ -1332,12 +1289,12 @@ public static class WebAgentService
     }
 
     /// <summary>
-    /// 把框架的子代理活动条目转成传输载荷。
+    /// 把框架的子智能体活动条目转成传输载荷。
     /// </summary>
     /// <remarks>
     /// 活动类型取枚举名而不是数值：与快照字段同一口径，前端无需维护枚举映射。
     /// </remarks>
-    /// <param name="callId">派发该子代理的 Task 调用标识。</param>
+    /// <param name="callId">派发该子智能体的 Task 调用标识。</param>
     /// <param name="activity">活动条目。</param>
     /// <returns>传输载荷。</returns>
     private static SubAgentActivityPayload ToSubAgentActivityPayload(string callId, NodeActivityItem activity) => new()

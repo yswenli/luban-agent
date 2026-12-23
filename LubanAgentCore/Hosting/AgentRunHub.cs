@@ -145,9 +145,43 @@ public sealed class AgentRunHub : IAsyncDisposable
                 continue;
             }
 
+            // 轮次入口先解析会话预算与身份，供后台体的回合作用域使用：
+            // RunHub 的轮次体跑在 Task.Run 上，入口作用域保证从首帧起会话归属、工具输出根与预算可用；
+            // AutoNameAgentHost 随后再进入自己的 turn 作用域，作为模型调用的实际计量边界。
+            Configuration.ContextBudget? sessionBudget = null;
+            if (scope.GetService(typeof(Configuration.ISessionGenerationSettings)) is Configuration.ISessionGenerationSettings generation)
+            {
+                try
+                {
+                    sessionBudget = await generation.ResolveContextBudgetAsync(sessionId, runCts.Token).ConfigureAwait(false);
+                }
+                catch (OperationCanceledException)
+                {
+                    // 宿主关闭/请求取消时预算解析失败不影响轮次登记，作用域按 null 预算进入
+                }
+                catch
+                {
+                    // 预算解析失败不阻断对话：工具结果预算退回固定配置值
+                }
+            }
+
+            var workspace = scope.GetService(typeof(LuBan.AIAgent.Abstractions.IWorkspaceContext))
+                as LuBan.AIAgent.Abstractions.IWorkspaceContext;
+            var user = scope.GetService(typeof(LuBan.AIAgent.Abstractions.IUserContext))
+                as LuBan.AIAgent.Abstractions.IUserContext;
+
             // 后台跑本轮；Completion 在构造时就存在，收尾末尾才置位，抢占方不会读到「假完成」
             _ = Task.Run(async () =>
             {
+                // 整个轮次体都在回合作用域内：AsyncLocal 由此进入 SessionRuntime 的回合 EC，
+                // 即使 AutoNameAgentHost 的 Enter 被跳过，审计/工具输出根/会话预算也不会丢。
+                using var turnScope = Infrastructure.TokenBudgetScope.Enter(
+                    sessionId,
+                    workspace?.RootPath,
+                    "turn",
+                    sessionBudget,
+                    user?.UserId,
+                    workspace?.WorkspaceId);
                 var stage = AgentRunStage.Done;
                 string? failureMessage = null;
                 try

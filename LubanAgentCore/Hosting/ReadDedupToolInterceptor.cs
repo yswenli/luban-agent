@@ -23,7 +23,7 @@ namespace LubanAgentCore.Hosting;
 /// </para>
 /// <para>
 /// 缓存只在真实读取<b>成功返回后</b>由 <see cref="OnInvoked"/> 登记，首次读取永远走真实工具；
-/// 缓存挂在 <see cref="TurnBudgetState"/> 上，回合结束即失效，不会跨回合误用。
+/// 缓存挂在 <see cref="TurnMetrics"/> 上，回合结束即失效，不会跨回合误用。
 /// </para>
 /// </remarks>
 public sealed class ReadDedupToolInterceptor : IToolInvocationInterceptor
@@ -51,7 +51,7 @@ public sealed class ReadDedupToolInterceptor : IToolInvocationInterceptor
         if (!hit) return ValueTask.FromResult<ToolInterceptResult?>(null);
 
         // 只在回合作用域内生效：没有回合状态（非 Agent 回合调用）一律放行
-        var state = TokenBudgetScope.TurnBudget;
+        var state = TokenBudgetScope.TurnMetrics;
         if (state is null || _sessionContext is null) return ValueTask.FromResult<ToolInterceptResult?>(null);
 
         if (state.ReadCache.TryGetValue(key, out var anchor)
@@ -72,7 +72,7 @@ public sealed class ReadDedupToolInterceptor : IToolInvocationInterceptor
     {
         if (!IsSuccess(result)) return;
 
-        var state = TokenBudgetScope.TurnBudget;
+        var state = TokenBudgetScope.TurnMetrics;
         if (state is null || _sessionContext is null) return;
 
         if (!TryBuildKey(context, out var key, out var fingerprint, out var callId)) return;

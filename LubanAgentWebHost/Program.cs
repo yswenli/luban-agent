@@ -16,10 +16,6 @@
 
 namespace LubanAgentWebHost;
 
-using LubanAgentWebHost.I18n;
-
-
-
 /// <summary>
 /// 程序入口。
 /// </summary>
@@ -140,9 +136,6 @@ public static class Program
                 ResolveUnderDataRoot(configuration["LuBanLoggingOptions:Directory"], "logs");
             overrides["LuBanAgent:TokenBudget:AuditDirectory"] =
                 ResolveUnderDataRoot(configuration["LuBanAgent:TokenBudget:AuditDirectory"], "logs");
-            // 回合预算守卫的影子审计与 LlmCallAudit 落同一数据根 logs，便于按会话聚合；TurnBudgetChatClient 支持绝对路径。
-            overrides["LuBanAgent:TurnBudget:AuditDirectory"] =
-                ResolveUnderDataRoot(configuration["LuBanAgent:TurnBudget:AuditDirectory"], "logs");
 
             configuration = new ConfigurationBuilder()
                 .AddConfiguration(configuration)
@@ -271,22 +264,16 @@ public static class Program
                 services.AddSingleton<TaskSessionStore>();
                 services.AddScoped<TaskSessionService>();
 
-                // 编排进度出口：框架默认注册 no-op，这里换成可订阅实现并按请求作用域隔离，
-                // 供 /agent/chat 把子代理进度转成 orchestration.progress 帧
-                services.AddScoped<HostOrchestrationProgressSink>();
-                services.ReplaceScoped<IOrchestrationProgressSink>(
-                    sp => sp.GetRequiredService<HostOrchestrationProgressSink>());
+                // 编排进度 / Task 子智能体活动出口：框架在会话运行时作用域里解析接口，宿主的订阅方在
+                // 每轮对话作用域里，直接按作用域注册会让两侧各拿一份互不相通的实例、事件被静默丢弃。
+                // 这里注册成「单例总线 + 作用域适配器」，由总线按会话标识分发
+                services.AddSessionScopedHostSinks();
 
                 // 附件编排：Web 端在 Agent 解析工作区前先按会话工作区校验 @ 引用与附件路径，
                 // 这里覆盖默认实现，避免相对路径被按进程 cwd 解析或读到工作区外。
                 services.ReplaceScoped<IAgentAttachmentOrchestrator>(
                     sp => sp.GetRequiredService<WebAttachmentOrchestrator>());
                 services.AddScoped<WebAttachmentOrchestrator>();
-
-                // Task 子代理活动出口：同上，按请求作用域隔离，转成 subagent.activity 帧
-                services.AddScoped<HostSubAgentActivitySink>();
-                services.ReplaceScoped<LuBan.AIAgent.Tools.SubAgent.ISubAgentActivitySink>(
-                    sp => sp.GetRequiredService<HostSubAgentActivitySink>());
 
                 // 取文件链接工具：模型拿到工作区文件后据此给出可点击的宿主绝对地址
                 services.AddScoped<ILuBanToolPlugin, WebFileLinkToolPlugin>();

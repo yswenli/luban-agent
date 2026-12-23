@@ -153,7 +153,7 @@ public sealed class ToolResultBudgetChatClient : IChatClient
     {
         var messages = source as IReadOnlyList<ChatMessage> ?? source.ToList();
         // 每次请求都先清零裁剪统计：外层审计据此记录本次请求是否触发裁剪/释放量（trimEvents/trimFreedTokens）
-        var turnState = TokenBudgetScope.TurnBudget;
+        var turnState = TokenBudgetScope.TurnMetrics;
         if (turnState is not null) turnState.LastTrim = ToolTrimStats.None;
         if (!_options.Enabled || messages.Count == 0) return messages;
 

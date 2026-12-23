@@ -1,7 +1,7 @@
 <#
 .SYNOPSIS
     按会话（session）汇总 LLM 审计 JSONL（llm-audit-*.jsonl），输出基线画像、seq 增长曲线与 A/B 对比；
-    可选聚合回合守卫审计（turn-budget-audit-*.jsonl，#14-b3）与只读会话 DB（实际工具调用分布）。
+    可选聚合回合 token 观测（turn-token-audit-*.jsonl）与只读会话 DB（实际工具调用分布）。
 
 .DESCRIPTION
     与 scripts/token-bill-audit.ps1 分工：
@@ -10,8 +10,8 @@
         前缀复用、seq 曲线，并支持两批审计目录 A/B 对照（同题优化前后）。
 
     可选增强（默认关闭，保持纯 JSONL 零依赖）：
-      - -TurnBudget：额外聚合 turn-budget-audit-*.jsonl（方案二守卫观测）：请求/工具峰值、
-        level 分布、Shadow/干预/裁剪、rollout 灰度命中、override 提额授予、阈值与末轮 finish。
+      - -TurnTokens：额外聚合 turn-token-audit-*.jsonl（回合 token 只读观测）：请求/工具峰值、
+        回合输入/输出/累计 token、作用域缺口（scope-gap）与末轮 finish。
       - -IncludeDb：在 -Session 过滤下，用只读 URI 打开 ~/.luban-agent/luban-ai-agent.db，
         补 ai_session 元数据、逐消息 token 与【模型实际发起】的工具调用名分布（来自 tool_calls，
         区别于 llm-audit.toolNames 的 schema 列表）；依赖 py/python，失败只告警不影响主报告。
@@ -50,11 +50,11 @@
 .PARAMETER IncludeErrors
     计入 finish 以 error: 开头的失败行。
 
-.PARAMETER TurnBudget
-    启用回合守卫审计（turn-budget-audit-*.jsonl）聚合段。
+.PARAMETER TurnTokens
+    启用回合 token 观测（turn-token-audit-*.jsonl）聚合段。
 
-.PARAMETER TurnBudgetPath
-    turn-budget 审计文件 / 目录 / 通配符（可传多个）；缺省时从 -Path 各路径所在目录推导，
+.PARAMETER TurnTokenPath
+    turn-token 审计文件 / 目录 / 通配符（可传多个）；缺省时从 -Path 各路径所在目录推导，
     并追加 WebHost bin logs 与 ~/.luban-agent/logs 两个默认目录。
 
 .PARAMETER IncludeDb
@@ -67,7 +67,7 @@
     pwsh scripts/token-audit-session.ps1
     pwsh scripts/token-audit-session.ps1 -Path LubanAgent.Tests/bin/Debug/net10.0/logs -IncludeEstimated
     pwsh scripts/token-audit-session.ps1 -Path before/logs -Compare after/logs -OutMarkdown report.md
-    pwsh scripts/token-audit-session.ps1 -Session b5747* -TurnBudget -IncludeDb -OutMarkdown artifacts/baseline/T01-b5747.md
+    pwsh scripts/token-audit-session.ps1 -Session b5747* -TurnTokens -IncludeDb -OutMarkdown artifacts/baseline/T01-b5747.md
 #>
 #Requires -Version 7.0
 [CmdletBinding()]
@@ -82,8 +82,8 @@ param(
     [string]$OutMarkdown,
     [switch]$IncludeEstimated,
     [switch]$IncludeErrors,
-    [switch]$TurnBudget,
-    [string[]]$TurnBudgetPath,
+    [switch]$TurnTokens,
+    [string[]]$TurnTokenPath,
     [switch]$IncludeDb,
     [string]$DbPath = (Join-Path $HOME '.luban-agent/luban-ai-agent.db')
 )
@@ -401,90 +401,44 @@ function Build-CompareTable {
     return ($lines -join "`n")
 }
 
-# ── 回合守卫审计（turn-budget-audit，#14-b3） ──
+# ── 回合 token 观测（turn-token-audit，只读） ──
 
-function New-TurnBudgetBucket {
+function New-TurnTokenBucket {
     return [pscustomobject]@{
-        Session              = ''
-        Observations         = 0
-        ReqPeak              = 0
-        ToolPeak             = 0
-        SchemaLast           = 0
-        SchemaSum            = 0
-        LevelCounts          = @{}
-        ShadowCount          = 0
-        IntervenedCount      = 0
-        InterventionTypeCounts = @{}
-        InjectedCount        = 0
-        ClippedCount         = 0
-        ClipModeCounts       = @{}
-        KeptSum              = 0
-        DroppedSum           = 0
-        KeptPeak             = 0
-        DroppedPeak          = 0
-        RolloutCounts        = @{}
-        OverrideGrantedCount = 0
-        OverrideSourceCounts = @{}
-        OverrideModeCounts   = @{}
-        OverrideExtraLast    = ''
-        OverrideExpiresAtLast = ''
-        SoftReq              = 0
-        SoftTools            = 0
-        HardReq              = 0
-        HardTools            = 0
-        FirstTs              = $null
-        LastTs               = $null
-        LastFinish           = ''
-        LastMs               = 0
-        Rows                 = [System.Collections.Generic.List[object]]::new()
+        Session         = ''
+        TurnRows        = 0
+        GapRows         = 0
+        ReqPeak         = 0
+        ToolPeak        = 0
+        InputSum        = 0
+        OutputSum       = 0
+        TotalSum        = 0
+        LastReq         = 0
+        TurnInputLast   = 0
+        TurnOutputLast  = 0
+        TurnTotalLast   = 0
+        FirstTs         = $null
+        LastTs          = $null
+        LastFinish      = ''
+        LastMs          = 0
+        Rows            = [System.Collections.Generic.List[object]]::new()
     }
 }
 
-function Add-TurnBudgetRecord {
+function Add-TurnTokenRecord {
     param($Bucket, $R)
 
+    $event = [string](Get-JsonProp $R 'eventName' 'turn-request')
     $req = [int](ConvertTo-TokenCount (Get-JsonProp $R 'requests' 0))
     $tools = [int](ConvertTo-TokenCount (Get-JsonProp $R 'toolCalls' 0))
-    $schema = [int](ConvertTo-TokenCount (Get-JsonProp $R 'toolsSchema' 0))
-    $kept = [int](ConvertTo-TokenCount (Get-JsonProp $R 'toolsKept' 0))
-    $dropped = [int](ConvertTo-TokenCount (Get-JsonProp $R 'toolsDropped' 0))
+    $input = [long](ConvertTo-TokenCount (Get-JsonProp $R 'input' 0))
+    $output = [long](ConvertTo-TokenCount (Get-JsonProp $R 'output' 0))
+    $total = [long](ConvertTo-TokenCount (Get-JsonProp $R 'total' 0))
+    $turnInput = [long](ConvertTo-TokenCount (Get-JsonProp $R 'turnInput' 0))
+    $turnOutput = [long](ConvertTo-TokenCount (Get-JsonProp $R 'turnOutput' 0))
+    $turnTotal = [long](ConvertTo-TokenCount (Get-JsonProp $R 'turnTotal' 0))
     $ms = [int](ConvertTo-TokenCount (Get-JsonProp $R 'ms' 0))
-
-    $Bucket.Observations++
-    if ($req -gt $Bucket.ReqPeak) { $Bucket.ReqPeak = $req }
-    if ($tools -gt $Bucket.ToolPeak) { $Bucket.ToolPeak = $tools }
-    $Bucket.SchemaLast = $schema
-    $Bucket.SchemaSum += $schema
-    if ($kept -gt $Bucket.KeptPeak) { $Bucket.KeptPeak = $kept }
-    if ($dropped -gt $Bucket.DroppedPeak) { $Bucket.DroppedPeak = $dropped }
-    $Bucket.KeptSum += $kept
-    $Bucket.DroppedSum += $dropped
-    $Bucket.LastMs = $ms
-
-    $level = [string](Get-JsonProp $R 'level' 'none')
-    Add-Count $Bucket.LevelCounts $level
-    if ((Get-JsonProp $R 'shadow' $false) -eq $true) { $Bucket.ShadowCount++ }
-    if ((Get-JsonProp $R 'intervened' $false) -eq $true) { $Bucket.IntervenedCount++ }
-    Add-Count $Bucket.InterventionTypeCounts ([string](Get-JsonProp $R 'interventionType' ''))
-    if (-not [string]::IsNullOrWhiteSpace([string](Get-JsonProp $R 'injectedAt' ''))) { $Bucket.InjectedCount++ }
-
-    if ((Get-JsonProp $R 'toolsClipped' $false) -eq $true) { $Bucket.ClippedCount++ }
-    Add-Count $Bucket.ClipModeCounts ([string](Get-JsonProp $R 'clipMode' ''))
-
-    Add-Count $Bucket.RolloutCounts ([string](Get-JsonProp $R 'rolloutHit' ''))
-    if ((Get-JsonProp $R 'overrideGranted' $false) -eq $true) { $Bucket.OverrideGrantedCount++ }
-    Add-Count $Bucket.OverrideSourceCounts ([string](Get-JsonProp $R 'overrideSource' ''))
-    Add-Count $Bucket.OverrideModeCounts ([string](Get-JsonProp $R 'overrideMode' ''))
-    $extra = [string](Get-JsonProp $R 'overrideExtra' '')
-    if (-not [string]::IsNullOrWhiteSpace($extra)) { $Bucket.OverrideExtraLast = $extra }
-    $expires = [string](Get-JsonProp $R 'overrideExpiresAt' '')
-    if (-not [string]::IsNullOrWhiteSpace($expires)) { $Bucket.OverrideExpiresAtLast = $expires }
-
-    # 阈值运行中不变，取末值；若历史行缺字段则保留 0
-    $Bucket.SoftReq = [int](ConvertTo-TokenCount (Get-JsonProp $R 'softRequests' $Bucket.SoftReq))
-    $Bucket.SoftTools = [int](ConvertTo-TokenCount (Get-JsonProp $R 'softToolCalls' $Bucket.SoftTools))
-    $Bucket.HardReq = [int](ConvertTo-TokenCount (Get-JsonProp $R 'hardRequests' $Bucket.HardReq))
-    $Bucket.HardTools = [int](ConvertTo-TokenCount (Get-JsonProp $R 'hardToolCalls' $Bucket.HardTools))
+    $scope = [string](Get-JsonProp $R 'scope' '')
 
     $ts = Get-JsonProp $R 'ts' $null
     $tsText = if ($ts) { ([string]$ts).Substring(0, [Math]::Min(19, ([string]$ts).Length)) } else { '' }
@@ -492,22 +446,53 @@ function Add-TurnBudgetRecord {
         if (-not $Bucket.FirstTs) { $Bucket.FirstTs = $tsText }
         $Bucket.LastTs = $tsText
     }
+
+    if ($event -eq 'scope-gap') {
+        $Bucket.GapRows++
+        $Bucket.Rows.Add([pscustomobject]@{
+            Ts = $tsText; Event = 'scope-gap'; Req = $null; Tools = $null
+            Input = $null; Output = $null; TurnInput = $null; TurnOutput = $null; TurnTotal = $null
+            Scope = 'missing'; Finish = [string](Get-JsonProp $R 'reason' '')
+        }) | Out-Null
+        return
+    }
+
+    $Bucket.TurnRows++
+    if ($req -gt $Bucket.ReqPeak) { $Bucket.ReqPeak = $req }
+    if ($tools -gt $Bucket.ToolPeak) { $Bucket.ToolPeak = $tools }
+
+    # 回合累计口径：同一回合内取增量（末行即回合总量）；requests 回到 1 视为新回合，重新累计
+    if ($req -le $Bucket.LastReq) {
+        $deltaIn = $turnInput
+        $deltaOut = $turnOutput
+        $deltaTotal = $turnTotal
+    }
+    else {
+        $deltaIn = $turnInput - $Bucket.TurnInputLast
+        $deltaOut = $turnOutput - $Bucket.TurnOutputLast
+        $deltaTotal = $turnTotal - $Bucket.TurnTotalLast
+        if ($deltaIn -lt 0) { $deltaIn = $turnInput }
+        if ($deltaOut -lt 0) { $deltaOut = $turnOutput }
+        if ($deltaTotal -lt 0) { $deltaTotal = $turnTotal }
+    }
+    $Bucket.InputSum += $deltaIn
+    $Bucket.OutputSum += $deltaOut
+    $Bucket.TotalSum += $deltaTotal
+    $Bucket.LastReq = $req
+    $Bucket.TurnInputLast = $turnInput
+    $Bucket.TurnOutputLast = $turnOutput
+    $Bucket.TurnTotalLast = $turnTotal
+    $Bucket.LastMs = $ms
     $Bucket.LastFinish = [string](Get-JsonProp $R 'finish' '')
 
     $Bucket.Rows.Add([pscustomobject]@{
-        Ts = $tsText; Req = $req; Tools = $tools; Level = $level
-        Shadow = (Get-JsonProp $R 'shadow' $false) -eq $true
-        Intervened = (Get-JsonProp $R 'intervened' $false) -eq $true
-        Type = [string](Get-JsonProp $R 'interventionType' '')
-        Clip = [string](Get-JsonProp $R 'clipMode' '')
-        Kept = $kept; Dropped = $dropped
-        Rollout = [string](Get-JsonProp $R 'rolloutHit' '')
-        Override = if ((Get-JsonProp $R 'overrideGranted' $false) -eq $true) { 'Y' } else { '-' }
-        Finish = $Bucket.LastFinish
+        Ts = $tsText; Event = 'turn-request'; Req = $req; Tools = $tools
+        Input = $input; Output = $output; TurnInput = $turnInput; TurnOutput = $turnOutput; TurnTotal = $turnTotal
+        Scope = $scope; Finish = $Bucket.LastFinish
     }) | Out-Null
 }
 
-function Get-TurnBudgetSummary {
+function Get-TurnTokenSummary {
     param(
         [string[]]$Pattern,
         [string]$RepoRoot,
@@ -515,16 +500,16 @@ function Get-TurnBudgetSummary {
     )
     $files = @()
     foreach ($p in @($Pattern)) {
-        $files += Resolve-AuditFiles -Pattern $p -RepoRoot $RepoRoot -FilePrefix 'turn-budget-audit'
+        $files += Resolve-AuditFiles -Pattern $p -RepoRoot $RepoRoot -FilePrefix 'turn-token-audit'
     }
     $files = @($files | Sort-Object FullName -Unique)
     $result = [ordered]@{
-        Files           = $files
-        RecordCount     = 0
-        SkippedBadJson  = 0
-        SkippedSession  = 0
-        Sessions        = [ordered]@{}
-        Total           = New-TurnBudgetBucket
+        Files          = $files
+        RecordCount    = 0
+        SkippedBadJson = 0
+        SkippedSession = 0
+        Sessions       = [ordered]@{}
+        Total          = New-TurnTokenBucket
     }
     if ($files.Count -eq 0) { return $result }
 
@@ -542,98 +527,103 @@ function Get-TurnBudgetSummary {
             if ($SessionFilter -and ($sid -notlike $SessionFilter)) { $result.SkippedSession++; continue }
 
             if (-not $result.Sessions.Contains($sid)) {
-                $b = New-TurnBudgetBucket
+                $b = New-TurnTokenBucket
                 $b.Session = $sid
                 $result.Sessions[$sid] = $b
             }
-            Add-TurnBudgetRecord -Bucket $result.Sessions[$sid] -R $r
-            Add-TurnBudgetRecord -Bucket $result.Total -R $r
+            Add-TurnTokenRecord -Bucket $result.Sessions[$sid] -R $r
+        }
+    }
+
+    # 合计按会话总量相加，不按行流累计：多会话交错时行级 requests 会来回跳，
+    # 用行流算增量会把同一条回合记录重复计入。
+    $total = $result.Total
+    foreach ($b in $result.Sessions.Values) {
+        $total.TurnRows += $b.TurnRows
+        $total.GapRows += $b.GapRows
+        if ($b.ReqPeak -gt $total.ReqPeak) { $total.ReqPeak = $b.ReqPeak }
+        if ($b.ToolPeak -gt $total.ToolPeak) { $total.ToolPeak = $b.ToolPeak }
+        $total.InputSum += $b.InputSum
+        $total.OutputSum += $b.OutputSum
+        $total.TotalSum += $b.TotalSum
+        if ($b.FirstTs -and (-not $total.FirstTs -or $b.FirstTs -lt $total.FirstTs)) { $total.FirstTs = $b.FirstTs }
+        if ($b.LastTs -and (-not $total.LastTs -or $b.LastTs -ge $total.LastTs)) {
+            $total.LastTs = $b.LastTs
+            $total.LastFinish = $b.LastFinish
+            $total.LastMs = $b.LastMs
         }
     }
     return $result
 }
 
-function Format-CountMap {
-    param($Map)
-    if ($null -eq $Map -or $Map.Count -eq 0) { return '—' }
-    return ((@($Map.GetEnumerator() | Sort-Object Name) | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ', ')
-}
-
-function Build-TurnBudgetSection {
-    param($Tb, [string]$OnlySession)
+function Build-TurnTokenSection {
+    param($Tt, [string]$OnlySession)
     $lines = [System.Collections.Generic.List[string]]::new()
-    $lines.Add('## 回合守卫审计（turn-budget-audit，#14-b3）')
+    $lines.Add('## 回合 token 观测（turn-token-audit，只读）')
     $lines.Add('')
-    if ($Tb.Files.Count -eq 0) {
-        $lines.Add('> 未找到 turn-budget-audit-*.jsonl（该会话/构建可能未启用方案二守卫，或审计目录不同）。')
+    if ($Tt.Files.Count -eq 0) {
+        $lines.Add('> 未找到 turn-token-audit-*.jsonl（该会话/构建可能未启用审计，或审计目录不同）。')
         return ($lines -join "`n")
     }
-    if ($Tb.Sessions.Count -eq 0) {
-        $lines.Add(("- 找到 {0} 个 turn-budget 文件、{1} 条观测，但没有匹配 ``-Session`` 的守卫记录（会话不匹配 {2} 条）；" -f `
-            $Tb.Files.Count, $Tb.RecordCount, $Tb.SkippedSession) +
-            '该会话可能未启用守卫、运行于旧构建，或守卫审计在其他日期/目录。')
+    if ($Tt.Sessions.Count -eq 0) {
+        $lines.Add(("- 找到 {0} 个 turn-token 文件、{1} 条记录，但没有匹配 ``-Session`` 的记录（会话不匹配 {2} 条）。" -f `
+            $Tt.Files.Count, $Tt.RecordCount, $Tt.SkippedSession))
         return ($lines -join "`n")
     }
-    $lines.Add(("- 文件 {0} 个；有效观测 {1} 条；跳过坏 JSON {2}、会话不匹配 {3}。" -f `
-        $Tb.Files.Count, $Tb.RecordCount, $Tb.SkippedBadJson, $Tb.SkippedSession))
+    $lines.Add(("- 文件 {0} 个；有效记录 {1} 条；跳过坏 JSON {2}、会话不匹配 {3}。" -f `
+        $Tt.Files.Count, $Tt.RecordCount, $Tt.SkippedBadJson, $Tt.SkippedSession))
     $lines.Add('')
-    $lines.Add('### 守卫运行（请求/工具峰值、level、Shadow/干预/裁剪、阈值）')
+    $lines.Add('### 按会话（回合累计，token 口径）')
     $lines.Add('')
-    $lines.Add('| Session | 观测 | Req峰值 | Tool峰值 | Schema末 | Level分布 | Shadow | 干预 | 裁剪 | 软阈值Req/Tool | 硬阈值Req/Tool | 末finish |')
-    $lines.Add('|---|---:|---:|---:|---:|---|---:|---:|---:|---|---|---|')
-    foreach ($sid in @($Tb.Sessions.Keys)) {
-        $b = $Tb.Sessions[$sid]
-        $lines.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} | {9}/{10} | {11}/{12} | {13} |' -f `
-            (Escape-Md $sid), $b.Observations, $b.ReqPeak, $b.ToolPeak, $b.SchemaLast,
-            (Format-CountMap $b.LevelCounts), $b.ShadowCount, $b.IntervenedCount, $b.ClippedCount,
-            $b.SoftReq, $b.SoftTools, $b.HardReq, $b.HardTools, (Escape-Md $b.LastFinish)))
+    $lines.Add('| Session | 回合请求行 | scope-gap | 请求峰值 | 工具峰值 | 输入 | 输出 | 合计 | 末finish |')
+    $lines.Add('|---|---:|---:|---:|---:|---:|---:|---:|---|')
+    foreach ($sid in @($Tt.Sessions.Keys)) {
+        $b = $Tt.Sessions[$sid]
+        $lines.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} |' -f `
+            (Escape-Md $sid), $b.TurnRows, $b.GapRows, $b.ReqPeak, $b.ToolPeak,
+            (Format-N0 $b.InputSum), (Format-N0 $b.OutputSum), (Format-N0 $b.TotalSum), (Escape-Md $b.LastFinish)))
     }
-    $t = $Tb.Total
-    $lines.Add(('| **合计** | {0} | {1} | {2} | — | {3} | {4} | {5} | {6} | — | — | {7} |' -f `
-        $t.Observations, $t.ReqPeak, $t.ToolPeak, (Format-CountMap $t.LevelCounts),
-        $t.ShadowCount, $t.IntervenedCount, $t.ClippedCount, (Escape-Md $t.LastFinish)))
+    $t = $Tt.Total
+    $lines.Add(('| **合计** | {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} |' -f `
+        $t.TurnRows, $t.GapRows, $t.ReqPeak, $t.ToolPeak,
+        (Format-N0 $t.InputSum), (Format-N0 $t.OutputSum), (Format-N0 $t.TotalSum), (Escape-Md $t.LastFinish)))
     $lines.Add('')
-    $lines.Add('### 灰度 / 提额 / 裁剪明细（rollout、override、clip）')
-    $lines.Add('')
-    $lines.Add('| Session | Rollout分布 | 提额授予 | Source | OverrideMode | Extra(末) | ExpiresAt(末) | ClipMode分布 | Kept/Dropped合计 |')
-    $lines.Add('|---|---|---:|---|---|---|---|---|---:|')
-    foreach ($sid in @($Tb.Sessions.Keys)) {
-        $b = $Tb.Sessions[$sid]
-        $lines.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8}/{9} |' -f `
-            (Escape-Md $sid), (Format-CountMap $b.RolloutCounts), $b.OverrideGrantedCount,
-            (Format-CountMap $b.OverrideSourceCounts), (Format-CountMap $b.OverrideModeCounts),
-            (Escape-Md $b.OverrideExtraLast), (Escape-Md $b.OverrideExpiresAtLast),
-            (Format-CountMap $b.ClipModeCounts), $b.KeptSum, $b.DroppedSum))
-    }
-    $lines.Add('')
-    $lines.Add('> 说明：Shadow=true 且 intervened=0 表示仅计数未干预；rolloutHit=global 为全局灰度，whitelist 需命中白名单；overrideGranted 为跨 turn 提额授予次数；toolsClipped/Kept/Dropped 为 Hard 只读裁剪（默认关）。')
+    $lines.Add('> 说明：只记录不干预（不注入提醒、不裁剪工具、不提额）；回合累计来自供应商 usage，最后一行即回合总量；scope-gap 表示该次调用没有会话作用域。')
 
     $sids = if ($OnlySession) {
-        @($Tb.Sessions.Keys | Where-Object { $_ -like $OnlySession })
-    } else { @($Tb.Sessions.Keys) }
-    if ($OnlySession -or $Tb.Sessions.Count -le 3) {
+        @($Tt.Sessions.Keys | Where-Object { $_ -like $OnlySession })
+    } else { @($Tt.Sessions.Keys) }
+    if ($OnlySession -or $Tt.Sessions.Count -le 3) {
         foreach ($sid in $sids) {
-            if (-not $Tb.Sessions.Contains($sid)) { continue }
-            $b = $Tb.Sessions[$sid]
+            if (-not $Tt.Sessions.Contains($sid)) { continue }
+            $b = $Tt.Sessions[$sid]
             $lines.Add('')
-            $lines.Add("#### 守卫逐轮曲线：``$sid``（$($b.Rows.Count) 条观测）")
-            $lines.Add('| # | ts | req | tools | level | shadow | intervened | type | clip | kept/drop | rollout | override | finish |')
-            $lines.Add('|---:|---|---:|---:|---|---|---|---|---|---:|---|---|---|')
+            $lines.Add("#### 回合逐请求曲线：``$sid``（$($b.Rows.Count) 条记录）")
+            $lines.Add('| # | ts | event | req | tools | input | output | turnInput | turnOutput | turnTotal | scope | finish |')
+            $lines.Add('|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---|---|')
             $i = 0
             foreach ($row in $b.Rows) {
                 $i++
-                $lines.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} | {9}/{10} | {11} | {12} | {13} |' -f `
-                    $i, $row.Ts, $row.Req, $row.Tools, $row.Level, $row.Shadow, $row.Intervened,
-                    (Escape-Md $row.Type), $row.Clip, $row.Kept, $row.Dropped, $row.Rollout, $row.Override, (Escape-Md $row.Finish)))
+                $lines.Add(('| {0} | {1} | {2} | {3} | {4} | {5} | {6} | {7} | {8} | {9} | {10} | {11} |' -f `
+                    $i, $row.Ts, $row.Event,
+                    $(if ($null -ne $row.Req) { $row.Req } else { '—' }),
+                    $(if ($null -ne $row.Tools) { $row.Tools } else { '—' }),
+                    $(if ($null -ne $row.Input) { Format-N0 $row.Input } else { '—' }),
+                    $(if ($null -ne $row.Output) { Format-N0 $row.Output } else { '—' }),
+                    $(if ($null -ne $row.TurnInput) { Format-N0 $row.TurnInput } else { '—' }),
+                    $(if ($null -ne $row.TurnOutput) { Format-N0 $row.TurnOutput } else { '—' }),
+                    $(if ($null -ne $row.TurnTotal) { Format-N0 $row.TurnTotal } else { '—' }),
+                    $row.Scope, (Escape-Md $row.Finish)))
             }
         }
     }
     else {
         $lines.Add('')
-        $lines.Add('> 会话数 >3，默认不展开守卫逐轮曲线；用 ``-Session <id 通配>`` 查看指定会话。')
+        $lines.Add('> 会话数 >3，默认不展开逐请求曲线；用 ``-Session <id 通配>`` 查看指定会话。')
     }
     return ($lines -join "`n")
 }
+
 
 # ── 只读 DB 聚合（-IncludeDb，py/python 只读 URI） ──
 
@@ -829,8 +819,8 @@ $md.Add('# Token 审计基线报告（token-audit-session.ps1）')
 $md.Add('')
 $md.Add(("- 生成时间：{0}" -f (Get-Date -Format 'yyyy-MM-dd HH:mm:ss')))
 $md.Add(("- 主批路径：``{0}``；文件 {1} 个；有效记录 {2} 条" -f ($Path -join '; '), $base.Files.Count, $base.RecordCount))
-$md.Add(("- 过滤：Session={0}；TurnOnly={1}；IncludeEstimated={2}；IncludeErrors={3}；TurnBudget={4}；IncludeDb={5}" -f `
-    ($(if ($Session) { $Session } else { '全部' })), $TurnOnly.IsPresent, $IncludeEstimated.IsPresent, $IncludeErrors.IsPresent, $TurnBudget.IsPresent, $IncludeDb.IsPresent))
+$md.Add(("- 过滤：Session={0}；TurnOnly={1}；IncludeEstimated={2}；IncludeErrors={3}；TurnTokens={4}；IncludeDb={5}" -f `
+    ($(if ($Session) { $Session } else { '全部' })), $TurnOnly.IsPresent, $IncludeEstimated.IsPresent, $IncludeErrors.IsPresent, $TurnTokens.IsPresent, $IncludeDb.IsPresent))
 $md.Add(("- 跳过：坏 JSON {0}、估算 {1}、错误 {2}、会话不匹配 {3}、非 turn {4}" -f `
     $base.SkippedBadJson, $base.SkippedEstimated, $base.SkippedError, $base.SkippedSession, $base.SkippedPurpose))
 $md.Add(("- 口径：input 含 cached；Hit%=cached/input；ToolsSchema 为携带的工具定义数（非实际调用次数）；成本=max(0,input-cached)+cached*0.1+output*4。"))
@@ -867,25 +857,25 @@ if ($Compare) {
     }
 }
 
-if ($TurnBudget) {
-    $tbPatterns = @()
-    if ($TurnBudgetPath -and $TurnBudgetPath.Count -gt 0) {
-        $tbPatterns = @($TurnBudgetPath)
+if ($TurnTokens) {
+    $ttPatterns = @()
+    if ($TurnTokenPath -and $TurnTokenPath.Count -gt 0) {
+        $ttPatterns = @($TurnTokenPath)
     }
     else {
         foreach ($p in @($Path)) {
             $dir = if (Test-Path -LiteralPath $p -PathType Container) { $p } else { Split-Path -Parent $p }
-            if ($dir) { $tbPatterns += (Join-Path $dir 'turn-budget-audit-*.jsonl') }
+            if ($dir) { $ttPatterns += (Join-Path $dir 'turn-token-audit-*.jsonl') }
         }
-        $tbPatterns += @(
-            'LubanAgentWebHost/bin/Debug/net10.0/logs/turn-budget-audit-*.jsonl',
-            (Join-Path $HOME '.luban-agent/logs/turn-budget-audit-*.jsonl')
+        $ttPatterns += @(
+            'LubanAgentWebHost/bin/Debug/net10.0/logs/turn-token-audit-*.jsonl',
+            (Join-Path $HOME '.luban-agent/logs/turn-token-audit-*.jsonl')
         )
-        $tbPatterns = @($tbPatterns | Sort-Object -Unique)
+        $ttPatterns = @($ttPatterns | Sort-Object -Unique)
     }
-    $tb = Get-TurnBudgetSummary -Pattern $tbPatterns -RepoRoot $repoRoot -SessionFilter $Session
+    $tt = Get-TurnTokenSummary -Pattern $ttPatterns -RepoRoot $repoRoot -SessionFilter $Session
     $md.Add('')
-    $md.Add((Build-TurnBudgetSection -Tb $tb -OnlySession $Session))
+    $md.Add((Build-TurnTokenSection -Tt $tt -OnlySession $Session))
 }
 
 if ($IncludeDb) {

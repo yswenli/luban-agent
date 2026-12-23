@@ -331,14 +331,22 @@ public sealed class LlmCallAuditChatClient : IChatClient
             var scopeSource = !string.IsNullOrWhiteSpace(injectedSession)
                 ? "injected"
                 : !string.IsNullOrWhiteSpace(ambientSession) ? "ambient" : "missing";
+            var purpose = TokenBudgetScope.Purpose ?? "turn";
             // 作用域完整 = 至少拿到了会话标识或调用用途（摘要/命名等辅助调用有 purpose，属正常）
             var scope = scopeSource != "missing" || !string.IsNullOrWhiteSpace(TokenBudgetScope.Purpose) ? "ok" : "missing";
             // 实际路由模型：LuBanChatClient 按 provider:model 取目标客户端而不经自身 IChatClient 方法，
             // ChatOptions.ModelId 恒为空，因此优先用构造时注入的模型提供器
             var model = _model?.Invoke();
             if (string.IsNullOrWhiteSpace(model)) model = snapshot.Model;
-            // 本轮工具结果预算刚做的裁剪（由外层 ToolResultBudgetChatClient 写回，经 TurnBudgetState 传递）
-            var lastTrim = TokenBudgetScope.TurnBudget?.LastTrim ?? ToolTrimStats.None;
+            // 本轮工具结果预算刚做的裁剪（由外层 ToolResultBudgetChatClient 写回，经 TurnMetrics 传递）
+            var lastTrim = TokenBudgetScope.TurnMetrics?.LastTrim ?? ToolTrimStats.None;
+
+            // 回合计量由 TurnMetricsChatClient 在请求返回后累加；审计只读累计值，不重复计数
+            var isTurn = string.Equals(purpose, "turn", StringComparison.Ordinal);
+            var turn = isTurn ? TokenBudgetScope.TurnMetrics : null;
+
+            var input = usage is null ? snapshot.EstimatedInputTokens : usage.InputTokenCount;
+            var output = usage?.OutputTokenCount;
 
             var line = JsonSerializer.Serialize(new
             {
@@ -346,20 +354,26 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 // 优先用构造时注入的会话提供器；ProviderRouter 等长生命周期链路回退到回合作用域
                 session = injectedSession ?? ambientSession,
                 // 调用用途：回合内默认 turn，摘要/命名等辅助调用各自标注
-                purpose = TokenBudgetScope.Purpose ?? "turn",
-                // 作用域诊断：missing 表示本次调用既无注入会话也无回合作用域（预算会退回固定默认值）
+                purpose,
+                // 作用域诊断：missing 表示本次调用既无注入会话也无回合作用域
                 scope,
                 scopeSource,
                 seq = snapshot.Sequence,
                 model,
                 stream,
                 // 无 usage 时 input 为文本估算值，output 留空，避免把估算当成供应商真实计量
-                input = usage is null ? snapshot.EstimatedInputTokens : usage.InputTokenCount,
-                output = usage?.OutputTokenCount,
+                input,
+                output,
                 cached = usage?.CachedInputTokenCount,
                 reasoning = usage?.ReasoningTokenCount,
                 total = usage?.TotalTokenCount,
                 usageEstimated = usage is null,
+                // 回合累计（token 口径）：只观测，不参与任何拦截
+                turnRequests = turn?.Requests,
+                turnToolCalls = turn?.ToolCalls,
+                turnInput = turn?.InputTokens,
+                turnOutput = turn?.OutputTokens,
+                turnTotal = turn?.TotalTokens,
                 tools = snapshot.ToolsCount,
                 toolNames = snapshot.ToolNames,
                 toolsChars = snapshot.ToolsChars,
@@ -386,6 +400,19 @@ public sealed class LlmCallAuditChatClient : IChatClient
             {
                 AppendWithRetry(path, line + Environment.NewLine);
             }
+
+            // 回合级 token 审计：一行一次请求，最后一行的 turn 累计即本回合总量；只记录，不干预
+            if (turn is not null)
+            {
+                WriteTurnTokenRow(directory, turn, snapshot, injectedSession ?? ambientSession, purpose, scope, scopeSource,
+                    model, stream, input, output, usage, lastTrim, elapsedMs, finish);
+            }
+
+            // 作用域缺失独立诊断：即使有回合计量（例如会话为空但存在 turn 作用域），也要留下归因缺口证据
+            if (scope == "missing")
+            {
+                WriteScopeGap(directory, injectedSession, ambientSession, purpose, model, stream);
+            }
         }
         catch (Exception ex)
         {
@@ -393,6 +420,81 @@ public sealed class LlmCallAuditChatClient : IChatClient
             {
                 Logger.Warn("LLM 审计写入失败（后续不再提示）", ex);
             }
+        }
+    }
+
+    /// <summary>写一行回合级 token 审计；字段只含计量，不含正文，也不参与任何决策。</summary>
+    private void WriteTurnTokenRow(
+        string directory,
+        TurnMetrics turn,
+        RequestSnapshot snapshot,
+        string? session,
+        string purpose,
+        string scope,
+        string scopeSource,
+        string? model,
+        bool stream,
+        long? input,
+        long? output,
+        UsageDetails? usage,
+        ToolTrimStats lastTrim,
+        long elapsedMs,
+        string? finish)
+    {
+        var path = Path.Combine(directory, $"turn-token-audit-{DateTimeOffset.Now:yyyyMMdd}.jsonl");
+        var line = JsonSerializer.Serialize(new
+        {
+            ts = DateTimeOffset.Now,
+            eventName = "turn-request",
+            session,
+            purpose,
+            scope,
+            scopeSource,
+            seq = snapshot.Sequence,
+            model,
+            stream,
+            requests = turn.Requests,
+            toolCalls = turn.ToolCalls,
+            tools = snapshot.ToolsCount,
+            input,
+            output,
+            cached = usage?.CachedInputTokenCount,
+            reasoning = usage?.ReasoningTokenCount,
+            total = usage?.TotalTokenCount,
+            usageEstimated = usage is null,
+            turnInput = turn.InputTokens,
+            turnOutput = turn.OutputTokens,
+            turnCached = turn.CachedTokens,
+            turnTotal = turn.TotalTokens,
+            turnMeasured = turn.MeasuredRequests,
+            trimEvents = lastTrim.Replacements,
+            trimFreedChars = lastTrim.FreedTokens,
+            ms = elapsedMs,
+            finish
+        }, JsonOptions);
+        lock (WriteLock)
+        {
+            AppendWithRetry(path, line + Environment.NewLine);
+        }
+    }
+
+    /// <summary>写一条作用域缺失诊断行；每缺失一次写一行，便于定位是哪条链丢了会话。</summary>
+    private void WriteScopeGap(string directory, string? injectedSession, string? ambientSession, string purpose, string? model, bool stream)
+    {
+        var path = Path.Combine(directory, $"turn-token-audit-{DateTimeOffset.Now:yyyyMMdd}.jsonl");
+        var line = JsonSerializer.Serialize(new
+        {
+            ts = DateTimeOffset.Now,
+            eventName = "scope-gap",
+            session = injectedSession ?? ambientSession,
+            purpose,
+            model,
+            stream,
+            reason = "no-session-scope"
+        }, JsonOptions);
+        lock (WriteLock)
+        {
+            AppendWithRetry(path, line + Environment.NewLine);
         }
     }
 

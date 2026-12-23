@@ -118,9 +118,10 @@
 
 **IChatClient 装饰器链（请求侧，内→外）**：`AgentHostBuilder.cs` 注册 `IChatClient` → `TokenBudgetPipeline.Wrap`（`LubanAgentCore/Infrastructure/TokenBudgetPipeline.cs:45-65`）：
 
-1. `LlmCallAuditChatClient`（最内层，审计看到最终发出的消息，写 `logs/llm-audit-yyyyMMdd.jsonl`）；
-2. `ToolResultBudgetChatClient`（工具结果预算：参数压缩、重复 Read 去重、spill 落盘、旧结果清理、本轮总量上限、头尾降级）；
-3. `RecallRelocationChatClient`（最外层，召回重定位以稳定前缀）。
+1. `TurnMetricsChatClient`（最内层，只读累加回合请求/工具/token/存活结果，不依赖审计开关）；
+2. `LlmCallAuditChatClient`（审计看到最终发出的消息，写 `logs/llm-audit-yyyyMMdd.jsonl` 与 `logs/turn-token-audit-yyyyMMdd.jsonl`）；
+3. `ToolResultBudgetChatClient`（工具结果预算：参数压缩、重复 Read 去重、spill 落盘、旧结果清理、本轮总量上限、头尾降级）；
+4. `RecallRelocationChatClient`（最外层，召回重定位以稳定前缀）。
 
 外层还有 `ChatClientResilience.Wrap`（瞬时错误重试）。框架侧 `LuBanAgentFactory.BuildFunctionClient`（`luban-framework/LuBan.AIAgent/LuBanAgentFactory.cs:356-396`）在更内层包 `SanitizingChatClient`（消息清洗 + `LoopGuard` 重复调用提醒）→ `FunctionInvokingChatClient`（工具循环，`MaximumIterationsPerRequest`、`AllowConcurrentInvocation`），外层再包 DeferredTool 工具注入器（每次请求前合并"核心 + 已加载"工具 schema）。
 
@@ -571,21 +572,21 @@ AutoNameAgentHost
 - `Hosting/AgentHostBuilder.cs`：DI 与装饰器挂载（`IChatClient` 链 `:189-201`；`AutoNameAgentHost(ContextGuardAgentHost(AgentHost))` `:164-165`；`TokenBudgetOptions` 注册 `:159-160`；`DeferredTools` 选项见 `LuBanAgentOptions.cs:82`）。
 - `Hosting/AutoNameAgentHost.cs`：IAgentHost 装饰器范式（`RunStreamingAsync` 包装、`TokenBudgetScope.Enter`）。
 - `Hosting/ContextGuardAgentHost.cs`：上下文超长预检/压缩重跑范式（`RunStreamingAsync`、`AttemptState`）。
-- `Infrastructure/TokenBudgetPipeline.cs`：IChatClient 装饰器顺序（审计→结果预算→召回）。
+- `Infrastructure/TokenBudgetPipeline.cs`：IChatClient 装饰器顺序（回合计量→审计→结果预算→召回）。
 - `Infrastructure/ToolResultBudgetChatClient.cs`：结果/参数预算、重复 Read 去重（`:222-230`）、spill 创建（`:896-903`）、`ShrinkToolCallArguments`。
 - `Infrastructure/ToolResultSpillStore.cs`：落盘与 hash 复用（`:84-118`）。
-- `Infrastructure/LlmCallAuditChatClient.cs`：逐请求审计字段与字符画像。
-- `Configuration/TokenBudgetOptions.cs`：全部 TokenBudget 配置项与默认值。
+- `Infrastructure/LlmCallAuditChatClient.cs`：逐请求审计字段与字符画像；回合 token 审计行（`turn-token-audit-*.jsonl`）读取 `TurnMetrics` 累计值。
+- `Infrastructure/TurnMetrics.cs`、`Infrastructure/TurnMetricsChatClient.cs`：回合请求/工具/token/上下文存活结果的只读计量（2026-12-22 起替代 `TurnBudgetState`/`TurnBudgetChatClient`）。
 - `Agents/NormalAgentProfile.cs`：`SystemPrompt`（`:27-55`）、`ToolGroupsOverride`（`:60-66`）、`LoadWorkspaceAgentsMd=true`（`:74`）、`BuildToolOptions`（`:77-83`）。
 - `Hosting/CoreSeams.cs`：`CoreAgentProfileResolver` 按 `ToolPreset` 解析工具组（`:59-74`）。
 - `Agents/ToolPresets.cs`：full/balanced/coding/office/minimal 排除制预设（`:30-104`）。
 - `Hosting/ContextCompactor.cs`：跨轮压缩、`EstimateTokens`、摘要比例（`SummarizePercent`）。
 - `Services/WebSessionService.cs`：`BuildTurns`（轮次累计口径，`:1037-1077`）、`ToSessionUsage`（`:1011-1026`）。
 - `WebHost/Services/UsageBreakdownService.cs`、`Controllers/SessionController.cs`：输入构成聚合与路由（方案 B 已落码）。
-- `Configuration/TurnBudgetOptions.cs`：回合守卫配置（`TurnBudgetInterventionMode`、`TurnBudgetClipMode`、#14-b2 `TurnBudgetRolloutMode`、`TurnBudgetOverrideMode` 枚举；`EffectiveMode`；软/硬阈值；#14-b1 `HardToolClipEnabled/HardToolClipMode/HardReadOnlyTools/DefaultHardReadOnlyTools`；#14-b2 `RolloutMode/AllowedSessionIds/AllowedUserIds/AllowedWorkspaceIds/AllowUserOverride/OverrideMode/OverrideExtraRequests/OverrideExtraToolCalls/OverrideTtlMinutes/OverrideMaxPerTurn`）。
-- `Infrastructure/TurnBudgetState.cs` + `Infrastructure/TurnBudgetChatClient.cs`：回合计数/阈值策略（`TurnBudgetPolicy.Evaluate`，#14-b2 增 `TurnBudgetOverride` 可选增量；`InjectedLevel/ShouldInject/MarkInjected`）与 IChatClient 装饰器（`Observe`/`DecideIntervention`/`BuildOutgoingMessages`；#14-b1 `DecideClip`/`BuildOutgoingOptions`/`FilterReadOnlyTools`；#14-b2 `ResolveRollout` 白名单、grant 查询与 Extend/SkipClip 应用、审计 `Write` 增 `rolloutHit/override*`）；非流式/流式路径一致。
-- `Infrastructure/TokenBudgetScope.cs`（AsyncLocal 回合作用域 `Enter`/`TurnBudget`；#14-b2 增 `UserId/WorkspaceId`）、`Infrastructure/TokenBudgetPipeline.cs`（`Wrap` 中 TurnBudget 仅 `Enabled` 挂载；#14-b2 增 `overrideRegistry` 可选参）；挂载点 `Hosting/AgentHostBuilder.cs`（Options 与 `TurnBudgetOverrideRegistry` 单例注册、Scoped 链 Wrap 透传）、`Configuration/UserContextRegistry.cs`（ProviderRouter 链 Wrap 透传）、`Hosting/AutoNameAgentHost.cs`（turn `Enter` 传 userId/workspaceId）。
-- `Infrastructure/TurnBudgetOverrideRegistry.cs`（#14-b2 新增，会话级提额 Singleton：`Grant/TryGet/MarkUsed/Remove`，TTL+次数+clamp，时钟可注入）；`Protocol/Dtos/TurnBudgetOverrideRequest.cs`（新增）+ `Protocol/Dtos/AgentChatRequest.cs`（`BudgetOverride`）；`WebHost/Services/WebAgentService.cs`（`ChatAsync` 构造 `AgentRunRequest` 前 `TryGrantBudgetOverride` 写 grant，异常静默不阻断；非流式 `SendAsync` 首期不接）。
+- `Configuration/TokenBudgetOptions.cs`：TokenBudget 总开关、审计、上下文档位、工具结果/参数预算、重复 Read、自动命名等配置项与默认值；`LuBanAgent:TurnBudget` 段已于 2026-12-22 删除（见 §18）。
+- ~~`Infrastructure/TurnBudgetState.cs` + `Infrastructure/TurnBudgetChatClient.cs`~~：2026-12-22 已删除（软/硬阈值、裁剪、提额、灰度见 §18，历史设计见 §16/§17，均已作废）。
+- `Infrastructure/TokenBudgetScope.cs`（AsyncLocal 回合作用域 `Enter`/`TurnMetrics`/`UserId`/`WorkspaceId`）、`Infrastructure/TokenBudgetPipeline.cs`（`Wrap` 挂载回合计量→审计→结果预算→召回）；挂载点 `Hosting/AgentHostBuilder.cs`（Scoped 链 Wrap）、`Configuration/UserContextRegistry.cs`（ProviderRouter 链 Wrap）、`Hosting/AgentRunHub.cs` 与 `Hosting/AutoNameAgentHost.cs`（轮次/turn 作用域）。
+- ~~`Infrastructure/TurnBudgetOverrideRegistry.cs`、`Protocol/Dtos/TurnBudgetOverrideRequest.cs`~~：2026-12-22 随提额机制一并删除；`AgentChatRequest.BudgetOverride` 字段同步移除。
 
 **框架侧 `luban-framework/LuBan.AIAgent`（独立仓库，改动需发包）**
 
@@ -1175,3 +1176,15 @@ Shadow（#14-a 已落码，默认零行为）
 - 护栏与回滚沿用 §10.3/§11/评测 §6，新增开关默认 Shadow/关闭，不与既有红线（不降思考、不收紧工具结果预算、不调压缩阈值、框架改动走发包）冲突。
 - b1/b2 框架侧零改动：身份与工具抽象均来自已引用的 `LuBan.AIAgent 2026.12.17.1`（`LubanAgentCore.csproj:11`）；仅 A3 才需 `luban-framework` 人工发包。
 - 本设计遵守工作区卫生：仅新增/修改 `docs/`、`scripts/`、`LubanAgentCore/` 干净挂载文件、`LubanAgent.Tests/` 新增测试、`LubanAgentWebHost/appsettings.json` 精准改动（b1/b2 经 Options 绑定与 `AgentHostBuilder` 注册，**预计不需改 `Program.cs`**；若新增独立审计目录/服务注册再按需精准改动）；不 commit，不回退/不破坏方案B 与 TokenBudget 两批未提交改动。
+
+---
+
+## 18. 2026-12-22 变更：TurnBudget 下线，改为回合 token 观测
+
+会话 `d932a815648c4796b6f94bbd534c4128` 的“因预算上限未完成”中断根因是硬阈值把检查点做成了终止器：Hard 档向请求追加 User 角色收尾指令，并把工具裁到只剩 Read/Grep/Glob/LS，模型照办后正常 stop，UI 看起来像普通回答。即日起：
+
+1. 删除软/硬阈值、工具裁剪、提额、影子灰度与 `TurnBudgetChatClient`；`LuBanAgent:TurnBudget` 配置整段移除。
+2. 回合计量由新增的 `TurnMetricsChatClient`（只读观察者，位于管线最内层）累加：请求数、工具调用峰值、供应商 usage token、上下文存活工具结果标识；审计关闭时仍工作（重复 Read 短路依赖它）。`LlmCallAuditChatClient` 只读取累计值并写 `turn-token-audit-YYYYMMDD.jsonl`：每请求一行，字段含输入/输出/缓存/累计 token、请求数、工具调用峰值、scope 与 scope-gap 诊断。全链路只记录，不注入提醒、不裁剪工具、不提额。
+3. 轮次入口 `AgentRunHub` 与 `AutoNameAgentHost` 各自建立独立 `TurnMetrics`（不共用实例，避免并发轮次串账）；`AgentRunHub` 的作用域负责把会话/预算/身份带进后台轮次体，`AutoNameAgentHost` 的 turn 作用域是模型调用的实际计量边界，二者叠加消除 `scope=missing`。
+4. `scripts/token-audit-session.ps1` 的 `-TurnBudget` 改为 `-TurnTokens`，聚合 `turn-token-audit-*.jsonl`；多会话合计按各会话总量相加，不按交错行流做增量。
+5. 本文 §9、§16、§17 中关于软/硬阈值、Hard 裁剪、提额与灰度落码的描述自此废弃，仅作历史记录；§18.2/§18.3 中“审计层累加、嵌套 turn 复用”的旧表述同样作废。

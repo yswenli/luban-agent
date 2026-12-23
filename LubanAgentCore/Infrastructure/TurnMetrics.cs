@@ -1,0 +1,123 @@
+/****************************************************************************
+*Copyright @ yswenli All Rights Reserved.
+*CLR版本：.net10.0
+*机器名称：WALLE
+*命名空间：LubanAgentCore.Infrastructure
+*文件名：TurnMetrics
+*版本号：V1.0.0.0
+*唯一标识：新建
+*当前的用户域：WALLE
+*创建人：yswenli
+*电子邮箱：yswenli@outlook.com
+*创建时间：2026/12/22
+*描述：单回合的 token / 请求 / 工具调用计量。只做观测，不参与任何拦截、裁剪或提醒决策。
+*      状态由 TokenBudgetScope 以 AsyncLocal 持有；每个作用域独立计量（compaction/title 各自分开）。
+*
+*****************************************************************************/
+
+namespace LubanAgentCore.Infrastructure;
+
+/// <summary>
+/// 最近一次请求 <see cref="ToolResultBudgetChatClient"/> Transform 阶段的工具结果裁剪统计。
+/// 由工具结果预算装饰器写入 <see cref="TurnMetrics.LastTrim"/>，内层审计读取后落到审计行。
+/// </summary>
+/// <param name="Replacements">本次请求被替换/清理的工具结果条数。</param>
+/// <param name="FreedTokens">替换累计释放的估算 token 数。</param>
+public readonly record struct ToolTrimStats(int Replacements, int FreedTokens)
+{
+    /// <summary>本次请求未发生裁剪。</summary>
+    public static readonly ToolTrimStats None = new(0, 0);
+}
+
+/// <summary>重复读取缓存的锚点：最近一次真实读取该区间的调用标识与文件指纹（修改时间 + 字节长度）。</summary>
+/// <param name="CallId">锚点工具调用标识（指向上下文中仍可见的读取结果所在消息）。</param>
+/// <param name="Fingerprint">文件指纹（<c>LastWriteTimeUtc.Ticks:Length</c>）；不一致说明文件已变更，不能短路。</param>
+public readonly record struct ReadCacheEntry(string CallId, string Fingerprint);
+
+/// <summary>
+/// 单回合（turn）累计的请求 / 工具调用 / token 计量。
+/// </summary>
+/// <remarks>
+/// 计数只在 <c>purpose=turn</c> 的模型请求上更新；compaction/title 等辅助调用不计入。
+/// 工具调用数按本次请求消息历史中、最后一条 user 消息之后的 <c>FunctionCallContent</c> 估算：
+/// 正常路径历史完整，该值即本回合累计调用数；压缩/裁剪会让历史调用数下降，此时取峰值避免计数回退。
+/// token 累计只用供应商返回的 usage 计量；没有 usage 的请求不计入 token，但计入请求数。
+/// </remarks>
+public sealed class TurnMetrics
+{
+    private readonly object _gate = new();
+
+    /// <summary>本回合模型请求次数（仅 turn 计数）。</summary>
+    public int Requests { get; private set; }
+
+    /// <summary>本回合累计工具调用数（历史 FunctionCallContent 峰值，只增不减）。</summary>
+    public int ToolCalls { get; private set; }
+
+    /// <summary>本回合供应商返回 usage 的请求数（token 累计只来自这些请求）。</summary>
+    public int MeasuredRequests { get; private set; }
+
+    /// <summary>本回合累计输入 token（供应商 usage）。</summary>
+    public long InputTokens { get; private set; }
+
+    /// <summary>本回合累计输出 token（供应商 usage）。</summary>
+    public long OutputTokens { get; private set; }
+
+    /// <summary>本回合累计缓存命中 token（供应商 usage，可为空）。</summary>
+    public long CachedTokens { get; private set; }
+
+    /// <summary>本回合累计总 token（供应商 usage）。</summary>
+    public long TotalTokens { get; private set; }
+
+    /// <summary>本回合首次进入时间（UTC）。</summary>
+    public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
+
+    /// <summary>最近一次请求的工具结果裁剪统计；无回合作用域时始终为 <see cref="ToolTrimStats.None"/>。</summary>
+    public ToolTrimStats LastTrim { get; set; } = ToolTrimStats.None;
+
+    /// <summary>
+    /// 最近一次模型请求中「结果仍完整留在上下文里」的工具调用标识集合
+    /// （结果不是被上下文预算替换的占位/指针）。重复 Read 短路据此判断锚点结果是否还在上下文。
+    /// </summary>
+    public HashSet<string> LiveToolCallIds { get; set; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 本回合已真实读取过的文件区间缓存（键：规范化路径|offset|limit），供重复 Read 短路。
+    /// 键并发访问（同轮并行工具调用），故用并发字典。
+    /// </summary>
+    public ConcurrentDictionary<string, ReadCacheEntry> ReadCache { get; } = new(StringComparer.Ordinal);
+
+    /// <summary>
+    /// 记录一次模型请求，并按本回合历史工具调用快照更新计数。
+    /// </summary>
+    /// <param name="turnToolCallCount">最后一条 user 消息之后的 FunctionCallContent 数量。</param>
+    public void ObserveRequest(int turnToolCallCount)
+    {
+        lock (_gate)
+        {
+            Requests++;
+            if (turnToolCallCount > ToolCalls)
+            {
+                ToolCalls = turnToolCallCount;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 记录一次供应商 usage。usage 为空（供应商未返回）时只保留请求计数，不臆造 token。
+    /// </summary>
+    /// <param name="inputTokens">输入 token。</param>
+    /// <param name="outputTokens">输出 token。</param>
+    /// <param name="cachedTokens">缓存命中 token。</param>
+    /// <param name="totalTokens">总 token。</param>
+    public void ObserveTokens(long? inputTokens, long? outputTokens, long? cachedTokens, long? totalTokens)
+    {
+        lock (_gate)
+        {
+            MeasuredRequests++;
+            InputTokens += inputTokens ?? 0;
+            OutputTokens += outputTokens ?? 0;
+            CachedTokens += cachedTokens ?? 0;
+            TotalTokens += totalTokens ?? (inputTokens ?? 0) + (outputTokens ?? 0);
+        }
+    }
+}

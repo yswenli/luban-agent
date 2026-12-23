@@ -64,8 +64,16 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
 
         // 会话生效上下文预算（token 口径）在回合入口解析一次并写入 AsyncLocal：
         // ProviderRouter 是 per-user 长生命周期对象，只能通过作用域拿到该会话的窗口/档位。
-        Configuration.ContextBudget? sessionBudget = null;
-        if (!string.IsNullOrWhiteSpace(request.SessionId)
+        // AgentRunHub 已在外层解析过的同会话预算直接复用，避免每轮重复读库/配置；会话不一致才重新解析。
+        var ambientSession = Infrastructure.TokenBudgetScope.SessionId;
+        var ambientBudget = Infrastructure.TokenBudgetScope.SessionContextBudget;
+        var canReuseAmbientBudget = ambientBudget is not null
+            && (string.IsNullOrWhiteSpace(request.SessionId)
+                || string.Equals(ambientSession, request.SessionId, StringComparison.Ordinal));
+        Configuration.ContextBudget? sessionBudget = canReuseAmbientBudget ? ambientBudget : null;
+
+        if (!canReuseAmbientBudget
+            && !string.IsNullOrWhiteSpace(request.SessionId)
             && services.GetService<Configuration.ISessionGenerationSettings>() is { } generation)
         {
             try
@@ -83,19 +91,25 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
         }
 
         // 会话标识、工具输出根、上下文预算与用户/工作区身份写进 AsyncLocal：ProviderRouter 创建的客户端也能把调用记进审计、
-        // 把溢出的工具结果落到当前工作区、按会话预算派生工具结果上限，并支持 #14-b2 按身份灰度白名单。
+        // 把溢出的工具结果落到当前工作区、按会话预算派生工具结果上限，并携带身份用于审计归因。
         var workspace = services.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>();
         var user = services.GetService<LuBan.AIAgent.Abstractions.IUserContext>();
         var userId = string.IsNullOrWhiteSpace(user?.UserId)
             ? LocalUserDefaults.DefaultUserId
             : user.UserId;
+        // 内层作用域可能拿不到工作区（嵌套宿主/后台轮次）：回退外层已带进来的工具输出根与工作区标识，
+        // 避免把 AgentRunHub 已设置的工作区信息覆盖成 null。
+        var toolOutputRoot = workspace?.RootPath ?? Infrastructure.TokenBudgetScope.ToolOutputRoot;
+        var workspaceId = workspace?.WorkspaceId ?? Infrastructure.TokenBudgetScope.WorkspaceId;
         using var scope = Infrastructure.TokenBudgetScope.Enter(
-            request.SessionId,
-            workspace?.RootPath,
+            string.IsNullOrWhiteSpace(request.SessionId)
+                ? Infrastructure.TokenBudgetScope.SessionId
+                : request.SessionId,
+            toolOutputRoot,
             "turn",
             sessionBudget,
             userId,
-            workspace?.WorkspaceId);
+            workspaceId);
 
         // 兜底（双保险）：框架 SessionRuntime 的运行循环只在 Start() 时快照一次 ExecutionContext，
         // 若本会话的运行时此前在不带 TokenBudgetScope 的流程里被创建，loop 里的 AsyncLocal 将永远为空，
@@ -105,7 +119,7 @@ public sealed class AutoNameAgentHost(IAgentHost inner, DiContainer services) : 
 
         // 默认等首个正文/思考增量再命名：失败回合、纯工具回合不再白付一次命名调用。
         var started = !waitForFirstToken;
-        if (started) TryStartAutoName(request, workspace?.WorkspaceId);
+        if (started) TryStartAutoName(request, workspaceId);
 
         await foreach (var ev in inner.RunStreamingAsync(request, ct)
                            .WithCancellation(ct)

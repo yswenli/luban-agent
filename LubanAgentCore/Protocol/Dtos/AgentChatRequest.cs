@@ -44,10 +44,4 @@ public sealed record AgentChatRequest
     /// 客户端切换模式后必须随每轮下发，否则服务端一律按 Default 处理。
     /// </summary>
     public string? PermissionMode { get; init; }
-
-    /// <summary>
-    /// 回合预算提额请求（#14-b2）：Hard 收敛后用户点“继续”时随下一轮发送；null 表示普通消息。
-    /// 仅在服务端 AllowUserOverride=true 且 Hard 裁剪启用时被守卫消费，否则忽略。
-    /// </summary>
-    public TurnBudgetOverrideRequest? BudgetOverride { get; init; }
 }

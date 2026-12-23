@@ -1,6 +1,8 @@
 # 实施设计 · 会话 `c9a69630` Token 链路归因与优化（含草稿会话 sessionId 修复方案）
 
 > 状态：**草案（2026-12-21），待评审**；本文件只做归因与方案设计，未改动代码。
+>
+> **2026-12-22 更新：TurnBudget 已整体下线（软/硬阈值、工具裁剪、提额、灰度全部移除），改为只读回合 token 观测。** 本文中关于 `TurnBudget`、Hard 裁剪、收敛守卫、提额的建议仅作历史分析，**不再执行**；现行机制见 `docs/实施设计-运行时Token降本-对标opencode.md` 第 18 节。
 > 数据源（均为本机 2026-12-21 实测）：
 > - `C:\Users\yswen\.luban-agent\luban-ai-agent.db`（含 `-wal`/`-shm` 的只读副本；原库被 WebHost 占用，不直接打开）；
 > - `C:\Users\yswen\.luban-agent\logs\llm-audit-20261221.jsonl`（逐请求审计，697+1 行属于本会话 + 1 行辅助调用）；

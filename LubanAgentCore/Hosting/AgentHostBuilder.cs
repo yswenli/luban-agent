@@ -167,11 +167,6 @@ public static class AgentHostBuilder
         services.AddScoped<IAuxUsageStore, DbAuxUsageStore>();
         services.AddScoped<IAuxChatInvoker, AuxChatInvoker>();
 
-        // 方案二回合预算守卫：首期影子模式（只计数/审计，不干预请求），阈值校准后再切软提醒/强制。
-        services.AddSingleton(
-            configuration.GetSection("LuBanAgent:TurnBudget").Get<TurnBudgetOptions>() ?? new TurnBudgetOptions());
-        // #14-b2 跨 turn 用户提额 Registry：会话级内存单例，供默认 Scoped 链与 ProviderRouter 链共享。
-        services.AddSingleton<TurnBudgetOverrideRegistry>();
         services.AddScoped<IModelContextWindowLookup, ConfigModelContextWindowLookup>();
         services.AddScoped<ICompactionChatClientFactory, CompactionChatClientFactory>();
         services.AddScoped<ContextCompactor>();
@@ -209,15 +204,12 @@ public static class AgentHostBuilder
             var cm = sp.GetRequiredService<ConfigManager>();
             var opts = sp.GetRequiredService<IOptions<LuBanAgentOptions>>().Value;
             var budget = sp.GetRequiredService<TokenBudgetOptions>();
-            var turnBudget = sp.GetRequiredService<TurnBudgetOptions>();
             var client = TokenBudgetPipeline.Wrap(
                 new RequestDumpChatClient(cm.CreateChatClient()),
                 budget,
                 () => sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>()?.SessionId,
                 () => sp.GetService<LuBan.AIAgent.Abstractions.IWorkspaceContext>()?.RootPath,
-                ct => ResolveSessionBudgetAsync(sp, ct),
-                turnBudget: turnBudget,
-                overrideRegistry: sp.GetService<TurnBudgetOverrideRegistry>());
+                ct => ResolveSessionBudgetAsync(sp, ct));
             return ChatClientResilience.Wrap(client, opts);
         });
 
