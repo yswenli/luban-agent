@@ -128,12 +128,29 @@ public static class WebWorkspaceCacheService
         }
 
         // 清理期间若有轮次在跑，它可能正在写本轮附件：整体拒绝，不做部分删除。
-        // 只按当前用户会话判断/计算引用；历史共享根由迁移收敛，不能再按 WorkspaceId 跨用户清理。
-        var sessions = await scope.GetRequiredService<ISessionManager>()
-            .GetUserSessionsAsync()
-            .ConfigureAwait(false);
-        var activeSessionIds = sessions.Select(session => session.SessionId).ToList();
-        if (WebApi.Runtime.Runs.IsAnyRunning(activeSessionIds))
+        // 守卫范围与清理目标对齐：单工作区只取该工作区会话，全量才取当前用户全部会话；
+        // 只按当前用户判断/计算引用，历史共享根由迁移收敛，不能再按 WorkspaceId 跨用户清理。
+        List<string> allSessionIds = [];
+        List<string> scopedSessionIds;
+        if (input.AllWorkspaces)
+        {
+            allSessionIds = (await scope.GetRequiredService<ISessionManager>()
+                    .GetUserSessionsAsync()
+                    .ConfigureAwait(false))
+                .Select(session => session.SessionId)
+                .ToList();
+            scopedSessionIds = allSessionIds;
+        }
+        else
+        {
+            scopedSessionIds = (await scope.GetRequiredService<ISessionWorkspaceQuery>()
+                    .GetByWorkspaceAsync(input.WorkspaceId!.Trim(), WebApi.UserId)
+                    .ConfigureAwait(false))
+                .Select(session => session.SessionId)
+                .ToList();
+        }
+        var guardSessionIds = SelectGuardSessionIds(input.AllWorkspaces, allSessionIds, scopedSessionIds);
+        if (WebApi.Runtime.Runs.IsAnyRunning(WebApi.UserId, guardSessionIds))
         {
             return input.AllWorkspaces
                 ? WebApi.FailJson(409, "有会话正在进行中，请先停止")
@@ -164,6 +181,21 @@ public static class WebWorkspaceCacheService
 
         return WebApi.OkJson(new WorkspaceCacheCleanDto(freedBytes, freedFiles, failedFiles, targets.Count));
     });
+
+    /// <summary>
+    /// 选取参与「运行中」守卫判定的会话 ID。
+    /// 全量清理取当前用户全部会话；单工作区只取该工作区会话，避免别的工作区在跑的轮次挡住本目录回收。
+    /// </summary>
+    /// <param name="allWorkspaces">是否清理全部工作区。</param>
+    /// <param name="allSessionIds">当前用户全部会话 ID。</param>
+    /// <param name="scopedSessionIds">按目标工作区过滤后的会话 ID。</param>
+    internal static List<string> SelectGuardSessionIds(
+        bool allWorkspaces,
+        IReadOnlyList<string> allSessionIds,
+        IReadOnlyList<string> scopedSessionIds)
+        => allWorkspaces
+            ? allSessionIds.ToList()
+            : scopedSessionIds.ToList();
 
     /// <summary>扫描单个工作区。</summary>
     private static WorkspaceCacheItemDto ScanWorkspace(
