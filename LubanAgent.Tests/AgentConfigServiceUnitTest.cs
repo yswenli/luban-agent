@@ -62,7 +62,9 @@ public sealed class AgentConfigServiceUnitTest
     public void Save_RejectsValidationFailureAndDoesNotWrite()
     {
         var store = new InMemorySettingStore();
-        var (error, saved) = AgentConfigService.Save(store, """{"DefaultModel":"a:b"}""", "admin");
+        // 自定义 Provider 未配 BaseUrl —— 校验必须拦住且不落库
+        var (error, saved) = AgentConfigService.Save(
+            store, """{"Models":[{"Provider":"mygw","Model":"m1","ApiKey":"k"}]}""", "admin");
         Assert.IsNotNull(error);
         Assert.IsNull(saved);
         Assert.IsNull(AgentConfigService.Read(store));

@@ -98,11 +98,27 @@ public sealed class AgentConfigJsonUnitTest
     }
 
     [TestMethod]
-    public void Validate_RejectsEmptyModels()
+    public void Validate_AllowsMissingModels()
     {
+        // 本产品 WebHost 的模型清单在用户级 provider.list，配置节里通常不携带 Models
         var error = AgentConfigJson.Validate("""{"DefaultModel":"deepseek:v4.1flash"}""");
+        Assert.IsNull(error);
+    }
+
+    [TestMethod]
+    public void Validate_RejectsNonArrayModels()
+    {
+        var error = AgentConfigJson.Validate("""{"Models":"oops"}""");
         Assert.IsNotNull(error);
         StringAssert.Contains(error, "Models");
+    }
+
+    [TestMethod]
+    public void Validate_RejectsMalformedDefaultModel()
+    {
+        var error = AgentConfigJson.Validate("""{"DefaultModel":"no-colon"}""");
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error, "DefaultModel");
     }
 
     [TestMethod]

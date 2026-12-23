@@ -121,6 +121,11 @@ public static class Program
 
             settings = settings with { Token = accessToken };
 
+            // 保留叠加 overrides 之前的配置：seed 只固化「文件现值」，
+            // 不得把宿主按数据根现算的绝对路径（StateFile / AuditDirectory）写进设置表——
+            // 那是每次启动现场算的，固化后换机器/换用户就指向别人的目录。
+            var fileConfiguration = configuration;
+
             // 插件状态文件与桌面端分开：未显式配置时落到 Web 自己的默认路径，
             // 避免 Web 的启停状态污染客户端（Codex）的插件状态。
             var overrides = new Dictionary<string, string?>();
@@ -178,7 +183,7 @@ public static class Program
             // overrides（日志/审计/插件状态路径）必须最后重放，否则会被表里的旧相对路径覆盖回去。
             // 文件里已无该段（删段后的新装环境）则不 seed，避免写入空对象。
             {
-                var fileSection = configuration.GetSection("LuBanAgent");
+                var fileSection = fileConfiguration.GetSection("LuBanAgent");
                 if (fileSection.Exists())
                 {
                     AgentConfigService.Seed(settingStore, AgentConfigJson.FromConfiguration(fileSection), "system");

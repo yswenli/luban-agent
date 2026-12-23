@@ -108,11 +108,13 @@ public static class AgentConfigJson
     /// <returns>合法返回 <c>null</c>，否则返回中文原因。</returns>
     /// <remarks>
     /// <para><c>Models</c> 为数组，每项是一个 <c>provider:model</c> 组合；同一 Provider 可配置多个模型，
-    /// 但 <c>ApiKey</c> / <c>BaseUrl</c> 必须一致（运行期每个 Provider 只建一个客户端）。</para>
+    /// 但 <c>ApiKey</c> / <c>BaseUrl</c> 必须一致（运行期每个 Provider 只建一个客户端）。
+    /// 该键**可省略**：本产品 WebHost 的模型清单在用户级 <c>provider.list</c>，配置节里通常不携带 Models；
+    /// 省略时只校验 <c>DefaultModel</c> 的 <c>provider:model</c> 格式，不做归属校验。</para>
     /// <para><c>Provider</c> 不限于内置名单：内置项可省略 <c>BaseUrl</c>（有内置端点），名单外项
     /// （自建网关、代理、未收录的厂商）只要显式配了合法 <c>BaseUrl</c> 即视为自定义 Provider 放行。</para>
-    /// <para><c>DefaultModel</c> 可省略；一旦配置，则必须是合法 <c>provider:model</c> 且能在
-    /// <c>Models</c> 中找到对应项。</para>
+    /// <para><c>DefaultModel</c> 可省略；一旦配置，则必须是合法 <c>provider:model</c> 格式，
+    /// 且在 <c>Models</c> 非空时必须能在其中找到对应项。</para>
     /// </remarks>
     public static string? Validate(string? sectionJson)
     {
@@ -267,9 +269,15 @@ public static class AgentConfigJson
     /// </summary>
     private static string? ValidateSection(JsonObject root)
     {
-        if (root["Models"] is not JsonArray models || models.Count == 0) return "缺少 Models 配置";
+        var entries = new List<ModelEntry>();
 
-        var entries = new List<ModelEntry>(models.Count);
+        // Models 是框架侧（AddLuBanAgentOpenAI 读 LuBanAgent:Models）的可选项。本产品 WebHost 的模型清单
+        // 存在用户级 provider.list（ConfigManager.CreateChatClient），配置节里通常没有这个键，
+        // 因此缺省不视为错误；配了就照下面的规则校验。
+        var modelsNode = root["Models"];
+        if (modelsNode is not null && modelsNode is not JsonArray) return "Models 必须是数组";
+
+        var models = modelsNode as JsonArray ?? new JsonArray();
 
         for (var i = 0; i < models.Count; i++)
         {
@@ -323,8 +331,9 @@ public static class AgentConfigJson
 
         var dmProvider = defaultModel[..separation];
         var dmModel = defaultModel[(separation + 1)..];
-        if (!entries.Any(e => string.Equals(e.Provider, dmProvider, StringComparison.OrdinalIgnoreCase)
-                              && string.Equals(e.Model, dmModel, StringComparison.Ordinal)))
+        if (entries.Count > 0
+            && !entries.Any(e => string.Equals(e.Provider, dmProvider, StringComparison.OrdinalIgnoreCase)
+                                 && string.Equals(e.Model, dmModel, StringComparison.Ordinal)))
         {
             return $"DefaultModel '{defaultModel}' 未在 Models 数组中找到对应项";
         }
