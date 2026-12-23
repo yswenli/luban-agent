@@ -189,7 +189,15 @@ public sealed class SessionGateway : ISessionGateway
             throw new InvalidOperationException("工具确认未启用");
         }
 
-        broker.TryResolve(sessionId.Trim(), confirmationId.Trim(), parsed);
+        var resolved = broker.TryResolve(sessionId.Trim(), confirmationId.Trim(), parsed);
+
+        // 与界面一致：已处理成功的确认立刻从轮次快照摘掉并广播关闭，避免刷新后弹回旧框；
+        // 解析失败（已过期/已处理过）不动快照，免得把别人还在等的确认顺手关掉
+        if (resolved)
+        {
+            WebApi.Runtime.Runs.Find(WebApi.UserId, sessionId.Trim())
+                ?.ResolvePendingConfirmation(confirmationId.Trim());
+        }
     }
 
     /// <inheritdoc />

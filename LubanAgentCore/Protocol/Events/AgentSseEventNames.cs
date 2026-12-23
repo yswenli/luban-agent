@@ -46,8 +46,14 @@ public static class AgentSseEventNames
     /// <summary>确认请求被取消（如子代理超时/回合取消）；载荷 <c>{ confirmationId }</c>。</summary>
     public const string ToolConfirmCancelled = "tool.confirm.cancelled";
 
+    /// <summary>确认请求已被处理（用户放行/拒绝）；载荷 <c>{ confirmationId }</c>。用于让其他打开着的页面同步收起弹窗。</summary>
+    public const string ToolConfirmResolved = "tool.confirm.resolved";
+
     /// <summary>待用户作答；载荷 <c>{ questionId, questions, timeoutSeconds, origin }</c>。</summary>
     public const string ToolQuestion = "tool.question";
+
+    /// <summary>提问已被处理（用户作答/跳过）；载荷 <c>{ questionId }</c>。用于让其他打开着的页面同步收起弹窗。</summary>
+    public const string ToolQuestionResolved = "tool.question.resolved";
 
     /// <summary>附件已加入；载荷 <c>{ fileName, mediaType, fileSize, source }</c>。</summary>
     public const string AttachmentAdded = "attachment.added";

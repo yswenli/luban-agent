@@ -1367,6 +1367,10 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
 
       case 'tool.denied':
         pushFrameNotice(t('chat.toolDeniedNotice', { name: String(payload.toolName ?? '') }), 'warn', noticeKey);
+        // 拒绝即终止本轮：服务端快照已清空待确认 / 待作答复列，本页同步收起，
+        // 否则别的窗口还留着点不掉的弹窗（点下去只会拿到 404）
+        clearConfirmQueue();
+        clearQuestion();
         return false;
 
       case 'tool.confirm': {
@@ -1404,6 +1408,18 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         return false;
       }
 
+      case 'tool.confirm.resolved': {
+        // 用户已在某个窗口处理过（放行/拒绝）：服务端广播关闭帧，其余窗口与旧页面跟着收起弹窗。
+        // 处理口径与撤回一致：出队并恢复计时；留着只会让人再点一次，而那次提交必然是 404
+        const resolvedId = String(payload.confirmationId ?? '');
+        const resolved = confirmQueue().find((x) => resolvedId.length === 0 || x.confirmationId === resolvedId);
+        if (resolved) {
+          removeConfirm(resolvedId);
+          resumeTool(resolved.callId);
+        }
+        return false;
+      }
+
       case 'tool.question': {
         const questions = parseQuestions(payload.questions ?? payload.questionsJson);
         // 问题列表解析不出来就不开弹窗：空列表的分步向导没有当前题，渲染必炸且答不了
@@ -1428,6 +1444,18 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
           });
         }
         notify('question');
+        return false;
+      }
+
+      case 'tool.question.resolved': {
+        // 用户已在某个窗口作答/跳过：服务端广播关闭帧，其余窗口收起同一弹窗（与确认同一口径）
+        const resolvedQid = String(payload.questionId ?? '');
+        if (resolvedQid.length === 0) {
+          clearQuestion();
+        } else {
+          removeQuestion(resolvedQid);
+          setQuestionSubmitting(false);
+        }
         return false;
       }
 
@@ -2351,7 +2379,14 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         showToast(t('chat.toolDenied'), 'info');
       }
     } catch (error) {
-      // 失败保留当前头：弹窗仍在，用户可直接重试；404 由快照/撤回帧兜底出队
+      // 404 = 服务端已无此确认（本轮内已处理过 / 已过期 / 换了会话）：重试没有意义。
+      // 直接出队并按已放行续计，静默收敛——刷新回来的旧弹窗不能再挡着，也不要再弹一条错误提示
+      if (error instanceof ApiError && error.code === 404) {
+        removeConfirm(request.confirmationId);
+        resumeTool(request.callId);
+        return;
+      }
+      // 其余失败保留当前头：弹窗仍在，用户可直接重试
       showToast((error as Error).message, 'error');
     }
   }
@@ -2413,13 +2448,15 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       removeQuestion(request.questionId);
       setQuestionSubmitting(false);
     } catch (error) {
-      // 404 = 服务端已无此提问（过期或已作答），重试没有意义；其余失败保留弹窗让用户重试
+      // 404 = 服务端已无此提问（过期或已在别处作答），重试没有意义：直接收起弹窗、不弹错误，
+      // 否则残留的旧弹窗会一直挡着页面；其余失败保留弹窗让用户重试
       if (error instanceof ApiError && error.code === 404) {
         removeQuestion(request.questionId);
-      } else {
         setQuestionSubmitting(false);
-        restoreQuestion(request);
+        return;
       }
+      setQuestionSubmitting(false);
+      restoreQuestion(request);
       showToast((error as Error).message, 'error');
     }
   }
@@ -2438,12 +2475,14 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       removeQuestion(request.questionId);
       setQuestionSubmitting(false);
     } catch (error) {
+      // 与作答同一口径：404 说明提问已在别处收尾，静默收起，不再弹错误
       if (error instanceof ApiError && error.code === 404) {
         removeQuestion(request.questionId);
-      } else {
         setQuestionSubmitting(false);
-        restoreQuestion(request);
+        return;
       }
+      setQuestionSubmitting(false);
+      restoreQuestion(request);
       showToast((error as Error).message, 'error');
     }
   }

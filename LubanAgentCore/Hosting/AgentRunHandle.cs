@@ -615,13 +615,18 @@ public sealed class AgentRunHandle
             AttachmentsAdded = _attachmentsAdded,
             AttachmentsSkipped = _attachmentsSkipped,
             Notices = [.. _notices],
-            PendingConfirmations = [.. _pendingConfirmations],
+            // 已过期的确认同样不再下发：子代理超时按拒绝收尾，但它的工具收尾帧不回到父轮次，
+            // 只靠清理会留下残留，刷新后仍会弹出已经失效的框（点下去只会拿到 404）；
+            // ExpiresAt 为 null（永久等待）时不过滤
+            PendingConfirmations = [.. _pendingConfirmations.Where(c =>
+                c.ExpiresAt is null || c.ExpiresAt > DateTimeOffset.UtcNow)],
             // 已过期的提问不再下发：子代理提问的工具收尾帧不回到父轮次，
             // 只靠工具收尾清理会留下残留，刷新后仍会弹回；ExpiresAt 为 null（永久等待）时不过滤
             PendingQuestions = [.. _pendingQuestions.Where(q =>
                 q.ExpiresAt is null || q.ExpiresAt > DateTimeOffset.UtcNow)],
-            // 队列头兼容旧读取方；提问头同样剔除已过期项
-            PendingConfirmation = _pendingConfirmations.FirstOrDefault(),
+            // 队列头兼容旧读取方；确认头/提问头同样剔除已过期项
+            PendingConfirmation = _pendingConfirmations.FirstOrDefault(c =>
+                c.ExpiresAt is null || c.ExpiresAt > DateTimeOffset.UtcNow),
             PendingQuestion = _pendingQuestions.FirstOrDefault(q =>
                 q.ExpiresAt is null || q.ExpiresAt > DateTimeOffset.UtcNow),
             // 待办真值随快照下发：当前会话完整权威清单（可为空数组），新旧判定用 Revision
@@ -710,6 +715,8 @@ public sealed class AgentRunHandle
                     });
                     // 提问工具跑完（用户已作答/已取消）即作废待回答提问，避免刷新后弹回旧问题
                     ClearQuestionOnToolEnd(callId);
+                    // 确认所属的工具已经收尾，对应确认请求必然早已处理：一并出队，避免刷新后弹回
+                    ClearConfirmationOnToolEnd(callId);
                     break;
                 }
 
@@ -728,6 +735,7 @@ public sealed class AgentRunHandle
                         DurationMs = durationMs
                     });
                     ClearQuestionOnToolEnd(callId);
+                    ClearConfirmationOnToolEnd(callId);
                     break;
                 }
 
@@ -800,6 +808,22 @@ public sealed class AgentRunHandle
                     break;
                 }
 
+                case AgentSseEventNames.ToolConfirmResolved:
+                {
+                    // 用户已放行/拒绝：与撤回同口径出队，保证多窗口与刷新都能同步收起弹窗
+                    var resolvedId = ReadString(frame.Data, "confirmationId") ?? "";
+                    if (resolvedId.Length == 0)
+                    {
+                        _pendingConfirmations.Clear();
+                    }
+                    else
+                    {
+                        _pendingConfirmations.RemoveAll(c =>
+                            string.Equals(c.ConfirmationId, resolvedId, StringComparison.Ordinal));
+                    }
+                    break;
+                }
+
                 case AgentSseEventNames.ToolQuestion:
                 {
                     var timeout = ReadInt(frame.Data, "timeoutSeconds") ?? 0;
@@ -821,6 +845,24 @@ public sealed class AgentRunHandle
                     if (callId is not null)
                     {
                         _pendingQuestionCallIds[questionId] = callId;
+                    }
+                    break;
+                }
+
+                case AgentSseEventNames.ToolQuestionResolved:
+                {
+                    // 用户已作答/跳过：与作答接口同口径出队，多窗口与刷新都同步收起弹窗
+                    var resolvedQuestionId = ReadString(frame.Data, "questionId") ?? "";
+                    if (resolvedQuestionId.Length == 0)
+                    {
+                        _pendingQuestions.Clear();
+                        _pendingQuestionCallIds.Clear();
+                    }
+                    else
+                    {
+                        _pendingQuestions.RemoveAll(q =>
+                            string.Equals(q.QuestionId, resolvedQuestionId, StringComparison.Ordinal));
+                        _pendingQuestionCallIds.Remove(resolvedQuestionId);
                     }
                     break;
                 }
@@ -1216,6 +1258,82 @@ public sealed class AgentRunHandle
             _pendingQuestions.RemoveAll(q => string.Equals(q.QuestionId, id, StringComparison.Ordinal));
             _pendingQuestionCallIds.Remove(id);
         }
+    }
+
+    /// <summary>
+    /// 作废待确认项。用户确认 / 拒绝成功后由宿主直接调用：
+    /// 框架只在回合取消（<c>tool.confirm.cancelled</c>）或拒绝（<c>tool.denied</c>）时清队列，
+    /// 用户放行后没有对应帧，残留项会让刷新回来的页面再弹一次已经处理过的框。
+    /// </summary>
+    /// <param name="confirmationId">确认标识；为空时不比对，清掉当前全部项。</param>
+    /// <returns>确有待确认项被清掉返回 true。</returns>
+    public bool ClearPendingConfirmation(string? confirmationId = null)
+    {
+        lock (_gate)
+        {
+            if (_pendingConfirmations.Count == 0)
+            {
+                return false;
+            }
+
+            if (string.IsNullOrEmpty(confirmationId))
+            {
+                _pendingConfirmations.Clear();
+                return true;
+            }
+
+            return _pendingConfirmations.RemoveAll(c =>
+                string.Equals(c.ConfirmationId, confirmationId, StringComparison.Ordinal)) > 0;
+        }
+    }
+
+    /// <summary>
+    /// 用户已处理（放行 / 拒绝）确认后由宿主调用：快照出队，并向所有订阅者广播关闭帧。
+    /// </summary>
+    /// <param name="confirmationId">确认标识。</param>
+    /// <returns>该标识确在待确认队列里返回 true。</returns>
+    /// <remarks>
+    /// 只清快照不够：同一会话可能有多个打开着的窗口（或一端刷新、一端还留着旧弹窗），
+    /// 旧弹窗点下去只会拿到 404。关闭帧让它们立即收起，与已处理状态一致。
+    /// </remarks>
+    public bool ResolvePendingConfirmation(string confirmationId)
+    {
+        if (string.IsNullOrEmpty(confirmationId) || !ClearPendingConfirmation(confirmationId))
+        {
+            return false;
+        }
+
+        Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirmResolved, new { confirmationId }));
+        return true;
+    }
+
+    /// <summary>确认所属的工具调用收尾：作废该调用上挂着的待确认项。</summary>
+    private void ClearConfirmationOnToolEnd(string callId)
+    {
+        if (string.IsNullOrEmpty(callId))
+        {
+            return;
+        }
+
+        _pendingConfirmations.RemoveAll(c =>
+            string.Equals(c.CallId, callId, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// 用户已作答/跳过后由宿主调用：快照出队，并向所有订阅者广播关闭帧。
+    /// </summary>
+    /// <param name="questionId">提问标识。</param>
+    /// <returns>该标识确在待作答队列里返回 true。</returns>
+    /// <remarks>同确认一致：只清快照会让别的窗口留着一个点不掉的弹窗（点下去只会拿到 404）。</remarks>
+    public bool ResolvePendingQuestion(string questionId)
+    {
+        if (string.IsNullOrEmpty(questionId) || !ClearPendingQuestion(questionId))
+        {
+            return false;
+        }
+
+        Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestionResolved, new { questionId }));
+        return true;
     }
 
     /// <summary>同标识条目替换，否则按发生顺序追加。</summary>

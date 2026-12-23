@@ -727,6 +727,148 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
+    public async Task 用户已作答的提问立即出队并向其它页面广播关闭()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestion, new
+            {
+                questionId = "q1",
+                timeoutSeconds = 0,
+                questions = new object[]
+                {
+                    new
+                    {
+                        question = "选哪个？",
+                        options = new object[] { new { label = "A" }, new { label = "B" } }
+                    }
+                }
+            }));
+
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            var before = ReadSnapshot(attach);
+            Assert.AreEqual(1, before.PendingQuestions.Count);
+
+            var live = handle.Subscribe(before.Seq);
+            Assert.IsNotNull(live);
+
+            // 用户作答/跳过：立即出队，并广播关闭帧让别的窗口收起同一弹窗
+            Assert.IsTrue(handle.ResolvePendingQuestion("q1"));
+            var frame = await live.Subscription.Reader.ReadAsync().AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(AgentSseEventNames.ToolQuestionResolved, frame.Name);
+            StringAssert.Contains(frame.Data, "q1");
+
+            var reattach = handle.Subscribe(null);
+            Assert.IsNotNull(reattach);
+            var after = ReadSnapshot(reattach);
+            Assert.AreEqual(0, after.PendingQuestions.Count);
+            Assert.IsNull(after.PendingQuestion);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 过期确认不再进入快照()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            // 子代理超时按拒绝收尾，但它的工具收尾帧不回到父轮次：不按截止时刻过滤，
+            // 刷新回来的页面还会弹出已经失效的框（点下去只会拿到 404）
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirm, new
+            {
+                confirmationId = "cf-1",
+                toolName = "shell",
+                arguments = "{}",
+                timeoutSeconds = 1
+            }));
+            await Task.Delay(1200);
+
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            var snapshot = ReadSnapshot(attach);
+            Assert.AreEqual(0, snapshot.PendingConfirmations.Count);
+            Assert.IsNull(snapshot.PendingConfirmation);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 用户已处理的确认立即出队并向其它页面广播关闭()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirm, new
+            {
+                confirmationId = "cf1",
+                callId = "call-1",
+                toolName = "shell",
+                arguments = "{}",
+                timeoutSeconds = 0
+            }));
+
+            // 页面刷新接上：快照里该确认还在等（这是弹框的唯一来源）
+            var attach = handle.Subscribe(null);
+            Assert.IsNotNull(attach);
+            var before = ReadSnapshot(attach);
+            Assert.AreEqual(1, before.PendingConfirmations.Count);
+
+            // 另一端已连着的页面：从当前序号往后收实时帧
+            var live = handle.Subscribe(before.Seq);
+            Assert.IsNotNull(live);
+
+            // 用户点了「允许」：立即出队，并广播关闭帧让别人那边的弹窗一起收起
+            Assert.IsTrue(handle.ResolvePendingConfirmation("cf1"));
+            var frame = await live.Subscription.Reader.ReadAsync().AsTask()
+                .WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.AreEqual(AgentSseEventNames.ToolConfirmResolved, frame.Name);
+            StringAssert.Contains(frame.Data, "cf1");
+
+            var reattach = handle.Subscribe(null);
+            Assert.IsNotNull(reattach);
+            var after = ReadSnapshot(reattach);
+            Assert.AreEqual(0, after.PendingConfirmations.Count);
+            Assert.IsNull(after.PendingConfirmation);
+
+            // 没走确认接口（CLI / A2A 直接解析）也不留残留：工具收尾时按 callId 兜底出队
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirm, new
+            {
+                confirmationId = "cf2",
+                callId = "call-2",
+                toolName = "write",
+                arguments = "{}",
+                timeoutSeconds = 0
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolCompleted, new
+            {
+                callId = "call-2",
+                resultSummary = "ok"
+            }));
+
+            var finished = handle.Subscribe(null);
+            Assert.IsNotNull(finished);
+            Assert.AreEqual(0, ReadSnapshot(finished).PendingConfirmations.Count);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task 压缩提示进入快照通知()
     {
         var hub = NewHub();

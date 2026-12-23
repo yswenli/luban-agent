@@ -750,6 +750,15 @@ public static class WebAgentService
         }
 
         var resolved = broker.TryResolve(input.SessionId.Trim(), input.ConfirmationId.Trim(), result);
+        if (resolved)
+        {
+            // 确认已收尾：立即从轮次快照里摘掉并广播关闭帧。框架只在取消/拒绝时出队，
+            // 用户放行后没有对应帧——不补这一步，刷新回来的页面还会把处理过的确认再弹一次，
+            // 点下去只剩 404（子代理确认没有父级工具卡，也靠这里清）
+            WebApi.Runtime.Runs.Find(WebApi.UserId, input.SessionId.Trim())
+                ?.ResolvePendingConfirmation(input.ConfirmationId.Trim());
+        }
+
         return resolved
             ? WebApi.OkJson(new { resolved = true })
             : WebApi.FailJson(404, "确认请求不存在、已过期或会话不匹配");
@@ -801,9 +810,9 @@ public static class WebAgentService
 
         if (resolved)
         {
-            // 提问已收尾：立即从轮次快照里摘掉。子智能体提问没有父级工具卡，
-            // 只靠 tool.completed 永远清不到，同一轮内刷新仍会弹回
-            WebApi.Runtime.Runs.Find(WebApi.UserId, sessionId)?.ClearPendingQuestion(questionId);
+            // 提问已收尾：立即从轮次快照里摘掉，并广播关闭帧让其他窗口收起同一弹窗。
+            // 子智能体提问没有父级工具卡，只靠 tool.completed 永远清不到，同一轮内刷新仍会弹回
+            WebApi.Runtime.Runs.Find(WebApi.UserId, sessionId)?.ResolvePendingQuestion(questionId);
         }
 
         return resolved
