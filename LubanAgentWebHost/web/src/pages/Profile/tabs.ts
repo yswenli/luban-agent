@@ -54,6 +54,8 @@ export const profileTabs: ProfileTab[] = [
   { id: 'data', labelKey: 'settings.tab.data', icon: 'grid', group: 'env', adminOnly: true },
   { id: 'invites', labelKey: 'settings.tab.invites', icon: 'key', group: 'admin', adminOnly: true },
   { id: 'roots', labelKey: 'settings.tab.roots', icon: 'folder', group: 'admin', adminOnly: true },
+  // 系统级配置（进程内所有用户共用），不设 userScoped，否则管理员会多出第三栏用户列表
+  { id: 'agent-config', labelKey: 'settings.tab.agentConfig', icon: 'settings', group: 'admin', adminOnly: true },
 ];
 
 /** 能力类页签：共用归属与可见性规则，但不共用表格。 */

@@ -38,6 +38,7 @@ import { RootsTab } from '../settings/RootsTab';
 import { RuleTab } from '../settings/RuleTab';
 import { SkillTab } from '../settings/SkillTab';
 import { AccountInfoTab } from './AccountInfoTab';
+import { AgentConfigTab } from './AgentConfigTab';
 import { ConnectorTab } from './ConnectorTab';
 import { EnvironmentTab } from './EnvironmentTab';
 import { isCapabilityTab, profileGroups, profileTabs } from './tabs';
@@ -48,6 +49,7 @@ import { UserListPane } from './UserListPane';
 const TAB_SUBTITLE_KEYS: Partial<Record<string, MessageKey>> = {
   invites: 'profile.subtitle.invites',
   roots: 'profile.subtitle.roots',
+  'agent-config': 'profile.subtitle.agentConfig',
   environment: 'profile.subtitle.environment',
 };
 
@@ -274,6 +276,9 @@ export function Profile(props: { tab: string }) {
             </Match>
             <Match when={activeTab().id === 'roots'}>
               <RootsTab />
+            </Match>
+            <Match when={activeTab().id === 'agent-config'}>
+              <AgentConfigTab />
             </Match>
           </Switch>
         </div>
