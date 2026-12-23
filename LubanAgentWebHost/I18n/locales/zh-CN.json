@@ -1127,6 +1127,8 @@
     "chat.viewSubAgent": "查看",
     "chat.viewSubAgentHint": "查看子智能体正在处理的内容",
     "chat.subAgentDispatched": "已派发，等待首个动作…",
+    "chat.subAgentDispatchLine": "已派发子智能体「{name}」，正在等待处理结果。",
+    "chat.subAgentFinishLine": "子智能体「{name}」已结束。",
     "chat.generating": "生成中",
     "chat.toTop": "回到顶部",
     "chat.toBottom": "回到底部",

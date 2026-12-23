@@ -2,14 +2,12 @@ import { createEffect, createMemo, createSignal, For, on, onCleanup, Show } from
 
 import { t } from '../i18n';
 import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
-import { collectRunningSubAgents, type RunningSubAgent } from '../lib/subAgent';
 import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
 import type { InputBreakdown, SessionTurnUsage, SessionUsage, SessionUsageOverview, WorkspaceAuxUsage } from '../lib/types';
 import { compactSession, loadSessionInputBreakdown, loadSessionUsage, loadUsageOverview } from '../lib/usage';
 import { bootstrap, loadSessionGeneration, refreshSessions, sessionGeneration, showToast, workspaceName } from '../stores/app';
 import { peekChat } from '../stores/chats';
 import { Icon } from './Icons';
-import { SubAgentActivityDialog } from './SubAgentActivityDialog';
 
 /** 输入柱内的一个堆叠分段（内容构成维度）。 */
 interface BarSegment {
@@ -381,9 +379,6 @@ export function UsagePanel(props: {
 
   const sessionTurns = createMemo(() => displayTurns(single()?.turns));
 
-  /** 正在查看处理内容的子代理；仅运行中的子代理可打开。 */
-  const [viewingSubAgent, setViewingSubAgent] = createSignal<RunningSubAgent | null>(null);
-
   /** 输入构成明细卡（方案 B）：session scope 有数据时默认展开输入累计 Tab。 */
   const [bdOpen, setBdOpen] = createSignal<'input' | 'cached' | null>(null);
   const [bdData, setBdData] = createSignal<InputBreakdown | null>(null);
@@ -452,12 +447,11 @@ export function UsagePanel(props: {
     void loadBreakdown();
   }
 
-  // 切换会话或视图范围时关闭弹窗/明细卡，避免旧会话的子代理快照与构成数据套用到新会话
+  // 切换会话或视图范围时关闭明细卡，避免旧会话的构成数据套用到新会话
   createEffect(
     on(
       () => [props.scope, props.sessionId] as const,
       () => {
-        setViewingSubAgent(null);
         setBdOpen(null);
         setBdData(null);
         setBdError(null);
@@ -493,16 +487,6 @@ export function UsagePanel(props: {
       clearTimeout(bdRetryTimer);
       bdRetryTimer = null;
     }
-  });
-
-  /**
-   * 当前会话仍在运行的子代理（取会话池时间线里的 running Task，不依赖数据库落库的轮次）。
-   * 只对对话页的当前会话生效；历史轮次的子代理活动不持久化，因此不提供查看入口。
-   */
-  const runningSubAgents = createMemo<RunningSubAgent[]>(() => {
-    if (props.scope !== 'session' || !props.sessionId) return [];
-    const chat = peekChat(props.sessionId);
-    return chat ? collectRunningSubAgents(chat.items()) : [];
   });
 
   /** 是否采集到明细列：旧数据只有合计，输入/缓存/思考/输出应显示「—」而不是 0。 */
@@ -1183,37 +1167,6 @@ export function UsagePanel(props: {
         <div class="ws-usage-note">{t('common.loading')}</div>
       </Show>
 
-      <Show when={props.scope === 'session' && runningSubAgents().length > 0}>
-        <div class="ws-usage-section">
-          <b>{t('usage.runningSubAgents')}</b>
-          <span class="count">{runningSubAgents().length}</span>
-        </div>
-        <div class="ws-usage-running-list">
-          <For each={runningSubAgents()}>
-            {(sub) => (
-              <div class="ws-usage-running-item">
-                <span class="ws-usage-running-dot" aria-hidden="true" />
-                <span class="ws-usage-running-name" title={sub.title}>
-                  {sub.title}
-                </span>
-                <Show when={sub.agentType}>
-                  <span class="ws-usage-running-type">{sub.agentType}</span>
-                </Show>
-                <button
-                  type="button"
-                  class="ws-usage-view-btn"
-                  title={t('usage.viewSubAgentHint')}
-                  onClick={() => setViewingSubAgent(sub)}
-                >
-                  <Icon name="eye" size={13} />
-                  <span>{t('usage.viewSubAgent')}</span>
-                </button>
-              </div>
-            )}
-          </For>
-        </div>
-      </Show>
-
       <Show when={props.scope === 'session'}>
         <div class="ws-usage-section">
           <b>{t('usage.turns')}</b>
@@ -1293,15 +1246,6 @@ export function UsagePanel(props: {
         </Show>
       </Show>
 
-      <Show when={viewingSubAgent()}>
-        {(sub) => (
-          <SubAgentActivityDialog
-            sessionId={props.sessionId}
-            subAgent={sub()}
-            onClose={() => setViewingSubAgent(null)}
-          />
-        )}
-      </Show>
     </div>
   );
 }

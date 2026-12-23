@@ -12,7 +12,7 @@ import {
 } from 'solid-js';
 
 import { t } from '../i18n';
-import type { RunningSubAgent } from '../lib/subAgent';
+import type { SubAgentSummary } from '../lib/subAgent';
 import { findSubAgentTool } from '../lib/subAgent';
 import type { SubAgentActivityItem, ToolStatus } from '../stores/chat';
 import { peekChat } from '../stores/chats';
@@ -20,7 +20,7 @@ import { Modal } from './Dialog';
 import { Icon } from './Icons';
 import { Markdown } from './Markdown';
 
-/** 弹窗里的一张子代理工具卡。 */
+/** 弹窗里的一张子智能体工具卡。 */
 interface SubAgentToolView {
   name: string;
   /** 参数摘要（框架侧已压缩成单行文本）。 */
@@ -44,7 +44,7 @@ function compactText(text: string, max: number): string {
   return oneLine.length > max ? `${oneLine.slice(0, max)}…` : oneLine;
 }
 
-/** 把子代理活动流折叠成与会话页一致的回复段落。 */
+/** 把子智能体活动流折叠成与会话页一致的回复段落。 */
 function buildBlocks(activities: readonly SubAgentActivityItem[]): ReplyBlock[] {
   const blocks: ReplyBlock[] = [];
   let currentTools: SubAgentToolView[] | null = null;
@@ -105,7 +105,7 @@ function toggleInSet<T>(setter: Setter<ReadonlySet<T>>, value: T): void {
 }
 
 /** 工具状态 → 顶部副标题文案（沿用工具卡的语言键）。 */
-function statusLabel(status: ToolStatus | undefined): string {
+function statusLabel(status: ToolStatus): string {
   switch (status) {
     case 'done':
       return t('chat.statusDone');
@@ -118,6 +118,7 @@ function statusLabel(status: ToolStatus | undefined): string {
     case 'history':
       return t('chat.history');
     default:
+      // 'running' 与将来新增的状态：按「进行中」叙述，比空着更不容易误导
       return t('chat.statusRunning');
   }
 }
@@ -175,16 +176,17 @@ function SubAgentToolCard(props: {
 }
 
 /**
- * 子代理正在处理的内容弹窗。
+ * 子智能体正在处理的内容弹窗。
  *
- * 只面向运行中的子代理：内容取会话池里该 Task 调用的活动流（思考 / 正文 / 工具调用与结果），
- * 排版复用会话页助手回复的样式；上方展示任务指令，底部支持跟随最新。
+ * 内容取会话池里该 Task 调用的活动流（思考 / 正文 / 工具调用与结果），排版复用会话页助手回复的样式；
+ * 上方展示任务指令，底部支持跟随最新。运行中与已结束的子智能体共用同一个弹窗：
+ * 状态由所属 Task 工具卡决定，已结束时不再显示实时步骤行。
  */
 export function SubAgentActivityDialog(props: {
-  /** 会话标识：用于从会话池读取该子代理的实时活动。 */
+  /** 会话标识：用于从会话池读取该子智能体的实时活动。 */
   sessionId: string;
-  /** 正在查看的子代理。 */
-  subAgent: RunningSubAgent;
+  /** 正在查看的子智能体。 */
+  subAgent: SubAgentSummary;
   onClose: () => void;
 }) {
   const [follow, setFollow] = createSignal(true);
@@ -194,13 +196,20 @@ export function SubAgentActivityDialog(props: {
   let contentEl!: HTMLDivElement;
 
   const chat = () => peekChat(props.sessionId);
-  const toolStatus = createMemo<ToolStatus | undefined>(() => {
+  const liveStatus = createMemo<ToolStatus | undefined>(() => {
     const store = chat();
     if (!store) return undefined;
     return findSubAgentTool(store.items(), props.subAgent.callId)?.status;
   });
-  /** 缺失工具卡时按运行中兜底：弹窗只会从运行中的子代理打开。 */
-  const running = () => (toolStatus() ?? 'running') === 'running';
+  /**
+   * 状态取会话池里的实时工具卡，查不到时退到打开弹窗时的快照。
+   * 不能一律按「运行中」兜底：已结束的子智能体若工具卡缺失，会一直被标成还在跑。
+   */
+  const status = (): ToolStatus => liveStatus() ?? props.subAgent.status;
+  const running = () => status() === 'running';
+
+  /** 空态按状态分开说：运行中是「刚派发还没吐首帧」，已结束才是「本次没有可展示的活动」。 */
+  const emptyText = () => (running() ? t('chat.subAgentDispatched') : t('chat.subAgentNoActivity'));
 
   const activities = createMemo<SubAgentActivityItem[]>(() => {
     const store = chat();
@@ -225,7 +234,7 @@ export function SubAgentActivityDialog(props: {
   });
 
   const subtitle = () => {
-    const parts = [statusLabel(toolStatus())];
+    const parts = [statusLabel(status())];
     if (props.subAgent.agentType) parts.push(props.subAgent.agentType);
     if (props.subAgent.modelName) parts.push(props.subAgent.modelName);
     return parts.join(' · ');
@@ -291,7 +300,7 @@ export function SubAgentActivityDialog(props: {
         <div class="sa-reply">
           <Show
             when={blocks().length > 0}
-            fallback={<div class="sa-empty">{t('chat.subAgentNoActivity')}</div>}
+            fallback={<div class="sa-empty">{emptyText()}</div>}
           >
             <Index each={blocks()}>
               {(block, blockIndex) => (
@@ -365,7 +374,8 @@ export function SubAgentActivityDialog(props: {
             </Index>
           </Show>
 
-          <Show when={running()}>
+          {/* 空态已经说了「已派发，等待首个动作」，此时不再叠一条实时步骤行 */}
+          <Show when={running() && blocks().length > 0}>
             <div class="sa-live-step">
               <span class="sa-live-dot" aria-hidden="true" />
               <Show when={pendingTool()} fallback={<span>{t('usage.subAgentWorking')}</span>}>

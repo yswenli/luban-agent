@@ -12,6 +12,7 @@ import { PopMenu, menuAt } from '../components/PopMenu';
 import { ProjectSidebar } from '../components/ProjectSidebar';
 import { RollingDigits } from '../components/RollingDigits';
 import { SideResizer, type ResizeTarget } from '../components/SideResizer';
+import { SubAgentActivityDialog } from '../components/SubAgentActivityDialog';
 import { ScreenshotOverlay } from '../components/screenshot/ScreenshotOverlay';
 import { isCaptureSupported } from '../components/screenshot/capture';
 import { buildClearWarning, createSessionActions } from '../components/SessionActions';
@@ -179,7 +180,7 @@ const DANGEROUS_COMMAND_ACTIONS = new Set(['action:clearMessages']);
  */
 const QUESTION_TOOL_NAME = 'AskUserQuestion';
 
-/** 派发子代理的工具名（与框架 TaskToolGroup.ToolName 一致）。 */
+/** 派发子智能体的工具名（与框架 TaskToolGroup.ToolName 一致）。 */
 const SUBAGENT_TOOL_NAME = 'Task';
 
 /** 子任务面板的一行：标题/角色来自 Task 参数，耗时与状态来自工具卡。 */
@@ -205,6 +206,19 @@ function parseToolArguments(text: string): Record<string, unknown> {
   } catch {
     return {};
   }
+}
+
+/**
+ * 子智能体标题：Task 的 `description`（模型给的短标题），缺失时退到 prompt 首行。
+ * 面板行、弹窗副标题与派发播报行共用一个口径，三处不能各写一套回退。
+ */
+function subAgentTitle(args: Record<string, unknown>): string {
+  const prompt = String(args.prompt ?? '');
+  return (
+    String(args.description ?? '').trim() ||
+    truncate(prompt.split('\n').find((line) => line.trim().length > 0)?.trim() ?? '', 60) ||
+    t('chat.subAgentUntitled')
+  );
 }
 
 /**
@@ -362,15 +376,16 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** 超过 1 分钟仍未结束的工具：状态条标题按数量展示，浮层逐条列出。 */
   const longTools = createMemo(() =>
-    // 子代理有自己的面板（含逐行计时与结束入口），不再挤进工具状态条
+    // 子智能体有自己的面板（含逐行计时与结束入口），不再挤进工具状态条
     runningTools().filter((tool) => tool.name !== SUBAGENT_TOOL_NAME && elapsedOf(tool) >= LONG_TOOL_MS),
   );
 
   /**
-   * 本轮派发的子代理（按派发顺序）。
+   * 本轮派发的子智能体（按派发时间倒序，最新的在最上面）。
    *
    * 标题取 Task 的 `description`（模型给的短标题），缺失时退到 prompt 首行；
-   * 角色取 `agentType`，仅用于展开后的说明——面板行按约定的信息密度只显示标题与耗时。
+   * 角色取 `agentType`，仅用于弹窗副标题——面板行按约定的信息密度只显示标题与耗时。
+   * 已结束的行同样保留：本轮仍有子智能体在跑时面板在，用户需要能回看先完成的那几个。
    */
   const subAgentRows = createMemo<SubAgentRow[]>(() => {
     // 只取本轮：最后一条非历史的助手消息。历史消息与本轮之前的 Task 卡都是 `history`/已完成，
@@ -384,38 +399,51 @@ export function ChatPage(props: { sessionId: string }) {
     for (const block of blocks) {
       if (block.kind !== 'tool' || block.tool.name !== SUBAGENT_TOOL_NAME) continue;
       const args = parseToolArguments(block.tool.argumentsText);
-      const prompt = String(args.prompt ?? '');
-      const title =
-        String(args.description ?? '').trim() ||
-        truncate(prompt.split('\n').find((line) => line.trim().length > 0)?.trim() ?? '', 60) ||
-        t('chat.subAgentUntitled');
       rows.push({
         tool: block.tool,
-        title,
+        title: subAgentTitle(args),
         agentType: String(args.agentType ?? ''),
-        prompt,
+        prompt: String(args.prompt ?? ''),
         modelName: String(args.modelName ?? ''),
       });
     }
-    return rows;
+    // 倒序：刚派发/最近活动的排在最上面；缺 startedAt 的（旧快照）沉到末尾，保持稳定
+    return rows
+      .map((row, index) => ({ row, index }))
+      .sort((a, b) => {
+        const left = a.row.tool.startedAt;
+        const right = b.row.tool.startedAt;
+        if (left === undefined && right === undefined) return a.index - b.index;
+        if (left === undefined) return 1;
+        if (right === undefined) return -1;
+        return right - left || a.index - b.index;
+      })
+      .map((entry) => entry.row);
   });
 
-  /** 全部结束后面板消失：只有仍有子代理在跑时才占位。 */
-  const subAgentsVisible = createMemo(() => subAgentRows().some((row) => row.tool.status === 'running'));
+  /**
+   * 本轮派发过子智能体就保留面板：全部结束后不再自动收起。
+   *
+   * 收起后「查看」就点不到了，而刚结束的那几个恰是最想回看的；面板随本轮助手消息走，
+   * 下一轮派发时自然换成新一轮的列表，刷新页面后历史消息不进列表，不会长期滞留。
+   */
+  const subAgentsVisible = createMemo(() => subAgentRows().length > 0);
+
+  /** 仍有子智能体在跑：只驱动面板的呼吸动效，不再决定显隐。 */
+  const subAgentsRunning = createMemo(() => subAgentRows().some((row) => row.tool.status === 'running'));
 
   /** 面板默认收起，只显示「N 个子智能体」；底部计数行负责展开/收起。 */
   const [subAgentsOpen, setSubAgentsOpen] = createSignal(false);
-  /** 当前展开明细的子代理（Task 调用标识）；同一时刻只展开一行。 */
-  const [openSubAgent, setOpenSubAgent] = createSignal<string | null>(null);
+  /** 正在弹窗查看明细的子智能体；同一时刻只看一个。 */
+  const [viewingSubAgent, setViewingSubAgent] = createSignal<SubAgentRow | null>(null);
   /** 长耗时工具面板：默认收起，只显示「N 个工具」；底部计数行负责展开/收起。 */
   const [longToolsOpen, setLongToolsOpen] = createSignal(false);
   /** 当前展开明细的长耗时工具；同一时刻只展开一行。 */
   const [openLongTool, setOpenLongTool] = createSignal<string | null>(null);
 
-  /** 行点击：展开 / 收起该行明细。 */
-  const toggleSubAgent = (callId: string): void => {
-    setOpenSubAgent((current) => (current === callId ? null : callId));
-  };
+  // 切换会话时关掉子智能体弹窗，避免旧会话的活动流套到新会话上
+  createEffect(on(() => props.sessionId, () => setViewingSubAgent(null), { defer: true }));
+
   const toggleLongTool = (callId: string): void => {
     setOpenLongTool((current) => (current === callId ? null : callId));
   };
@@ -2293,101 +2321,56 @@ export function ChatPage(props: { sessionId: string }) {
                   class="task-panel is-subagents"
                   classList={{
                     'is-open': subAgentsOpen(),
-                    'is-detail': openSubAgent() !== null,
-                    'is-live': subAgentsVisible(),
+                    'is-live': subAgentsRunning(),
                   }}
                 >
                   <Show when={subAgentsOpen()}>
                     <div class="task-list">
                       <For each={subAgentRows()}>
                         {(row, index) => (
-                          <>
-                            <div
-                              class="task-row"
-                              classList={{
-                                even: index() % 2 === 1,
-                                expanded: openSubAgent() === row.tool.callId,
-                                failed: row.tool.status === 'failed' || row.tool.status === 'cancelled',
-                                'is-running': row.tool.status === 'running',
-                              }}
-                              role="button"
-                              tabIndex={0}
-                              aria-expanded={openSubAgent() === row.tool.callId}
-                              onClick={() => toggleSubAgent(row.tool.callId)}
-                              onKeyDown={(event) => {
-                                if (event.key !== 'Enter' && event.key !== ' ') return;
-                                event.preventDefault();
-                                toggleSubAgent(row.tool.callId);
-                              }}
+                          <div
+                            class="task-row"
+                            classList={{
+                              even: index() % 2 === 1,
+                              failed: row.tool.status === 'failed' || row.tool.status === 'cancelled',
+                              'is-running': row.tool.status === 'running',
+                            }}
+                          >
+                            <span class="task-dot" classList={{ running: row.tool.status === 'running' }} />
+                            <span class="task-title">{row.title}</span>
+                            <span class="task-time">
+                              {row.tool.status === 'running'
+                                ? formatDuration(elapsedOf(row.tool))
+                                : formatDuration(row.tool.durationMs)}
+                            </span>
+                            <button
+                              type="button"
+                              class="task-view"
+                              title={t('chat.viewSubAgentHint')}
+                              aria-label={t('chat.viewSubAgent')}
+                              onClick={() => setViewingSubAgent(row)}
                             >
-                              <span class="task-dot" classList={{ running: row.tool.status === 'running' }} />
-                              <span class="task-title">{row.title}</span>
-                              <span class="task-time">
-                                {row.tool.status === 'running'
-                                  ? formatDuration(elapsedOf(row.tool))
-                                  : formatDuration(row.tool.durationMs)}
-                              </span>
-                              <Show when={row.tool.status === 'running'}>
-                                <button
-                                  class="task-close"
-                                  title={row.tool.stopRequested ? t('chat.toolStopping') : t('chat.subAgentStopHint')}
-                                  disabled={row.tool.stopRequested}
-                                  onClick={(event) => {
-                                    event.stopPropagation();
-                                    void chat.cancelTool(row.tool.callId);
-                                  }}
-                                >
-                                  <Icon name={row.tool.stopRequested ? 'stop' : 'close'} size={12} />
-                                </button>
-                              </Show>
-                            </div>
-                            <Show when={openSubAgent() === row.tool.callId}>
-                              <div class="task-detail">
-                                <Show
-                                  when={(chat.subAgentActivities()[row.tool.callId] ?? []).length > 0}
-                                  fallback={<div class="subagent-empty">{t('chat.subAgentNoActivity')}</div>}
-                                >
-                                  <div class="subagent-activity">
-                                    <For each={chat.subAgentActivities()[row.tool.callId] ?? []}>
-                                      {(activity) => (
-                                        <div class={`subagent-activity-item ${activity.kind.toLowerCase()}`}>
-                                          <Show when={activity.kind === 'ToolCall'}>
-                                            <span class="subagent-tool">
-                                              {activity.toolName || t('chat.toolCallFallback')}
-                                            </span>
-                                          </Show>
-                                          <span class="subagent-activity-text">{activity.content}</span>
-                                        </div>
-                                      )}
-                                    </For>
-                                  </div>
-                                </Show>
-                                <Show when={row.prompt}>
-                                  <div class="subagent-prompt">
-                                    <span class="section-label">{t('chat.subAgentTask')}</span>
-                                    <span>{truncate(row.prompt, 300)}</span>
-                                  </div>
-                                </Show>
-                                <Show when={row.agentType || row.modelName}>
-                                  <div class="subagent-meta">
-                                    {[row.agentType, row.modelName].filter(Boolean).join(' · ')}
-                                  </div>
-                                </Show>
-                              </div>
+                              <Icon name="eye" size={11} />
+                              <span>{t('chat.viewSubAgent')}</span>
+                            </button>
+                            <Show when={row.tool.status === 'running'}>
+                              <button
+                                class="task-close"
+                                title={row.tool.stopRequested ? t('chat.toolStopping') : t('chat.subAgentStopHint')}
+                                disabled={row.tool.stopRequested}
+                                onClick={() => void chat.cancelTool(row.tool.callId)}
+                              >
+                                <Icon name={row.tool.stopRequested ? 'stop' : 'close'} size={12} />
+                              </button>
                             </Show>
-                          </>
+                          </div>
                         )}
                       </For>
                     </div>
                   </Show>
                   <button
                     class="task-foot"
-                    onClick={() => {
-                      const next = !subAgentsOpen();
-                      setSubAgentsOpen(next);
-                      // 收起时同时关掉明细，宽度回到只显示计数行的窄态
-                      if (!next) setOpenSubAgent(null);
-                    }}
+                    onClick={() => setSubAgentsOpen(!subAgentsOpen())}
                   >
                     <Icon name={subAgentsOpen() ? 'chevron-down' : 'chevron-right'} size={13} />
                     <span>{t('chat.subAgentsCount', { count: subAgentRows().length })}</span>
@@ -3251,6 +3234,23 @@ export function ChatPage(props: { sessionId: string }) {
         )}
       </Show>
 
+      <Show when={viewingSubAgent()}>
+        {(row) => (
+          <SubAgentActivityDialog
+            sessionId={props.sessionId}
+            subAgent={{
+              callId: row().tool.callId,
+              status: row().tool.status,
+              title: row().title,
+              agentType: row().agentType,
+              prompt: row().prompt,
+              modelName: row().modelName,
+            }}
+            onClose={() => setViewingSubAgent(null)}
+          />
+        )}
+      </Show>
+
       <ScreenshotOverlay
         open={screenshotOpen()}
         onCapture={(file) => void addFiles([file])}
@@ -3263,9 +3263,11 @@ export function ChatPage(props: { sessionId: string }) {
 
 /** 助手气泡的渲染组：思考 / 正文各自一块，相邻工具调用合成一组。 */
 interface AssistantGroup {
-  kind: 'thinking' | 'text' | 'tools' | 'divider';
+  kind: 'thinking' | 'text' | 'tools' | 'subagent' | 'divider';
   text: string;
   tools: ToolCard[];
+  /** 派发子智能体的那次调用（`kind === 'subagent'` 时有值）：只用来拼一句播报。 */
+  tool?: ToolCard;
   /** 思考段的耗时（毫秒）；进行中或历史缺数据时为空。 */
   durationMs?: number;
   /** 压缩分隔条状态（`kind === 'divider'` 时有值）。 */
@@ -3279,9 +3281,11 @@ interface AssistantGroup {
  * 也让长会话白白渲染上百个折叠块；汇总成一行后只留次数与累计用时。
  */
 interface AssistantSection {
-  kind: 'text' | 'activity' | 'divider';
+  kind: 'text' | 'activity' | 'subagent' | 'divider';
   text: string;
   groups: AssistantGroup[];
+  /** 派发子智能体的调用（`kind === 'subagent'` 时有值）。 */
+  tool?: ToolCard;
   /** 压缩分隔条状态（`kind === 'divider'` 时有值）。 */
   divider?: 'running' | 'done' | 'failed';
 }
@@ -3365,6 +3369,11 @@ function ChatRow(props: {
       if (block.kind === 'tool') {
         // 提问工具只在弹窗里交互：它的参数是一整段 JSON，留在时间线里既重复又占位
         if (block.tool.name === QUESTION_TOOL_NAME) continue;
+        // 派发子智能体同理不铺卡片：Task 的参数就是一整段 prompt，明细已经在底部面板与弹窗里
+        if (block.tool.name === SUBAGENT_TOOL_NAME) {
+          groups.push({ kind: 'subagent', text: '', tools: [], tool: block.tool });
+          continue;
+        }
         const last = groups[groups.length - 1];
         if (last && last.kind === 'tools') last.tools.push(block.tool);
         else groups.push({ kind: 'tools', text: '', tools: [block.tool] });
@@ -3390,6 +3399,11 @@ function ChatRow(props: {
       }
       if (group.kind === 'divider') {
         sections.push({ kind: 'divider', text: '', groups: [], divider: group.divider });
+        continue;
+      }
+      // 派发子智能体是独立一句播报，不并进上方/下方的活动汇总
+      if (group.kind === 'subagent') {
+        sections.push({ kind: 'subagent', text: '', groups: [], tool: group.tool });
         continue;
       }
       const last = sections[sections.length - 1];
@@ -3495,6 +3509,10 @@ function ChatRow(props: {
 
                     <Match when={section().kind === 'divider'}>
                       <CompactionDivider state={section().divider ?? 'done'} />
+                    </Match>
+
+                    <Match when={section().kind === 'subagent' && section().tool}>
+                      {(tool) => <SubAgentDispatchLine tool={tool} />}
                     </Match>
 
                     <Match when={section().kind === 'activity'}>
@@ -3793,7 +3811,29 @@ function ToolCardView(props: { tool: () => ToolCard }) {
   );
 }
 
-/** 格式化确认/提问来源：Task 子代理用专用模板，编排节点复用原有模板；主代理为空。 */
+/**
+ * 派发子智能体只播报一句话。
+ *
+ * Task 的参数本身是一整段 prompt，铺成工具卡既长又与底部面板、「查看」弹窗完全重复：
+ * 时间线里只留「已派发… / 已结束」，正在跑时行首带脉动点，明细仍从面板进弹窗。
+ */
+function SubAgentDispatchLine(props: { tool: () => ToolCard }) {
+  const running = () => props.tool().status === 'running';
+  const name = createMemo(() => subAgentTitle(parseToolArguments(props.tool().argumentsText)));
+  const text = createMemo(() =>
+    running()
+      ? t('chat.subAgentDispatchLine', { name: name() })
+      : t('chat.subAgentFinishLine', { name: name() }),
+  );
+
+  return (
+    <div class="subagent-line" classList={{ 'is-running': running() }}>
+      {text()}
+    </div>
+  );
+}
+
+/** 格式化确认/提问来源：Task 子智能体用专用模板，编排节点复用原有模板；主代理为空。 */
 function formatOrigin(
   origin?: { nodeId?: string | null; role?: string | null; description?: string | null; kind?: string | null } | null,
 ): string | null {
@@ -3817,7 +3857,7 @@ function ToolConfirmDialog(props: {
     arguments: unknown;
     /** 等待上限（秒）；0 表示永久等待，弹窗不倒数、不自动关闭。 */
     timeoutSeconds: number;
-    /** 确认来源（编排子代理节点或 Task 子代理）；主代理发起时为空。 */
+    /** 确认来源（编排子智能体节点或 Task 子智能体）；主代理发起时为空。 */
     origin?: { nodeId?: string | null; role?: string | null; description?: string | null; kind?: string | null } | null;
     /** 弹框前的安全审查告警；无告警时为空。 */
     alert?: { reason: string } | null;
@@ -3838,7 +3878,7 @@ function ToolConfirmDialog(props: {
     }
   });
 
-  // 来源标注：编排子代理/Task 子代理发起时显示来源，主代理发起时为空（不占行）
+  // 来源标注：编排子智能体/Task 子智能体发起时显示来源，主代理发起时为空（不占行）
   const originText = createMemo(() => formatOrigin(props.request.origin));
   // 安全审查告警原因：有值时显示告警条，主按钮改为「仍要执行」
   const alertReason = createMemo(() => props.request.alert?.reason?.trim() ?? '');
@@ -3939,7 +3979,7 @@ function QuestionDialog(props: {
     dialogEl?.focus();
   });
 
-  // 来源标注：编排子代理/Task 子代理发起时显示来源，主代理发起时为空（不占行）
+  // 来源标注：编排子智能体/Task 子智能体发起时显示来源，主代理发起时为空（不占行）
   const originText = createMemo(() => formatOrigin(props.request.origin));
 
   const current = createMemo(() => questions[step()]);

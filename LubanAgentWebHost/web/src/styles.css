@@ -3367,6 +3367,30 @@ button.attachment-chip:focus-visible {
   word-break: break-word;
 }
 
+/* 子智能体派发：一句话播报，不做卡片也不折叠；缩进与思考/工具调用一致 */
+.subagent-line {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 6px 12px;
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-dim);
+  word-break: break-word;
+}
+
+/* 运行中：句首脉动点，与折叠标题的运行态一致 */
+.subagent-line.is-running::before {
+  content: '';
+  flex: none;
+  width: 6px;
+  height: 6px;
+  margin-top: 0.55em;
+  border-radius: 999px;
+  background: var(--accent);
+  animation: pulse 1.2s ease-in-out infinite;
+}
+
 /* 运行中：标题右侧脉动点（与状态文字无关） */
 .activity.is-live > .fold-head::after,
 .thinking.is-live > .fold-head::after,
@@ -4014,7 +4038,7 @@ button.attachment-chip:focus-visible {
 }
 
 /*
- * 输入框上方的悬浮任务层：子代理与长耗时工具各一块面板，并排摆放、窄屏换行。
+ * 输入框上方的悬浮任务层：子智能体与长耗时工具各一块面板，并排摆放、窄屏换行。
  * 绝对定位在输入框之上，不占对话区高度、不推挤输入框；超出高度自己滚动。
  */
 .composer-float {
@@ -4050,7 +4074,7 @@ button.attachment-chip:focus-visible {
 }
 
 /* 子智能体与长耗时工具面板三档宽度：收起只显示计数行 135px；
-   展开列表 330px；再展开某个明细 560px。
+   展开列表 330px。子智能体明细已迁到弹窗，只有长耗时工具还会到 560px 的明细档；
    明细档同时要求 is-open，避免收起计数行后仍按明细宽度占位 */
 .task-panel.is-subagents,
 .task-panel.is-tools {
@@ -4064,7 +4088,6 @@ button.attachment-chip:focus-visible {
   max-width: min(330px, 100%);
 }
 
-.task-panel.is-subagents.is-open.is-detail,
 .task-panel.is-tools.is-open.is-detail {
   flex: 0 1 560px;
   max-width: min(560px, 100%);
@@ -4114,7 +4137,7 @@ button.attachment-chip:focus-visible {
   color: var(--warn);
 }
 
-/* 最左侧状态点：运行中为呼吸实心圆点，子代理与长耗时工具同款 */
+/* 最左侧状态点：运行中为呼吸实心圆点，子智能体与长耗时工具同款 */
 .task-dot {
   flex: none;
   width: 6px;
@@ -4146,7 +4169,7 @@ button.attachment-chip:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-/* 行右侧关闭按钮：停止该任务（子代理连同其内部在途工具一起停） */
+/* 行右侧关闭按钮：停止该任务（子智能体连同其内部在途工具一起停） */
 .task-close {
   flex: none;
   display: inline-flex;
@@ -4198,58 +4221,43 @@ button.attachment-chip:focus-visible {
   color: var(--text);
 }
 
-/* 子代理明细：活动流 + 任务原文 + 角色/模型 */
-.subagent-activity {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  max-height: 220px;
-  overflow: auto;
-  margin-bottom: 8px;
+/* 子智能体行不再整行点击，光标保持箭头；只有「查看」按钮上才是可点语义 */
+.task-panel.is-subagents .task-row {
+  cursor: default;
 }
 
-.subagent-activity-item {
-  display: flex;
-  gap: 6px;
-  color: var(--text-dim);
-  white-space: pre-wrap;
-  word-break: break-word;
-}
-
-.subagent-activity-item.thinking {
-  color: var(--text-faint);
-  font-style: italic;
-}
-
-.subagent-activity-item.toolresult {
-  color: var(--text-faint);
-}
-
-.subagent-tool {
+/* 子智能体行内的「查看」：打开宽弹窗看完整活动流。
+   与用量页旧按钮同款视觉，但常驻弱化，行 hover 时提亮，窄栏里不与耗时/停止抢注意力 */
+.task-view {
   flex: none;
-  font-family: var(--mono);
-  color: var(--text);
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 20px;
+  padding: 0 7px 0 5px;
+  border: 1px solid var(--border-strong);
+  border-radius: 6px;
+  background: var(--surface);
+  color: var(--accent);
+  font-size: 10.5px;
+  line-height: 1;
+  opacity: 0.72;
+  transition: border-color 0.15s ease, background-color 0.15s ease, opacity 0.15s ease;
 }
 
-.subagent-activity-text {
-  min-width: 0;
+.task-row:hover .task-view,
+.task-view:focus-visible {
+  opacity: 1;
 }
 
-.subagent-empty {
-  margin-bottom: 8px;
-  color: var(--text-faint);
+.task-view:hover {
+  border-color: var(--accent);
+  background: var(--accent-soft);
 }
 
-.subagent-prompt {
-  display: flex;
-  gap: 6px;
-  margin-bottom: 8px;
-  color: var(--text-dim);
-}
-
-.subagent-meta {
-  color: var(--text-faint);
-  font-size: 11.5px;
+.task-view:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 1px;
 }
 
 /* 窄屏：面板整宽换行，悬浮层左右内边距与输入区对齐 */
@@ -4914,7 +4922,7 @@ button.attachment-chip:focus-visible {
   padding: 16px 20px 18px;
 }
 
-/* 子代理正在处理的内容弹窗：内容排版复用会话页回复的 thinking / tool-group / assistant-text 样式 */
+/* 子智能体正在处理的内容弹窗：内容排版复用会话页回复的 thinking / tool-group / assistant-text 样式 */
 .sa-dialog {
   display: flex;
   flex-direction: column;
@@ -9261,79 +9269,6 @@ a.nav-item {
   flex: none;
   color: var(--text-faint);
   font-size: 10px;
-}
-
-/* 用量面板 · 运行中的子代理（仅运行中的子代理提供查看入口） */
-.ws-usage-running-list {
-  display: flex;
-  flex-direction: column;
-  gap: 5px;
-}
-
-.ws-usage-running-item {
-  display: flex;
-  align-items: center;
-  gap: 6px;
-  padding: 6px 8px;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--surface-2);
-}
-
-.ws-usage-running-item:hover {
-  border-color: var(--border-strong);
-}
-
-.ws-usage-running-dot {
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 999px;
-  background: var(--accent);
-  animation: pulse 1.2s ease-in-out infinite;
-}
-
-.ws-usage-running-name {
-  min-width: 0;
-  flex: 1;
-  color: var(--text);
-  font-size: 12px;
-  white-space: nowrap;
-  overflow: hidden;
-  text-overflow: ellipsis;
-}
-
-.ws-usage-running-type {
-  flex: none;
-  color: var(--text-faint);
-  font-size: 10px;
-  white-space: nowrap;
-}
-
-.ws-usage-view-btn {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 22px;
-  padding: 0 8px 0 6px;
-  border: 1px solid var(--border-strong);
-  border-radius: 6px;
-  background: var(--surface);
-  color: var(--accent);
-  font-size: 10.5px;
-  line-height: 1;
-  transition: border-color 0.15s ease, background-color 0.15s ease;
-}
-
-.ws-usage-view-btn:hover {
-  border-color: var(--accent);
-  background: var(--accent-soft);
-}
-
-.ws-usage-view-btn:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
 }
 
 .ws-usage-section {
