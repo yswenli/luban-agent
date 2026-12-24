@@ -3425,7 +3425,8 @@ button.attachment-chip:focus-visible {
 }
 
 /* 进行中 · 文字流光：光泽只扫过文字本身，背景与边框保持原样。
-   作用于运行中的折叠标题（活动汇总/思考/工具调用）、工具行名称与摘要、任务面板行标题。
+   作用于运行中的折叠标题（活动汇总/思考/工具调用）、工具行名称与摘要、任务面板行标题，
+   以及会话底部的生成中指示（`.live-status-text`）。
    底色按上下文显式给 --shine-base（设 color: transparent 后 currentColor 会跟着变透明）。 */
 .is-live > .fold-head .fold-label,
 .tool-card.is-running .tool-name,
@@ -4074,9 +4075,9 @@ button.attachment-chip:focus-visible {
 }
 
 /* 生成中指示：图标 + 流光文字。
-   图标表示当前动作类别（思考 / 查看 / 编辑 / 审查 / 执行 / 派发子智能体），
+   图标表示当前动作类别（思考 / 查看 / 编辑 / 审查 / 执行 / 派发子智能体 / 等确认 / 等回答 / 压缩 / 兜底），
    文字走「进行中 · 文字流光」那套 fx-shine-sweep，不另起关键帧。
-   行高取 20px，与原来三条光点的占位一致，切换文案不改变消息间距。 */
+   min-height 取 20px，与原来那颗指示胶囊的占位一致，切换文案不改变消息间距。 */
 .live-status {
   display: flex;
   align-items: center;

@@ -262,18 +262,17 @@ function normalizeToolName(name: string): string {
  * 没有登记的工具（MCP、插件）落到工具箱图标，只报工具名。
  */
 const LIVE_STATUS_HINTS: Record<string, LiveStatusHint> = {
-  // 查看：读文件、列目录、概览、文件信息、文件与内容检索、网页与记忆
+  // 查看：读文件、列目录、概览、文件信息、网页
   Read: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
   ReadSpreadsheet: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
   LS: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
   GetFileInfo: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
   GetWorkspaceOverview: { icon: 'eye', labelKey: 'chat.liveReading', field: 'rootPath', file: true },
-  Glob: { icon: 'eye', labelKey: 'chat.liveReading', field: 'pattern' },
-  Grep: { icon: 'eye', labelKey: 'chat.liveReading', field: 'pattern' },
   WebFetch: { icon: 'eye', labelKey: 'chat.liveReading', field: 'url' },
-  MemorySearch: { icon: 'eye', labelKey: 'chat.liveReading' },
-  MemoryList: { icon: 'eye', labelKey: 'chat.liveReading' },
-  // 编辑：写入、替换、增删与移动、记忆落库
+  // 检索：参数是 glob / 正则而不是文件，接了会读成「正在查看文件 *.cs」
+  Glob: { icon: 'eye', labelKey: 'chat.liveReading' },
+  Grep: { icon: 'eye', labelKey: 'chat.liveReading' },
+  // 编辑：写入、替换、增删与移动
   Write: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
   Edit: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
   MultiEdit: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
@@ -283,12 +282,10 @@ const LIVE_STATUS_HINTS: Record<string, LiveStatusHint> = {
   MoveFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'destPath', file: true },
   DeleteFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
   DeleteDirectory: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
-  MemorySave: { icon: 'pencil', labelKey: 'chat.liveEditing' },
-  MemoryDelete: { icon: 'pencil', labelKey: 'chat.liveEditing' },
-  // 执行：命令、后台进程与脚本
+  // 执行：命令、后台进程与脚本（shellId 不是命令，不往对象位上放）
   Bash: { icon: 'terminal', labelKey: 'chat.liveRunning', field: 'command' },
-  BashOutput: { icon: 'terminal', labelKey: 'chat.liveRunning', field: 'shellId' },
-  KillShell: { icon: 'terminal', labelKey: 'chat.liveRunning', field: 'shellId' },
+  BashOutput: { icon: 'terminal', labelKey: 'chat.liveRunning' },
+  KillShell: { icon: 'terminal', labelKey: 'chat.liveRunning' },
   RunLua: { icon: 'terminal', labelKey: 'chat.liveRunning' },
   RunPython: { icon: 'terminal', labelKey: 'chat.liveRunning' },
 };
@@ -524,11 +521,13 @@ export function ChatPage(props: { sessionId: string }) {
    * 只看最后一条非历史助手消息——历史消息里的压缩分隔条都是已完成的。
    */
   const compacting = createMemo(() => {
-    let blocks: AssistantBlock[] = [];
-    for (const item of chat.items()) {
-      if (item.kind === 'assistant' && !item.history) blocks = item.blocks;
+    const items = chat.items();
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item.kind !== 'assistant' || item.history) continue;
+      return item.blocks.some((block) => block.kind === 'divider' && block.state === 'running');
     }
-    return blocks.some((block) => block.kind === 'divider' && block.state === 'running');
+    return false;
   });
 
   /**
