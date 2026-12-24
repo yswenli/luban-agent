@@ -2450,10 +2450,6 @@ export function ChatPage(props: { sessionId: string }) {
                   <For each={chat.progress()}>{(text) => <div class="plan-item">{text}</div>}</For>
                 </div>
               </Show>
-
-              <Show when={chat.streaming()}>
-                <LiveStatusLine status={liveStatus()} />
-              </Show>
             </Show>
           </div>
         </div>
@@ -2481,8 +2477,14 @@ export function ChatPage(props: { sessionId: string }) {
               <span>{t('chat.unassignedNotice')}</span>
             </div>
           </Show>
-          <Show when={subAgentsVisible() || longTools().length > 0}>
+          {/* 生成中指示贴在输入框上方的悬浮层里，不跟对话内容走位：
+              跟着正文末尾时，每帧新文字都会把它往下推，视觉上就是不停闪烁。
+              放在悬浮层第一位，天然位于子智能体 / 长工具面板上方。 */}
+          <Show when={chat.streaming() || subAgentsVisible() || longTools().length > 0}>
             <div class="composer-float">
+              <Show when={chat.streaming()}>
+                <LiveStatusLine status={liveStatus()} />
+              </Show>
               <Show when={subAgentsVisible()}>
                 <section
                   class="task-panel is-subagents"

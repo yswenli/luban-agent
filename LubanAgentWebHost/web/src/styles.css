@@ -4077,7 +4077,7 @@ button.attachment-chip:focus-visible {
 /* 生成中指示：图标 + 流光文字。
    图标表示当前动作类别（思考 / 查看 / 编辑 / 审查 / 执行 / 派发子智能体 / 等确认 / 等回答 / 压缩 / 兜底），
    文字走「进行中 · 文字流光」那套 fx-shine-sweep，不另起关键帧。
-   min-height 取 20px，与原来那颗指示胶囊的占位一致，切换文案不改变消息间距。 */
+   位置在输入框上方的悬浮层里（见 `.composer-float`），不随正文走位。 */
 .live-status {
   display: flex;
   align-items: center;
@@ -4212,6 +4212,11 @@ button.attachment-chip:focus-visible {
   max-height: 40vh;
   /* 空白处不挡对话区点击，只有面板本身接收事件 */
   pointer-events: none;
+}
+
+/* 生成中指示独占悬浮层第一行：占满整行后，子智能体 / 长工具面板自然折到它下面 */
+.composer-float > .live-status {
+  flex: 0 0 100%;
 }
 
 .task-panel {
