@@ -449,6 +449,8 @@
         "usage.untitled": "Conversación sin título",
         "usage.requestCount": "{count} solicitudes",
         "usage.lastInput": "Última entrada {tokens}",
+        "usage.peakInput": "Pico de entrada {tokens}",
+        "usage.trimRequests": "{count} recortes",
         "usage.contextNow": "Última entrada {tokens}",
         "usage.currentContext": "Contexto actual",
         "usage.compressContext": "Comprimir contexto",

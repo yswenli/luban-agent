@@ -231,6 +231,10 @@ export interface SessionTurnUsage {
   lastInputTokens?: number | null;
   /** 本轮 LLM 请求次数（主代理与子代理合计）；未采集到时为空。 */
   requestCount?: number | null;
+  /** 本轮单次请求的输入峰值（上下文贴顶信号）；未采集到时为空。 */
+  peakInputTokens?: number | null;
+  /** 本轮触发工具结果裁剪的请求次数（上下文前缀被改写的信号）；未采集到时为空。 */
+  trimRequests?: number | null;
   /** 轮次开始时间（ISO）。 */
   startedAt: string;
   /** 本轮各子代理的用量明细（已并入上方合计）；无子代理或旧数据时为空。 */

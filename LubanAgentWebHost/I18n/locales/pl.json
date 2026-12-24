@@ -449,6 +449,8 @@
         "usage.untitled": "Sesja bez nazwy",
         "usage.requestCount": "{count} zapytań",
         "usage.lastInput": "Ostatnie wejście {tokens}",
+        "usage.peakInput": "Szczyt wejścia {tokens}",
+        "usage.trimRequests": "Przycięć: {count}",
         "usage.contextNow": "Ostatnie wejście {tokens}",
         "usage.currentContext": "Bieżący kontekst",
         "usage.compressContext": "Skompresuj kontekst",

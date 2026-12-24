@@ -449,6 +449,8 @@
         "usage.untitled": "Sessão sem título",
         "usage.requestCount": "{count} pedidos",
         "usage.lastInput": "Última entrada {tokens}",
+        "usage.peakInput": "Pico de entrada {tokens}",
+        "usage.trimRequests": "{count} cortes",
         "usage.contextNow": "Última entrada {tokens}",
         "usage.currentContext": "Contexto atual",
         "usage.compressContext": "Comprimir contexto",

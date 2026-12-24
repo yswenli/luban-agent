@@ -449,6 +449,8 @@
         "usage.untitled": "Sesi tanpa nama",
         "usage.requestCount": "{count} permintaan",
         "usage.lastInput": "Masukan terakhir {tokens}",
+        "usage.peakInput": "Puncak input {tokens}",
+        "usage.trimRequests": "{count} pemangkasan",
         "usage.contextNow": "Masukan terakhir {tokens}",
         "usage.currentContext": "Konteks saat ini",
         "usage.compressContext": "Kompres konteks",

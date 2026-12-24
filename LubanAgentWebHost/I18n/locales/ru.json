@@ -449,6 +449,8 @@
         "usage.untitled": "Сеанс без названия",
         "usage.requestCount": "Запросов: {count}",
         "usage.lastInput": "Последний вход {tokens}",
+        "usage.peakInput": "Пик входа {tokens}",
+        "usage.trimRequests": "Сокращений: {count}",
         "usage.contextNow": "Последний вход {tokens}",
         "usage.currentContext": "Текущий контекст",
         "usage.compressContext": "Сжать контекст",

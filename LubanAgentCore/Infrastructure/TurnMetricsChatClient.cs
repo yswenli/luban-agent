@@ -36,6 +36,13 @@ public sealed class TurnMetricsChatClient : IChatClient
 {
     private readonly IChatClient _inner;
     private readonly bool _trackLiveToolResults;
+    private readonly Configuration.TokenBudgetOptions? _options;
+
+    /// <summary>本实例是否已触发过单回合上限熔断（每轮只报一次）。</summary>
+    private int _limitBreached;
+
+    /// <summary>上次检查上限所针对的轮次计量；换轮次即重置熔断标志。</summary>
+    private TurnMetrics? _limitScope;
 
     /// <summary>创建回合计量观察者。</summary>
     /// <param name="inner">被包装的聊天客户端。</param>
@@ -43,10 +50,12 @@ public sealed class TurnMetricsChatClient : IChatClient
     /// 是否维护 <see cref="TurnMetrics.LiveToolCallIds"/>；仅在启用重复 Read 短路时需要，
     /// 关闭时省去每次请求对全部工具结果的扫描。
     /// </param>
-    public TurnMetricsChatClient(IChatClient inner, bool trackLiveToolResults = true)
+    /// <param name="options">预算配置；提供单回合上限阈值，null 时不做上限熔断。</param>
+    public TurnMetricsChatClient(IChatClient inner, bool trackLiveToolResults = true, Configuration.TokenBudgetOptions? options = null)
     {
         _inner = inner ?? throw new ArgumentNullException(nameof(inner));
         _trackLiveToolResults = trackLiveToolResults;
+        _options = options;
     }
 
     /// <inheritdoc />
@@ -118,7 +127,8 @@ public sealed class TurnMetricsChatClient : IChatClient
         var metrics = TokenBudgetScope.TurnMetrics;
         if (metrics is null) return;
 
-        metrics.ObserveRequest(CountTurnToolCalls(messages));
+        var toolCalls = CountTurnToolCalls(messages);
+        metrics.ObserveRequest(toolCalls);
         if (_trackLiveToolResults)
         {
             metrics.LiveToolCallIds = CollectLiveToolCallIds(messages);
@@ -130,8 +140,73 @@ public sealed class TurnMetricsChatClient : IChatClient
                 usage.InputTokenCount,
                 usage.OutputTokenCount,
                 usage.CachedInputTokenCount,
-                usage.TotalTokenCount);
+                usage.TotalTokenCount,
+                usage.ReasoningTokenCount);
         }
+
+        // 轮次级累计：主代理与子代理的每个 turn 作用域都并入同一轮次，
+        // 供中断收尾补写用量；与外层工具结果预算写入的裁剪统计一并累计。
+        var run = TokenBudgetScope.RunMetrics;
+        if (run is not null && !ReferenceEquals(run, metrics))
+        {
+            run.ObserveRequest(toolCalls);
+            if (usage is not null)
+            {
+                run.ObserveTokens(
+                    usage.InputTokenCount,
+                    usage.OutputTokenCount,
+                    usage.CachedInputTokenCount,
+                    usage.TotalTokenCount,
+                    usage.ReasoningTokenCount);
+            }
+        }
+
+        run?.ObserveTrim(metrics.LastTrim);
+
+        // 客户端实例跨轮复用：换了轮次计量就把熔断标志清零，否则上限只对第一次触发的轮次生效。
+        var observed = run ?? metrics;
+        if (!ReferenceEquals(observed, _limitScope))
+        {
+            _limitScope = observed;
+            Volatile.Write(ref _limitBreached, 0);
+        }
+
+        CheckRunLimit(observed);
+    }
+
+    /// <summary>
+    /// 单回合上限检查：请求次数或累计输入超过阈值时通知轮次入口收口。
+    /// </summary>
+    /// <remarks>
+    /// 长跑回合的成本按步数近似平方增长（每步都要重发全部历史），一轮几百次请求会把预算吃光，
+    /// 且模型在超长回合里更容易跑偏。收口后由轮次入口落一张结论卡，下一轮从同一工作区继续。
+    /// </remarks>
+    private void CheckRunLimit(TurnMetrics metrics)
+    {
+        if (_options is not { RunLimitEnabled: true }) return;
+        if (Interlocked.Exchange(ref _limitBreached, 1) == 1) return;
+
+        var maxRequests = Math.Max(1, _options.RunMaxRequests);
+        var maxInputTokens = Math.Max(1, _options.RunMaxInputTokens);
+
+        string? reason = null;
+        if (metrics.Requests >= maxRequests)
+        {
+            reason = $"本轮模型请求已达 {metrics.Requests} 次（上限 {maxRequests}）";
+        }
+        else if (metrics.InputTokens >= maxInputTokens)
+        {
+            reason = $"本轮累计输入已达 {metrics.InputTokens / 10_000} 万 token（上限 {maxInputTokens / 10_000} 万）";
+        }
+
+        if (reason is null)
+        {
+            // 未超限：允许下一次请求重新检查
+            Volatile.Write(ref _limitBreached, 0);
+            return;
+        }
+
+        TokenBudgetScope.RunLimitBreaker?.Invoke(reason);
     }
 
     /// <summary>统计最后一条 user 消息之后的 FunctionCallContent 数量（本回合已发生的工具调用）。</summary>

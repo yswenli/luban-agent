@@ -50,7 +50,8 @@ public static class TokenBudgetPipeline
         IChatClient client = inner;
 
         // 回合计量观察者：只计数，与审计开关解耦（重复 Read 短路依赖它更新的 LiveToolCallIds）。
-        client = new TurnMetricsChatClient(client, trackLiveToolResults: options.ReadDedupEnabled);
+        // 同时承担单回合上限检查：超限时经轮次入口的熔断回调收口，避免一个回合无限长跑。
+        client = new TurnMetricsChatClient(client, trackLiveToolResults: options.ReadDedupEnabled, options);
 
         // 内 → 外：审计看到的是预算/召回处理后的最终消息。
         if (options.AuditEnabled)

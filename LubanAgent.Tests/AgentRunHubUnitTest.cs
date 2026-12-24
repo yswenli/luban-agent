@@ -86,6 +86,10 @@ public class AgentRunHubUnitTest
 
         public int? DurationMs { get; private set; }
 
+        public int? Tokens { get; private set; }
+
+        public LuBan.AIAgent.Sessions.TurnUsageDetails? Usage { get; private set; }
+
         public int InterruptedCalls { get; private set; }
 
         public Task SaveUserMessageAsync(string sessionId, string content)
@@ -100,13 +104,16 @@ public class AgentRunHubUnitTest
             string? thinking,
             string? segments,
             int? durationMs,
-            int? tokens)
+            int? tokens,
+            LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null)
         {
             InterruptedCalls++;
             Content = content;
             Thinking = thinking;
             Segments = segments;
             DurationMs = durationMs;
+            Tokens = tokens;
+            Usage = usage;
             return Task.CompletedTask;
         }
     }
@@ -1352,6 +1359,75 @@ public class AgentRunHubUnitTest
             StringAssert.Contains(store.Segments, "\"callId\":\"c1\"");
             StringAssert.Contains(store.Segments, "dotnet test");
             Assert.IsTrue(store.DurationMs >= 0);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 单回合上限收口时补写结论卡()
+    {
+        // 自动收口必须可区分于「模型自己做完」：历史里要有一张卡片写清超限原因与续跑方式。
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                h.Publish(TextDelta("做到一半"));
+                h.BreakForRunLimit("本轮模型请求已达 120 次（上限 120）");
+                await gate.Task.WaitAsync(ct);
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(AgentRunStage.Cancelled, handle.Stage);
+            Assert.IsNotNull(store.Content);
+            StringAssert.Contains(store.Content, "做到一半");
+            StringAssert.Contains(store.Content, "单回合上限");
+            StringAssert.Contains(store.Content, "继续");
+            StringAssert.Contains(store.Segments!, "单回合上限");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 中断轮次补写真实用量()
+    {
+        // 断流/中断轮次此前只写正文不写用量，导致长跑回合的消耗在面板里完全看不见。
+        // 轮次级计量已经累计到 handle.RunMetrics，收尾必须把它一并补进历史。
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                h.RunMetrics.ObserveRequest(3);
+                h.RunMetrics.ObserveTokens(inputTokens: 120_000, outputTokens: 2_000,
+                    cachedTokens: 100_000, totalTokens: 122_000, reasoningTokens: 500);
+                h.Publish(TextDelta("跑到一半"));
+                await gate.Task.WaitAsync(ct);
+            });
+
+            Assert.IsTrue(hub.Cancel("u", "s1", handle.RunId));
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(1, store.InterruptedCalls);
+            Assert.IsNotNull(store.Usage, "有真实用量时中断收尾必须写 usage");
+            Assert.AreEqual(120_000, store.Usage!.InputTokens);
+            Assert.AreEqual(100_000, store.Usage.CachedInputTokens);
+            Assert.AreEqual(500, store.Usage.ReasoningTokens);
+            Assert.AreEqual(2_000, store.Usage.OutputTokens);
+            Assert.AreEqual(120_000, store.Usage.LastInputTokens);
+            Assert.AreEqual(1, store.Usage.RequestCount);
+            Assert.AreEqual(122_000, store.Tokens, "合计 token 按输入+输出写回，面板才能统计这一轮");
         }
         finally
         {

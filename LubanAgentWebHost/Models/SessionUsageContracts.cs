@@ -45,6 +45,8 @@ public sealed record SessionTurnSubAgentUsageDto(
 /// <param name="TotalTokens">本轮合计用量（含子代理）。</param>
 /// <param name="LastInputTokens">本轮最近一次主代理请求的输入 Token（当前上下文占用）；未采集到时为 null。</param>
 /// <param name="RequestCount">本轮 LLM 请求次数（主代理与子代理合计）；未采集到时为 null。</param>
+/// <param name="PeakInputTokens">本轮单次请求的输入 Token 峰值（上下文贴顶信号）；未采集到时为 null。</param>
+/// <param name="TrimRequests">本轮触发工具结果裁剪的请求次数（上下文前缀被改写的信号）；未采集到时为 null。</param>
 /// <param name="StartedAt">轮次开始时间（用户消息落库时间）。</param>
 /// <param name="SubAgents">本轮各子代理的用量明细；无子代理或旧数据时为 null。</param>
 public sealed record SessionTurnUsageDto(
@@ -57,6 +59,8 @@ public sealed record SessionTurnUsageDto(
     int TotalTokens,
     int? LastInputTokens,
     int? RequestCount,
+    int? PeakInputTokens,
+    int? TrimRequests,
     DateTime StartedAt,
     IReadOnlyList<SessionTurnSubAgentUsageDto>? SubAgents = null);
 

@@ -14,6 +14,7 @@
 *
 *****************************************************************************/
 
+using System.Text;
 using LuBan.AIAgent.Tools.Todo;
 namespace LubanAgentCore.Hosting;
 
@@ -242,6 +243,37 @@ public sealed class AgentRunHandle
     /// <summary>本轮取消令牌；对话体用它。宿主关闭时会一并取消。</summary>
     public CancellationToken Token => _runCts.Token;
 
+    /// <summary>本轮累计计量（主代理与子代理的模型请求都并入）；中断收尾据此补写真实用量。</summary>
+    public Infrastructure.TurnMetrics RunMetrics { get; } = new();
+
+    /// <summary>单回合上限熔断原因；未触发时为 null。</summary>
+    public string? RunLimitReason { get; private set; }
+
+    /// <summary>熔断只报一次（并发轮次里多个请求可能同时超限）。</summary>
+    private int _runLimitBreached;
+
+    /// <summary>
+    /// 单回合上限熔断：记录原因并取消本轮，由收尾流程补写结论卡。
+    /// </summary>
+    /// <param name="reason">超限说明。</param>
+    /// <remarks>
+    /// 重复调用只生效第一次；若待办清单存在且已全部完成，说明工作本就收尾了，不再打断。
+    /// </remarks>
+    public void BreakForRunLimit(string reason)
+    {
+        if (string.IsNullOrWhiteSpace(reason)) return;
+        if (TodoTruth is { Todos.Count: > 0 } todo
+            && todo.Todos.All(item => string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase)))
+        {
+            return;
+        }
+
+        if (Interlocked.Exchange(ref _runLimitBreached, 1) == 1) return;
+        RunLimitReason = reason;
+        _log($"单回合上限触发收口：run={RunId} {reason}");
+        Cancel();
+    }
+
     /// <summary>是否已进入终态。</summary>
     public bool IsCompleted => _stage != AgentRunStage.Running;
 
@@ -353,6 +385,19 @@ public sealed class AgentRunHandle
             segments = BuildSegmentsSnapshot();
         }
 
+        // 单回合上限收口：补一张结论卡，写清超限原因、待办进度与续跑方式，
+        // 让「被自动停下」和「模型自己做完了」在历史里可区分。
+        if (RunLimitReason is { } limitReason)
+        {
+            var card = BuildRunLimitCard(limitReason);
+            text = string.IsNullOrWhiteSpace(text) ? card : text + Environment.NewLine + Environment.NewLine + card;
+            segments.Add(new AgentRunSegmentSnapshot
+            {
+                Kind = AgentRunSegmentSnapshot.TextKind,
+                Text = card
+            });
+        }
+
         try
         {
             // 解析也放进 try：作用域若已释放，这里会抛 ObjectDisposedException，
@@ -368,11 +413,17 @@ public sealed class AgentRunHandle
                 await store.SaveUserMessageAsync(SessionId, _pendingUserInput).ConfigureAwait(false);
             }
 
-            if (string.IsNullOrWhiteSpace(text) && segments.Count == 0)
+            // 断流/中断同样要记账：真实消耗发生在模型调用上，不因收尾方式不同而消失。
+            // 没有正文与段落但确实发过请求时也要写，否则这一轮的消耗在面板里完全不可见。
+            var usage = BuildInterruptedUsage();
+            if (string.IsNullOrWhiteSpace(text) && segments.Count == 0 && usage is null)
             {
                 return;
             }
 
+            var usageTotal = usage is null
+                ? 0
+                : (int)Math.Min(int.MaxValue, (long)usage.InputTokens + usage.OutputTokens);
             var durationMs = (int)Math.Max(0, (DateTimeOffset.UtcNow - StartedAt).TotalMilliseconds);
             await store.SaveInterruptedMessageAsync(
                 SessionId,
@@ -380,14 +431,101 @@ public sealed class AgentRunHandle
                 string.IsNullOrWhiteSpace(thinking) ? null : thinking,
                 SerializeSegments(segments),
                 durationMs,
-                tokens: null).ConfigureAwait(false);
+                tokens: usage is null ? null : usageTotal,
+                usage: usage).ConfigureAwait(false);
 
-            _log($"中断轮次已补写历史：run={RunId} stage={stage} chars={text.Length} segments={segments.Count} {reason}");
+            _log($"中断轮次已补写历史：run={RunId} stage={stage} chars={text.Length} segments={segments.Count} requests={usage?.RequestCount ?? 0} tokens={usageTotal} {reason}");
         }
         catch (Exception ex)
         {
             _log($"中断轮次补写历史失败：run={RunId} {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 汇总本轮真实用量，供中断收尾补写。
+    /// </summary>
+    /// <returns>用量明细；没有发过请求或供应商未返回 usage 时为 null。</returns>
+    /// <remarks>
+    /// 优先用轮次级累计（<see cref="RunMetrics"/>）：它覆盖主代理与子代理的全部 turn 作用域，
+    /// 且不依赖宿主是否把用量上报到框架侧的采集器。两者都拿不到用量时返回 null，
+    /// 由调用方保持旧行为（不写入伪造的 0 用量）。
+    /// </remarks>
+    private LuBan.AIAgent.Sessions.TurnUsageDetails? BuildInterruptedUsage()
+    {
+        var run = RunMetrics;
+        if (run.MeasuredRequests > 0 && run.TotalTokens > 0)
+        {
+            return new LuBan.AIAgent.Sessions.TurnUsageDetails(
+                ToTokenInt(run.InputTokens),
+                ToTokenInt(run.CachedTokens),
+                ToTokenInt(run.ReasoningTokens),
+                ToTokenInt(run.OutputTokens),
+                LastInputTokens: ToTokenInt(run.LastInputTokens),
+                RequestCount: run.Requests);
+        }
+
+        try
+        {
+            var metrics = _services.GetService<LuBan.AIAgent.Hosting.TurnMetrics>();
+            if (metrics is not { HasUsage: true })
+            {
+                return null;
+            }
+
+            var subAgents = metrics.SubAgentUsages;
+            return new LuBan.AIAgent.Sessions.TurnUsageDetails(
+                ToTokenInt(metrics.InputTokens),
+                ToTokenInt(metrics.CachedInputTokens),
+                ToTokenInt(metrics.ReasoningTokens),
+                ToTokenInt(metrics.OutputTokens),
+                LastInputTokens: ToTokenInt(metrics.LastInputTokens),
+                RequestCount: metrics.RequestCount,
+                SubAgents: subAgents.Count > 0 ? subAgents : null);
+        }
+        catch (ObjectDisposedException)
+        {
+            // 作用域已释放：拿不到宿主侧采集器时不影响收尾
+            return null;
+        }
+    }
+
+    /// <summary>token 计数转 int，超出范围时饱和，避免长跑回合溢出成负数。</summary>
+    private static int ToTokenInt(long value)
+        => value switch
+        {
+            <= 0 => 0,
+            > int.MaxValue => int.MaxValue,
+            _ => (int)value
+        };
+
+    /// <summary>
+    /// 生成单回合上限的结论卡正文：超限原因、待办进度与续跑方式。
+    /// </summary>
+    /// <param name="reason">熔断原因。</param>
+    /// <returns>卡片正文。</returns>
+    private string BuildRunLimitCard(string reason)
+    {
+        var builder = new StringBuilder();
+        builder.Append("【单回合上限·已自动收口】").Append(reason).AppendLine("。");
+        if (TodoTruth is { Todos.Count: > 0 } todo)
+        {
+            var completed = todo.Todos.Count(item =>
+                string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase));
+            builder.AppendLine($"待办进度：{completed}/{todo.Todos.Count} 已完成。");
+            var remaining = todo.Todos
+                .Where(item => !string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase))
+                .Take(5)
+                .Select(item => item.Content)
+                .ToList();
+            if (remaining.Count > 0)
+            {
+                builder.AppendLine("未完成：" + string.Join("；", remaining));
+            }
+        }
+
+        builder.Append("工作区里已落盘的改动不会丢失；回复「继续」即可在新一轮接着做，新一轮重新开始计量与预算。");
+        return builder.ToString();
     }
 
     /// <summary>轮次取消；重复调用与已释放均不抛。</summary>

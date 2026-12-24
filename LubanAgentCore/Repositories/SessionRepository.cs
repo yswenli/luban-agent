@@ -60,6 +60,8 @@ public sealed record SessionUsageRow(
 /// <param name="SubAgentUsage">子代理用量 JSON。</param>
 /// <param name="ModelName">本条消息记录的模型名（仅趋势聚合需要，轮次配对时为 null）。</param>
 /// <param name="Provider">本条消息记录的供应商（仅趋势聚合需要，轮次配对时为 null）。</param>
+/// <param name="PeakInputTokens">本轮单次请求输入峰值（仅轮次展示需要）。</param>
+/// <param name="TrimRequests">本轮触发工具结果裁剪的请求次数（仅轮次展示需要）。</param>
 public sealed record SessionUsageMessageRow(
     string SessionId,
     string Role,
@@ -75,7 +77,9 @@ public sealed record SessionUsageMessageRow(
     int? RequestCount,
     string? SubAgentUsage,
     string? ModelName = null,
-    string? Provider = null);
+    string? Provider = null,
+    int? PeakInputTokens = null,
+    int? TrimRequests = null);
 
 /// <summary>
 /// Session 仓储
@@ -944,6 +948,8 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
                     m.CachedOutputTokens,
                     m.LastInputTokens,
                     m.RequestCount,
+                    m.PeakInputTokens,
+                    m.TrimRequests,
                     m.SubAgentUsage
                 })
                 .ToListAsync()
@@ -964,7 +970,9 @@ public class SessionMessageRepository : AgentRepository<DbSessionMessage>, ISess
                     row.CachedOutputTokens,
                     row.LastInputTokens,
                     row.RequestCount,
-                    row.SubAgentUsage));
+                    row.SubAgentUsage,
+                    PeakInputTokens: row.PeakInputTokens,
+                    TrimRequests: row.TrimRequests));
             }
         }
 

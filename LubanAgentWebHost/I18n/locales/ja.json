@@ -449,6 +449,8 @@
         "usage.untitled": "無題のセッション",
         "usage.requestCount": "{count} リクエスト",
         "usage.lastInput": "直近の入力 {tokens}",
+        "usage.peakInput": "入力ピーク {tokens}",
+        "usage.trimRequests": "{count} 回トリム",
         "usage.contextNow": "直近の入力 {tokens}",
         "usage.currentContext": "現在のコンテキスト",
         "usage.compressContext": "コンテキストを圧縮",

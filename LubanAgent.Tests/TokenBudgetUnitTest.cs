@@ -122,6 +122,106 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 工具结果预算_优先清历史且不改写本轮结果()
+    {
+        // 回合内改写本轮结果会让后续每次往返都重发新前缀，整轮缓存全部失效。
+        // 清理必须先落在「上一轮及更早」的结果上；历史释放量够时本轮结果一条都不能动。
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 24_000,
+            ToolResultTriggerTokens = 30_000,
+            ToolResultClearAtLeastTokens = 12_000,
+            ToolResultKeepRecent = 1,
+            ToolResultKeepSmallTokens = 100,
+            ToolResultTrimOldestFirst = false
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+
+        var messages = new List<ChatMessage> { new(ChatRole.User, "第一轮") };
+        for (var i = 0; i < 20; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent($"old{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent($"old{i}", new string('o', 10_000))]));
+        }
+
+        messages.Add(new ChatMessage(ChatRole.User, "第二轮"));
+        for (var i = 0; i < 2; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+                [new FunctionCallContent($"new{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool,
+                [new FunctionResultContent($"new{i}", new string('n', 10_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var sent = inner.LastMessages!;
+        var results = sent
+            .Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .ToList();
+        var oldResults = results.Take(20).ToList();
+        var newResults = results.Skip(20).ToList();
+
+        Assert.IsTrue(
+            oldResults.Count(r => r.Result is string s && s.Contains("上下文预算")) > 0,
+            "历史结果超过触发线必须被清理");
+        Assert.IsTrue(
+            newResults.All(r => r.Result is string s && s.Length == 10_000),
+            "本轮结果不能被改写：改写会让整轮前缀缓存失效");
+    }
+
+    [TestMethod]
+    public async Task 单回合上限_请求数超阈值触发熔断()
+    {
+        // 单回合无限长跑是最大的一笔浪费：每多一步都要重发全部历史，成本近似平方增长。
+        // 达到请求上限时必须由轮次入口熔断收口（落结论卡），而不是继续跑下去。
+        var options = new TokenBudgetOptions { RunMaxRequests = 2, RunMaxInputTokens = int.MaxValue };
+        string? reason = null;
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, new LubanAgentCore.Infrastructure.TurnMetrics(), r => reason = r);
+        var client = new TurnMetricsChatClient(new CapturingChatClient(), true, options);
+
+        await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第一问") });
+        Assert.IsNull(reason, "未达上限不应熔断");
+
+        await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第二问") });
+        Assert.IsNotNull(reason, "达到请求上限必须熔断");
+        StringAssert.Contains(reason, "请求");
+    }
+
+    [TestMethod]
+    public async Task 单回合上限_换轮次后重新计量()
+    {
+        // 聊天客户端实例跨轮复用：上一轮触过熔断后，新一轮必须重新具备上限保护，
+        // 否则「只防住一次」等于没防。
+        var options = new TokenBudgetOptions { RunMaxRequests = 2, RunMaxInputTokens = int.MaxValue };
+        var reasons = new List<string>();
+        var client = new TurnMetricsChatClient(new CapturingChatClient(), true, options);
+
+        var run1 = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using (TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run1, r => reasons.Add(r)))
+        {
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第一轮 1") });
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第一轮 2") });
+        }
+
+        Assert.AreEqual(1, reasons.Count, "第一轮达到上限应熔断一次");
+
+        var run2 = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using (TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run2, r => reasons.Add(r)))
+        {
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第二轮 1") });
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第二轮 2") });
+        }
+
+        Assert.AreEqual(2, reasons.Count, "新一轮必须重新独立计量并再次熔断");
+    }
+
+    [TestMethod]
     public async Task 工具结果预算_单条超限头尾保留且带截断提示()
     {
         var options = new TokenBudgetOptions

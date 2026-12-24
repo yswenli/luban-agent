@@ -181,7 +181,9 @@ public sealed class AgentRunHub : IAsyncDisposable
                     "turn",
                     sessionBudget,
                     user?.UserId,
-                    workspace?.WorkspaceId);
+                    workspace?.WorkspaceId,
+                    handle.RunMetrics,
+                    handle.BreakForRunLimit);
                 var stage = AgentRunStage.Done;
                 string? failureMessage = null;
                 try

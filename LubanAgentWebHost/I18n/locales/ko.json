@@ -449,6 +449,8 @@
         "usage.untitled": "제목 없는 세션",
         "usage.requestCount": "요청 {count}회",
         "usage.lastInput": "최근 입력 {tokens}",
+        "usage.peakInput": "입력 피크 {tokens}",
+        "usage.trimRequests": "{count}회 트림",
         "usage.contextNow": "최근 입력 {tokens}",
         "usage.currentContext": "현재 컨텍스트",
         "usage.compressContext": "컨텍스트 압축",

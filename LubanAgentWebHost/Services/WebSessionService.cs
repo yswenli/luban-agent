@@ -1092,6 +1092,8 @@ public static class WebSessionService
                 message.Tokens.Value,
                 message.LastInputTokens,
                 message.RequestCount,
+                message.PeakInputTokens,
+                message.TrimRequests,
                 userAt ?? message.CreateTime,
                 ParseSubAgents(message.SubAgentUsage)));
 

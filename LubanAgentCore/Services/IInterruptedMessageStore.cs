@@ -52,13 +52,15 @@ public interface IInterruptedMessageStore
     /// <param name="segments">有序段落 JSON（思考/正文/工具按发生顺序）；为空表示没有段落。</param>
     /// <param name="durationMs">本轮已运行的耗时（毫秒）。</param>
     /// <param name="tokens">Token 估算值；为空时由实现估算。</param>
+    /// <param name="usage">本轮真实用量明细（输入/缓存/思考/输出/请求数）；未采集到时为 null。</param>
     Task SaveInterruptedMessageAsync(
         string sessionId,
         string content,
         string? thinking,
         string? segments,
         int? durationMs,
-        int? tokens);
+        int? tokens,
+        LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null);
 }
 
 /// <summary>
@@ -79,5 +81,6 @@ internal sealed class NullInterruptedMessageStore : IInterruptedMessageStore
         string? thinking,
         string? segments,
         int? durationMs,
-        int? tokens) => Task.CompletedTask;
+        int? tokens,
+        LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null) => Task.CompletedTask;
 }

@@ -188,6 +188,14 @@ public class DbSessionMessage : EntityBase
     [SugarColumn(ColumnDescription = "请求次数", IsNullable = true)]
     public int? RequestCount { get; set; }
 
+    /// <summary>本轮单次请求的输入 Token 峰值（上下文贴顶信号）。</summary>
+    [SugarColumn(ColumnDescription = "输入峰值Token", IsNullable = true)]
+    public int? PeakInputTokens { get; set; }
+
+    /// <summary>本轮触发工具结果裁剪的请求次数（上下文前缀被改写的信号）。</summary>
+    [SugarColumn(ColumnDescription = "裁剪请求次数", IsNullable = true)]
+    public int? TrimRequests { get; set; }
+
     /// <summary>本轮子代理用量明细 JSON（每个子代理一条）；无子代理时为 null。</summary>
     [SugarColumn(ColumnDescription = "子代理用量明细", ColumnDataType = "text", IsNullable = true)]
     public string? SubAgentUsage { get; set; }

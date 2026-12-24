@@ -38,6 +38,8 @@ public static class TokenBudgetScope
     private static readonly AsyncLocal<string?> CurrentPurpose = new();
     private static readonly AsyncLocal<Configuration.ContextBudget?> CurrentContextBudget = new();
     private static readonly AsyncLocal<TurnMetrics?> CurrentTurnMetrics = new();
+    private static readonly AsyncLocal<TurnMetrics?> CurrentRunMetrics = new();
+    private static readonly AsyncLocal<Action<string>?> CurrentRunLimitBreaker = new();
     private static readonly AsyncLocal<string?> CurrentUserId = new();
     private static readonly AsyncLocal<string?> CurrentWorkspaceId = new();
 
@@ -64,6 +66,18 @@ public static class TokenBudgetScope
     /// </summary>
     public static TurnMetrics? TurnMetrics => CurrentTurnMetrics.Value;
 
+    /// <summary>
+    /// 当前「一轮对话」的累计计量：跨内层 turn 作用域（主代理与子代理）累加，
+    /// 由轮次入口创建，供中断收尾时补写真实用量；不在轮次内时为 null。
+    /// </summary>
+    public static TurnMetrics? RunMetrics => CurrentRunMetrics.Value;
+
+    /// <summary>
+    /// 单回合上限熔断回调：请求次数或累计输入超过配置阈值时由计量观察者调用；
+    /// 不在轮次内时为 null（回调由轮次入口注入，幂等）。
+    /// </summary>
+    public static Action<string>? RunLimitBreaker => CurrentRunLimitBreaker.Value;
+
     /// <summary>当前回合的用户标识（审计归因）；不在回合内时为 null。</summary>
     public static string? UserId => CurrentUserId.Value;
 
@@ -79,6 +93,8 @@ public static class TokenBudgetScope
     /// <param name="contextBudget">会话生效上下文预算（token 口径）；未解析时为 null。</param>
     /// <param name="userId">用户标识（审计归因）；空白按 null 处理。</param>
     /// <param name="workspaceId">工作区标识（审计归因）；空白按 null 处理。</param>
+    /// <param name="runMetrics">轮次级累计计量；null 时沿用外层已进入的实例，没有外层则为 null。</param>
+    /// <param name="runLimitBreaker">单回合上限熔断回调；null 时沿用外层。</param>
     /// <returns>作用域；必须 <c>using</c>。</returns>
     public static IDisposable Enter(
         string? sessionId,
@@ -86,8 +102,10 @@ public static class TokenBudgetScope
         string? purpose = null,
         Configuration.ContextBudget? contextBudget = null,
         string? userId = null,
-        string? workspaceId = null)
-        => new Scope(sessionId, toolOutputRoot, purpose, contextBudget, userId, workspaceId);
+        string? workspaceId = null,
+        TurnMetrics? runMetrics = null,
+        Action<string>? runLimitBreaker = null)
+        => new Scope(sessionId, toolOutputRoot, purpose, contextBudget, userId, workspaceId, runMetrics, runLimitBreaker);
 
     private sealed class Scope : IDisposable
     {
@@ -96,6 +114,8 @@ public static class TokenBudgetScope
         private readonly string? _previousPurpose;
         private readonly Configuration.ContextBudget? _previousContextBudget;
         private readonly TurnMetrics? _previousTurnMetrics;
+        private readonly TurnMetrics? _previousRunMetrics;
+        private readonly Action<string>? _previousRunLimitBreaker;
         private readonly string? _previousUserId;
         private readonly string? _previousWorkspaceId;
 
@@ -105,13 +125,17 @@ public static class TokenBudgetScope
             string? purpose,
             Configuration.ContextBudget? contextBudget,
             string? userId,
-            string? workspaceId)
+            string? workspaceId,
+            TurnMetrics? runMetrics = null,
+            Action<string>? runLimitBreaker = null)
         {
             _previousSessionId = CurrentSessionId.Value;
             _previousToolOutputRoot = CurrentToolOutputRoot.Value;
             _previousPurpose = CurrentPurpose.Value;
             _previousContextBudget = CurrentContextBudget.Value;
             _previousTurnMetrics = CurrentTurnMetrics.Value;
+            _previousRunMetrics = CurrentRunMetrics.Value;
+            _previousRunLimitBreaker = CurrentRunLimitBreaker.Value;
             _previousUserId = CurrentUserId.Value;
             _previousWorkspaceId = CurrentWorkspaceId.Value;
 
@@ -124,6 +148,10 @@ public static class TokenBudgetScope
             // 每个作用域独立计量：轮次入口（AgentRunHub）只负责会话归属，
             // 真正的模型调用都发生在 AutoNameAgentHost 的 turn 作用域内，避免并发轮次串账。
             CurrentTurnMetrics.Value = new TurnMetrics();
+            // 轮次级计量跨内层作用域继承：子代理各自新建 turn 计量，但都并入同一轮次累计，
+            // 中断收尾时据此补写真实用量（否则断流回合的消耗完全不可见）。
+            CurrentRunMetrics.Value = runMetrics ?? _previousRunMetrics;
+            CurrentRunLimitBreaker.Value = runLimitBreaker ?? _previousRunLimitBreaker;
         }
 
         public void Dispose()
@@ -133,6 +161,8 @@ public static class TokenBudgetScope
             CurrentPurpose.Value = _previousPurpose;
             CurrentContextBudget.Value = _previousContextBudget;
             CurrentTurnMetrics.Value = _previousTurnMetrics;
+            CurrentRunMetrics.Value = _previousRunMetrics;
+            CurrentRunLimitBreaker.Value = _previousRunLimitBreaker;
             CurrentUserId.Value = _previousUserId;
             CurrentWorkspaceId.Value = _previousWorkspaceId;
         }

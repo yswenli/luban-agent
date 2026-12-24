@@ -207,8 +207,9 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
     /// <param name="segments">有序段落 JSON。</param>
     /// <param name="durationMs">本轮已运行的耗时（毫秒）。</param>
     /// <param name="tokens">Token 估算值；为空时按正文估算。</param>
-    public Task SaveInterruptedMessageAsync(string sessionId, string content, string? thinking, string? segments, int? durationMs, int? tokens)
-        => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls: null, segments, durationMs, SessionMessageStatus.Interrupted);
+    /// <param name="usage">本轮真实用量明细；未采集到时为 null（沿用正文估算）。</param>
+    public Task SaveInterruptedMessageAsync(string sessionId, string content, string? thinking, string? segments, int? durationMs, int? tokens, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null)
+        => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls: null, segments, durationMs, SessionMessageStatus.Interrupted, usage);
 
     /// <summary>
     /// 发送即落库：写入本轮用户提问，标记为「待收尾」。
@@ -285,6 +286,9 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             // 行已被删除（用户清空历史等）：退回普通插入，至少不让本轮提问彻底丢失
         }
 
+        // 峰值/裁剪来自轮次级累计（含子代理），只有带用量的助手消息才有意义
+        var runMetrics = usage is null ? null : Infrastructure.TokenBudgetScope.RunMetrics;
+
         var message = new DbSessionMessage
         {
             SessionId = sessionId,
@@ -299,6 +303,8 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             CachedOutputTokens = usage?.CachedOutputTokens,
             LastInputTokens = usage?.LastInputTokens,
             RequestCount = usage?.RequestCount,
+            PeakInputTokens = runMetrics is null ? null : ToNullableInt(runMetrics.PeakInputTokens),
+            TrimRequests = runMetrics is { TrimRequests: > 0 } ? runMetrics.TrimRequests : null,
             Provider = ownerSession.Provider,
             ModelName = ownerSession.ModelName,
             SubAgentUsage = SerializeSubAgents(usage?.SubAgents),
@@ -579,6 +585,15 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
 
     /// <summary>按正文估算 token 数，与框架落库口径一致。</summary>
     private static int EstimateTokens(string text) => Math.Max(1, text.Length / 4);
+
+    /// <summary>把轮次级累计值转为可空列值：0 视为未采集，写 null 以便界面区分旧数据。</summary>
+    private static int? ToNullableInt(long value)
+        => value switch
+        {
+            <= 0 => null,
+            > int.MaxValue => int.MaxValue,
+            _ => (int)value
+        };
 
     /// <summary>子代理用量明细的 JSON 序列化选项（camelCase，与 Web 端解析一致）。</summary>
     private static readonly JsonSerializerOptions SubAgentUsageJsonOptions = new(JsonSerializerDefaults.Web);

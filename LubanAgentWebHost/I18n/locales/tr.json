@@ -449,6 +449,8 @@
         "usage.untitled": "Adsız oturum",
         "usage.requestCount": "{count} istek",
         "usage.lastInput": "Son giriş {tokens}",
+        "usage.peakInput": "Girdi zirvesi {tokens}",
+        "usage.trimRequests": "{count} kırpma",
         "usage.contextNow": "Son giriş {tokens}",
         "usage.currentContext": "Geçerli bağlam",
         "usage.compressContext": "Bağlamı sıkıştır",

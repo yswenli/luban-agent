@@ -449,6 +449,8 @@
         "usage.untitled": "未命名會話",
         "usage.requestCount": "{count} 次請求",
         "usage.lastInput": "最近輸入 {tokens}",
+        "usage.peakInput": "{tokens} 輸入峰值",
+        "usage.trimRequests": "{count} 次裁剪",
         "usage.contextNow": "最近輸入 {tokens}",
         "usage.currentContext": "目前上下文",
         "usage.compressContext": "壓縮上下文",

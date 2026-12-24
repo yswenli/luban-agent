@@ -350,5 +350,5 @@ public class UsageDailyAggregationTests
     }
 
     private static SessionTurnUsageDto Turn(DateTime startedAt, int totalTokens)
-        => new("轮次", null, null, null, null, null, totalTokens, null, null, startedAt);
+        => new("轮次", null, null, null, null, null, totalTokens, null, null, null, null, startedAt);
 }

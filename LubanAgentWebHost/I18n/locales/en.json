@@ -449,6 +449,8 @@
         "usage.untitled": "Untitled session",
         "usage.requestCount": "{count} requests",
         "usage.lastInput": "Latest input {tokens}",
+        "usage.peakInput": "Peak input {tokens}",
+        "usage.trimRequests": "{count} trims",
         "usage.contextNow": "Latest input {tokens}",
         "usage.currentContext": "Current context",
         "usage.compressContext": "Compress context",

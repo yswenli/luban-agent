@@ -176,4 +176,16 @@ public sealed class TokenBudgetOptions
 
     /// <summary>是否等首个正文/思考增量出现后再触发自动命名（避免失败回合白付命名成本）。</summary>
     public bool AutoNameAfterFirstToken { get; set; } = true;
+
+    /// <summary>
+    /// 是否启用单回合上限：模型请求次数或累计输入超过阈值时自动收口并落一张结论卡，
+    /// 避免单个回合无限长跑（一轮打几百次请求，成本按步数平方增长）。
+    /// </summary>
+    public bool RunLimitEnabled { get; set; } = true;
+
+    /// <summary>单回合允许的模型请求次数上限；达到后收口。</summary>
+    public int RunMaxRequests { get; set; } = 120;
+
+    /// <summary>单回合累计输入 token 上限；达到后收口。</summary>
+    public int RunMaxInputTokens { get; set; } = 8_000_000;
 }

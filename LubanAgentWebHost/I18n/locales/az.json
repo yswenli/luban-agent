@@ -449,6 +449,8 @@
         "usage.untitled": "Adsız sessiya",
         "usage.requestCount": "{count} sorğu",
         "usage.lastInput": "Son giriş {tokens}",
+        "usage.peakInput": "Giriş zirvəsi {tokens}",
+        "usage.trimRequests": "{count} kırpma",
         "usage.contextNow": "Son giriş {tokens}",
         "usage.currentContext": "Cari kontekst",
         "usage.compressContext": "Konteksti sıxışdır",

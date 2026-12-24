@@ -981,6 +981,14 @@ export function UsagePanel(props: {
               {t('usage.lastInput', { tokens: formatTokenCompact(turn().lastInputTokens!) })}
             </span>
           </Show>
+          <Show when={turn().peakInputTokens != null}>
+            <span title={formatNumber(turn().peakInputTokens!)}>
+              {t('usage.peakInput', { tokens: formatTokenCompact(turn().peakInputTokens!) })}
+            </span>
+          </Show>
+          <Show when={turn().trimRequests}>
+            <span>{t('usage.trimRequests', { count: turn().trimRequests! })}</span>
+          </Show>
         </div>
         <Show when={subAgents().length > 0}>
           <div class="ws-usage-turn-meta">

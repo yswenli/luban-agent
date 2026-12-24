@@ -371,25 +371,35 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             }
 
             // 先规划、后一次性应用：满足最小释放比例才真正改写，避免「只裁几条、把大段前缀缓存废掉」。
-            // 默认从最旧开始（旧行为）；ToolResultTrimOldestFirst=false 时从最新朝最旧挑，
-            // 改动贴近末尾、稳定前缀保留更久（供应商前缀缓存命中更高）。
+            // 清理顺序分两趟：先清「上一轮及更早」的结果（回合边界，前缀本来就变了，改写不额外损失缓存）；
+            // 历史清完仍超线才动本轮结果——本轮结果被改写会让后续每次往返重发新前缀，是长回合最大的隐形开销。
             var cleanupOrder = _options.ToolResultTrimOldestFirst ? results : Enumerable.Reverse(results);
             var planned = new List<(BudgetedToolResult Result, string Placeholder)>();
+            var plannedKeys = new HashSet<(int MessageIndex, int ContentIndex)>();
             var plannedFreed = 0;
-            foreach (var result in cleanupOrder)
+            for (var pass = 0; pass < 2; pass++)
             {
-                if (total - plannedFreed <= trigger && plannedFreed >= clearAtLeast) break;
-                if (protectedResults.Contains(result.Key) || result.Failed) continue;
-                if (superseded.Contains(result.Key)) continue;
-                if (result.Tokens < keepSmall) continue;
-                if (replacements.ContainsKey(result.Key)) continue;
+                // 第二趟（本轮结果）只在历史清完仍超线时才允许：历史已压到线下就不再动本轮
+                if (pass == 1 && total - plannedFreed <= trigger) break;
+                var allowCurrentTurn = pass == 1;
 
-                var placeholder = $"[上下文预算：已清理 {result.ToolName} 的旧结果，原始 {result.Tokens:N0} tokens；如仍需要，请重新调用该工具。]";
-                var before = EstimateTokens(CurrentText(result, replacements));
-                // 替换没有净收益（占位符不比原文短）时跳过，避免把总量算小
-                if (EstimateTokens(placeholder) >= before) continue;
-                planned.Add((result, placeholder));
-                plannedFreed += before;
+                foreach (var result in cleanupOrder)
+                {
+                    if (total - plannedFreed <= trigger && plannedFreed >= clearAtLeast) break;
+                    if (protectedResults.Contains(result.Key) || result.Failed) continue;
+                    if (superseded.Contains(result.Key)) continue;
+                    if (result.Tokens < keepSmall) continue;
+                    if (replacements.ContainsKey(result.Key)) continue;
+                    if (!allowCurrentTurn && lastUser >= 0 && result.MessageIndex > lastUser) continue;
+                    if (!plannedKeys.Add(result.Key)) continue;
+
+                    var placeholder = $"[上下文预算：已清理 {result.ToolName} 的旧结果，原始 {result.Tokens:N0} tokens；如仍需要，请重新调用该工具。]";
+                    var before = EstimateTokens(CurrentText(result, replacements));
+                    // 替换没有净收益（占位符不比原文短）时跳过，避免把总量算小
+                    if (EstimateTokens(placeholder) >= before) continue;
+                    planned.Add((result, placeholder));
+                    plannedFreed += before;
+                }
             }
 
             // 触发线 20%（默认）作为最小释放门槛：释放量不够就本次不裁，等累积到值得打断一次缓存再裁

@@ -62,8 +62,23 @@ public sealed class TurnMetrics
     /// <summary>本回合累计输出 token（供应商 usage）。</summary>
     public long OutputTokens { get; private set; }
 
+    /// <summary>本回合累计思考（reasoning）token（供应商 usage）。</summary>
+    public long ReasoningTokens { get; private set; }
+
+    /// <summary>本回合最近一次请求的输入 token（当前上下文占用）。</summary>
+    public long LastInputTokens { get; private set; }
+
+    /// <summary>本回合单次请求的输入 token 峰值（上下文贴顶信号）。</summary>
+    public long PeakInputTokens { get; private set; }
+
     /// <summary>本回合累计缓存命中 token（供应商 usage，可为空）。</summary>
     public long CachedTokens { get; private set; }
+
+    /// <summary>本回合触发过工具结果裁剪的请求次数（上下文前缀被改写的信号）。</summary>
+    public int TrimRequests { get; private set; }
+
+    /// <summary>本回合裁剪累计释放的估算 token 数。</summary>
+    public int TrimFreedTokens { get; private set; }
 
     /// <summary>本回合累计总 token（供应商 usage）。</summary>
     public long TotalTokens { get; private set; }
@@ -109,15 +124,39 @@ public sealed class TurnMetrics
     /// <param name="outputTokens">输出 token。</param>
     /// <param name="cachedTokens">缓存命中 token。</param>
     /// <param name="totalTokens">总 token。</param>
-    public void ObserveTokens(long? inputTokens, long? outputTokens, long? cachedTokens, long? totalTokens)
+    /// <param name="reasoningTokens">思考 token。</param>
+    public void ObserveTokens(long? inputTokens, long? outputTokens, long? cachedTokens, long? totalTokens, long? reasoningTokens = null)
     {
         lock (_gate)
         {
             MeasuredRequests++;
-            InputTokens += inputTokens ?? 0;
+            var input = inputTokens ?? 0;
+            InputTokens += input;
+            ReasoningTokens += reasoningTokens ?? 0;
             OutputTokens += outputTokens ?? 0;
             CachedTokens += cachedTokens ?? 0;
             TotalTokens += totalTokens ?? (inputTokens ?? 0) + (outputTokens ?? 0);
+            // 当前上下文占用 = 最近一次请求的输入；峰值用于识别「上下文贴顶后仍在长跑」的回合
+            if (input > 0)
+            {
+                LastInputTokens = input;
+                if (input > PeakInputTokens) PeakInputTokens = input;
+            }
+        }
+    }
+
+    /// <summary>
+    /// 记录一次请求的裁剪统计（工具结果预算在请求发出前改写前缀时累加）。
+    /// </summary>
+    /// <param name="trim">本次请求的裁剪统计。</param>
+    public void ObserveTrim(ToolTrimStats trim)
+    {
+        if (trim.Replacements <= 0) return;
+
+        lock (_gate)
+        {
+            TrimRequests++;
+            TrimFreedTokens += Math.Max(0, trim.FreedTokens);
         }
     }
 }

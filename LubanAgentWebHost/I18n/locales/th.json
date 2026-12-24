@@ -449,6 +449,8 @@
         "usage.untitled": "เซสชันไม่มีชื่อ",
         "usage.requestCount": "{count} คำขอ",
         "usage.lastInput": "อินพุตล่าสุด {tokens}",
+        "usage.peakInput": "อินพุตสูงสุด {tokens}",
+        "usage.trimRequests": "ตัดบริบท {count} ครั้ง",
         "usage.contextNow": "อินพุตล่าสุด {tokens}",
         "usage.currentContext": "บริบทปัจจุบัน",
         "usage.compressContext": "บีบอัดบริบท",
