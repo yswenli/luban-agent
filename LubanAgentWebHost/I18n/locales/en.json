@@ -110,6 +110,7 @@
         "usage.stat.cached": "Cached input",
         "usage.model.title": "By model",
         "usage.model.sub": "Share of tokens per model in the selected range",
+        "usage.model.unknown": "Unknown",
         "usage.sessions.title": "Per-session usage",
         "usage.sessions.sub": "Sorted by last activity, showing up to 20 sessions",
         "usage.sessions.empty": "No session usage yet",

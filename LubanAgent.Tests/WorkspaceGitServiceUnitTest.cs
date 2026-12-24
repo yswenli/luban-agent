@@ -1231,7 +1231,7 @@ public class WorkspaceGitServiceUnitTest
             _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
         };
 
-        var page = DataOf<GitCommitLogPageDto>(await WorkspaceGitService.LogRepoCoreAsync("ws", "repo1", 30, 30));
+        var page = DataOf<GitCommitLogPageDto>(await WorkspaceGitService.LogRepoCoreAsync("ws", "repo1", 30, 30, null));
 
         Assert.AreEqual(42, page.Total);
         Assert.AreEqual(2, page.Commits.Count);

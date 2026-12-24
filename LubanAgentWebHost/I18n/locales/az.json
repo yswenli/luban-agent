@@ -110,6 +110,7 @@
         "usage.stat.cached": "Cached input",
         "usage.model.title": "By model",
         "usage.model.sub": "Share of tokens per model in the selected range",
+        "usage.model.unknown": "Naməlum",
         "usage.sessions.title": "Per-session usage",
         "usage.sessions.sub": "Son aktivliyə görə sıralanır, ən çoxu 20 sessiya göstərilir",
         "usage.sessions.empty": "No session usage yet",

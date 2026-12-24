@@ -199,12 +199,13 @@ public static class DailyUsageAggregator
     /// 不与其它供应商的同名模型合并，避免不同计价口径的数据被混算。
     /// </summary>
     /// <param name="messages">用量消息。</param>
-    public static List<ModelUsageSlice> BuildModelSlices(IEnumerable<UsageMessage> messages)
+    /// <param name="unknownModel">模型名缺失时的显示文案；由调用方按请求语言给出。</param>
+    public static List<ModelUsageSlice> BuildModelSlices(IEnumerable<UsageMessage> messages, string unknownModel)
     {
         var byModel = new Dictionary<string, long>(StringComparer.Ordinal);
         foreach (var message in messages)
         {
-            var model = string.IsNullOrWhiteSpace(message.ModelName) ? "未知" : message.ModelName;
+            var model = string.IsNullOrWhiteSpace(message.ModelName) ? unknownModel : message.ModelName;
             var key = string.IsNullOrWhiteSpace(message.Provider)
                 ? model
                 : $"{message.Provider} / {model}";

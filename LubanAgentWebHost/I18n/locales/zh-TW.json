@@ -110,6 +110,7 @@
         "usage.stat.cached": "輸入快取",
         "usage.model.title": "按模型分布",
         "usage.model.sub": "所選區間內各模型的 token 佔比",
+        "usage.model.unknown": "未知",
         "usage.sessions.title": "工作階段用量",
         "usage.sessions.sub": "依最近活躍時間排序，最多顯示 20 個工作階段",
         "usage.sessions.empty": "尚無工作階段用量",

@@ -132,6 +132,7 @@ public static class Localizer
            || value.StartsWith("cmd.", StringComparison.Ordinal)
            || value.StartsWith("permission.", StringComparison.Ordinal)
            || value.StartsWith("environment.", StringComparison.Ordinal)
+           || value.StartsWith("usage.", StringComparison.Ordinal)
            || value.StartsWith("common.", StringComparison.Ordinal);
 
     /// <summary>按占位符出现顺序替换实参；实参不足时保留原占位符。</summary>

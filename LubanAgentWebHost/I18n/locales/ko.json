@@ -110,6 +110,7 @@
         "usage.stat.cached": "Cached input",
         "usage.model.title": "By model",
         "usage.model.sub": "Share of tokens per model in the selected range",
+        "usage.model.unknown": "알 수 없음",
         "usage.sessions.title": "Per-session usage",
         "usage.sessions.sub": "최근 활동 순으로 정렬, 최대 20개 세션 표시",
         "usage.sessions.empty": "No session usage yet",

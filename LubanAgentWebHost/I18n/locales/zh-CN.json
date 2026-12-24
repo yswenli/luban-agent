@@ -110,6 +110,7 @@
     "usage.stat.cached": "输入缓存",
     "usage.model.title": "按模型分布",
     "usage.model.sub": "所选区间内各模型的 token 占比",
+    "usage.model.unknown": "未知",
     "usage.sessions.title": "会话用量",
     "usage.sessions.sub": "按最近活跃时间排序，最多显示 20 个会话",
     "usage.sessions.empty": "暂无会话用量",

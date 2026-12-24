@@ -79,10 +79,10 @@ public class UsageDailyAggregationTests
     }
 
     /// <summary>
-    /// 按「供应商 + 模型」汇总：同名模型跨供应商不合并，缺模型名的落到「未知」。
+    /// 按「供应商 + 模型」汇总：同名模型跨供应商不合并，缺模型名的落到调用方给的未知文案。
     /// </summary>
     [TestMethod]
-    public void 模型汇总合并且缺名为未知()
+    public void 模型汇总合并且缺名用未知文案()
     {
         var messages = new[]
         {
@@ -91,12 +91,31 @@ public class UsageDailyAggregationTests
             new UsageMessage(Today, 25, "gpt-5", "openai")
         };
 
-        var slices = DailyUsageAggregator.BuildModelSlices(messages);
+        var slices = DailyUsageAggregator.BuildModelSlices(messages, "未知");
 
         Assert.AreEqual(2, slices.Count);
         Assert.AreEqual("openai / gpt-5", slices[0].Model);
         Assert.AreEqual(125L, slices[0].TotalTokens);
         Assert.AreEqual("deepseek-chat / 未知", slices[1].Model);
+    }
+
+    /// <summary>
+    /// 缺模型名的文案随调用方所给语言变化，聚合自身不再写死中文。
+    /// </summary>
+    [TestMethod]
+    public void 未知模型文案随调用方语言变化()
+    {
+        var messages = new[]
+        {
+            new UsageMessage(Today, 50, " ", "deepseek-chat"),
+            new UsageMessage(Today, 30, null, null)
+        };
+
+        var slices = DailyUsageAggregator.BuildModelSlices(messages, "Unknown");
+
+        Assert.AreEqual(2, slices.Count);
+        Assert.AreEqual("deepseek-chat / Unknown", slices[0].Model);
+        Assert.AreEqual("Unknown", slices[1].Model);
     }
 
     /// <summary>
@@ -111,7 +130,7 @@ public class UsageDailyAggregationTests
             new UsageMessage(Today, 70, "gpt-5", "azure")
         };
 
-        var slices = DailyUsageAggregator.BuildModelSlices(messages);
+        var slices = DailyUsageAggregator.BuildModelSlices(messages, "未知");
 
         Assert.AreEqual(2, slices.Count);
         Assert.AreEqual("openai / gpt-5", slices[0].Model);

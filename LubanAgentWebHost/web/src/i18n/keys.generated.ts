@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2507 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2508 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -2081,6 +2081,7 @@ export type MessageKey =
   | 'usage.loadFailed'
   | 'usage.model.sub'
   | 'usage.model.title'
+  | 'usage.model.unknown'
   | 'usage.noData'
   | 'usage.openHint'
   | 'usage.output'

@@ -36,6 +36,9 @@ public static class WebSessionService
     /// <summary>Web 历史单页条数上限。</summary>
     private const int MaxHistoryPageSize = 100;
 
+    /// <summary>用量按模型汇总时，模型名缺失一档的显示文案键。</summary>
+    private const string UnknownModelKey = "usage.model.unknown";
+
     /// <summary>当前用户的会话列表。</summary>
     /// <returns>会话列表。</returns>
     public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
@@ -911,7 +914,7 @@ public static class WebSessionService
         var points = all
             ? DailyUsageAggregator.BuildAllPoints(messages, DateTime.Now)
             : DailyUsageAggregator.BuildPoints(messages, span, DateTime.Now);
-        var models = DailyUsageAggregator.BuildModelSlices(messages);
+        var models = DailyUsageAggregator.BuildModelSlices(messages, Localizer.T(UnknownModelKey));
         var daysField = all ? points.Count : span;
         var rangeKey = parsedRange is null ? null : range!.Trim().ToLowerInvariant();
 

@@ -110,6 +110,7 @@
         "usage.stat.cached": "Cached input",
         "usage.model.title": "By model",
         "usage.model.sub": "Share of tokens per model in the selected range",
+        "usage.model.unknown": "不明",
         "usage.sessions.title": "Per-session usage",
         "usage.sessions.sub": "最終アクティブ順に並べ、最大 20 件のセッションを表示",
         "usage.sessions.empty": "No session usage yet",
