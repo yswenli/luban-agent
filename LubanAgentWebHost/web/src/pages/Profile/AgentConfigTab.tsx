@@ -11,7 +11,7 @@ import { FieldHelp } from './FieldHelp';
  * 智能体配置页（仅管理员）：编辑 `LuBanAgent` 配置节的运行参数。
  *
  * 两种编辑方式同屏共存：
- * 1. 分组表单（主）—— 5 个分组 40 个字段，覆盖高频可调项；
+ * 1. 行式表单（主）—— 5 个分组共 40 个字段，每行「左说明 / 右控件」，覆盖高频可调项；
  * 2. 「高级配置（JSON）」折叠块 —— 表单未覆盖的键在此补充。
  *
  * 状态口径：整份配置节对象是唯一数据源（信号 `doc`），表单字段按「冒号分隔的配置键路径」
@@ -55,7 +55,6 @@ interface FieldDef {
   tipKey: MessageKey;
   hintKey?: MessageKey;
   kind: FieldKind;
-  wide?: boolean;
   options?: SelectOption[];
   placeholderKey?: MessageKey;
   /** 下拉值按数字写回（上下文档位是数字）。 */
@@ -146,7 +145,6 @@ const GROUPS: GroupDef[] = [
         id: 'systemPrompt',
         path: 'SystemPrompt',
         kind: 'area',
-        wide: true,
         labelKey: 'agentConfig.f.systemPrompt.label',
         tipKey: 'agentConfig.f.systemPrompt.tip',
         hintKey: 'agentConfig.f.systemPrompt.hint',
@@ -155,7 +153,6 @@ const GROUPS: GroupDef[] = [
         id: 'concurrentTools',
         path: 'ConcurrentToolInvocation',
         kind: 'check',
-        wide: true,
         labelKey: 'agentConfig.f.concurrentTools.label',
         tipKey: 'agentConfig.f.concurrentTools.tip',
         hintKey: 'agentConfig.f.concurrentTools.hint',
@@ -180,7 +177,6 @@ const GROUPS: GroupDef[] = [
         id: 'debugMode',
         path: 'DebugMode',
         kind: 'check',
-        wide: true,
         labelKey: 'agentConfig.f.debugMode.label',
         tipKey: 'agentConfig.f.debugMode.tip',
       },
@@ -241,7 +237,6 @@ const GROUPS: GroupDef[] = [
         id: 'summarizerModel',
         path: 'Compaction:SummarizerModel',
         kind: 'text',
-        wide: true,
         placeholderKey: 'agentConfig.placeholder.summarizerModel',
         labelKey: 'agentConfig.f.summarizerModel.label',
         tipKey: 'agentConfig.f.summarizerModel.tip',
@@ -331,7 +326,6 @@ const GROUPS: GroupDef[] = [
         id: 'auditEnabled',
         path: 'TokenBudget:AuditEnabled',
         kind: 'check',
-        wide: true,
         labelKey: 'agentConfig.f.auditEnabled.label',
         tipKey: 'agentConfig.f.auditEnabled.tip',
         hintKey: 'agentConfig.f.auditEnabled.hint',
@@ -340,7 +334,6 @@ const GROUPS: GroupDef[] = [
         id: 'readDedup',
         path: 'TokenBudget:ReadDedupEnabled',
         kind: 'check',
-        wide: true,
         labelKey: 'agentConfig.f.readDedup.label',
         tipKey: 'agentConfig.f.readDedup.tip',
       },
@@ -353,7 +346,6 @@ const GROUPS: GroupDef[] = [
         id: 'confirmPermanentWait',
         path: 'Confirmation:TimeoutSeconds',
         kind: 'wait',
-        wide: true,
         idleValue: 60,
         labelKey: 'agentConfig.f.confirmPermanentWait.label',
         tipKey: 'agentConfig.f.confirmPermanentWait.tip',
@@ -363,7 +355,6 @@ const GROUPS: GroupDef[] = [
         id: 'interactionPermanentWait',
         path: 'Interaction:TimeoutSeconds',
         kind: 'wait',
-        wide: true,
         idleValue: 0,
         labelKey: 'agentConfig.f.interactionPermanentWait.label',
         tipKey: 'agentConfig.f.interactionPermanentWait.tip',
@@ -373,7 +364,6 @@ const GROUPS: GroupDef[] = [
         id: 'securityReviewEnabled',
         path: 'ToolSecurityReview:Enabled',
         kind: 'check',
-        wide: true,
         labelKey: 'agentConfig.f.securityReviewEnabled.label',
         tipKey: 'agentConfig.f.securityReviewEnabled.tip',
         hintKey: 'agentConfig.f.securityReviewEnabled.hint',
@@ -389,7 +379,6 @@ const GROUPS: GroupDef[] = [
         id: 'deferredToolsEnabled',
         path: 'DeferredTools:Enabled',
         kind: 'check',
-        wide: true,
         labelKey: 'agentConfig.f.deferredToolsEnabled.label',
         tipKey: 'agentConfig.f.deferredToolsEnabled.tip',
         hintKey: 'agentConfig.f.deferredToolsEnabled.hint',
@@ -405,7 +394,6 @@ const GROUPS: GroupDef[] = [
         id: 'autoConfirmTools',
         path: 'Confirmation:AutoConfirmTools',
         kind: 'list',
-        wide: true,
         labelKey: 'agentConfig.f.autoConfirmTools.label',
         tipKey: 'agentConfig.f.autoConfirmTools.tip',
         hintKey: 'agentConfig.f.autoConfirmTools.hint',
@@ -435,7 +423,6 @@ const GROUPS: GroupDef[] = [
         id: 'auxMaxOutputTokens',
         path: 'Auxiliary:Tasks',
         kind: 'tasks',
-        wide: true,
         labelKey: 'agentConfig.f.auxMaxOutputTokens.label',
         tipKey: 'agentConfig.f.auxMaxOutputTokens.tip',
         hintKey: 'agentConfig.f.auxMaxOutputTokens.hint',
@@ -720,11 +707,28 @@ export function AgentConfigTab(): JSX.Element {
     }
   };
 
-  const renderField = (field: FieldDef): JSX.Element => {
+  /** 整行堆叠的控件：多行文本 / 长清单塞进行尾会挤压说明，改为独占一行。 */
+  const isStacked = (field: FieldDef): boolean =>
+    field.kind === 'area' || field.kind === 'list' || field.kind === 'tasks';
+
+  const renderRow = (field: FieldDef): JSX.Element => {
     const id = `f-${field.id}`;
     const label = t(field.labelKey);
     const tip = t(field.tipKey);
     const hint = field.hintKey ? t(field.hintKey) : '';
+
+    /** 行左侧：字段名 + 说明图标 + 单行提示。 */
+    const meta = (
+      <div class="acfg-meta">
+        <div class="acfg-label">
+          <label for={id}>{label}</label>
+          <FieldHelp label={label} text={tip} code={field.path} />
+        </div>
+        <Show when={hint !== ''}>
+          <div class="acfg-hint">{hint}</div>
+        </Show>
+      </div>
+    );
 
     if (field.kind === 'check' || field.kind === 'wait') {
       const checked = field.kind === 'wait' ? readPermanent(field.path) : readBool(field.path);
@@ -743,20 +747,18 @@ export function AgentConfigTab(): JSX.Element {
       };
 
       return (
-        <div class="field" classList={{ wide: field.wide === true }}>
-          <div class="check-field">
+        <div class="acfg-row">
+          {meta}
+          <div class="acfg-control">
+            {/* 开关用原生 checkbox 承载：键盘可切换，读屏按勾选态朗读 */}
             <input
+              class="acfg-switch"
               type="checkbox"
               id={id}
               checked={checked}
               onChange={(event) => toggle(event.currentTarget.checked)}
             />
-            <label for={id}>{label}</label>
-            <FieldHelp label={label} text={tip} code={field.path} />
           </div>
-          <Show when={hint !== ''}>
-            <div class="field-hint check-field-hint">{hint}</div>
-          </Show>
         </div>
       );
     }
@@ -765,7 +767,7 @@ export function AgentConfigTab(): JSX.Element {
     if (field.kind === 'number') {
       control = (
         <input
-          class="text-input"
+          class="text-input acfg-num"
           id={id}
           type="number"
           value={readNumber(field.path)}
@@ -790,7 +792,7 @@ export function AgentConfigTab(): JSX.Element {
     } else if (field.kind === 'select') {
       control = (
         <select
-          class="text-input"
+          class="text-input acfg-select"
           id={id}
           value={readText(field.path)}
           onChange={(event) => {
@@ -831,7 +833,7 @@ export function AgentConfigTab(): JSX.Element {
     } else {
       control = (
         <input
-          class="text-input"
+          class="text-input acfg-text"
           id={id}
           type="text"
           value={readText(field.path)}
@@ -842,17 +844,9 @@ export function AgentConfigTab(): JSX.Element {
     }
 
     return (
-      <div class="field" classList={{ wide: field.wide === true }}>
-        <div class="field-label-row">
-          <label class="field-label" for={id}>
-            {label}
-          </label>
-          <FieldHelp label={label} text={tip} code={field.path} />
-        </div>
-        {control}
-        <Show when={hint !== ''}>
-          <div class="field-hint">{hint}</div>
-        </Show>
+      <div class="acfg-row" classList={{ 'is-stacked': isStacked(field) }}>
+        {meta}
+        <div class="acfg-control">{control}</div>
       </div>
     );
   };
@@ -881,14 +875,9 @@ export function AgentConfigTab(): JSX.Element {
 
           <For each={GROUPS}>
             {(group) => (
-              <div class="section-block">
-                <div class="section-head">
-                  <div class="section-title">{t(group.titleKey)}</div>
-                  <div class="group-count">{t('agentConfig.groupCount', { count: group.fields.length })}</div>
-                </div>
-                <div class="field-grid">
-                  <For each={group.fields}>{(field) => renderField(field)}</For>
-                </div>
+              <div class="acfg-card">
+                <div class="acfg-card-head">{t(group.titleKey)}</div>
+                <For each={group.fields}>{(field) => renderRow(field)}</For>
               </div>
             )}
           </For>
