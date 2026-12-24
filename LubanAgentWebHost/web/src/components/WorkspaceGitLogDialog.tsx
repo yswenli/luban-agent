@@ -43,24 +43,35 @@ interface GraphModel {
   edges: GraphEdge[];
 }
 
-/** 为每条提交分配图谱列：第一父沿用其列，合并提交的第二父另起一列。 */
+/**
+ * 为每条提交分配图谱车道：新→旧流式处理，子边在“等待的父提交”槽位上竖直下行，
+ * 命中父提交时沿用其车道；主父链路占最低车道，合并分支在右侧空闲车道展开。
+ * 分页追加后整体重算，前缀车道保持稳定。
+ */
 function buildGraph(commits: GitCommitEntry[]): GraphModel {
   const col = new Map<string, number>();
   const index = new Map<string, number>();
   commits.forEach((commit, i) => index.set(commit.hash, i));
-  let max = -1;
-  // 列表为新→旧，先倒序按旧→新处理：父提交先占列，子提交才能沿用父列，避免每条未知父提交都另起一列把图谱撑宽。
-  const ordered = [...commits].reverse();
-  for (const commit of ordered) {
-    const parentCols = commit.parents
-      .map((parent) => col.get(parent))
-      .filter((value): value is number => value !== undefined);
-    col.set(commit.hash, parentCols[0] ?? ++max);
-  }
-  const width = (max + 1) * COL_GAP + GRAPH_PAD_X * 2;
-  const x = (hash: string) => GRAPH_PAD_X + (col.get(hash) ?? 0) * COL_GAP;
-  const edges: GraphEdge[] = [];
 
+  // 第一遍：分配车道。pending 为等待命中的父提交 -> 占用车道。
+  const pending = new Map<string, number>();
+  commits.forEach((commit) => {
+    const incoming = pending.get(commit.hash);
+    let lane = incoming ?? -1;
+    if (lane < 0) {
+      const used = new Set(pending.values());
+      let k = 0;
+      while (used.has(k)) k += 1;
+      lane = k;
+    }
+    pending.delete(commit.hash);
+    if (commit.parents.length > 0) pending.set(commit.parents[0], lane);
+    col.set(commit.hash, lane);
+  });
+
+  // 第二遍：依据已确定的列绘制父子走线。
+  const edges: GraphEdge[] = [];
+  const x = (lane: number): number => GRAPH_PAD_X + lane * COL_GAP;
   const pushEdge = (edge: GraphEdge): void => {
     if (edge.x1 === edge.x2 && edge.y1 === edge.y2) return;
     edges.push(edge);
@@ -68,25 +79,27 @@ function buildGraph(commits: GitCommitEntry[]): GraphModel {
 
   commits.forEach((commit, i) => {
     const yi = i * ROW_H + ROW_H / 2;
-    const xi = x(commit.hash);
+    const lane = col.get(commit.hash) ?? 0;
     commit.parents.forEach((parent, k) => {
       const j = index.get(parent);
-      // 父提交不在当前已加载窗口内：走线止于本行，待下一批加载后再补全。
+      // 父提交不在当前已加载窗口内：走线止于本行，待下一批加载后整体重算补全。
       if (j === undefined) return;
       const yj = j * ROW_H + ROW_H / 2;
-      const xj = x(parent);
+      const xp = x(col.get(parent) ?? lane);
       if (k === 0) {
-        // 主父：竖脊跨提交行相连；父在异列时底部以横线折到父列。
-        pushEdge({ x1: xi, y1: yi, x2: xi, y2: yj });
-        if (xi !== xj) pushEdge({ x1: xi, y1: yj, x2: xj, y2: yj });
+        // 主父：竖脊沿本车道连到父行；父在异列时底部折横线到父列。
+        pushEdge({ x1: x(lane), y1: yi, x2: x(lane), y2: yj });
+        if (x(lane) !== xp) pushEdge({ x1: x(lane), y1: yj, x2: xp, y2: yj });
       } else {
-        // 次父（合并）：本行水平汇入父列，再沿父列向下延伸到父提交。
-        pushEdge({ x1: xi, y1: yi, x2: xj, y2: yi });
-        pushEdge({ x1: xj, y1: yi, x2: xj, y2: yj });
+        // 次父（合并）：本行水平汇入父车道，再沿父车道下延到父提交。
+        pushEdge({ x1: x(lane), y1: yi, x2: xp, y2: yi });
+        pushEdge({ x1: xp, y1: yi, x2: xp, y2: yj });
       }
     });
   });
 
+  const maxCol = Math.max(0, ...col.values());
+  const width = (maxCol + 1) * COL_GAP + GRAPH_PAD_X * 2;
   return { col, width, edges };
 }
 
@@ -123,6 +136,25 @@ function statusLabel(status: string): string {
   }
 }
 
+type FileColKey = 'path' | 'ext' | 'status' | 'added' | 'removed';
+
+const FILE_COLUMNS: FileColKey[] = ['path', 'ext', 'status', 'added', 'removed'];
+
+const COL_DEFAULT_WIDTH: Record<Exclude<FileColKey, 'path'>, number> = {
+  ext: 56,
+  status: 78,
+  added: 56,
+  removed: 56,
+};
+
+const COL_LABELS: Record<FileColKey, () => string> = {
+  path: () => t('workspaceGit.logColPath'),
+  ext: () => t('workspaceGit.logColExt'),
+  status: () => t('workspaceGit.logColStatus'),
+  added: () => t('workspaceGit.logColAdded'),
+  removed: () => t('workspaceGit.logColRemoved'),
+};
+
 /**
  * 仓库提交历史图谱弹窗：左栏提交列表（分页无限滚动，每页 30 条），
  * 右栏选中提交的文件变更清单，点击文件进入该提交的 diff 视图。
@@ -154,6 +186,83 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
   const graph = createMemo(() => buildGraph(commits()));
   const reachedEnd = () => !hasMore();
   const selectedCommit = () => commits().find((commit) => commit.hash === selectedHash()) ?? null;
+
+  // 文件清单：列序拖拽、列宽拖拽（仅本次会话内生效）
+  const [colOrder, setColOrder] = createSignal<FileColKey[]>([...FILE_COLUMNS]);
+  const [colWidths, setColWidths] = createSignal<Partial<Record<FileColKey, number>>>({});
+  let dragCol: FileColKey | null = null;
+
+  function colWidth(key: FileColKey): number | undefined {
+    if (key === 'path') return undefined;
+    return colWidths()[key] ?? COL_DEFAULT_WIDTH[key];
+  }
+
+  function startColResize(event: MouseEvent, key: FileColKey): void {
+    event.preventDefault();
+    event.stopPropagation();
+    const th = (event.currentTarget as HTMLElement).closest('th');
+    if (!th) return;
+    const startX = event.clientX;
+    const startW = th.getBoundingClientRect().width;
+    const onMove = (ev: MouseEvent): void => {
+      const w = Math.max(56, Math.round(startW + ev.clientX - startX));
+      setColWidths((prev) => ({ ...prev, [key]: w }));
+    };
+    const onUp = (): void => {
+      document.removeEventListener('mousemove', onMove);
+      document.removeEventListener('mouseup', onUp);
+    };
+    document.addEventListener('mousemove', onMove);
+    document.addEventListener('mouseup', onUp);
+  }
+
+  function onColDragStart(key: FileColKey): void {
+    dragCol = key;
+  }
+
+  function onColDragEnd(): void {
+    dragCol = null;
+  }
+
+  function onColDragOver(event: DragEvent): void {
+    event.preventDefault();
+  }
+
+  function onColDrop(target: FileColKey): void {
+    const from = dragCol;
+    dragCol = null;
+    if (!from || from === target) return;
+    setColOrder((order) => {
+      const next = order.filter((key) => key !== from);
+      next.splice(next.indexOf(target), 0, from);
+      return next;
+    });
+  }
+
+  function renderFileCell(file: GitCommitFile, key: FileColKey): JSX.Element {
+    switch (key) {
+      case 'path':
+        return (
+          <td class="ws-git-log-file-path" title={file.path}>
+            {file.path}
+          </td>
+        );
+      case 'ext':
+        return <td class="ws-git-log-file-ext">{file.ext || '—'}</td>;
+      case 'status':
+        return (
+          <td>
+            <span class="ws-git-log-status" data-status={file.status}>
+              {statusLabel(file.status)}
+            </span>
+          </td>
+        );
+      case 'added':
+        return <td class="num is-add">+{file.added}</td>;
+      case 'removed':
+        return <td class="num is-del">−{file.removed}</td>;
+    }
+  }
 
   async function loadFirst(): Promise<void> {
     const token = ++listGeneration;
@@ -372,7 +481,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
                       <span class="ws-git-log-hash" title={current().hash}>
                         {current().shortHash}
                       </span>
-                      <span class="ws-git-log-subject" title={current().subject}>
+                      <span class="ws-git-log-subject ws-git-log-subject--wrap" title={current().subject}>
                         {current().subject}
                       </span>
                     </div>
@@ -398,30 +507,46 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
                           fallback={<div class="ws-git-note">{t('workspaceGit.logFilesEmpty')}</div>}
                         >
                           <table class="ws-git-log-files">
+                            <colgroup>
+                              <For each={colOrder()}>
+                                {(key) => (
+                                  <col style={{ width: colWidth(key) ? `${colWidth(key)}px` : undefined }} />
+                                )}
+                              </For>
+                            </colgroup>
                             <thead>
                               <tr>
-                                <th>{t('workspaceGit.logColPath')}</th>
-                                <th>{t('workspaceGit.logColExt')}</th>
-                                <th>{t('workspaceGit.logColStatus')}</th>
-                                <th class="num">{t('workspaceGit.logColAdded')}</th>
-                                <th class="num">{t('workspaceGit.logColRemoved')}</th>
+                                <For each={colOrder()}>
+                                  {(key) => (
+                                    <th
+                                      draggable="true"
+                                      classList={{ 'ws-git-log-th--fixed': key !== 'path' }}
+                                      style={{ width: colWidth(key) ? `${colWidth(key)}px` : undefined }}
+                                      onDragStart={() => onColDragStart(key)}
+                                      onDragEnd={onColDragEnd}
+                                      onDragOver={onColDragOver}
+                                      onDrop={() => onColDrop(key)}
+                                    >
+                                      <span class="ws-git-log-th-label">{COL_LABELS[key]()}</span>
+                                      {key !== 'path' && (
+                                        <span
+                                          class="ws-git-log-resize"
+                                          onMouseDown={(event) => startColResize(event, key)}
+                                        />
+                                      )}
+                                    </th>
+                                  )}
+                                </For>
                               </tr>
                             </thead>
                             <tbody>
                               <For each={list()}>
                                 {(file) => (
-                                  <tr onClick={() => setSelectedFile(file.path)} title={t('workspaceGit.logViewDiff')}>
-                                    <td class="ws-git-log-file-path" title={file.path}>
-                                      {file.path}
-                                    </td>
-                                    <td class="ws-git-log-file-ext">{file.ext || '—'}</td>
-                                    <td>
-                                      <span class="ws-git-log-status" data-status={file.status}>
-                                        {statusLabel(file.status)}
-                                      </span>
-                                    </td>
-                                    <td class="num is-add">+{file.added}</td>
-                                    <td class="num is-del">−{file.removed}</td>
+                                  <tr
+                                    onClick={() => setSelectedFile(file.path)}
+                                    title={t('workspaceGit.logViewDiff')}
+                                  >
+                                    <For each={colOrder()}>{(key) => renderFileCell(file, key)}</For>
                                   </tr>
                                 )}
                               </For>
@@ -435,10 +560,12 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
               >
                 {(path) => (
                   <div class="ws-git-log-diff">
-                    <button class="btn ghost ws-git-log-back" onClick={() => setSelectedFile(null)}>
-                      <Icon name="arrow-left" size={12} />
-                      {t('workspaceGit.logBack')}
-                    </button>
+                    <div class="ws-git-log-backbar">
+                      <button class="btn ghost ws-git-log-back" onClick={() => setSelectedFile(null)}>
+                        <Icon name="arrow-left" size={12} />
+                        {t('workspaceGit.logBack')}
+                      </button>
+                    </div>
                     <WorkspaceGitDiff
                       workspaceId={props.workspaceId}
                       repo={props.repo}

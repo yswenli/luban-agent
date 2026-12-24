@@ -3430,7 +3430,8 @@ button.attachment-chip:focus-visible {
 .is-live > .fold-head .fold-label,
 .tool-card.is-running .tool-name,
 .tool-card.is-running .tool-summary,
-.task-row.is-running .task-title {
+.task-row.is-running .task-title,
+.live-status-text {
   background-image: linear-gradient(
     100deg,
     var(--shine-base) 30%,
@@ -3446,7 +3447,8 @@ button.attachment-chip:focus-visible {
   animation: fx-shine-sweep 2.2s linear infinite;
 }
 
-.is-live > .fold-head .fold-label {
+.is-live > .fold-head .fold-label,
+.live-status-text {
   --shine-base: var(--text-dim);
 }
 
@@ -4071,46 +4073,37 @@ button.attachment-chip:focus-visible {
   transform: rotate(40deg);
 }
 
-/* 生成中指示：一道光在胶囊里匀速扫过，单向位移暗示「正在推进」而不是原地等待 */
-.typing {
-  position: relative;
-  display: inline-block;
-  width: 34px;
-  height: 6px;
-  /* 上下各留 7px，占位高度与原来的三点跳动一致（20px），不改变消息间距 */
-  margin: 7px 0;
-  border-radius: 999px;
-  background: var(--surface-3);
+/* 生成中指示：图标 + 流光文字。
+   图标表示当前动作类别（思考 / 查看 / 编辑 / 审查 / 执行 / 派发子智能体），
+   文字走「进行中 · 文字流光」那套 fx-shine-sweep，不另起关键帧。
+   行高取 20px，与原来三条光点的占位一致，切换文案不改变消息间距。 */
+.live-status {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 20px;
+  font-size: 12.5px;
+  color: var(--text-dim);
+}
+
+.live-status-icon {
+  flex: 0 0 auto;
+  color: var(--accent);
+}
+
+.live-status-text {
+  min-width: 0;
   overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
-.typing::after {
-  content: '';
-  position: absolute;
-  top: 0;
-  bottom: 0;
-  width: 40%;
-  border-radius: 999px;
-  background: linear-gradient(90deg, transparent, var(--text-faint) 45%, transparent);
-  animation: typing-sweep 0.9s linear infinite;
-}
-
-@keyframes typing-sweep {
-  from {
-    transform: translateX(-110%);
-  }
-  to {
-    transform: translateX(320%);
-  }
-}
-
-/* 降低动效偏好下退化为静态实心条，仍能表达「进行中」 */
+/* 降低动效偏好下退化为静态文字：去掉流光但保留配色，仍能表达「进行中」 */
 @media (prefers-reduced-motion: reduce) {
-  .typing::after {
+  .live-status-text {
     animation: none;
-    width: 100%;
-    background: var(--text-faint);
-    opacity: 0.45;
+    background-image: none;
+    color: var(--shine-base);
   }
 }
 
@@ -8410,6 +8403,11 @@ a.nav-item {
   overflow-y: auto;
 }
 
+.ws-git-log-right {
+  display: flex;
+  flex-direction: column;
+}
+
 .ws-git-log-left {
   border-right: 1px solid var(--border);
   padding-right: 12px;
@@ -8495,6 +8493,14 @@ a.nav-item {
   white-space: nowrap;
 }
 
+.ws-git-log-subject--wrap {
+  overflow: visible;
+  text-overflow: clip;
+  white-space: normal;
+  word-break: break-word;
+  line-height: 1.5;
+}
+
 .ws-git-log-meta {
   display: flex;
   flex-wrap: wrap;
@@ -8518,6 +8524,8 @@ a.nav-item {
 }
 
 .ws-git-log-detail {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
@@ -8534,10 +8542,12 @@ a.nav-item {
 .ws-git-log-files {
   width: 100%;
   border-collapse: collapse;
+  table-layout: fixed;
   font-size: 12px;
 }
 
 .ws-git-log-files th {
+  position: relative;
   padding: 6px 8px;
   font-size: 11px;
   font-weight: 600;
@@ -8545,6 +8555,44 @@ a.nav-item {
   color: var(--text-faint);
   border-bottom: 1px solid var(--border);
   white-space: nowrap;
+  cursor: grab;
+  user-select: none;
+}
+
+.ws-git-log-files th:active {
+  cursor: grabbing;
+}
+
+.ws-git-log-th-label {
+  display: inline-block;
+  max-width: 100%;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  vertical-align: middle;
+}
+
+.ws-git-log-resize {
+  position: absolute;
+  top: 0;
+  right: 0;
+  width: 6px;
+  height: 100%;
+  cursor: col-resize;
+}
+
+.ws-git-log-resize::after {
+  content: '';
+  position: absolute;
+  top: 6px;
+  bottom: 6px;
+  right: 2px;
+  width: 2px;
+  border-radius: 1px;
+  background: var(--border);
+}
+
+.ws-git-log-resize:hover::after {
+  background: var(--text-faint);
 }
 
 .ws-git-log-files td {
@@ -8607,9 +8655,21 @@ a.nav-item {
 }
 
 .ws-git-log-diff {
+  flex: 1;
+  min-height: 0;
   display: flex;
   flex-direction: column;
   gap: 8px;
+}
+
+.ws-git-log-backbar {
+  position: sticky;
+  top: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  padding: 6px 0 8px;
+  background: var(--surface);
 }
 
 .ws-git-log-back {
