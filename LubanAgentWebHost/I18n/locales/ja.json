@@ -563,6 +563,8 @@
         "workspaceGit.logLoadingMore": "さらに読み込み中…",
         "workspaceGit.logAllLoaded": "すべてのコミットを読み込みました",
         "workspaceGit.logTotal": "計 {total} 件のコミット",
+        "workspaceGit.logSearchPlaceholder": "コミットメッセージを検索",
+        "workspaceGit.logSearchEmpty": "一致するコミットがありません",
         "workspaceGit.logSelectHint": "コミットを選択すると変更ファイルを表示します",
         "workspaceGit.logFilesFailed": "変更ファイルの読み込みに失敗しました：{message}",
         "workspaceGit.logFilesEmpty": "このコミットに変更ファイルはありません",

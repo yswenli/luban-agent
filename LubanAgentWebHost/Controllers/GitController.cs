@@ -66,10 +66,11 @@ public sealed class GitController : Controller
     /// <param name="repo">仓库相对工作区根的路径。</param>
     /// <param name="skip">跳过条数（上一批已加载条数）。</param>
     /// <param name="limit">本页条数，缺省 30。</param>
+    /// <param name="query">按提交信息大小写不敏感的字面量过滤（git log --grep -F -i）。</param>
     /// <returns>当前页提交与历史总数。</returns>
     [HttpGet]
-    public Task<ActionResult> LogRepo(string? workspaceId, string? repo, string? skip, string? limit)
-        => WorkspaceGitService.LogRepoAsync(workspaceId, repo, ParseCount(skip), ParseCount(limit, 30));
+    public Task<ActionResult> LogRepo(string? workspaceId, string? repo, string? skip, string? limit, string? query)
+        => WorkspaceGitService.LogRepoAsync(workspaceId, repo, ParseCount(skip), ParseCount(limit, 30), query);
 
     /// <summary>读取单次提交的文件变更清单（状态 / 路径 / 增删行）。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>

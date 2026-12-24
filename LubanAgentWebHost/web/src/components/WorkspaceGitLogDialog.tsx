@@ -13,6 +13,7 @@ import {
 import { ErrorBlock } from './LoadingMask';
 import { Modal } from './Dialog';
 import { Icon } from './Icons';
+import { SideResizer, type ResizeTarget } from './SideResizer';
 import { WorkspaceGitDiff } from './WorkspaceGitDiff';
 
 /** 每页条数：下拉到底再请求下一批，禁止一次性全量拉取。 */
@@ -22,6 +23,15 @@ const ROW_H = 46;
 const COL_GAP = 18;
 const NODE_R = 5;
 const GRAPH_PAD_X = 6;
+
+/** 图谱按车道（分支）配色：主链与各分支依次取色，循环复用。 */
+const LANE_COLORS = ['var(--accent)', '#5b9bd5', '#e8a33d', '#b07cc6', '#e06c75', '#48b8a8'];
+const laneColor = (lane: number): string => LANE_COLORS[lane % LANE_COLORS.length];
+
+/** 左栏分栏宽度（px）：默认 / 最小 / 最大，仅本次会话内生效。 */
+const LEFT_DEFAULT = 320;
+const LEFT_MIN = 240;
+const LEFT_MAX = 520;
 
 export interface WorkspaceGitLogDialogProps {
   workspaceId: string;
@@ -35,6 +45,7 @@ interface GraphEdge {
   y1: number;
   x2: number;
   y2: number;
+  lane: number;
 }
 
 interface GraphModel {
@@ -85,15 +96,16 @@ function buildGraph(commits: GitCommitEntry[]): GraphModel {
       // 父提交不在当前已加载窗口内：走线止于本行，待下一批加载后整体重算补全。
       if (j === undefined) return;
       const yj = j * ROW_H + ROW_H / 2;
-      const xp = x(col.get(parent) ?? lane);
+      const parentLane = col.get(parent) ?? lane;
+      const xp = x(parentLane);
       if (k === 0) {
         // 主父：竖脊沿本车道连到父行；父在异列时底部折横线到父列。
-        pushEdge({ x1: x(lane), y1: yi, x2: x(lane), y2: yj });
-        if (x(lane) !== xp) pushEdge({ x1: x(lane), y1: yj, x2: xp, y2: yj });
+        pushEdge({ x1: x(lane), y1: yi, x2: x(lane), y2: yj, lane });
+        if (x(lane) !== xp) pushEdge({ x1: x(lane), y1: yj, x2: xp, y2: yj, lane });
       } else {
         // 次父（合并）：本行水平汇入父车道，再沿父车道下延到父提交。
-        pushEdge({ x1: x(lane), y1: yi, x2: xp, y2: yi });
-        pushEdge({ x1: xp, y1: yi, x2: xp, y2: yj });
+        pushEdge({ x1: x(lane), y1: yi, x2: xp, y2: yi, lane });
+        pushEdge({ x1: xp, y1: yi, x2: xp, y2: yj, lane: parentLane });
       }
     });
   });
@@ -175,12 +187,32 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
   /** 还有没有下一批：末页返回不足 30 条或已达总数即到底。 */
   const [hasMore, setHasMore] = createSignal(true);
 
+  // 提交信息搜索：输入先防抖，命中后再重置列表重新拉取第一页
+  const [rawQuery, setRawQuery] = createSignal('');
+  const [search, setSearch] = createSignal('');
+  let debounceTimer: ReturnType<typeof setTimeout> | null = null;
+
+  // 左右分栏宽度（仅本次会话内生效），复用 SideResizer 的指针拖拽逻辑
+  const [leftWidth, setLeftWidth] = createSignal(LEFT_DEFAULT);
+  const [paneResizing, setPaneResizing] = createSignal(false);
+  const paneTarget: ResizeTarget = {
+    width: leftWidth,
+    setWidth: (value) => setLeftWidth(Math.min(LEFT_MAX, Math.max(LEFT_MIN, value))),
+    minWidth: LEFT_MIN,
+    maxWidth: () => LEFT_MAX,
+    dragging: paneResizing,
+    setDragging: setPaneResizing,
+    persist: () => {},
+    reset: () => setLeftWidth(LEFT_DEFAULT),
+  };
+
   // 代际序号：列表 / 文件清单各自独立，换提交 / 卸载后迟到的旧响应直接丢弃
   let listGeneration = 0;
   let filesGeneration = 0;
   onCleanup(() => {
     listGeneration += 1;
     filesGeneration += 1;
+    if (debounceTimer) clearTimeout(debounceTimer);
   });
 
   const graph = createMemo(() => buildGraph(commits()));
@@ -268,8 +300,11 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
     const token = ++listGeneration;
     setLoading(true);
     setError(null);
+    setSelectedHash(null);
+    setSelectedFile(null);
+    setFiles(null);
     try {
-      const page = await listRepoGitLog(props.workspaceId, props.repo, 0, PAGE_SIZE);
+      const page = await listRepoGitLog(props.workspaceId, props.repo, 0, PAGE_SIZE, search());
       if (token !== listGeneration) return;
       setCommits(page.commits);
       setTotal(page.total);
@@ -293,7 +328,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
     setLoadingMore(true);
     setError(null);
     try {
-      const page = await listRepoGitLog(props.workspaceId, props.repo, commits().length, PAGE_SIZE);
+      const page = await listRepoGitLog(props.workspaceId, props.repo, commits().length, PAGE_SIZE, search());
       if (token !== listGeneration) return;
       const next = [...commits(), ...page.commits];
       setCommits(next);
@@ -340,13 +375,23 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
     ),
   );
 
+  // 搜索输入防抖：停顿后写入检索词，触发列表重置重拉
+  createEffect(
+    on(rawQuery, (value) => {
+      if (debounceTimer) clearTimeout(debounceTimer);
+      debounceTimer = setTimeout(() => setSearch(value.trim()), 280);
+    }),
+  );
+
+  // 检索词变化：重新拉取第一页（含初始挂载）
+  createEffect(on(search, () => void loadFirst()));
+
   // 无限滚动：哨兵进入可视区即加载下一批 30 条
   let observer: IntersectionObserver | null = null;
   let sentinel: HTMLDivElement | null = null;
   let listRef: HTMLDivElement | null = null;
 
   onMount(() => {
-  void loadFirst();
     observer = new IntersectionObserver(
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) void loadMore();
@@ -361,7 +406,6 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
   return (
     <Modal
       title={t('workspaceGit.historyTitle')}
-      subtitle={props.repo}
       wide
       onClose={props.onClose}
       footer={
@@ -371,7 +415,17 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
       }
     >
       <div class="ws-git-log-dialog">
-        <div class="ws-git-log-left" ref={(el) => { listRef = el; }}>
+        <div class="ws-git-log-left" ref={(el) => { listRef = el; }} style={{ width: `${leftWidth()}px` }}>
+          <div class="ws-git-log-search">
+            <Icon name="search" size={13} />
+            <input
+              type="text"
+              class="ws-git-log-search-input"
+              placeholder={t('workspaceGit.logSearchPlaceholder')}
+              value={rawQuery()}
+              onInput={(event) => setRawQuery(event.currentTarget.value)}
+            />
+          </div>
           <div class="ws-git-log-summary">
             <Show when={total() > 0}>{t('workspaceGit.logTotal', { total: total() })}</Show>
           </div>
@@ -390,7 +444,9 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
             <div class="ws-git-note">{t('workspaceGit.loading')}</div>
           </Show>
           <Show when={!loading() && !error() && commits().length === 0}>
-            <div class="ws-git-note">{t('workspaceGit.logRepoEmpty')}</div>
+            <div class="ws-git-note">
+              {search() ? t('workspaceGit.logSearchEmpty') : t('workspaceGit.logRepoEmpty')}
+            </div>
           </Show>
           <ul class="ws-git-log-list">
             <svg
@@ -406,20 +462,24 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
                     y1={edge.y1}
                     x2={edge.x2}
                     y2={edge.y2}
-                    stroke="var(--text-faint)"
+                    stroke={laneColor(edge.lane)}
                     stroke-width="1"
                   />
                 )}
               </For>
               <For each={commits()}>
-                {(commit, i) => (
-                  <circle
-                    cx={GRAPH_PAD_X + (graph().col.get(commit.hash) ?? 0) * COL_GAP}
-                    cy={i() * ROW_H + ROW_H / 2}
-                    r={NODE_R}
-                    class="ws-git-log-dot"
-                  />
-                )}
+                {(commit, i) => {
+                  const lane = graph().col.get(commit.hash) ?? 0;
+                  return (
+                    <circle
+                      cx={GRAPH_PAD_X + lane * COL_GAP}
+                      cy={i() * ROW_H + ROW_H / 2}
+                      r={NODE_R}
+                      fill={laneColor(lane)}
+                      class="ws-git-log-dot"
+                    />
+                  );
+                }}
               </For>
             </svg>
             <For each={commits()}>
@@ -469,6 +529,8 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
             <div class="ws-git-note">{t('workspaceGit.logAllLoaded')}</div>
           </Show>
         </div>
+
+        <SideResizer target={paneTarget} label={t('resizer.sidebarWidth')} />
 
         <div class="ws-git-log-right">
           <Show when={selectedCommit()} fallback={<div class="ws-git-empty">{t('workspaceGit.logSelectHint')}</div>}>

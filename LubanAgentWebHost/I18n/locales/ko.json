@@ -563,6 +563,8 @@
         "workspaceGit.logLoadingMore": "더 불러오는 중…",
         "workspaceGit.logAllLoaded": "모든 커밋을 불러왔습니다",
         "workspaceGit.logTotal": "총 {total}개 커밋",
+        "workspaceGit.logSearchPlaceholder": "커밋 메시지 검색",
+        "workspaceGit.logSearchEmpty": "일치하는 커밋이 없습니다",
         "workspaceGit.logSelectHint": "커밋을 선택하면 변경 파일을 볼 수 있습니다",
         "workspaceGit.logFilesFailed": "변경 파일을 불러오지 못했습니다: {message}",
         "workspaceGit.logFilesEmpty": "이 커밋에 변경 파일이 없습니다",

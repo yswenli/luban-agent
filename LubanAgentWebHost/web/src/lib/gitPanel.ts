@@ -370,20 +370,22 @@ export function listGitLog(
 /**
  * 读取仓库级提交历史（分页，新→旧）。
  *
- * `skip` 为上一批已加载条数，`limit` 本页条数（缺省 30）；后端回传总数供无限滚动判断是否到底。
- * 仓库路径非法回 400，`git log` 失败回 500。
+ * `skip` 为上一批已加载条数，`limit` 本页条数（缺省 30）；`query` 按提交信息过滤。
+ * 后端回传总数供无限滚动判断是否到底。仓库路径非法回 400，`git log` 失败回 500。
  */
 export function listRepoGitLog(
   workspaceId: string | null | undefined,
   repo: string,
   skip: number,
   limit: number,
+  query?: string,
 ): Promise<GitCommitLogPage> {
   return get<GitCommitLogPage>('/git/logRepo', {
     workspaceId: workspaceId ?? undefined,
     repo,
     skip: String(skip),
     limit: String(limit),
+    query: query || undefined,
   });
 }
 

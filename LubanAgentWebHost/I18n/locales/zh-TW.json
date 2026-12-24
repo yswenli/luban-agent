@@ -563,6 +563,8 @@
         "workspaceGit.logLoadingMore": "正在載入更多…",
         "workspaceGit.logAllLoaded": "已載入全部提交",
         "workspaceGit.logTotal": "共 {total} 個提交",
+        "workspaceGit.logSearchPlaceholder": "搜尋提交訊息",
+        "workspaceGit.logSearchEmpty": "沒有符合的提交",
         "workspaceGit.logSelectHint": "選擇一條提交查看變更文件",
         "workspaceGit.logFilesFailed": "讀取變更文件失敗：{message}",
         "workspaceGit.logFilesEmpty": "該提交沒有變更文件",

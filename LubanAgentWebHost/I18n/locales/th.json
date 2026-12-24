@@ -563,6 +563,8 @@
         "workspaceGit.logLoadingMore": "Loading more…",
         "workspaceGit.logAllLoaded": "All commits loaded",
         "workspaceGit.logTotal": "{total} commits",
+        "workspaceGit.logSearchPlaceholder": "Search commit message",
+        "workspaceGit.logSearchEmpty": "No matching commits",
         "workspaceGit.logSelectHint": "Select a commit to view changed files",
         "workspaceGit.logFilesFailed": "Failed to load changed files: {message}",
         "workspaceGit.logFilesEmpty": "No files changed in this commit",

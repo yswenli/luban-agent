@@ -128,6 +128,10 @@ public sealed class GitRunner : IGitRunner
             startInfo.Environment["GCM_INTERACTIVE"] = "Never";
         }
 
+        // 非 ASCII 路径按原始 UTF-8 输出：关闭 core.quotePath，避免中文/韩文路径被转成八进制转义（\345\207\257…）
+        startInfo.ArgumentList.Add("-c");
+        startInfo.ArgumentList.Add("core.quotePath=false");
+
         // git 全局开关：在指定仓库根下执行；逐项 Add 保证含空格/引号的路径不被拆解
         startInfo.ArgumentList.Add("-C");
         startInfo.ArgumentList.Add(repoRoot);

@@ -188,9 +188,10 @@ public static class WorkspaceGitService
     /// <param name="repo">仓库相对工作区根的路径。</param>
     /// <param name="skip">跳过条数（无限滚动上一批已加载条数）。</param>
     /// <param name="limit">本页条数，后端兜底 1–100。</param>
+    /// <param name="query">按提交信息大小写不敏感的字面量过滤。</param>
     /// <returns><see cref="GitCommitLogPageDto"/>。</returns>
-    public static Task<ActionResult> LogRepoAsync(string? workspaceId, string? repo, int skip, int limit)
-        => WebApi.RunGuardedAsync(() => LogRepoCoreAsync(workspaceId, repo, skip, limit));
+    public static Task<ActionResult> LogRepoAsync(string? workspaceId, string? repo, int skip, int limit, string? query)
+        => WebApi.RunGuardedAsync(() => LogRepoCoreAsync(workspaceId, repo, skip, limit, query));
 
     /// <summary>读取单次提交的文件变更清单。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>
@@ -1181,8 +1182,8 @@ public static class WorkspaceGitService
         }
     }
 
-    /// <summary>仓库级分页历史：<c>git log --skip/--max-count</c>，另取 <c>rev-list --count</c> 总数；不一次全量拉取。</summary>
-    internal static async Task<ActionResult> LogRepoCoreAsync(string? workspaceId, string? repo, int skip, int limit)
+    /// <summary>仓库级分页历史：<c>git log --skip/--max-count</c>，另取过滤后总数；不一次全量拉取。</summary>
+    internal static async Task<ActionResult> LogRepoCoreAsync(string? workspaceId, string? repo, int skip, int limit, string? query)
     {
         var (repoRoot, failure) = await ResolveRepoAsync(workspaceId, repo).ConfigureAwait(false);
         if (failure is not null)
@@ -1192,12 +1193,27 @@ public static class WorkspaceGitService
 
         var safeSkip = Math.Max(0, skip);
         var safeLimit = Math.Clamp(limit <= 0 ? 30 : limit, 1, 100);
+        var keyword = (query ?? string.Empty).Trim();
+
+        // 提交信息过滤：字面量（-F）、忽略大小写（-i），避免用户输入被当成正则
+        var filterArgs = new List<string>();
+        if (keyword.Length > 0)
+        {
+            filterArgs.Add($"--grep={keyword}");
+            filterArgs.Add("-F");
+            filterArgs.Add("-i");
+        }
 
         int total;
         try
         {
-            var count = await Runner.RunAsync(repoRoot, new[] { "rev-list", "--count", "HEAD" }, GitTimeout).ConfigureAwait(false);
-            total = count.ExitCode == 0 && int.TryParse(count.StdOut.Trim(), out var parsed) ? parsed : 0;
+            var countArgs = new List<string> { "log" };
+            countArgs.AddRange(filterArgs);
+            countArgs.Add("--pretty=format:%H");
+            var count = await Runner.RunAsync(repoRoot, countArgs, GitTimeout).ConfigureAwait(false);
+            total = count.ExitCode == 0
+                ? count.StdOut.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries).Length
+                : 0;
         }
         catch (GitNotFoundException ex)
         {
@@ -1206,16 +1222,15 @@ public static class WorkspaceGitService
 
         try
         {
-            var log = await Runner.RunAsync(
-                repoRoot,
-                new[]
-                {
-                    "log",
-                    $"--skip={safeSkip}",
-                    $"--max-count={safeLimit}",
-                    "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P%x1e",
-                },
-                GitTimeout).ConfigureAwait(false);
+            var logArgs = new List<string>
+            {
+                "log",
+                $"--skip={safeSkip}",
+                $"--max-count={safeLimit}",
+            };
+            logArgs.AddRange(filterArgs);
+            logArgs.Add("--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P%x1e");
+            var log = await Runner.RunAsync(repoRoot, logArgs, GitTimeout).ConfigureAwait(false);
             if (log.ExitCode != 0)
             {
                 // 空仓库：分支还没有任何提交，按空页处理而不是报错
