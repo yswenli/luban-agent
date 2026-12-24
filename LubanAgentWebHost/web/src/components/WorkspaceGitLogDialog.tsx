@@ -39,7 +39,9 @@ function buildLayout(commits: GitCommitEntry[]): ColumnLayout {
   const col = new Map<string, number>();
   let max = -1;
   const nextFree = () => ++max;
-  for (const commit of commits) {
+  // 列表为新→旧，先倒序按旧→新处理：父提交先占列，子提交才能沿用父列，避免每条未知父提交都另起一列把图谱撑宽。
+  const ordered = [...commits].reverse();
+  for (const commit of ordered) {
     const parentCols = commit.parents
       .map((parent) => col.get(parent))
       .filter((value): value is number => value !== undefined);
@@ -53,6 +55,16 @@ function buildLayout(commits: GitCommitEntry[]): ColumnLayout {
 function failureText(cause: unknown): string {
   if (cause instanceof ApiError) return cause.message;
   return cause instanceof Error ? cause.message : String(cause);
+}
+
+/** 上溯到首个可滚动容器作为观察根：左栏被长内容撑高时自身不滚动，需落到外层真实滚动盒。 */
+function scrollRootOf(el: HTMLElement | null): HTMLElement | null {
+  let cur = el;
+  while (cur) {
+    if (cur.scrollHeight > cur.clientHeight + 2) return cur;
+    cur = cur.parentElement;
+  }
+  return null;
 }
 
 /** 状态码 → 文案：A 添加 / M 修改 / D 删除 / R·C 重命名或复制。 */
@@ -84,16 +96,18 @@ function GraphNode(props: { commit: GitCommitEntry; layout: ColumnLayout }): JSX
 
   return (
     <svg class="ws-git-log-graph" width={width} height={ROW_H} aria-hidden="true">
-      {parentCols().map((col) => (
-        <line
-          x1={x(primaryCol())}
-          y1={ROW_H / 2}
-          x2={x(col)}
-          y2={ROW_H / 2}
-          stroke="var(--text-faint)"
-          stroke-width="1"
-        />
-      ))}
+      <For each={parentCols()}>
+        {(col) => (
+          <line
+            x1={x(primaryCol())}
+            y1={ROW_H / 2}
+            x2={x(col)}
+            y2={ROW_H / 2}
+            stroke="var(--text-faint)"
+            stroke-width="1"
+          />
+        )}
+      </For>
       <line
         x1={x(primaryCol())}
         y1={0}
@@ -153,7 +167,12 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
       if (token !== listGeneration) return;
       setError(failureText(cause));
     } finally {
-      if (token === listGeneration) setLoading(false);
+      if (token === listGeneration) {
+        setLoading(false);
+        // 加载态期间观察器回调被拦截；结束后重新观察，让仍在视口内的哨兵触发下一批
+        observer?.disconnect();
+        if (sentinel) observer?.observe(sentinel);
+      }
     }
   }
 
@@ -221,7 +240,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
       (entries) => {
         if (entries.some((entry) => entry.isIntersecting)) void loadMore();
       },
-      { root: listRef, rootMargin: '160px 0px' },
+      { root: scrollRootOf(listRef), rootMargin: '160px 0px' },
     );
     if (sentinel) observer.observe(sentinel);
   });
