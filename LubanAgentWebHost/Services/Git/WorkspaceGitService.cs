@@ -1213,7 +1213,7 @@ public static class WorkspaceGitService
                     "log",
                     $"--skip={safeSkip}",
                     $"--max-count={safeLimit}",
-                    "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P",
+                    "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P%x1e",
                 },
                 GitTimeout).ConfigureAwait(false);
             if (log.ExitCode != 0)

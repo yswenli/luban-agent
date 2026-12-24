@@ -1224,7 +1224,8 @@ public class WorkspaceGitServiceUnitTest
             "rev-list" => new GitRunResult(0, "42\n", "", false),
             "log" => new GitRunResult(
                 0,
-                "abc123\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: x\u001fHEAD -> develop\u001fparent1\u001e",
+                "abc123\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: x\u001fHEAD -> develop\u001fparent1\u001e" +
+                "def456\u001fdef\u001fBob\u001f2026-12-09T10:00:00+08:00\u001ffix: y\u001f\u001fparent2\u001e",
                 "",
                 false),
             _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
@@ -1233,12 +1234,12 @@ public class WorkspaceGitServiceUnitTest
         var page = DataOf<GitCommitLogPageDto>(await WorkspaceGitService.LogRepoCoreAsync("ws", "repo1", 30, 30));
 
         Assert.AreEqual(42, page.Total);
-        Assert.AreEqual(1, page.Commits.Count);
+        Assert.AreEqual(2, page.Commits.Count);
         Assert.AreEqual("develop", page.Commits[0].Refs![0]);
         CollectionAssert.AreEqual(new[] { "parent1" }, page.Commits[0].Parents!.ToArray());
         CollectionAssert.AreEqual(new[] { "rev-list", "--count", "HEAD" }, _runner.Calls[0].Args);
         CollectionAssert.AreEqual(
-            new[] { "log", "--skip=30", "--max-count=30", "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P" },
+            new[] { "log", "--skip=30", "--max-count=30", "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P%x1e" },
             _runner.Calls[1].Args);
     }
 
