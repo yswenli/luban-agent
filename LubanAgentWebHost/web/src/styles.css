@@ -8387,9 +8387,9 @@ a.nav-item {
 
 /* 提交历史图谱弹窗 */
 .ws-git-log-dialog {
-  display: grid;
-  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
-  gap: 14px;
+  display: flex;
+  flex-direction: row;
+  gap: 8px;
   /* 确定高度：左右栏各自内部滚动，避免被长内容撑高后外层 body 单点滚动、无限滚动哨兵始终不进入视口 */
   height: min(60vh, calc(100vh - 180px));
   min-height: 320px;
@@ -8403,14 +8403,38 @@ a.nav-item {
   overflow-y: auto;
 }
 
+.ws-git-log-left {
+  flex: 0 0 auto;
+  padding-right: 4px;
+}
+
 .ws-git-log-right {
+  flex: 1 1 auto;
   display: flex;
   flex-direction: column;
 }
 
-.ws-git-log-left {
-  border-right: 1px solid var(--border);
-  padding-right: 12px;
+.ws-git-log-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 2px 2px 8px;
+  color: var(--text-faint);
+}
+
+.ws-git-log-search-input {
+  flex: 1;
+  min-width: 0;
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  padding: 5px 8px;
+  font-size: 12px;
+  color: var(--text);
+}
+
+.ws-git-log-search-input::placeholder {
+  color: var(--text-faint);
 }
 
 .ws-git-log-summary {
@@ -8462,8 +8486,10 @@ a.nav-item {
   flex: 0 0 auto;
 }
 
+/* 圆点颜色由内联 fill 按车道（分支）指定，这里不再兜底覆盖 */
 .ws-git-log-dot {
-  fill: var(--accent);
+  stroke: var(--surface);
+  stroke-width: 1;
 }
 
 .ws-git-log-main {
@@ -8511,12 +8537,24 @@ a.nav-item {
   color: var(--text-faint);
 }
 
+.ws-git-log-meta > span:first-child {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .ws-git-log-ref {
+  flex: 0 1 auto;
+  max-width: 130px;
+  display: inline-block;
   padding: 0 6px;
   border-radius: var(--radius-sm);
   background: var(--accent-soft);
   color: var(--accent);
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .ws-git-log-sentinel {

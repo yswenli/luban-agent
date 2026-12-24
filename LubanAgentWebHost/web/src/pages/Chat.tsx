@@ -229,6 +229,86 @@ function subAgentTitle(args: Record<string, unknown>): string {
 }
 
 /**
+ * 生成中指示的一档：图标 + 文案键 + 从参数里取哪个字段作为对象名。
+ *
+ * 对象名只接在动作后面（「正在查看文件 Chat.tsx」）；参数里取不到就只报动作，
+ * 不拼出「正在查看文件 」这种残句。
+ */
+interface LiveStatusHint {
+  icon: string;
+  labelKey: MessageKey;
+  /** 参数里的字段名；为空表示该工具没有可读对象。 */
+  field?: string;
+  /** 字段值是路径：只留末段文件名，整条路径一行放不下。 */
+  file?: boolean;
+  /** 动作与对象之间的分隔符，缺省一个空格（子智能体行用「 · 」分段）。 */
+  separator?: string;
+}
+
+/**
+ * 工具名归一化：框架里显式命名的工具是短名（`Read` / `Glob` / `Bash`），
+ * 其余按 C# 方法名暴露、带 `Async` 后缀（`GrepAsync` / `GetFileInfoAsync`）。
+ */
+function normalizeToolName(name: string): string {
+  return name.endsWith('Async') ? name.slice(0, -'Async'.length) : name;
+}
+
+/**
+ * 工具名 → 生成中指示。键取归一化后的短名。
+ *
+ * 名字以框架 `LuBan.AIAgent/Tools` 的暴露名为准：`FileSystemToolGroup` 的
+ * `Read` / `Write` / `Edit` / `LS` / `Glob`，`ScriptToolGroup` 的 `Bash`，
+ * 其余为约定名（见各 Plugin 的 `AIFunctionFactoryHelper.Create(..., name:)`）。
+ * 没有登记的工具（MCP、插件）落到工具箱图标，只报工具名。
+ */
+const LIVE_STATUS_HINTS: Record<string, LiveStatusHint> = {
+  // 查看：读文件、列目录、概览、文件信息、文件与内容检索、网页与记忆
+  Read: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
+  ReadSpreadsheet: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
+  LS: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
+  GetFileInfo: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
+  GetWorkspaceOverview: { icon: 'eye', labelKey: 'chat.liveReading', field: 'rootPath', file: true },
+  Glob: { icon: 'eye', labelKey: 'chat.liveReading', field: 'pattern' },
+  Grep: { icon: 'eye', labelKey: 'chat.liveReading', field: 'pattern' },
+  WebFetch: { icon: 'eye', labelKey: 'chat.liveReading', field: 'url' },
+  MemorySearch: { icon: 'eye', labelKey: 'chat.liveReading' },
+  MemoryList: { icon: 'eye', labelKey: 'chat.liveReading' },
+  // 编辑：写入、替换、增删与移动、记忆落库
+  Write: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
+  Edit: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
+  MultiEdit: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
+  BatchEdit: { icon: 'pencil', labelKey: 'chat.liveEditing' },
+  CreateDirectory: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
+  CopyFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'destPath', file: true },
+  MoveFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'destPath', file: true },
+  DeleteFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
+  DeleteDirectory: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
+  MemorySave: { icon: 'pencil', labelKey: 'chat.liveEditing' },
+  MemoryDelete: { icon: 'pencil', labelKey: 'chat.liveEditing' },
+  // 执行：命令、后台进程与脚本
+  Bash: { icon: 'terminal', labelKey: 'chat.liveRunning', field: 'command' },
+  BashOutput: { icon: 'terminal', labelKey: 'chat.liveRunning', field: 'shellId' },
+  KillShell: { icon: 'terminal', labelKey: 'chat.liveRunning', field: 'shellId' },
+  RunLua: { icon: 'terminal', labelKey: 'chat.liveRunning' },
+  RunPython: { icon: 'terminal', labelKey: 'chat.liveRunning' },
+};
+
+/**
+ * 审查类工具按名字识别：本产品没有内置审查工具，命中只会来自 MCP / 插件，
+ * 登记不了固定名，就用关键词归到放大镜。
+ */
+const LIVE_REVIEW_PATTERN = /review|audit|scan/i;
+
+/** 对象名：路径只留末段，其余单行截断；空值返回空串，调用方据此省略对象。 */
+function liveSubject(hint: LiveStatusHint, args: Record<string, unknown>): string {
+  if (!hint.field) return '';
+  const raw = String(args[hint.field] ?? '').replace(/\s+/g, ' ').trim();
+  if (!raw) return '';
+  if (!hint.file) return truncate(raw, 40);
+  return truncate(raw.split(/[\\/]/).filter(Boolean).pop() ?? raw, 40);
+}
+
+/**
  * 档位刻度：预算档位按 K/M 展示（300K、600K、1M），与设计口径一致；
  * 1M 固定按 1024K 展示，其余窗口最多两位小数（1.05M），避免 1,050,000 被四舍五入成 1.1M；
  * 实际用量统一用 K/M/B/T/Q（`formatTokenCompact`），两者语义不同不要混用。
@@ -438,6 +518,56 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** 仍有子智能体在跑：只驱动面板的呼吸动效，不再决定显隐。 */
   const subAgentsRunning = createMemo(() => subAgentRows().some((row) => row.tool.status === 'running'));
+
+  /**
+   * 本轮是否正在压缩上下文：压缩是长时间静默动作，不报出来会被当成卡死。
+   * 只看最后一条非历史助手消息——历史消息里的压缩分隔条都是已完成的。
+   */
+  const compacting = createMemo(() => {
+    let blocks: AssistantBlock[] = [];
+    for (const item of chat.items()) {
+      if (item.kind === 'assistant' && !item.history) blocks = item.blocks;
+    }
+    return blocks.some((block) => block.kind === 'divider' && block.state === 'running');
+  });
+
+  /**
+   * 生成中指示的内容，按「需要用户动作 → 具体活动 → 兜底」排优先级：
+   * 等确认 / 等回答 → 子智能体 → 压缩上下文 → 最近一次启动的工具 → 思考。
+   */
+  const liveStatus = createMemo<LiveStatusHint & { detail: string }>(() => {
+    // 这两类状态下工具都停着，报「正在执行」会让人误以为卡死
+    if (chat.confirmation()) return { icon: 'shield', labelKey: 'chat.liveWaitingConfirm', detail: '' };
+    if (chat.pendingQuestion()) return { icon: 'message', labelKey: 'chat.liveWaitingAnswer', detail: '' };
+
+    const runningSubAgent = subAgentRows().find((row) => row.tool.status === 'running');
+    if (runningSubAgent) {
+      return {
+        icon: 'bolt',
+        labelKey: 'chat.liveSubAgent',
+        separator: ' · ',
+        detail: runningSubAgent.title,
+      };
+    }
+
+    if (compacting()) return { icon: 'compress', labelKey: 'chat.liveCompacting', detail: '' };
+
+    // 并发调用取最后一个：最新启动的那个才代表此刻在做的事
+    const tools = runningTools().filter((tool) => tool.name !== SUBAGENT_TOOL_NAME);
+    const tool = tools[tools.length - 1];
+    if (!tool) return { icon: 'brain', labelKey: 'chat.liveThinking', detail: '' };
+
+    const hint = LIVE_STATUS_HINTS[normalizeToolName(tool.name)];
+    if (hint) return { ...hint, detail: liveSubject(hint, parseToolArguments(tool.argumentsText)) };
+
+    // 兜底：未登记的工具（MCP / 插件）没有固定参数，按名字区分审查与普通处理，对象报工具名
+    const reviewing = LIVE_REVIEW_PATTERN.test(tool.name);
+    return {
+      icon: reviewing ? 'search' : 'toolbox',
+      labelKey: reviewing ? 'chat.liveReviewing' : 'chat.liveOther',
+      detail: truncate(tool.name, 40),
+    };
+  });
 
   /** 面板默认收起，只显示「N 个子智能体」；底部计数行负责展开/收起。 */
   const [subAgentsOpen, setSubAgentsOpen] = createSignal(false);
@@ -2292,7 +2422,7 @@ export function ChatPage(props: { sessionId: string }) {
               </Show>
 
               <Show when={chat.streaming()}>
-                <div class="typing" role="status" aria-label={t('chat.generating')} />
+                <LiveStatusLine status={liveStatus()} />
               </Show>
             </Show>
           </div>
@@ -3780,6 +3910,28 @@ function ThinkingBlockView(props: { text: string; durationMs?: number; live: boo
       <Show when={open()}>
         <div class="thinking-body">{body()}</div>
       </Show>
+    </div>
+  );
+}
+
+/**
+ * 生成中指示：图标 + 流光文案，占位与正文行同高，切换文案不改变消息间距。
+ *
+ * 读屏只播报动作类别（`sr-only` 那段），对象名对屏幕阅读器隐藏：
+ * 工具一切换对象就变，逐条播报会连续打断正在听的回答。
+ */
+function LiveStatusLine(props: { status: LiveStatusHint & { detail: string } }) {
+  const label = createMemo(() => t(props.status.labelKey));
+  const text = createMemo(() => {
+    if (!props.status.detail) return label();
+    return `${label()}${props.status.separator ?? ' '}${props.status.detail}`;
+  });
+
+  return (
+    <div class="live-status">
+      <Icon name={props.status.icon} size={15} class="live-status-icon" />
+      <span class="sr-only" role="status">{label()}</span>
+      <span class="live-status-text" aria-hidden="true">{text()}</span>
     </div>
   );
 }
