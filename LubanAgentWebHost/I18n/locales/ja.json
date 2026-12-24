@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "入力をより明確な要件表現に書き換える",
         "chat.sendQueued": "送信キューに追加",
         "chat.stopRound": "この回を停止",
+        "chat.stopConfirmTitle": "この回を停止しますか？",
+        "chat.stopConfirmMessage": "停止するとこの回はすぐに中断されます。生成済みの内容は保持され、未完了のツール呼び出しはキャンセルされます。",
         "chat.send": "送信",
         "chat.builtinSkill": "組み込み",
         "chat.resizeWorkspace": "ワークスペースの幅を調整",

@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "把輸入內容改寫成更清晰的需求描述",
         "chat.sendQueued": "加入傳送佇列",
         "chat.stopRound": "停止本輪",
+        "chat.stopConfirmTitle": "停止本輪對話？",
+        "chat.stopConfirmMessage": "停止後本輪立即中斷：已產生的內容會保留，未完成的工具呼叫會被取消。",
         "chat.send": "傳送",
         "chat.builtinSkill": "內建",
         "chat.resizeWorkspace": "調整工作區寬度",

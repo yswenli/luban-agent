@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "Rewrite the input as a clearer requirement",
         "chat.sendQueued": "Add to send queue",
         "chat.stopRound": "Stop this round",
+        "chat.stopConfirmTitle": "Stop this round?",
+        "chat.stopConfirmMessage": "The round is interrupted immediately: content already generated is kept, unfinished tool calls are cancelled.",
         "chat.send": "Send",
         "chat.builtinSkill": "Built-in",
         "chat.resizeWorkspace": "Resize workspace",

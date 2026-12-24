@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "Daxil edilən mətni daha aydın tələb ifadəsinə çevir",
         "chat.sendQueued": "Göndərmə növbəsinə əlavə et",
         "chat.stopRound": "Bu turu dayandır",
+        "chat.stopConfirmTitle": "Bu raund dayandırılsın?",
+        "chat.stopConfirmMessage": "Raund dərhal dayandırılır: artıq yaradılan məzmun saxlanılır, tamamlanmamış alət çağırışları ləğv edilir.",
         "chat.send": "Göndər",
         "chat.builtinSkill": "Daxili",
         "chat.resizeWorkspace": "İş sahəsinin enini dəyiş",

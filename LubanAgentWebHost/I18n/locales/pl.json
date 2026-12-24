@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "Przeformułuj wpisany tekst na jaśniejsze wymaganie",
         "chat.sendQueued": "Dodaj do kolejki wysyłania",
         "chat.stopRound": "Zatrzymaj turę",
+        "chat.stopConfirmTitle": "Zatrzymać tę turę?",
+        "chat.stopConfirmMessage": "Tura zostanie natychmiast przerwana: wygenerowana treść zostaje zachowana, a niedokończone wywołania narzędzi zostaną anulowane.",
         "chat.send": "Wyślij",
         "chat.builtinSkill": "Wbudowana",
         "chat.resizeWorkspace": "Dostosuj szerokość obszaru roboczego",

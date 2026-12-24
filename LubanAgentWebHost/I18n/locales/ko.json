@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "입력 내용을 더 명확한 요구 표현으로 다시 작성",
         "chat.sendQueued": "전송 대기열에 추가",
         "chat.stopRound": "이번 라운드 중지",
+        "chat.stopConfirmTitle": "이번 라운드를 중지할까요?",
+        "chat.stopConfirmMessage": "중지하면 이번 라운드가 즉시 중단됩니다. 이미 생성된 내용은 유지되고 완료되지 않은 도구 호출은 취소됩니다.",
         "chat.send": "전송",
         "chat.builtinSkill": "내장",
         "chat.resizeWorkspace": "워크스페이스 너비 조정",

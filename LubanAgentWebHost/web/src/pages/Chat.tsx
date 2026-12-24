@@ -4,7 +4,7 @@ import { AnchorDock } from '../components/AnchorDock';
 import { AttachmentChip, attachmentImageUrl } from '../components/AttachmentChip';
 import { ComposerEditor, type ComposerAnchor, type ComposerAttachment, type ComposerEditorHandle, type MentionToken } from '../components/ComposerEditor';
 import { SkillChip, type SkillChipInfo } from '../components/SkillChip';
-import { ConfirmActionDialog } from '../components/Dialog';
+import { ConfirmActionDialog, hasOpenModal } from '../components/Dialog';
 import { Icon } from '../components/Icons';
 import { AsyncState } from '../components/LoadingMask';
 import { Markdown } from '../components/Markdown';
@@ -396,6 +396,8 @@ export function ChatPage(props: { sessionId: string }) {
   const [helpOpen, setHelpOpen] = createSignal(false);
   /** 等待二次确认的危险命令；非空即弹确认框，确认后才真正执行。 */
   const [pendingCommand, setPendingCommand] = createSignal<WebCommand | null>(null);
+  /** 等待二次确认的「停止本轮」：点击停止按钮与 Esc 都先落到这里，避免误操作掐断在跑的回合。 */
+  const [confirmStop, setConfirmStop] = createSignal(false);
   const [screenshotOpen, setScreenshotOpen] = createSignal(false);
   /** 改写请求在途：期间锁住输入与发送，避免改写到一半又被编辑 */
   const [optimizing, setOptimizing] = createSignal(false);
@@ -796,6 +798,24 @@ export function ChatPage(props: { sessionId: string }) {
     };
     window.addEventListener('keydown', onFindShortcut);
     onCleanup(() => window.removeEventListener('keydown', onFindShortcut));
+  });
+
+  // Esc 停止本轮：与停止按钮同一入口，先弹确认，避免误按掐断在跑的回合。
+  // 内层控件（菜单 / 搜索框 / 弹窗 / 图片查看器 / 截图）本来就用 Esc 关自己，这里只在没人接手时兜底。
+  onMount(() => {
+    const onEscape = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.isComposing || event.keyCode === 229) return;
+      if (event.defaultPrevented || hasOpenModal()) return;
+      if (!chat.streaming()) return;
+      if (document.querySelector('.menu, .command-menu, .overlay, .image-viewer, .vws-root')) return;
+      // 焦点在原生输入框（左栏搜索、表单）上时，Esc 属于那个控件
+      const tag = (event.target as HTMLElement | null)?.tagName;
+      if (tag === 'INPUT' || tag === 'TEXTAREA' || tag === 'SELECT') return;
+      event.preventDefault();
+      requestStop();
+    };
+    window.addEventListener('keydown', onEscape);
+    onCleanup(() => window.removeEventListener('keydown', onEscape));
   });
 
   onCleanup(() => clearChatSearchHighlight());
@@ -1785,13 +1805,24 @@ export function ChatPage(props: { sessionId: string }) {
     }
   }
 
+  // 回合自己跑完（或在别处已经停止）后确认框失去意义：直接收掉，避免点确认打在空处
+  createEffect(() => {
+    if (!chat.streaming()) setConfirmStop(false);
+  });
+
+  /** 「停止本轮」唯一入口：点击停止按钮与 Esc 都先弹确认，确认后才真正中断。 */
+  function requestStop(): void {
+    if (!chat.streaming()) return;
+    setConfirmStop(true);
+  }
+
   async function submit() {
     if (optimizing()) return;
 
     // 未归属会话只读：保留「停止本轮」这一个出口（历史遗留的运行中轮次），其余动作一律不执行
     if (unassigned()) {
       if (chat.streaming() && !input().trim()) {
-        await chat.stop();
+        requestStop();
         return;
       }
       showToast(t('chat.unassignedReadonly'), 'info');
@@ -1818,7 +1849,7 @@ export function ChatPage(props: { sessionId: string }) {
     const text = input();
     if (!text.trim()) {
       // 空内容时同一个按钮就是「取消」
-      if (chat.streaming()) await chat.stop();
+      if (chat.streaming()) requestStop();
       return;
     }
     // 附件没传完就发不出去：和发送按钮同一判定，先拦住，不能清空输入或贴底
@@ -3354,6 +3385,19 @@ export function ChatPage(props: { sessionId: string }) {
             }}
           />
         )}
+      </Show>
+
+      <Show when={confirmStop()}>
+        <ConfirmActionDialog
+          title={t('chat.stopConfirmTitle')}
+          message={t('chat.stopConfirmMessage')}
+          confirmText={t('chat.stopRound')}
+          onClose={() => setConfirmStop(false)}
+          onConfirm={() => {
+            setConfirmStop(false);
+            void chat.stop();
+          }}
+        />
       </Show>
 
       <Show when={pendingSharedAgent()}>

@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "Girdiyi daha net bir gereksinim ifadesine dönüştür",
         "chat.sendQueued": "Gönderim kuyruğuna ekle",
         "chat.stopRound": "Bu turu durdur",
+        "chat.stopConfirmTitle": "Bu tur durdurulsun mu?",
+        "chat.stopConfirmMessage": "Tur hemen kesilir: üretilen içerik korunur, tamamlanmamış araç çağrıları iptal edilir.",
         "chat.send": "Gönder",
         "chat.builtinSkill": "Yerleşik",
         "chat.resizeWorkspace": "Çalışma alanı genişliğini ayarla",

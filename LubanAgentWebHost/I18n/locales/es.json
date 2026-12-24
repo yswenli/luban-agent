@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "Reescribir el texto introducido como una descripción más clara de la necesidad",
         "chat.sendQueued": "Añadir a la cola de envío",
         "chat.stopRound": "Detener este turno",
+        "chat.stopConfirmTitle": "¿Detener este turno?",
+        "chat.stopConfirmMessage": "El turno se interrumpe de inmediato: el contenido ya generado se conserva y las llamadas a herramientas sin terminar se cancelan.",
         "chat.send": "Enviar",
         "chat.builtinSkill": "Integrada",
         "chat.resizeWorkspace": "Ajustar el ancho del espacio de trabajo",

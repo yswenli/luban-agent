@@ -1175,6 +1175,8 @@
         "chat.optimizeTitle": "Tulis ulang masukan menjadi pernyataan kebutuhan yang lebih jelas",
         "chat.sendQueued": "Tambahkan ke antrean kirim",
         "chat.stopRound": "Hentikan putaran ini",
+        "chat.stopConfirmTitle": "Hentikan putaran ini?",
+        "chat.stopConfirmMessage": "Putaran langsung dihentikan: konten yang sudah dihasilkan tetap disimpan, pemanggilan alat yang belum selesai dibatalkan.",
         "chat.send": "Kirim",
         "chat.builtinSkill": "Bawaan",
         "chat.resizeWorkspace": "Sesuaikan lebar ruang kerja",

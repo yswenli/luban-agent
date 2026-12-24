@@ -1,0 +1,463 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>生成中指示 · 图标状态胶囊 · 方案对比</title>
+<style>
+/* ═══════════════════════════════════════════════════════════════
+   设计稿：Chat.tsx:2295 处 .typing 扫光条 → 「图标 + 动态文本」状态胶囊
+   复刻 web/src/styles.css 令牌（深色/浅色两套），流光复用 fx-shine-sweep 口径
+   ═══════════════════════════════════════════════════════════════ */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eef0f4;
+  --border: #e5e7eb;
+  --text: #17191d;
+  --text-dim: #5f6670;
+  --text-faint: #9aa1ab;
+  --green-deep: #22512a;
+  --green-deep-rgb: 34, 81, 42;
+  --green-soft: #e9f2ea;
+  --accent: var(--green-deep);
+  --accent-soft: var(--green-soft);
+  --fx-peak: var(--green-deep);
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, monospace;
+  --font: 'Microsoft YaHei', 'PingFang SC', sans-serif;
+}
+html[data-theme='dark'] {
+  --bg: #16181c;
+  --surface: #1c1f24;
+  --surface-2: #21252b;
+  --surface-3: #272c33;
+  --border: #31363f;
+  --text: #e7e9ec;
+  --text-dim: #a2a8b3;
+  --text-faint: #727a86;
+  --green-deep: #7fbf8f;
+  --green-deep-rgb: 127, 191, 143;
+  --green-soft: #1e3325;
+  --fx-peak: #ffffff;
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 14px/1.7 var(--font);
+  padding: 28px 20px 80px;
+  transition: background .2s ease;
+}
+.page { max-width: 1080px; margin: 0 auto; }
+
+/* ── 页头 ─────────────────────────────────────────────── */
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px; margin-bottom: 6px; }
+h1 { margin: 0; font-size: 21px; font-weight: 650; }
+.sub { color: var(--text-dim); font-size: 13px; margin: 4px 0 18px; }
+.sub code { font-family: var(--mono); font-size: 12px; background: var(--surface-2); padding: 1px 6px; border-radius: 5px; border: 1px solid var(--border); }
+.controls {
+  margin-left: auto; display: flex; flex-wrap: wrap; gap: 8px; align-items: center;
+  padding: 8px 10px; background: var(--surface);
+  border: 1px solid var(--border); border-radius: 12px;
+}
+.controls button {
+  height: 28px; padding: 0 12px; border: 1px solid var(--border); border-radius: 7px;
+  background: var(--surface-2); color: var(--text-dim); font: 12px var(--font); cursor: pointer;
+}
+.controls button:hover { color: var(--text); border-color: var(--green-deep); }
+
+/* ── 章节 ─────────────────────────────────────────────── */
+.scheme {
+  margin: 26px 0 34px; padding: 20px 22px 24px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+}
+.scheme-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 10px; margin-bottom: 6px; }
+.scheme h2 { margin: 0; font-size: 16.5px; font-weight: 650; }
+.tag { font-size: 11px; padding: 2px 9px; border-radius: 999px; border: 1px solid var(--border); color: var(--text-faint); }
+.tag.rec { color: var(--green-deep); border-color: var(--green-deep); background: var(--green-soft); }
+.pitch { margin: 2px 0 10px; color: var(--text-dim); font-size: 13px; }
+.meta { display: flex; flex-wrap: wrap; gap: 8px; margin: 0 0 18px; padding: 0; list-style: none; }
+.meta li { font-size: 12px; color: var(--text-dim); background: var(--surface-2); border: 1px solid var(--border); border-radius: 999px; padding: 2px 11px; }
+.meta li b { color: var(--text); font-weight: 600; }
+
+/* ── 会话流 mock ──────────────────────────────────────── */
+.stage-label { font-size: 11.5px; letter-spacing: .04em; text-transform: uppercase; color: var(--text-faint); margin: 0 0 8px; }
+.mock-chat {
+  background: var(--bg); border: 1px solid var(--border); border-radius: 12px;
+  padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; max-width: 560px;
+}
+.msg { font-size: 13.5px; color: var(--text); }
+.msg code { font-family: var(--mono); font-size: 12px; background: var(--surface-3); border-radius: 5px; padding: 1px 6px; }
+.msg .faint { color: var(--text-faint); font-family: var(--mono); font-size: 12px; }
+
+/* ── 现状：旧版扫光条（对照基线） ─────────────────────── */
+.typing-old {
+  position: relative; display: inline-block; width: 34px; height: 6px;
+  margin: 7px 0; border-radius: 999px; background: var(--surface-3); overflow: hidden;
+}
+.typing-old::after {
+  content: ''; position: absolute; top: 0; bottom: 0; width: 40%; border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--text-faint) 45%, transparent);
+  animation: typing-sweep 0.9s linear infinite;
+}
+@keyframes typing-sweep { from { transform: translateX(-110%); } to { transform: translateX(320%); } }
+
+/* ═══════════════════════════════════════════════════════
+   新组件 · 状态胶囊 .act
+   图标 16px 线性 currentColor（对齐 Icons.tsx 工厂风格，16 视口描边 1.8）
+   ═══════════════════════════════════════════════════════ */
+.act {
+  display: inline-flex; align-items: center; gap: 7px;
+  align-self: flex-start;
+  padding: 5px 13px 5px 9px;
+  border-radius: 999px;
+  font-size: 12.5px;
+  min-height: 30px;
+  user-select: none;
+}
+.act svg { width: 15px; height: 15px; flex: none; }
+.act .txt { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 340px; }
+.act .txt .target { font-family: var(--mono); font-size: 11.5px; }
+
+/* ── 流光（复用 styles.css fx-shine-sweep 口径，2.2s） ── */
+.act-shine .txt,
+.act-shine svg {
+  background-image: linear-gradient(
+    100deg,
+    var(--shine-base, var(--text-dim)) 30%,
+    var(--shine-base, var(--text-dim)) 42%,
+    var(--fx-peak) 50%,
+    var(--shine-base, var(--text-dim)) 58%,
+    var(--shine-base, var(--text-dim)) 70%
+  );
+  background-size: 240% 100%;
+  -webkit-background-clip: text;
+  background-clip: text;
+  color: transparent;
+  animation: fx-shine-sweep 2.2s linear infinite;
+}
+.act-shine svg { background-clip: text; -webkit-background-clip: text; }
+/* SVG 描边元素吃 background-clip:text 需要 fill/stroke 跟着透明处理 */
+.act-shine svg * { stroke: transparent; fill: transparent; }
+.act-shine svg { color: transparent; }
+@keyframes fx-shine-sweep { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+
+/* ── 呼吸微光（胶囊外壳） ─────────────────────────────── */
+.act-breathe { animation: act-breathe 2.4s ease-in-out infinite; }
+@keyframes act-breathe {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(var(--green-deep-rgb), 0); }
+  50%      { box-shadow: 0 0 12px 0 rgba(var(--green-deep-rgb), .16); }
+}
+
+/* ── 方案 1 · 极简文字流光胶囊（默认底无描边） ────────── */
+.act-1 {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+}
+
+/* ── 方案 2 · 强调色描边 + 淡绿底 ─────────────────────── */
+.act-2 {
+  background: var(--green-soft);
+  border: 1px solid rgba(var(--green-deep-rgb), .45);
+  color: var(--green-deep);
+  --shine-base: var(--green-deep);
+}
+
+/* ── 方案 3 · 玻璃感 + 底部光带轨道 ───────────────────── */
+.act-3 {
+  background: var(--surface);
+  border: 1px solid var(--border);
+  color: var(--text-dim);
+  position: relative;
+  overflow: hidden;
+}
+.act-3::after {
+  content: '';
+  position: absolute; left: 12%; right: 12%; bottom: 3px; height: 2px;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--green-deep), transparent);
+  background-size: 220% 100%;
+  animation: act-rail 1.6s linear infinite;
+  opacity: .55;
+}
+@keyframes act-rail { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+
+/* 图标微浮动（思考/等待感） */
+.act-icon-float svg { animation: act-icon-float 1.6s ease-in-out infinite; }
+@keyframes act-icon-float { 0%,100% { transform: translateY(0); } 50% { transform: translateY(-2px); } }
+
+/* 执行类图标的「转圈」（轻量旋转 360，无限）——仅用于 spinner 变体演示 */
+.act-spin svg { animation: act-spin 1.4s linear infinite; }
+@keyframes act-spin { to { transform: rotate(360deg); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .act-shine .txt, .act-shine svg, .act-breathe, .act-3::after,
+  .act-icon-float svg, .act-spin svg, .typing-old::after { animation: none !important; }
+}
+
+/* ── 状态清单表 ──────────────────────────────────────── */
+.state-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 10px; margin-top: 14px; }
+.state-cell {
+  display: flex; align-items: center; gap: 10px;
+  background: var(--bg); border: 1px dashed var(--border); border-radius: 10px;
+  padding: 8px 12px; font-size: 12px; color: var(--text-faint);
+}
+.state-cell .act { pointer-events: none; }
+
+.advice { margin-top: 8px; padding: 18px 22px; border: 1px solid var(--border); border-radius: 12px; background: var(--surface); }
+.advice h2 { margin: 0 0 10px; font-size: 15.5px; }
+.advice ol { margin: 0; padding-left: 20px; color: var(--text-dim); font-size: 13px; }
+.advice li { margin: 6px 0; }
+.advice b { color: var(--text); }
+</style>
+</head>
+<body>
+<div class="page">
+
+  <div class="head">
+    <div><h1>「生成中」指示 · 图标状态胶囊 · 3 套方案</h1></div>
+    <div class="controls">
+      <button id="btnTheme">切浅色</button>
+    </div>
+  </div>
+  <p class="sub">
+    落点：<code>Chat.tsx:2294-2296</code> 的 <code>&lt;div class="typing"&gt;</code>（styles.css:4075 34×6px 扫光条）。
+    新组件 = <b>图标 + 动态文本</b>，文本取自「当前正在跑的工具」（读/写/搜/派子代理），无工具在跑时回落「正在思考」。
+    流光直接复用已有的 <code>fx-shine-sweep</code>（styles.css:3465，2.2s），不引新动画库。
+  </p>
+
+  <!-- ══════════ 现状对照 ══════════ -->
+  <section class="scheme">
+    <div class="scheme-head">
+      <h2>现状（对照基线）</h2>
+      <span class="tag">34×6px 扫光条</span>
+    </div>
+    <p class="pitch">用户截图里的那条小灰胶囊扫光条——只有「在动」，没有「在干什么」的信息。</p>
+    <div class="mock-chat">
+      <div class="msg">好的，我先读一下 <code>Chat.tsx</code> 的上下文……</div>
+      <div class="typing-old" role="status" aria-label="生成中"></div>
+    </div>
+  </section>
+
+  <!-- ══════════ 方案 1 ══════════ -->
+  <section class="scheme">
+    <div class="scheme-head">
+      <h2>方案 1 · 低调胶囊（文字流光 + 中性底）</h2>
+      <span class="tag">改动最小</span>
+      <span class="tag rec">推荐</span>
+    </div>
+    <p class="pitch">沿用会话页中性灰底胶囊，图标和文字一起走 fx-shine 流光。信息密度上来了，但视觉重量与原来的扫光条接近，不抢消息流的戏。</p>
+    <ul class="meta">
+      <li>结构 <b>svg + span.txt</b></li>
+      <li>背景 <b>--surface-2 + 1px --border</b></li>
+      <li>动画 <b>fx-shine-sweep 2.2s（文字+图标）</b></li>
+      <li>代价 <b>新增约 40 行 CSS；Chat.tsx 换 1 个节点；icons.tsx 新增 6 个线性图标</b></li>
+    </ul>
+    <div class="mock-chat">
+      <div class="msg">好的，我先读一下 <code>Chat.tsx</code> 的上下文……</div>
+
+      <!-- 思考中：brain + 浮动 -->
+      <div class="act act-1 act-shine act-breathe act-icon-float">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9.5 4.5A3 3 0 0 0 6.6 8a3 3 0 0 0-1.6 5.4A3 3 0 0 0 7.5 19a3 3 0 0 0 5-2.2V6.7a2.2 2.2 0 0 0-3-2.2Z"/>
+          <path d="M14.5 4.5A3 3 0 0 1 17.4 8a3 3 0 0 1 1.6 5.4 3 3 0 0 1-2.5 5.6 3 3 0 0 1-5-2.2"/>
+        </svg>
+        <span class="txt">正在思考</span>
+      </div>
+
+      <!-- 读文件：eye + 目标文件 -->
+      <div class="act act-1 act-shine act-breathe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/>
+          <circle cx="12" cy="12" r="3"/>
+        </svg>
+        <span class="txt">正在查看 <span class="target">Chat.tsx</span></span>
+      </div>
+
+      <!-- 编辑文件：pencil -->
+      <div class="act act-1 act-shine act-breathe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16v4Z"/>
+        </svg>
+        <span class="txt">正在编辑 <span class="target">styles.css</span></span>
+      </div>
+
+      <!-- 派子智能体：闪电 -->
+      <div class="act act-1 act-shine act-breathe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/>
+        </svg>
+        <span class="txt">正在派遣子智能体 <span class="target">GitStatusParser</span></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 方案 2 ══════════ -->
+  <section class="scheme">
+    <div class="scheme-head">
+      <h2>方案 2 · 主题绿强调胶囊</h2>
+      <span class="tag">辨识度最高</span>
+      <span class="tag">与绿主题统一</span>
+    </div>
+    <p class="pitch">淡绿底 + 绿色描边 + 绿色流光峰值。在深色会话页里一眼能看到「还在跑」，和主题绿（--green-deep）同源，不引入新色彩。</p>
+    <ul class="meta">
+      <li>背景 <b>--green-soft</b></li>
+      <li>描边 <b>rgba(green-deep) .45</b></li>
+      <li>风险 <b>并行多工具同时存在时，满屏绿胶囊可能偏闹</b></li>
+    </ul>
+    <div class="mock-chat">
+      <div class="act act-2 act-shine act-breathe act-icon-float">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9.5 4.5A3 3 0 0 0 6.6 8a3 3 0 0 0-1.6 5.4A3 3 0 0 0 7.5 19a3 3 0 0 0 5-2.2V6.7a2.2 2.2 0 0 0-3-2.2Z"/>
+          <path d="M14.5 4.5A3 3 0 0 1 17.4 8a3 3 0 0 1 1.6 5.4 3 3 0 0 1-2.5 5.6 3 3 0 0 1-5-2.2"/>
+        </svg>
+        <span class="txt">正在思考</span>
+      </div>
+      <div class="act act-2 act-shine act-breathe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <circle cx="11" cy="11" r="6.5"/>
+          <path d="m16 16 4.5 4.5"/>
+        </svg>
+        <span class="txt">正在检索 <span class="target">"typing-sweep"</span></span>
+      </div>
+      <div class="act act-2 act-shine act-breathe">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/>
+          <path d="M14 3v5h5"/>
+        </svg>
+        <span class="txt">正在写入 <span class="target">new-feature.md</span></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 方案 3 ══════════ -->
+  <section class="scheme">
+    <div class="scheme-head">
+      <h2>方案 3 · 玻璃胶囊 + 底部光轨</h2>
+      <span class="tag">最像「跑马灯」</span>
+      <span class="tag">动态感最强</span>
+    </div>
+    <p class="pitch">在方案 1 基础上加一条底部 2px 光带在胶囊内部匀速跑动——把原扫光条的「位移感」保留下来，同时叠加文字流光。</p>
+    <ul class="meta">
+      <li>额外动画 <b>底部 rail 1.6s 线性</b></li>
+      <li>风险 <b>多一个 ::after，并行时视觉负担最重</b></li>
+    </ul>
+    <div class="mock-chat">
+      <div class="act act-3 act-shine">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M9.5 4.5A3 3 0 0 0 6.6 8a3 3 0 0 0-1.6 5.4A3 3 0 0 0 7.5 19a3 3 0 0 0 5-2.2V6.7a2.2 2.2 0 0 0-3-2.2Z"/>
+          <path d="M14.5 4.5A3 3 0 0 1 17.4 8a3 3 0 0 1 1.6 5.4 3 3 0 0 1-2.5 5.6 3 3 0 0 1-5-2.2"/>
+        </svg>
+        <span class="txt">正在思考</span>
+      </div>
+      <div class="act act-3 act-shine">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/>
+          <path d="M14 3v5h5"/>
+        </svg>
+        <span class="txt">正在查看 <span class="target">styles.css</span></span>
+      </div>
+      <div class="act act-3 act-shine">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="m8 6-6 6 6 6M16 6l6 6-6 6"/>
+        </svg>
+        <span class="txt">正在执行 <span class="target">dotnet build</span></span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 状态 → 图标/文案 映射清单 ══════════ -->
+  <section class="scheme">
+    <div class="scheme-head">
+      <h2>状态映射清单（落地时按此配置）</h2>
+      <span class="tag">i18n 键已留口</span>
+    </div>
+    <p class="pitch">运行中的工具来自 <code>ToolCard.name</code>（chat.ts:29）。下表是「工具名 → 图标 + 文案」的映射建议；新增工具时只改这一张表，不动组件。</p>
+    <div class="state-grid">
+      <div class="state-cell">
+        <div class="act act-1 act-shine act-icon-float" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M9.5 4.5A3 3 0 0 0 6.6 8a3 3 0 0 0-1.6 5.4A3 3 0 0 0 7.5 19a3 3 0 0 0 5-2.2V6.7a2.2 2.2 0 0 0-3-2.2Z"/><path d="M14.5 4.5A3 3 0 0 1 17.4 8a3 3 0 0 1 1.6 5.4 3 3 0 0 1-2.5 5.6 3 3 0 0 1-5-2.2"/></svg>
+          <span class="txt">正在思考</span>
+        </div>
+        <span>无工具在跑 / 思考段进行中</span>
+      </div>
+      <div class="state-cell">
+        <div class="act act-1 act-shine" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M2 12s3.5-7 10-7 10 7 10 7-3.5 7-10 7-10-7-10-7Z"/><circle cx="12" cy="12" r="3"/></svg>
+          <span class="txt">正在查看 <span class="target">File</span></span>
+        </div>
+        <span>Read · 取 arguments.path</span>
+      </div>
+      <div class="state-cell">
+        <div class="act act-1 act-shine" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16v4Z"/></svg>
+          <span class="txt">正在编辑 <span class="target">File</span></span>
+        </div>
+        <span>Edit / MultiEdit · path</span>
+      </div>
+      <div class="state-cell">
+        <div class="act act-1 act-shine" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8Z"/><path d="M14 3v5h5"/></svg>
+          <span class="txt">正在写入 <span class="target">File</span></span>
+        </div>
+        <span>Write · path</span>
+      </div>
+      <div class="state-cell">
+        <div class="act act-1 act-shine" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="6.5"/><path d="m16 16 4.5 4.5"/></svg>
+          <span class="txt">正在检索 <span class="target">pattern</span></span>
+        </div>
+        <span>Grep / Glob / Search</span>
+      </div>
+      <div class="state-cell">
+        <div class="act act-1 act-shine" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m8 6-6 6 6 6M16 6l6 6-6 6"/></svg>
+          <span class="txt">正在执行 <span class="target">cmd</span></span>
+        </div>
+        <span>Bash · 截断命令</span>
+      </div>
+      <div class="state-cell">
+        <div class="act act-1 act-shine" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M13 2 4 14h6l-1 8 9-12h-6l1-8Z"/></svg>
+          <span class="txt">正在派遣 <span class="target">sub</span></span>
+        </div>
+        <span>run_subagent · 子任务名</span>
+      </div>
+      <div class="state-cell">
+        <div class="act act-1 act-shine" style="padding:3px 10px 3px 7px">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M14.7 6.3a4.5 4.5 0 0 0-6 6L4 17l3 3 4.7-4.7a4.5 4.5 0 0 0 6-6l-2.6 2.6-2-2-2.6 2.6Z"/></svg>
+          <span class="txt">正在审查 <span class="target">diff</span></span>
+        </div>
+        <span>CodeReview / Diff 类</span>
+      </div>
+    </div>
+  </section>
+
+  <!-- ══════════ 建议 ══════════ -->
+  <section class="advice">
+    <h2>落地建议</h2>
+    <ol>
+      <li><b>推荐方案 1</b>（低调胶囊）：信息密度从 0 → 100，但视觉重量与原扫光条接近；只动 <code>Chat.tsx:2295</code> 一个节点、<code>styles.css:4075</code> 一段样式。</li>
+      <li><b>状态来源</b>：从 <code>chat.items()</code> 里找「最近一个 <code>status === 'running'</code> 的 ToolCard」；找不到时回落「正在思考」。不需要新增 SSE 字段。</li>
+      <li><b>图标</b>：在 <code>Icons.tsx</code> 新增 6 个线性图标（eye / pencil / file-edit / search / bolt / wrench），保持 16 视口 currentColor 描边，不引图标库。</li>
+      <li><b>i18n</b>：文案「正在查看 {file}」这类带插值的，需在 <code>I18n/locales/*.json</code>（zh-CN / zh-TW / en 等 10 份）新增键，例 <code>chat.status.viewing</code>。</li>
+      <li><b>动画复用</b>：直接把 <code>.is-live .fold-label</code> 那一套 fx-shine-sweep 选择器扩展到 <code>.act .txt</code> 即可，不新增 keyframes。</li>
+    </ol>
+  </section>
+
+</div>
+
+<script>
+  const root = document.documentElement;
+  document.getElementById('btnTheme').addEventListener('click', (e) => {
+    const dark = root.getAttribute('data-theme') === 'dark';
+    root.setAttribute('data-theme', dark ? 'light' : 'dark');
+    e.target.textContent = dark ? '切深色' : '切浅色';
+  });
+</script>
+</body>
+</html>
