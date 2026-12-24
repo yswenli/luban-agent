@@ -8422,9 +8422,10 @@ a.nav-item {
 }
 
 .ws-git-log-list {
+  position: relative;
   display: flex;
   flex-direction: column;
-  gap: 2px;
+  gap: 0;
   margin: 0;
   padding: 0;
   list-style: none;
@@ -8435,7 +8436,8 @@ a.nav-item {
   grid-template-columns: auto minmax(0, 1fr);
   align-items: center;
   gap: 10px;
-  padding: 6px 4px;
+  height: 46px;
+  padding: 0 4px;
   border-bottom: 1px solid var(--border);
   font-size: 12px;
   cursor: pointer;
@@ -8450,9 +8452,15 @@ a.nav-item {
   background: var(--accent-soft);
 }
 
-.ws-git-log-graph {
-  display: block;
-  height: 30px;
+.ws-git-log-graph-overlay {
+  position: absolute;
+  left: 0;
+  top: 0;
+  z-index: 0;
+  pointer-events: none;
+}
+
+.ws-git-log-graph-spacer {
   flex: 0 0 auto;
 }
 
@@ -8461,6 +8469,8 @@ a.nav-item {
 }
 
 .ws-git-log-main {
+  position: relative;
+  z-index: 1;
   min-width: 0;
 }
 

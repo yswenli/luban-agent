@@ -17,7 +17,8 @@ import { WorkspaceGitDiff } from './WorkspaceGitDiff';
 
 /** 每页条数：下拉到底再请求下一批，禁止一次性全量拉取。 */
 const PAGE_SIZE = 30;
-const ROW_H = 30;
+/** 行高（px）：图谱叠加 SVG 与 HTML 行共用同一行高，保证圆点/走线逐行对齐。 */
+const ROW_H = 46;
 const COL_GAP = 18;
 const NODE_R = 5;
 const GRAPH_PAD_X = 6;
@@ -29,26 +30,64 @@ export interface WorkspaceGitLogDialogProps {
   onClose: () => void;
 }
 
-interface ColumnLayout {
-  col: Map<string, number>;
-  maxCol: number;
+interface GraphEdge {
+  x1: number;
+  y1: number;
+  x2: number;
+  y2: number;
 }
 
-/** 按父子关系为每条提交分配图谱列：第一父提交沿用其列，合并提交的第二父另起一列。 */
-function buildLayout(commits: GitCommitEntry[]): ColumnLayout {
+interface GraphModel {
+  col: Map<string, number>;
+  width: number;
+  edges: GraphEdge[];
+}
+
+/** 为每条提交分配图谱列：第一父沿用其列，合并提交的第二父另起一列。 */
+function buildGraph(commits: GitCommitEntry[]): GraphModel {
   const col = new Map<string, number>();
+  const index = new Map<string, number>();
+  commits.forEach((commit, i) => index.set(commit.hash, i));
   let max = -1;
-  const nextFree = () => ++max;
   // 列表为新→旧，先倒序按旧→新处理：父提交先占列，子提交才能沿用父列，避免每条未知父提交都另起一列把图谱撑宽。
   const ordered = [...commits].reverse();
   for (const commit of ordered) {
     const parentCols = commit.parents
       .map((parent) => col.get(parent))
       .filter((value): value is number => value !== undefined);
-    const primary = parentCols[0] ?? nextFree();
-    col.set(commit.hash, primary);
+    col.set(commit.hash, parentCols[0] ?? ++max);
   }
-  return { col, maxCol: Math.max(max, 0) };
+  const width = (max + 1) * COL_GAP + GRAPH_PAD_X * 2;
+  const x = (hash: string) => GRAPH_PAD_X + (col.get(hash) ?? 0) * COL_GAP;
+  const edges: GraphEdge[] = [];
+
+  const pushEdge = (edge: GraphEdge): void => {
+    if (edge.x1 === edge.x2 && edge.y1 === edge.y2) return;
+    edges.push(edge);
+  };
+
+  commits.forEach((commit, i) => {
+    const yi = i * ROW_H + ROW_H / 2;
+    const xi = x(commit.hash);
+    commit.parents.forEach((parent, k) => {
+      const j = index.get(parent);
+      // 父提交不在当前已加载窗口内：走线止于本行，待下一批加载后再补全。
+      if (j === undefined) return;
+      const yj = j * ROW_H + ROW_H / 2;
+      const xj = x(parent);
+      if (k === 0) {
+        // 主父：竖脊跨提交行相连；父在异列时底部以横线折到父列。
+        pushEdge({ x1: xi, y1: yi, x2: xi, y2: yj });
+        if (xi !== xj) pushEdge({ x1: xi, y1: yj, x2: xj, y2: yj });
+      } else {
+        // 次父（合并）：本行水平汇入父列，再沿父列向下延伸到父提交。
+        pushEdge({ x1: xi, y1: yi, x2: xj, y2: yi });
+        pushEdge({ x1: xj, y1: yi, x2: xj, y2: yj });
+      }
+    });
+  });
+
+  return { col, width, edges };
 }
 
 /** 失败原因文案：后端错误的 message 更具体，其余异常退回自身 message。 */
@@ -84,43 +123,6 @@ function statusLabel(status: string): string {
   }
 }
 
-/** 图谱节点：纵向走线 + 圆点；合并提交到第二父的走线用折线示意。 */
-function GraphNode(props: { commit: GitCommitEntry; layout: ColumnLayout }): JSX.Element {
-  const x = (col: number) => GRAPH_PAD_X + col * COL_GAP;
-  const primaryCol = () => props.layout.col.get(props.commit.hash) ?? 0;
-  const width = (props.layout.maxCol + 1) * COL_GAP + GRAPH_PAD_X * 2;
-  const parentCols = () =>
-    props.commit.parents
-      .map((parent) => props.layout.col.get(parent))
-      .filter((value): value is number => value !== undefined);
-
-  return (
-    <svg class="ws-git-log-graph" width={width} height={ROW_H} aria-hidden="true">
-      <For each={parentCols()}>
-        {(col) => (
-          <line
-            x1={x(primaryCol())}
-            y1={ROW_H / 2}
-            x2={x(col)}
-            y2={ROW_H / 2}
-            stroke="var(--text-faint)"
-            stroke-width="1"
-          />
-        )}
-      </For>
-      <line
-        x1={x(primaryCol())}
-        y1={0}
-        x2={x(primaryCol())}
-        y2={ROW_H}
-        stroke="var(--text-faint)"
-        stroke-width="1"
-      />
-      <circle cx={x(primaryCol())} cy={ROW_H / 2} r={NODE_R} class="ws-git-log-dot" />
-    </svg>
-  );
-}
-
 /**
  * 仓库提交历史图谱弹窗：左栏提交列表（分页无限滚动，每页 30 条），
  * 右栏选中提交的文件变更清单，点击文件进入该提交的 diff 视图。
@@ -149,7 +151,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
     filesGeneration += 1;
   });
 
-  const layout = createMemo(() => buildLayout(commits()));
+  const graph = createMemo(() => buildGraph(commits()));
   const reachedEnd = () => !hasMore();
   const selectedCommit = () => commits().find((commit) => commit.hash === selectedHash()) ?? null;
 
@@ -282,14 +284,44 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
             <div class="ws-git-note">{t('workspaceGit.logRepoEmpty')}</div>
           </Show>
           <ul class="ws-git-log-list">
+            <svg
+              class="ws-git-log-graph-overlay"
+              width={graph().width}
+              height={commits().length * ROW_H}
+              aria-hidden="true"
+            >
+              <For each={graph().edges}>
+                {(edge) => (
+                  <line
+                    x1={edge.x1}
+                    y1={edge.y1}
+                    x2={edge.x2}
+                    y2={edge.y2}
+                    stroke="var(--text-faint)"
+                    stroke-width="1"
+                  />
+                )}
+              </For>
+              <For each={commits()}>
+                {(commit, i) => (
+                  <circle
+                    cx={GRAPH_PAD_X + (graph().col.get(commit.hash) ?? 0) * COL_GAP}
+                    cy={i() * ROW_H + ROW_H / 2}
+                    r={NODE_R}
+                    class="ws-git-log-dot"
+                  />
+                )}
+              </For>
+            </svg>
             <For each={commits()}>
               {(commit) => (
                 <li
                   class="ws-git-log-row"
                   classList={{ active: selectedHash() === commit.hash }}
+                  style={{ 'grid-template-columns': `${graph().width}px minmax(0, 1fr)` }}
                   onClick={() => selectCommit(commit.hash)}
                 >
-                  <GraphNode commit={commit} layout={layout()} />
+                  <span class="ws-git-log-graph-spacer" />
                   <div class="ws-git-log-main">
                     <div class="ws-git-log-head">
                       <span class="ws-git-log-hash" title={commit.hash}>
