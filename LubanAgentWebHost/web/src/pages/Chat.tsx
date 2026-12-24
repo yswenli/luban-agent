@@ -49,6 +49,7 @@ import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { hasWorkspaceDrag, readWorkspaceDrag, type WorkspaceDropEntry } from '../lib/workspaceDrag';
 import {
   WORKSPACE_MIN_WIDTH,
+  applyRememberedPanelOpen,
   maxWorkspaceWidth,
   persistWorkspaceWidth,
   requestUsageTab,
@@ -2140,6 +2141,8 @@ export function ChatPage(props: { sessionId: string }) {
   // 窄屏左栏变横排 chip（见 styles.css 的 760px 断点），那时栏宽由 CSS 接管，拖拽条要隐掉
   const draggable = () => !narrow() && !sidebarCollapsed();
 
+  // 进入会话先按本会话记住的开合恢复；未记录再沿用全局持久化值
+  applyRememberedPanelOpen(props.sessionId);
   // 工作区面板一旦打开过就保持挂载：开合交给 CSS 收放，重开时目录树与预览仍在，不用重新拉一遍
   const [workspacePainted, setWorkspacePainted] = createSignal(workspaceOpen());
   // 公共知识库会话不提供作者目录浏览：切到这类会话时收起可能已打开的面板。
@@ -2361,7 +2364,7 @@ export function ChatPage(props: { sessionId: string }) {
             classList={{ active: workspaceOpen() }}
             title={t('chat.viewWorkspace')}
             aria-pressed={workspaceOpen()}
-            onClick={toggleWorkspacePanel}
+            onClick={() => toggleWorkspacePanel(props.sessionId)}
           >
             <Icon name="panel-right" size={18} />
           </button>

@@ -327,15 +327,26 @@ export function resetWorkspaceGitListWidth(): void {
   persistWorkspaceGitListWidth();
 }
 
-export function toggleWorkspacePanel(): void {
+export function toggleWorkspacePanel(sessionId?: string): void {
   const next = !workspaceOpen();
   setWorkspaceOpenSignal(next);
   writeStoredFlag(OPEN_STORAGE_KEY, next);
+  if (sessionId) panelOpenBySession.set(sessionId, next);
 }
 
-export function closeWorkspacePanel(): void {
+export function closeWorkspacePanel(sessionId?: string): void {
   setWorkspaceOpenSignal(false);
   writeStoredFlag(OPEN_STORAGE_KEY, false);
+  if (sessionId) panelOpenBySession.set(sessionId, false);
+}
+
+/**
+ * 进入会话 / 切换项目时，按本会话记住的开合恢复面板；没有记录则沿用全局持久化值。
+ * 在页面组件首次渲染前同步调用，避免先按全局值画一帧再回弹。
+ */
+export function applyRememberedPanelOpen(sessionId: string): void {
+  const remembered = panelOpenBySession.get(sessionId);
+  setWorkspaceOpenSignal(remembered ?? readStoredFlag(OPEN_STORAGE_KEY));
 }
 
 export function setWorkspaceShowIgnored(value: boolean): void {
@@ -345,12 +356,32 @@ export function setWorkspaceShowIgnored(value: boolean): void {
 
 /* ── 按会话记忆的树与选项卡状态 ─────────────────────────────────────── */
 
+/** 面板主页签，与 WorkspacePanel 内 PanelTab 对齐。 */
+export type PanelTab = 'files' | 'todo' | 'git' | 'usage';
+
 const EMPTY_PATHS: ReadonlySet<string> = new Set();
 const EMPTY_TABS: readonly string[] = [];
 
 const expandedBySession = new Map<string, Set<string>>();
 const tabsBySession = new Map<string, string[]>();
 const activeTabBySession = new Map<string, string>();
+
+/** 各会话记住的面板开合；无记录时回退全局持久化值。 */
+const panelOpenBySession = new Map<string, boolean>();
+/** 各会话记住的面板主页签。 */
+const panelTabBySession = new Map<string, PanelTab>();
+/** 用量页折叠的会话/分组 id 集合（all scope 的会话行）。 */
+const usageCollapsedBySession = new Map<string, ReadonlySet<string>>();
+/** 用量页搜索词（all scope）。 */
+const usageKeywordBySession = new Map<string, string>();
+/** 文件树搜索框文本。 */
+const treeFilterBySession = new Map<string, string>();
+/** 用量输入构成明细卡的展开状态。 */
+interface RememberedBreakdown {
+  open: 'input' | 'cached' | null;
+  userClosed: boolean;
+}
+const usageBreakdownBySession = new Map<string, RememberedBreakdown>();
 
 /** 展开集合变化时自增，供组件建立响应式依赖。 */
 const [treeStateVersion, bumpTreeState] = createSignal(0);
@@ -486,9 +517,66 @@ export function retargetTabs(sessionId: string, oldPath: string, newPath: string
   return true;
 }
 
+/* ── 按会话记忆的面板偏好（开合、主页签、用量与树搜索状态） ── */
+
+/** 记住的主页签；无记录返回 null。 */
+export function rememberedPanelTab(sessionId: string): PanelTab | null {
+  return panelTabBySession.get(sessionId) ?? null;
+}
+
+export function rememberPanelTab(sessionId: string, tab: PanelTab): void {
+  panelTabBySession.set(sessionId, tab);
+}
+
+/** 记住的用量页折叠集合；无记录返回 null。 */
+export function rememberedUsageCollapsed(sessionId: string): ReadonlySet<string> | null {
+  return usageCollapsedBySession.get(sessionId) ?? null;
+}
+
+export function rememberUsageCollapsed(sessionId: string, collapsed: ReadonlySet<string>): void {
+  usageCollapsedBySession.set(sessionId, collapsed);
+}
+
+/** 记住的用量页搜索词；无记录返回空串。 */
+export function rememberedUsageKeyword(sessionId: string): string {
+  return usageKeywordBySession.get(sessionId) ?? '';
+}
+
+export function rememberUsageKeyword(sessionId: string, keyword: string): void {
+  if (keyword) usageKeywordBySession.set(sessionId, keyword);
+  else usageKeywordBySession.delete(sessionId);
+}
+
+/** 记住的文件树搜索词；无记录返回空串。 */
+export function rememberedTreeFilter(sessionId: string): string {
+  return treeFilterBySession.get(sessionId) ?? '';
+}
+
+export function rememberTreeFilter(sessionId: string, filter: string): void {
+  if (filter) treeFilterBySession.set(sessionId, filter);
+  else treeFilterBySession.delete(sessionId);
+}
+
+/** 记住的用量明细卡展开状态；无记录返回 null。 */
+export function rememberedUsageBreakdown(sessionId: string): RememberedBreakdown | null {
+  return usageBreakdownBySession.get(sessionId) ?? null;
+}
+
+export function rememberUsageBreakdown(sessionId: string, state: RememberedBreakdown): void {
+  // 初始默认态（未开且未手动关）不占记忆；手动收起也要记住，切回后不再自动弹出
+  if (state.open === null && !state.userClosed) usageBreakdownBySession.delete(sessionId);
+  else usageBreakdownBySession.set(sessionId, state);
+}
+
 /** 关闭会话标签时释放它的树与选项卡状态，避免长期打开大量会话时 Map 一直增长。 */
 export function forgetSessionWorkspaceState(sessionId: string): void {
   expandedBySession.delete(sessionId);
   tabsBySession.delete(sessionId);
   activeTabBySession.delete(sessionId);
+  panelOpenBySession.delete(sessionId);
+  panelTabBySession.delete(sessionId);
+  usageCollapsedBySession.delete(sessionId);
+  usageKeywordBySession.delete(sessionId);
+  treeFilterBySession.delete(sessionId);
+  usageBreakdownBySession.delete(sessionId);
 }

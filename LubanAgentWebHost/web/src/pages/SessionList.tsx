@@ -19,6 +19,7 @@ import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import {
   WORKSPACE_MIN_WIDTH,
+  applyRememberedPanelOpen,
   maxWorkspaceWidth,
   persistWorkspaceWidth,
   resetWorkspaceWidth,
@@ -306,16 +307,18 @@ export function SessionListPage(props: { main?: JSX.Element }) {
 
   // 项目文件抽屉：开合与宽度和对话页共用同一份状态；关着时换项目才卸载，避免替新项目预拉目录
   const [workspacePainted, setWorkspacePainted] = createSignal(workspaceOpen());
+  // 本页没有真实会话，抽屉开合按项目记一份，键为 project:<id>，与 WorkspacePanel 的 sessionId 对齐
+  const projectPanelKey = () => (project() ? `project:${project()!.workspaceId}` : undefined);
   createEffect(() => {
     if (workspaceOpen()) setWorkspacePainted(true);
   });
   createEffect(
     on(
       () => project()?.workspaceId,
-      () => {
+      (id) => {
+        if (id) applyRememberedPanelOpen(`project:${id}`);
         if (!workspaceOpen()) setWorkspacePainted(false);
       },
-      { defer: true },
     ),
   );
 
@@ -569,7 +572,7 @@ export function SessionListPage(props: { main?: JSX.Element }) {
                   title={t('chat.viewWorkspace')}
                   aria-label={t('chat.viewWorkspace')}
                   aria-pressed={workspaceOpen()}
-                  onClick={toggleWorkspacePanel}
+                  onClick={() => toggleWorkspacePanel(projectPanelKey())}
                 >
                   <Icon name="panel-right" size={16} />
                 </button>

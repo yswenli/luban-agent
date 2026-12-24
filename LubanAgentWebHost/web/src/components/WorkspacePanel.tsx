@@ -17,6 +17,11 @@ import {
   openTab,
   openTabsOf,
   persistWorkspaceTreeWidth,
+  rememberedPanelTab,
+  rememberedTreeFilter,
+  rememberPanelTab,
+  rememberTreeFilter,
+  type PanelTab,
   resetWorkspaceTreeWidth,
   retargetTabs,
   setDirExpanded,
@@ -182,9 +187,6 @@ export function WorkspacePanel(props: {
   /** 用量页签的范围：对话页看当前会话，会话列表页看全部会话。 */
   usageScope?: 'session' | 'all';
 }) {
-  /** 面板模式页签。 */
-  type PanelTab = 'files' | 'todo' | 'git' | 'usage';
-
   const hasTodoTab = () => props.todos !== undefined;
   // git 页签由后台探测决定：工作区里一个仓库都没有时不出现。
   // 探测在 workspaceId 变化时静默进行（失败一律视为「没有 git 页签」），
@@ -228,12 +230,20 @@ export function WorkspacePanel(props: {
   const defaultTab = (): PanelTab =>
     hasTodoTab() && (props.running || todoIncomplete()) ? 'todo' : 'files';
 
-  const [panelTab, setPanelTab] = createSignal<PanelTab>(defaultTab());
-  // 历史与探活落定、或用户手动选过页签后就冻结，后续变化不再自动切换
-  let tabFrozen = false;
+  const rememberedTab = rememberedPanelTab(props.sessionId);
+  const initialTab = (): PanelTab => {
+    if (!rememberedTab) return defaultTab();
+    if (rememberedTab === 'todo' && !hasTodoTab()) return defaultTab();
+    // git 页签依赖异步探测：挂载时可能还没探到，先按记住的上，消失兜底 effect 会回收
+    return rememberedTab;
+  };
+  const [panelTab, setPanelTab] = createSignal<PanelTab>(initialTab());
+  // 历史与探活落定、用户手动选过页签、或本会话已有记住的选择后就冻结，后续变化不再自动切换
+  let tabFrozen = rememberedTab !== null;
   function pickTab(next: PanelTab): void {
     tabFrozen = true;
     setPanelTab(next);
+    rememberPanelTab(props.sessionId, next);
   }
 
   // 顶部 token chip / 工具条图标请求切到用量页：面板后挂载时也能补切
@@ -256,7 +266,10 @@ export function WorkspacePanel(props: {
   });
   // 页签消失兜底：切到没有仓库的工作区时，别把用户留在空的 git 页
   createEffect(() => {
-    if (panelTab() === 'git' && !hasGitTab()) setPanelTab('files');
+    if (panelTab() === 'git' && !hasGitTab()) {
+      setPanelTab('files');
+      rememberPanelTab(props.sessionId, 'files');
+    }
   });
 
   /** 当前可见的模式页签，键盘导航按它循环（文件页恒在）。 */
@@ -288,8 +301,9 @@ export function WorkspacePanel(props: {
 
   const [dirs, setDirs] = createSignal<Record<string, DirState>>({});
   // 输入文本与已提交查询分离：逐键输入只更新文本框，回车或点搜索才提交并触发请求
-  const [filter, setFilter] = createSignal('');
-  const [submittedQuery, setSubmittedQuery] = createSignal('');
+  const rememberedTree = rememberedTreeFilter(props.sessionId);
+  const [filter, setFilter] = createSignal(rememberedTree);
+  const [submittedQuery, setSubmittedQuery] = createSignal(rememberedTree.trim());
   // 搜索结果视图：只在查询非空时渲染，不写入 dirs() 与展开集合
   const [searchResult, setSearchResult] = createSignal<WorkspaceSearchResult | null>(null);
   const [searchLoading, setSearchLoading] = createSignal(false);
@@ -558,6 +572,7 @@ export function WorkspacePanel(props: {
     if (keyword && searchInFlight.value) return;
     setFilter(value);
     setSubmittedQuery(keyword);
+    rememberTreeFilter(props.sessionId, value);
     runSearch(keyword, untrack(() => props.workspaceId), untrack(workspaceShowIgnored));
   };
 
@@ -1418,7 +1433,7 @@ export function WorkspacePanel(props: {
           <button
             class="icon-btn"
             title={t('workspacePanel.close')}
-            onClick={() => guardTabsDirty(tabs(), closeWorkspacePanel)}
+            onClick={() => guardTabsDirty(tabs(), () => closeWorkspacePanel(props.sessionId))}
           >
             <Icon name="close" size={16} />
           </button>
@@ -1740,7 +1755,10 @@ export function WorkspacePanel(props: {
           placeholder={t('workspacePanel.filter')}
           aria-label={t('workspacePanel.filter')}
           disabled={searchLoading()}
-          onInput={(event) => setFilter(event.currentTarget.value)}
+          onInput={(event) => {
+            setFilter(event.currentTarget.value);
+            rememberTreeFilter(props.sessionId, event.currentTarget.value);
+          }}
           onKeyDown={(event) => {
             if (event.key !== 'Enter') return;
             event.preventDefault();
@@ -1753,6 +1771,7 @@ export function WorkspacePanel(props: {
             title={t('workspacePanel.clearFilter')}
             onClick={() => {
               setFilter('');
+              rememberTreeFilter(props.sessionId, '');
               submitSearch('');
             }}
           >

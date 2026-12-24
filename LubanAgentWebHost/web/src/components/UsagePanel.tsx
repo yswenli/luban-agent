@@ -4,6 +4,14 @@ import { t } from '../i18n';
 import { formatAbsoluteTime, formatNumber, formatTokenCompact } from '../lib/format';
 import { effectiveCost, formatEffectiveCost } from '../lib/tokenCost';
 import type { InputBreakdown, SessionTurnUsage, SessionUsage, SessionUsageOverview, WorkspaceAuxUsage } from '../lib/types';
+import {
+  rememberedUsageBreakdown,
+  rememberedUsageCollapsed,
+  rememberedUsageKeyword,
+  rememberUsageBreakdown,
+  rememberUsageCollapsed,
+  rememberUsageKeyword,
+} from '../lib/workspacePanel';
 import { compactSession, loadSessionInputBreakdown, loadSessionUsage, loadUsageOverview } from '../lib/usage';
 import { bootstrap, loadSessionGeneration, refreshSessions, sessionGeneration, showToast, workspaceName } from '../stores/app';
 import { peekChat } from '../stores/chats';
@@ -122,8 +130,10 @@ export function UsagePanel(props: {
   const [overview, setOverview] = createSignal<SessionUsageOverview | null>(null);
   const [loading, setLoading] = createSignal(false);
   const [error, setError] = createSignal<string | null>(null);
-  const [keyword, setKeyword] = createSignal('');
-  const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(new Set());
+  const [keyword, setKeyword] = createSignal(rememberedUsageKeyword(props.sessionId));
+  const [collapsed, setCollapsed] = createSignal<ReadonlySet<string>>(
+    rememberedUsageCollapsed(props.sessionId) ?? new Set(),
+  );
   const [compacting, setCompacting] = createSignal(false);
   const [refreshing, setRefreshing] = createSignal(false);
   /** 手动压缩后即时显示的上下文估算 token（服务端同时已落库，刷新后可回读）；下一次对话回合结束后改用最新一轮的 lastInputTokens。 */
@@ -380,12 +390,18 @@ export function UsagePanel(props: {
   const sessionTurns = createMemo(() => displayTurns(single()?.turns));
 
   /** 输入构成明细卡（方案 B）：session scope 有数据时默认展开输入累计 Tab。 */
-  const [bdOpen, setBdOpen] = createSignal<'input' | 'cached' | null>(null);
+  const rememberedBd = rememberedUsageBreakdown(props.sessionId);
+  const [bdOpen, setBdOpen] = createSignal<'input' | 'cached' | null>(rememberedBd?.open ?? null);
   const [bdData, setBdData] = createSignal<InputBreakdown | null>(null);
   const [bdLoading, setBdLoading] = createSignal(false);
   const [bdError, setBdError] = createSignal<string | null>(null);
   /** 用户手动收起后本会话内不再自动展开；切换会话/scope 时重置。 */
-  const [bdUserClosed, setBdUserClosed] = createSignal(false);
+  const [bdUserClosed, setBdUserClosed] = createSignal(rememberedBd?.userClosed ?? false);
+
+  /** 把明细卡展开状态记到本会话，切回时恢复。 */
+  function persistBreakdown(): void {
+    rememberUsageBreakdown(props.sessionId, { open: bdOpen(), userClosed: bdUserClosed() });
+  }
   let bdReqSeq = 0;
   /** 本轮已因「尚无归因数据」重拉过：防止不可用时无限重试。 */
   let bdAutoRetried = false;
@@ -436,11 +452,13 @@ export function UsagePanel(props: {
       setBdOpen(tab);
       setBdUserClosed(false);
     }
+    persistBreakdown();
   }
 
   function closeBreakdown(): void {
     setBdOpen(null);
     setBdUserClosed(true);
+    persistBreakdown();
   }
 
   function retryBreakdown(): void {
@@ -562,16 +580,17 @@ export function UsagePanel(props: {
     if (next.has(sessionId)) next.delete(sessionId);
     else next.add(sessionId);
     setCollapsed(next);
+    rememberUsageCollapsed(props.sessionId, next);
   }
 
   function toggleAll(): void {
     const data = overview();
     if (!data) return;
-    setCollapsed(
-      allCollapsed()
-        ? new Set<string>()
-        : new Set<string>(data.sessions.map((session) => session.sessionId)),
-    );
+    const next = allCollapsed()
+      ? new Set<string>()
+      : new Set<string>(data.sessions.map((session) => session.sessionId));
+    setCollapsed(next);
+    rememberUsageCollapsed(props.sessionId, next);
   }
 
   function metric(value: number | null | undefined): string {
@@ -1069,7 +1088,10 @@ export function UsagePanel(props: {
           <input
             value={keyword()}
             placeholder={t('usage.search')}
-            onInput={(event) => setKeyword(event.currentTarget.value)}
+            onInput={(event) => {
+              setKeyword(event.currentTarget.value);
+              rememberUsageKeyword(props.sessionId, event.currentTarget.value);
+            }}
           />
         </div>
         <div class="ws-usage-section">
