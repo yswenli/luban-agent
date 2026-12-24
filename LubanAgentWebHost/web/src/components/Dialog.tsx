@@ -20,6 +20,8 @@ export function Modal(props: {
   footer?: JSX.Element;
   /** 宽弹窗：README 这类长文档用，单列表单不要开。 */
   wide?: boolean;
+  /** 附加到弹窗外壳的类名，用于按场景覆盖宽度/布局。 */
+  className?: string;
   /** 提交中：遮罩、Esc 与右上角关闭都失效，避免请求还在服务端跑却把弹窗关掉。 */
   busy?: boolean;
   onClose: () => void;
@@ -43,7 +45,12 @@ export function Modal(props: {
         if (event.target === event.currentTarget && !props.busy) props.onClose();
       }}
     >
-      <div class="dialog" classList={{ wide: props.wide }} role="dialog" aria-modal="true">
+      <div
+        class={`dialog ${props.className ?? ''}`}
+        classList={{ wide: props.wide }}
+        role="dialog"
+        aria-modal="true"
+      >
         <div class="dialog-head">
           <div>
             <div class="dialog-title">{props.title}</div>

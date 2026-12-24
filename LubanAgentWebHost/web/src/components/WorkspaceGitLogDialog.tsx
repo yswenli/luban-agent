@@ -406,7 +406,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
   return (
     <Modal
       title={t('workspaceGit.historyTitle')}
-      wide
+      className="ws-git-log-dialog-shell"
       onClose={props.onClose}
       footer={
         <button class="btn primary" onClick={props.onClose}>
@@ -415,7 +415,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
       }
     >
       <div class="ws-git-log-dialog">
-        <div class="ws-git-log-left" ref={(el) => { listRef = el; }} style={{ width: `${leftWidth()}px` }}>
+        <div class="ws-git-log-left" style={{ width: `${leftWidth()}px` }}>
           <div class="ws-git-log-search">
             <Icon name="search" size={13} />
             <input
@@ -429,6 +429,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
           <div class="ws-git-log-summary">
             <Show when={total() > 0}>{t('workspaceGit.logTotal', { total: total() })}</Show>
           </div>
+          <div class="ws-git-log-left-scroll" ref={(el) => { listRef = el; }}>
           <Show when={error()}>
             {(message) => (
               <ErrorBlock
@@ -528,6 +529,7 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
           <Show when={!loadingMore() && reachedEnd() && commits().length > 0}>
             <div class="ws-git-note">{t('workspaceGit.logAllLoaded')}</div>
           </Show>
+          </div>
         </div>
 
         <SideResizer target={paneTarget} label={t('resizer.sidebarWidth')} />
@@ -562,12 +564,13 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
                     <Show when={filesLoading()}>
                       <div class="ws-git-note">{t('workspaceGit.loading')}</div>
                     </Show>
-                    <Show when={files()}>
-                      {(list) => (
-                        <Show
-                          when={list().length > 0}
-                          fallback={<div class="ws-git-note">{t('workspaceGit.logFilesEmpty')}</div>}
-                        >
+                    <div class="ws-git-log-detail-scroll">
+                      <Show when={files()}>
+                        {(list) => (
+                          <Show
+                            when={list().length > 0}
+                            fallback={<div class="ws-git-note">{t('workspaceGit.logFilesEmpty')}</div>}
+                          >
                           <table class="ws-git-log-files">
                             <colgroup>
                               <For each={colOrder()}>
@@ -614,9 +617,10 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
                               </For>
                             </tbody>
                           </table>
-                        </Show>
-                      )}
-                    </Show>
+                          </Show>
+                        )}
+                      </Show>
+                    </div>
                   </div>
                 }
               >

@@ -8387,6 +8387,12 @@ a.nav-item {
 }
 
 /* 提交历史图谱弹窗 */
+/* 提交历史弹窗外壳：宽度按视口 80%，不再固定 px */
+.ws-git-log-dialog-shell {
+  width: 80%;
+  max-width: none;
+}
+
 .ws-git-log-dialog {
   display: flex;
   flex-direction: row;
@@ -8401,12 +8407,20 @@ a.nav-item {
 .ws-git-log-right {
   min-width: 0;
   min-height: 0;
-  overflow-y: auto;
+  overflow: hidden;
 }
 
 .ws-git-log-left {
   flex: 0 0 auto;
+  display: flex;
+  flex-direction: column;
   padding-right: 4px;
+}
+
+.ws-git-log-left-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .ws-git-log-right {
@@ -8419,6 +8433,7 @@ a.nav-item {
   display: flex;
   align-items: center;
   gap: 6px;
+  flex-shrink: 0;
   padding: 2px 2px 8px;
   color: var(--text-faint);
 }
@@ -8439,6 +8454,7 @@ a.nav-item {
 }
 
 .ws-git-log-summary {
+  flex-shrink: 0;
   padding: 2px 4px 8px;
   font-size: 11px;
   color: var(--text-faint);
@@ -8575,7 +8591,18 @@ a.nav-item {
   display: flex;
   align-items: baseline;
   gap: 8px;
+  flex-shrink: 0;
   min-width: 0;
+}
+
+.ws-git-log-detail .ws-git-log-meta {
+  flex-shrink: 0;
+}
+
+.ws-git-log-detail-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
 }
 
 .ws-git-log-files {
