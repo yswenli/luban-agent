@@ -432,6 +432,7 @@
         "usage.auxHint": "Token ที่ใช้สำหรับการเรียกโมเดลที่ไม่ผูกกับเซสชัน (เช่น การสร้างข้อความคอมมิต)",
         "usage.input": "อินพุตสะสม",
         "usage.cachedInput": "อินพุตแคช",
+        "usage.uncachedInput": "อินพุตที่ไม่ถูกแคช {tokens}",
         "usage.reasoning": "การคิด",
         "usage.output": "เอาต์พุตรวม",
         "usage.cachedOutput": "เอาต์พุตแคช",

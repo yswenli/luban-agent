@@ -432,6 +432,7 @@
         "usage.auxHint": "Tokens spent on model calls not bound to a session (such as commit message generation)",
         "usage.input": "Input",
         "usage.cachedInput": "Cached input",
+        "usage.uncachedInput": "Uncached input {tokens}",
         "usage.reasoning": "Reasoning",
         "usage.output": "Output",
         "usage.cachedOutput": "Cached output",

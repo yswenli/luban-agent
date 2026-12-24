@@ -432,6 +432,7 @@
         "usage.auxHint": "Sessiyaya bağlanmayan model çağırışlarına (məsələn, commit mesajı yaratma) xərclənən tokenlər",
         "usage.input": "Ümumi giriş",
         "usage.cachedInput": "Keşlənmiş giriş",
+        "usage.uncachedInput": "Keşlənməmiş giriş {tokens}",
         "usage.reasoning": "Düşünmə",
         "usage.output": "Ümumi çıxış",
         "usage.cachedOutput": "Keşlənmiş çıxış",

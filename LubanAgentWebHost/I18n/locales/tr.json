@@ -432,6 +432,7 @@
         "usage.auxHint": "Oturuma bağlı olmayan model çağrılarında (ör. commit mesajı oluşturma) harcanan tokenlar",
         "usage.input": "Toplam giriş",
         "usage.cachedInput": "Önbellek girişi",
+        "usage.uncachedInput": "Önbelleksiz girdi {tokens}",
         "usage.reasoning": "Düşünme",
         "usage.output": "Toplam çıktı",
         "usage.cachedOutput": "Önbellek çıktısı",

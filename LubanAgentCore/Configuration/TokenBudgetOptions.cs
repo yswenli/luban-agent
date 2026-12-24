@@ -188,4 +188,10 @@ public sealed class TokenBudgetOptions
 
     /// <summary>单回合累计输入 token 上限；达到后收口。</summary>
     public int RunMaxInputTokens { get; set; } = 8_000_000;
+
+    /// <summary>
+    /// 是否启用 Grep 收敛守卫：拒绝「既无 rootPath 又无 filePattern」的全库检索与匹配一切的模式，
+    /// 并对同一回合内同条件、且文件未变更的重复检索短路。全库宽模式 Grep 的结果会长期驻留上下文，是单项最大的输入浪费。
+    /// </summary>
+    public bool GrepGuardEnabled { get; set; } = true;
 }

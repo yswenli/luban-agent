@@ -432,6 +432,7 @@
         "usage.auxHint": "Token yang terpakai untuk panggilan model yang tidak terikat sesi (seperti pembuatan pesan commit)",
         "usage.input": "Total masukan",
         "usage.cachedInput": "Masukan di-cache",
+        "usage.uncachedInput": "Input tanpa cache {tokens}",
         "usage.reasoning": "Penalaran",
         "usage.output": "Total keluaran",
         "usage.cachedOutput": "Keluaran di-cache",

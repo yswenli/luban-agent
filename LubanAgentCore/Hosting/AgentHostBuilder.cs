@@ -174,6 +174,10 @@ public static class AgentHostBuilder
         services.AddScoped<IToolInvocationInterceptor>(sp => new ReadDedupToolInterceptor(
             sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>(),
             sp.GetService<TokenBudgetOptions>()));
+        // Grep 收敛守卫：拒绝全库宽模式检索、同条件重复检索短路（结果常驻上下文是单项最大的输入浪费）
+        services.AddScoped<IToolInvocationInterceptor>(sp => new GrepGuardToolInterceptor(
+            sp.GetService<TokenBudgetOptions>(),
+            sessionContext: sp.GetService<LuBan.AIAgent.Abstractions.ISessionContext>()));
         services.ReplaceScoped<IAgentHost>(sp => new AutoNameAgentHost(
             new ContextGuardAgentHost(sp.GetRequiredService<AgentHost>(), sp), sp));
 

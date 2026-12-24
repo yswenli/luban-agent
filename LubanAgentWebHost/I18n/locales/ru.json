@@ -432,6 +432,7 @@
         "usage.auxHint": "Токены, потраченные на вызовы модели вне сессии (например, генерацию сообщения коммита)",
         "usage.input": "Всего на вход",
         "usage.cachedInput": "Вход из кеша",
+        "usage.uncachedInput": "Вход без кэша {tokens}",
         "usage.reasoning": "Размышления",
         "usage.output": "Всего на выход",
         "usage.cachedOutput": "Выход из кеша",

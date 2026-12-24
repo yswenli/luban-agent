@@ -432,6 +432,7 @@
         "usage.auxHint": "セッションに紐づかないモデル呼び出し（コミットメッセージ生成など）で消費した Token",
         "usage.input": "入力累計",
         "usage.cachedInput": "入力キャッシュ",
+        "usage.uncachedInput": "未キャッシュ入力 {tokens}",
         "usage.reasoning": "思考",
         "usage.output": "出力合計",
         "usage.cachedOutput": "出力キャッシュ",

@@ -9889,7 +9889,7 @@ a.nav-item {
 .ws-usage-turn-metrics {
   margin-top: 5px;
   display: grid;
-  /* 7 格指标自适应：一行放不下才折行，避免固定列数把新增的成本列挤到下一行 */
+  /* 8 格指标自适应：一行放不下才折行，避免固定列数把新增的成本列挤到下一行 */
   grid-template-columns: repeat(auto-fit, minmax(62px, 1fr));
   gap: 4px;
 }

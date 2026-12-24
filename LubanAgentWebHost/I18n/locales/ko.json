@@ -432,6 +432,7 @@
         "usage.auxHint": "세션에 바인딩되지 않은 모델 호출(커밋 메시지 생성 등)에 사용된 Token",
         "usage.input": "입력 누적",
         "usage.cachedInput": "입력 캐시",
+        "usage.uncachedInput": "미캐시 입력 {tokens}",
         "usage.reasoning": "사고",
         "usage.output": "출력 합계",
         "usage.cachedOutput": "출력 캐시",

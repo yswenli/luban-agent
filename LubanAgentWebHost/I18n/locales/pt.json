@@ -432,6 +432,7 @@
         "usage.auxHint": "Tokens gastos em chamadas ao modelo não vinculadas a uma sessão (como geração de mensagem de commit)",
         "usage.input": "Entrada acumulada",
         "usage.cachedInput": "Entrada em cache",
+        "usage.uncachedInput": "Entrada sem cache {tokens}",
         "usage.reasoning": "Raciocínio",
         "usage.output": "Saída total",
         "usage.cachedOutput": "Saída em cache",

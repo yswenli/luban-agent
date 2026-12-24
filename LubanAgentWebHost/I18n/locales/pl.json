@@ -432,6 +432,7 @@
         "usage.auxHint": "Tokeny zużyte na wywołania modelu niepowiązane z sesją (np. generowanie komunikatu commita)",
         "usage.input": "Łączne wejście",
         "usage.cachedInput": "Wejście z pamięci podręcznej",
+        "usage.uncachedInput": "Wejście bez pamięci podręcznej {tokens}",
         "usage.reasoning": "Rozumowanie",
         "usage.output": "Łączne wyjście",
         "usage.cachedOutput": "Wyjście z pamięci podręcznej",

@@ -947,6 +947,11 @@ export function UsagePanel(props: {
       turn().inputTokens && turn().cachedInputTokens
         ? ((turn().cachedInputTokens! / turn().inputTokens!) * 100).toFixed(0)
         : '';
+    /** 未命中输入的 token 数：累计输入减去缓存命中，这才是真正「新读」的上下文。 */
+    const uncachedInput = () =>
+      turn().inputTokens == null
+        ? null
+        : Math.max(0, (turn().inputTokens ?? 0) - (turn().cachedInputTokens ?? 0));
     return (
       <div class="ws-usage-turn">
         <div class="ws-usage-turn-line">
@@ -960,6 +965,10 @@ export function UsagePanel(props: {
           <div class="ws-usage-cell">
             <span class="k">{t('usage.input')}</span>
             <span class="v"><NumChip value={metric(turn().inputTokens)} title={metricTitle(turn().inputTokens)} /></span>
+          </div>
+          <div class="ws-usage-cell">
+            <span class="k">{t('usage.uncachedInput')}</span>
+            <span class="v"><NumChip value={metric(uncachedInput())} title={metricTitle(uncachedInput())} /></span>
           </div>
           <div class="ws-usage-cell tone-ok">
             <span class="k">
