@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2471 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2493 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -2375,6 +2375,21 @@ export type MessageKey =
   | 'workspaceGit.ignoreTitle'
   | 'workspaceGit.ignored'
   | 'workspaceGit.loading'
+  | 'workspaceGit.logAllLoaded'
+  | 'workspaceGit.logBack'
+  | 'workspaceGit.logColAdded'
+  | 'workspaceGit.logColExt'
+  | 'workspaceGit.logColPath'
+  | 'workspaceGit.logColRemoved'
+  | 'workspaceGit.logColStatus'
+  | 'workspaceGit.logFilesEmpty'
+  | 'workspaceGit.logFilesFailed'
+  | 'workspaceGit.logLoadingMore'
+  | 'workspaceGit.logRepoEmpty'
+  | 'workspaceGit.logRepoFailed'
+  | 'workspaceGit.logSelectHint'
+  | 'workspaceGit.logTotal'
+  | 'workspaceGit.logViewDiff'
   | 'workspaceGit.markResolved'
   | 'workspaceGit.marked'
   | 'workspaceGit.noChanges'
@@ -2385,6 +2400,9 @@ export type MessageKey =
   | 'workspaceGit.partial'
   | 'workspaceGit.pull'
   | 'workspaceGit.pullConflicts'
+  | 'workspaceGit.pullPush'
+  | 'workspaceGit.pullPushed'
+  | 'workspaceGit.pullPushing'
   | 'workspaceGit.pulled'
   | 'workspaceGit.pulling'
   | 'workspaceGit.push'
@@ -2402,6 +2420,10 @@ export type MessageKey =
   | 'workspaceGit.scanning'
   | 'workspaceGit.selectFile'
   | 'workspaceGit.staged'
+  | 'workspaceGit.statusA'
+  | 'workspaceGit.statusD'
+  | 'workspaceGit.statusM'
+  | 'workspaceGit.statusR'
   | 'workspaceGit.switched'
   | 'workspaceGit.tab'
   | 'workspaceGit.tabHint'

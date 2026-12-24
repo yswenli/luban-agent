@@ -33,6 +33,8 @@ public class GitControllerUnitTest
         ("Branches", new[] { "workspaceId", "repo" }),
         ("Conflict", new[] { "workspaceId", "repo", "path" }),
         ("Log", new[] { "workspaceId", "repo", "path" }),
+        ("LogRepo", new[] { "workspaceId", "repo", "skip", "limit" }),
+        ("CommitFiles", new[] { "workspaceId", "repo", "hash" }),
     };
 
     /// <summary>POST 动作：全部单入参 <c>payload</c>。</summary>
@@ -65,9 +67,9 @@ public class GitControllerUnitTest
     }
 
     [TestMethod]
-    public void ControllerExposesExactlyFifteenActions()
+    public void ControllerExposesExactlySeventeenActions()
     {
-        Assert.AreEqual(15, AllActions.Length, "git 管理页签约定 15 个端点（新增撤销 / 忽略 / 历史）。");
+        Assert.AreEqual(17, AllActions.Length, "git 管理页签约定 17 个端点（含仓库级分页历史与提交文件清单）。");
 
         var actual = typeof(GitController)
             .GetMethods(BindingFlags.Public | BindingFlags.Instance | BindingFlags.DeclaredOnly)

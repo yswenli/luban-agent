@@ -61,6 +61,25 @@ public sealed class GitController : Controller
     public Task<ActionResult> Log(string? workspaceId, string? repo, string? path)
         => WorkspaceGitService.LogAsync(workspaceId, repo, path);
 
+    /// <summary>读取仓库级提交历史（分页，新→旧）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="skip">跳过条数（上一批已加载条数）。</param>
+    /// <param name="limit">本页条数，缺省 30。</param>
+    /// <returns>当前页提交与历史总数。</returns>
+    [HttpGet]
+    public Task<ActionResult> LogRepo(string? workspaceId, string? repo, string? skip, string? limit)
+        => WorkspaceGitService.LogRepoAsync(workspaceId, repo, ParseCount(skip), ParseCount(limit, 30));
+
+    /// <summary>读取单次提交的文件变更清单（状态 / 路径 / 增删行）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="hash">完整或短提交号。</param>
+    /// <returns>变更文件条目列表。</returns>
+    [HttpGet]
+    public Task<ActionResult> CommitFiles(string? workspaceId, string? repo, string? hash)
+        => WorkspaceGitService.CommitFilesAsync(workspaceId, repo, hash);
+
     /// <summary>列出本地分支及当前分支。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>
     /// <param name="repo">仓库相对工作区根的路径。</param>
@@ -140,4 +159,8 @@ public sealed class GitController : Controller
     [HttpPost]
     public Task<ActionResult> Ignore(string? payload)
         => WorkspaceGitService.IgnoreAsync(payload);
+
+    /// <summary>查询串计数解析：非法或缺省回退 <paramref name="fallback"/>。</summary>
+    private static int ParseCount(string? raw, int fallback = 0)
+        => int.TryParse(raw?.Trim(), out var value) ? value : fallback;
 }

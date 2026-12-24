@@ -8134,6 +8134,13 @@ a.nav-item {
   font-size: 12px;
 }
 
+/* 纯图标按钮：等宽方块、图标居中，按钮上不展示文字 */
+.ws-git-toolbar .ws-git-icon-btn {
+  width: 28px;
+  justify-content: center;
+  padding: 0;
+}
+
 .ws-git-groups {
   flex: 1;
   min-height: 0;
@@ -8383,6 +8390,216 @@ a.nav-item {
   font-size: 11px;
   color: var(--text-faint);
   white-space: nowrap;
+}
+
+/* 提交历史图谱弹窗 */
+.ws-git-log-dialog {
+  display: grid;
+  grid-template-columns: minmax(0, 5fr) minmax(0, 6fr);
+  gap: 14px;
+  min-height: 320px;
+  max-height: 60vh;
+}
+
+.ws-git-log-left,
+.ws-git-log-right {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+}
+
+.ws-git-log-left {
+  border-right: 1px solid var(--border);
+  padding-right: 12px;
+}
+
+.ws-git-log-summary {
+  padding: 2px 4px 8px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.ws-git-log-list {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.ws-git-log-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 10px;
+  padding: 6px 4px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12px;
+  cursor: pointer;
+  border-radius: var(--radius-sm);
+}
+
+.ws-git-log-row:hover {
+  background: var(--surface-2);
+}
+
+.ws-git-log-row.active {
+  background: var(--accent-soft);
+}
+
+.ws-git-log-graph {
+  display: block;
+}
+
+.ws-git-log-dot {
+  fill: var(--accent);
+}
+
+.ws-git-log-main {
+  min-width: 0;
+}
+
+.ws-git-log-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-git-log-hash {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  white-space: nowrap;
+}
+
+.ws-git-log-subject {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-log-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.ws-git-log-ref {
+  padding: 0 6px;
+  border-radius: var(--radius-sm);
+  background: var(--accent-soft);
+  color: var(--accent);
+  white-space: nowrap;
+}
+
+.ws-git-log-sentinel {
+  height: 1px;
+}
+
+.ws-git-log-detail {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 2px 2px 8px;
+}
+
+.ws-git-log-detail-head {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.ws-git-log-files {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 12px;
+}
+
+.ws-git-log-files th {
+  padding: 6px 8px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: left;
+  color: var(--text-faint);
+  border-bottom: 1px solid var(--border);
+  white-space: nowrap;
+}
+
+.ws-git-log-files td {
+  padding: 6px 8px;
+  border-bottom: 1px solid var(--border);
+  vertical-align: middle;
+}
+
+.ws-git-log-files tbody tr {
+  cursor: pointer;
+}
+
+.ws-git-log-files tbody tr:hover {
+  background: var(--surface-2);
+}
+
+.ws-git-log-file-path {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.ws-git-log-file-ext {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.ws-git-log-status {
+  padding: 1px 7px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.ws-git-log-status[data-status='A'] {
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.ws-git-log-status[data-status='D'] {
+  background: var(--danger-soft);
+  color: var(--danger);
+}
+
+.ws-git-log-files .num {
+  text-align: right;
+  font-family: var(--mono);
+  white-space: nowrap;
+}
+
+.ws-git-log-files .is-add {
+  color: var(--accent);
+}
+
+.ws-git-log-files .is-del {
+  color: var(--danger);
+}
+
+.ws-git-log-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.ws-git-log-back {
+  align-self: flex-start;
 }
 
 /* 提交区 */

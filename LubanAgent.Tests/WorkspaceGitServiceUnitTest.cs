@@ -1213,6 +1213,87 @@ public class WorkspaceGitServiceUnitTest
             _runner.Calls[0].Args);
     }
 
+    // ---- LogRepoCoreAsync：仓库级分页历史 ----
+
+    [TestMethod]
+    public async Task LogRepoCoreAsync_ParsesPageAndTotal()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args[0] switch
+        {
+            "rev-list" => new GitRunResult(0, "42\n", "", false),
+            "log" => new GitRunResult(
+                0,
+                "abc123\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: x\u001fHEAD -> develop\u001fparent1\u001e",
+                "",
+                false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var page = DataOf<GitCommitLogPageDto>(await WorkspaceGitService.LogRepoCoreAsync("ws", "repo1", 30, 30));
+
+        Assert.AreEqual(42, page.Total);
+        Assert.AreEqual(1, page.Commits.Count);
+        Assert.AreEqual("develop", page.Commits[0].Refs![0]);
+        CollectionAssert.AreEqual(new[] { "parent1" }, page.Commits[0].Parents!.ToArray());
+        CollectionAssert.AreEqual(new[] { "rev-list", "--count", "HEAD" }, _runner.Calls[0].Args);
+        CollectionAssert.AreEqual(
+            new[] { "log", "--skip=30", "--max-count=30", "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P" },
+            _runner.Calls[1].Args);
+    }
+
+    // ---- CommitFilesCoreAsync：单次提交文件清单 ----
+
+    [TestMethod]
+    public async Task CommitFilesCoreAsync_MergesNameStatusAndNumstat()
+    {
+        CreateRepo("repo1");
+        _runner.Responder = (_, args) => args switch
+        {
+            ["diff-tree", "--no-commit-id", "--name-status", "-r", "-M", "abc123"] =>
+                new GitRunResult(0, "M\ta.txt\nR\told.txt\tnew.txt\nD\tb.txt\nA\timg.bin\n", "", false),
+            ["diff-tree", "--no-commit-id", "--numstat", "-r", "-M", "abc123"] =>
+                new GitRunResult(0, "5\t3\ta.txt\n2\t1\tnew.txt\n-\t-\timg.bin\n", "", false),
+            _ => throw new InvalidOperationException("意外的命令：" + string.Join(' ', args)),
+        };
+
+        var files = DataOf<List<GitCommitFileDto>>(await WorkspaceGitService.CommitFilesCoreAsync("ws", "repo1", "abc123"));
+
+        Assert.AreEqual(4, files.Count);
+        var modified = files.Single(f => f.Path == "a.txt");
+        Assert.AreEqual("M", modified.Status);
+        Assert.AreEqual(".txt", modified.Ext);
+        Assert.AreEqual(5, modified.Added);
+        Assert.AreEqual(3, modified.Removed);
+
+        var renamed = files.Single(f => f.Path == "new.txt");
+        Assert.AreEqual("R", renamed.Status);
+        Assert.AreEqual(2, renamed.Added);
+        Assert.AreEqual(1, renamed.Removed);
+
+        var deleted = files.Single(f => f.Path == "b.txt");
+        Assert.AreEqual("D", deleted.Status);
+        Assert.AreEqual(0, deleted.Added);
+        Assert.AreEqual(0, deleted.Removed);
+
+        var binary = files.Single(f => f.Path == "img.bin");
+        Assert.AreEqual("A", binary.Status);
+        Assert.AreEqual(0, binary.Added);
+        Assert.AreEqual(0, binary.Removed);
+    }
+
+    [TestMethod]
+    public async Task CommitFilesCoreAsync_InvalidHash_Fails400WithoutRunnerCalls()
+    {
+        CreateRepo("repo1");
+
+        var envelope = EnvelopeOf(await WorkspaceGitService.CommitFilesCoreAsync("ws", "repo1", "abc; rm -rf"));
+
+        Assert.IsFalse(envelope.Success);
+        Assert.AreEqual(400, envelope.Code);
+        Assert.AreEqual(0, _runner.Calls.Count);
+    }
+
     // ---- DiffAsync：base=head ----
 
     [TestMethod]

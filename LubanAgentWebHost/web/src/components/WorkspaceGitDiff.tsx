@@ -14,8 +14,8 @@ export interface WorkspaceGitDiffProps {
   path: string;
   /** 取暂存区（`--cached`）还是工作区 diff。 */
   staged: boolean;
-  /** 比较基准：`index` 取暂存区 / 工作区，`head` 与最后一次提交比较。 */
-  base?: 'index' | 'head';
+  /** 比较基准：`index` 取暂存区 / 工作区，`head` 与最后一次提交比较，`commit:<hash>` 取指定提交。 */
+  base?: 'index' | 'head' | `commit:${string}`;
 }
 
 /** 失败原因文案：后端错误的 message 更具体，其余异常退回自身 message。 */

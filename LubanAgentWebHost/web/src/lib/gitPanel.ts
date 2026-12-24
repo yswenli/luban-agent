@@ -89,6 +89,32 @@ export interface GitCommitEntry {
   date: string;
   /** 提交标题。 */
   subject: string;
+  /** 指向该提交的分支 / 标签引用（无则空数组）。 */
+  refs: string[];
+  /** 父提交完整提交号列表（根提交为空数组；合并提交可有多个）。 */
+  parents: string[];
+}
+
+/** 仓库级提交历史分页结果。 */
+export interface GitCommitLogPage {
+  /** 当前页提交（新→旧）。 */
+  commits: GitCommitEntry[];
+  /** HEAD 历史提交总数，供无限滚动判断是否到底。 */
+  total: number;
+}
+
+/** 单次提交的单个文件变更条目。 */
+export interface GitCommitFile {
+  /** 文件相对路径（rename 取新路径）。 */
+  path: string;
+  /** 扩展名（含点，无扩展名为空串）。 */
+  ext: string;
+  /** 变更状态：`A` 添加 / `M` 修改 / `D` 删除 / `R` 重命名。 */
+  status: string;
+  /** 新增行数；二进制为 0。 */
+  added: number;
+  /** 删除行数；二进制为 0。 */
+  removed: number;
 }
 
 /** 冲突块取舍方式：保留我方 / 保留对方 / 两边都保留。 */
@@ -146,14 +172,14 @@ export function getGitDiff(
   repo: string,
   path: string,
   staged: boolean,
-  base: 'index' | 'head' = 'index',
+  base: 'index' | 'head' | `commit:${string}` = 'index',
 ): Promise<GitDiff> {
   return get<GitDiff>('/git/diff', {
     workspaceId: workspaceId ?? undefined,
     repo,
     path,
     staged: staged ? 1 : undefined,
-    base: base === 'head' ? 'head' : undefined,
+    base: base === 'index' ? undefined : base,
   });
 }
 
@@ -339,4 +365,37 @@ export function listGitLog(
   path: string,
 ): Promise<GitCommitEntry[]> {
   return get<GitCommitEntry[]>('/git/log', { workspaceId: workspaceId ?? undefined, repo, path });
+}
+
+/**
+ * 读取仓库级提交历史（分页，新→旧）。
+ *
+ * `skip` 为上一批已加载条数，`limit` 本页条数（缺省 30）；后端回传总数供无限滚动判断是否到底。
+ * 仓库路径非法回 400，`git log` 失败回 500。
+ */
+export function listRepoGitLog(
+  workspaceId: string | null | undefined,
+  repo: string,
+  skip: number,
+  limit: number,
+): Promise<GitCommitLogPage> {
+  return get<GitCommitLogPage>('/git/logRepo', {
+    workspaceId: workspaceId ?? undefined,
+    repo,
+    skip: String(skip),
+    limit: String(limit),
+  });
+}
+
+/**
+ * 读取单次提交的文件变更清单（状态 / 路径 / 增删行）。
+ *
+ * `hash` 为完整或短提交号；提交号非法回 400，`git diff-tree` 失败回 500。
+ */
+export function listGitCommitFiles(
+  workspaceId: string | null | undefined,
+  repo: string,
+  hash: string,
+): Promise<GitCommitFile[]> {
+  return get<GitCommitFile[]>('/git/commitFiles', { workspaceId: workspaceId ?? undefined, repo, hash });
 }

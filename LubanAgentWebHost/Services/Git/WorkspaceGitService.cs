@@ -183,6 +183,23 @@ public static class WorkspaceGitService
     public static Task<ActionResult> LogAsync(string? workspaceId, string? repo, string? path)
         => WebApi.RunGuardedAsync(() => LogCoreAsync(workspaceId, repo, path));
 
+    /// <summary>读取仓库级提交历史（分页，每页 <paramref name="limit"/> 条，新→旧）。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="skip">跳过条数（无限滚动上一批已加载条数）。</param>
+    /// <param name="limit">本页条数，后端兜底 1–100。</param>
+    /// <returns><see cref="GitCommitLogPageDto"/>。</returns>
+    public static Task<ActionResult> LogRepoAsync(string? workspaceId, string? repo, int skip, int limit)
+        => WebApi.RunGuardedAsync(() => LogRepoCoreAsync(workspaceId, repo, skip, limit));
+
+    /// <summary>读取单次提交的文件变更清单。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="repo">仓库相对工作区根的路径。</param>
+    /// <param name="hash">完整或短提交号。</param>
+    /// <returns><see cref="GitCommitFileDto"/> 列表。</returns>
+    public static Task<ActionResult> CommitFilesAsync(string? workspaceId, string? repo, string? hash)
+        => WebApi.RunGuardedAsync(() => CommitFilesCoreAsync(workspaceId, repo, hash));
+
     /// <summary>
     /// 解析查询串里的 <c>staged</c> 标记：<c>1</c>/<c>true</c>（忽略大小写与首尾空白）为 true，其余（含 null/空串）为 false。
     /// </summary>
@@ -287,65 +304,109 @@ public static class WorkspaceGitService
             return WebApi.FailJson(400, "文件路径不合法");
         }
 
-        try
-        {
-            // 未跟踪探测：首条 ?? 才按未跟踪处理（rename 等形态不会误判）
-            var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", requestPath! }, GitTimeout).ConfigureAwait(false);
-            var untracked = probe.ExitCode == 0
-                && GitStatusParser.Parse(probe.StdOut) is { Count: > 0 } probed
-                && probed[0].Untracked;
+        string stdout;
+        var baseTrim = baseRef?.Trim();
 
-            string stdout;
-            if (untracked)
+        // 提交内文件视图：base 传 commit:<hash>，取该提交相对其父提交的 diff；根提交退回 git show
+        if (baseTrim is { Length: > 7 } && baseTrim.StartsWith("commit:", StringComparison.OrdinalIgnoreCase))
+        {
+            var commitHash = baseTrim["commit:".Length..].Trim();
+            if (!IsSafeCommitRef(commitHash))
             {
-                // git diff --no-index 对有差异/无差异返回 1/0，>1 才是失败
-                var nullDevice = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "NUL" : "/dev/null";
-                var diff = await Runner.RunAsync(repoRoot, new[] { "diff", "--no-index", "--", nullDevice, fullPath }, GitTimeout).ConfigureAwait(false);
+                return WebApi.FailJson(400, "提交号不合法");
+            }
+
+            try
+            {
+                var diff = await Runner.RunAsync(
+                    repoRoot,
+                    new[] { "diff", $"{commitHash}^", commitHash, "--", requestPath! },
+                    GitTimeout).ConfigureAwait(false);
                 if (diff.ExitCode > 1)
                 {
-                    return WebApi.FailJson(500, "git diff 执行失败");
-                }
+                    // 根提交没有父提交：退回 git show 取该提交引入的文件内容
+                    var show = await Runner.RunAsync(
+                        repoRoot,
+                        new[] { "show", commitHash, "--format=", "--", requestPath! },
+                        GitTimeout).ConfigureAwait(false);
+                    if (show.ExitCode > 1)
+                    {
+                        return WebApi.FailJson(500, "git diff 执行失败");
+                    }
 
-                stdout = diff.StdOut;
-            }
-            else
-            {
-                var useHead = string.Equals(baseRef?.Trim(), "head", StringComparison.OrdinalIgnoreCase);
-                var args = useHead
-                    ? new[] { "diff", "HEAD", "--", requestPath! }
-                    : staged
-                        ? new[] { "diff", "--cached", "--", requestPath! }
-                        : new[] { "diff", "--", requestPath! };
-                var diff = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
-                if (diff.ExitCode > 1)
+                    stdout = show.StdOut;
+                }
+                else
                 {
-                    return WebApi.FailJson(500, "git diff 执行失败");
+                    stdout = diff.StdOut;
                 }
-
-                stdout = diff.StdOut;
             }
-
-            // git 输出以换行结尾，去掉尾部换行避免 Split 伪空行被按 hunk 畸形 ctx 行计入
-            stdout = stdout.TrimEnd('\r', '\n');
-
-            if (stdout.Contains("Binary files") || stdout.Contains("GIT binary patch"))
+            catch (GitNotFoundException ex)
             {
-                return WebApi.OkJson(new GitDiffDto(true, Array.Empty<GitDiffLineDto>(), 0, 0));
+                return WebApi.FailJson(503, ex.Message);
             }
-
-            var lines = GitDiffAnnotator.Annotate(stdout)
-                .Select(l => new GitDiffLineDto(l.OldNo, l.NewNo, l.Kind, l.Text))
-                .ToList();
-            return WebApi.OkJson(new GitDiffDto(
-                false,
-                lines,
-                lines.Count(l => l.Kind == "add"),
-                lines.Count(l => l.Kind == "del")));
         }
-        catch (GitNotFoundException ex)
+        else
         {
-            return WebApi.FailJson(503, ex.Message);
+            try
+            {
+                // 未跟踪探测：首条 ?? 才按未跟踪处理（rename 等形态不会误判）
+                var probe = await Runner.RunAsync(repoRoot, new[] { "status", "--porcelain", "--", requestPath! }, GitTimeout).ConfigureAwait(false);
+                var untracked = probe.ExitCode == 0
+                    && GitStatusParser.Parse(probe.StdOut) is { Count: > 0 } probed
+                    && probed[0].Untracked;
+
+                if (untracked)
+                {
+                    // git diff --no-index 对有差异/无差异返回 1/0，>1 才是失败
+                    var nullDevice = RuntimeInformation.IsOSPlatform(OSPlatform.Windows) ? "NUL" : "/dev/null";
+                    var diff = await Runner.RunAsync(repoRoot, new[] { "diff", "--no-index", "--", nullDevice, fullPath }, GitTimeout).ConfigureAwait(false);
+                    if (diff.ExitCode > 1)
+                    {
+                        return WebApi.FailJson(500, "git diff 执行失败");
+                    }
+
+                    stdout = diff.StdOut;
+                }
+                else
+                {
+                    var useHead = string.Equals(baseTrim, "head", StringComparison.OrdinalIgnoreCase);
+                    var args = useHead
+                        ? new[] { "diff", "HEAD", "--", requestPath! }
+                        : staged
+                            ? new[] { "diff", "--cached", "--", requestPath! }
+                            : new[] { "diff", "--", requestPath! };
+                    var diff = await Runner.RunAsync(repoRoot, args, GitTimeout).ConfigureAwait(false);
+                    if (diff.ExitCode > 1)
+                    {
+                        return WebApi.FailJson(500, "git diff 执行失败");
+                    }
+
+                    stdout = diff.StdOut;
+                }
+            }
+            catch (GitNotFoundException ex)
+            {
+                return WebApi.FailJson(503, ex.Message);
+            }
         }
+
+        // git 输出以换行结尾，去掉尾部换行避免 Split 伪空行被按 hunk 畸形 ctx 行计入
+        stdout = stdout.TrimEnd('\r', '\n');
+
+        if (stdout.Contains("Binary files") || stdout.Contains("GIT binary patch"))
+        {
+            return WebApi.OkJson(new GitDiffDto(true, Array.Empty<GitDiffLineDto>(), 0, 0));
+        }
+
+        var lines = GitDiffAnnotator.Annotate(stdout)
+            .Select(l => new GitDiffLineDto(l.OldNo, l.NewNo, l.Kind, l.Text))
+            .ToList();
+        return WebApi.OkJson(new GitDiffDto(
+            false,
+            lines,
+            lines.Count(l => l.Kind == "add"),
+            lines.Count(l => l.Kind == "del")));
     }
 
     /// <summary>
@@ -1110,7 +1171,7 @@ public static class WorkspaceGitService
             }
 
             var commits = GitLogParser.Parse(log.StdOut)
-                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject))
+                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject, entry.Refs, entry.Parents))
                 .ToList();
             return WebApi.OkJson(commits);
         }
@@ -1118,6 +1179,194 @@ public static class WorkspaceGitService
         {
             return WebApi.FailJson(503, ex.Message);
         }
+    }
+
+    /// <summary>仓库级分页历史：<c>git log --skip/--max-count</c>，另取 <c>rev-list --count</c> 总数；不一次全量拉取。</summary>
+    internal static async Task<ActionResult> LogRepoCoreAsync(string? workspaceId, string? repo, int skip, int limit)
+    {
+        var (repoRoot, failure) = await ResolveRepoAsync(workspaceId, repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var safeSkip = Math.Max(0, skip);
+        var safeLimit = Math.Clamp(limit <= 0 ? 30 : limit, 1, 100);
+
+        int total;
+        try
+        {
+            var count = await Runner.RunAsync(repoRoot, new[] { "rev-list", "--count", "HEAD" }, GitTimeout).ConfigureAwait(false);
+            total = count.ExitCode == 0 && int.TryParse(count.StdOut.Trim(), out var parsed) ? parsed : 0;
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+
+        try
+        {
+            var log = await Runner.RunAsync(
+                repoRoot,
+                new[]
+                {
+                    "log",
+                    $"--skip={safeSkip}",
+                    $"--max-count={safeLimit}",
+                    "--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P",
+                },
+                GitTimeout).ConfigureAwait(false);
+            if (log.ExitCode != 0)
+            {
+                // 空仓库：分支还没有任何提交，按空页处理而不是报错
+                if (log.StdErr.Contains("does not have any commits", StringComparison.Ordinal))
+                {
+                    return WebApi.OkJson(new GitCommitLogPageDto(Array.Empty<GitCommitDto>(), 0));
+                }
+
+                return WebApi.FailJson(400, WebApi.L("err.git.logFailed", TruncateStderr(log.StdErr)));
+            }
+
+            var commits = GitLogParser.Parse(log.StdOut)
+                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject, entry.Refs, entry.Parents))
+                .ToList();
+            return WebApi.OkJson(new GitCommitLogPageDto(commits, total));
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+    }
+
+    /// <summary>单次提交文件清单：name-status 取状态 / 路径，numstat 取增删行数，按最终路径合并。</summary>
+    internal static async Task<ActionResult> CommitFilesCoreAsync(string? workspaceId, string? repo, string? hash)
+    {
+        var (repoRoot, failure) = await ResolveRepoAsync(workspaceId, repo).ConfigureAwait(false);
+        if (failure is not null)
+        {
+            return failure;
+        }
+
+        var commitHash = hash?.Trim();
+        if (!IsSafeCommitRef(commitHash))
+        {
+            return WebApi.FailJson(400, "提交号不合法");
+        }
+
+        IReadOnlyDictionary<string, (string Status, string Path)> statusByPath;
+        IReadOnlyDictionary<string, (int Added, int Removed)> statByPath;
+        try
+        {
+            var status = await Runner.RunAsync(
+                repoRoot,
+                new[] { "diff-tree", "--no-commit-id", "--name-status", "-r", "-M", commitHash },
+                GitTimeout).ConfigureAwait(false);
+            if (status.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, WebApi.L("err.git.logFailed", TruncateStderr(status.StdErr)));
+            }
+
+            statusByPath = ParseNameStatus(status.StdOut);
+
+            var numstat = await Runner.RunAsync(
+                repoRoot,
+                new[] { "diff-tree", "--no-commit-id", "--numstat", "-r", "-M", commitHash },
+                GitTimeout).ConfigureAwait(false);
+            if (numstat.ExitCode != 0)
+            {
+                return WebApi.FailJson(400, WebApi.L("err.git.logFailed", TruncateStderr(numstat.StdErr)));
+            }
+
+            statByPath = ParseNumstat(numstat.StdOut);
+        }
+        catch (GitNotFoundException ex)
+        {
+            return WebApi.FailJson(503, ex.Message);
+        }
+
+        var files = statusByPath
+            .Select(entry =>
+            {
+                var (added, removed) = statByPath.TryGetValue(entry.Key, out var stat) ? stat : (0, 0);
+                return new GitCommitFileDto(
+                    entry.Value.Path,
+                    Path.GetExtension(entry.Value.Path),
+                    entry.Value.Status,
+                    added,
+                    removed);
+            })
+            .ToList();
+        return WebApi.OkJson(files);
+    }
+
+    /// <summary>解析 <c>--name-status</c>：A/M/D 两列，R/C 三列（old→new）；键取最终路径。</summary>
+    private static IReadOnlyDictionary<string, (string Status, string Path)> ParseNameStatus(string output)
+    {
+        var map = new Dictionary<string, (string Status, string Path)>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return map;
+        }
+
+        foreach (var raw in output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var cols = raw.Split('\t', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (cols.Length < 2)
+            {
+                continue;
+            }
+
+            var status = cols[0];
+            var path = cols.Length >= 3 ? cols[^1] : cols[1];
+            map[path] = (status, path);
+        }
+
+        return map;
+    }
+
+    /// <summary>解析 <c>--numstat</c>：增删行；二进制 `- -` 记 0/0；rename 行为新路径。</summary>
+    private static IReadOnlyDictionary<string, (int Added, int Removed)> ParseNumstat(string output)
+    {
+        var map = new Dictionary<string, (int Added, int Removed)>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(output))
+        {
+            return map;
+        }
+
+        foreach (var raw in output.Split('\n', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries))
+        {
+            var cols = raw.Split('\t', StringSplitOptions.TrimEntries | StringSplitOptions.RemoveEmptyEntries);
+            if (cols.Length < 3)
+            {
+                continue;
+            }
+
+            var path = cols[^1];
+            var added = cols[0] is "-" ? 0 : int.TryParse(cols[0], out var a) ? a : 0;
+            var removed = cols[1] is "-" ? 0 : int.TryParse(cols[1], out var r) ? r : 0;
+            map[path] = (added, removed);
+        }
+
+        return map;
+    }
+
+    /// <summary>提交号 / ref 白名单：十六进制短号、完整号或 HEAD~2 这类后缀，拒绝 shell 元字符。</summary>
+    private static bool IsSafeCommitRef(string? commitRef)
+    {
+        if (string.IsNullOrWhiteSpace(commitRef) || commitRef.Length > 48)
+        {
+            return false;
+        }
+
+        foreach (var ch in commitRef)
+        {
+            if (!char.IsAsciiLetterOrDigit(ch) && ch is not ('^' or '~' or '/' or '_' or '-' or '.'))
+            {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     // ---- 内部工具 ----

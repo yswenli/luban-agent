@@ -39,6 +39,30 @@ public class GitLogParserUnitTest
     }
 
     [TestMethod]
+    public void Parse_SevenFields_ParsesRefsAndParents()
+    {
+        var output = "abc123\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: x\u001fHEAD -> develop, origin/main\u001fparent1 parent2\u001e";
+
+        var entries = GitLogParser.Parse(output);
+
+        Assert.AreEqual(1, entries.Count);
+        CollectionAssert.AreEqual(new[] { "develop", "origin/main" }, entries[0].Refs.ToArray());
+        CollectionAssert.AreEqual(new[] { "parent1", "parent2" }, entries[0].Parents.ToArray());
+    }
+
+    [TestMethod]
+    public void Parse_FiveFields_LeavesRefsParentsEmpty()
+    {
+        var output = "abc123\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: x\u001e";
+
+        var entries = GitLogParser.Parse(output);
+
+        Assert.AreEqual(1, entries.Count);
+        Assert.AreEqual(0, entries[0].Refs.Count);
+        Assert.AreEqual(0, entries[0].Parents.Count);
+    }
+
+    [TestMethod]
     public void Parse_EmptyOrBlank_ReturnsEmpty()
     {
         Assert.AreEqual(0, GitLogParser.Parse(null).Count);

@@ -41,6 +41,7 @@ import { WorkspaceGitConflict } from './WorkspaceGitConflict';
 import { WorkspaceGitDiff } from './WorkspaceGitDiff';
 import { WorkspaceGitFileTree } from './WorkspaceGitFileTree';
 import { WorkspaceGitHistoryDialog } from './WorkspaceGitHistoryDialog';
+import { WorkspaceGitLogDialog } from './WorkspaceGitLogDialog';
 
 export interface WorkspaceGitPanelProps {
   workspaceId: string | null | undefined;
@@ -60,7 +61,7 @@ interface RepoState {
   loading: boolean;
   error: string | null;
   /** 在途操作：同一仓库同时只允许一个，按钮据此禁用。 */
-  op: 'pull' | 'push' | 'commit' | 'generate' | null;
+  op: 'pull' | 'push' | 'pullPush' | 'commit' | 'generate' | null;
 }
 
 const EMPTY_STATE: RepoState = { status: null, loading: false, error: null, op: null };
@@ -126,6 +127,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
   const [discardTarget, setDiscardTarget] = createSignal<GitConfirmTarget | null>(null);
   const [ignoreTarget, setIgnoreTarget] = createSignal<GitConfirmTarget | null>(null);
   const [historyTarget, setHistoryTarget] = createSignal<GitConfirmTarget | null>(null);
+  const [logTarget, setLogTarget] = createSignal<string | null>(null);
   const [generateFailure, setGenerateFailure] = createSignal<{ repo: string; message: string } | null>(null);
 
   /** 左列（仓库与变更列表）的拖拽接缝目标：宽度状态在 lib/workspacePanel 里，与文件树同款。 */
@@ -176,6 +178,8 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
         return t('workspaceGit.pulling');
       case 'push':
         return t('workspaceGit.pushing');
+      case 'pullPush':
+        return t('workspaceGit.pullPushing');
       case 'commit':
         return t('workspaceGit.committing');
       case 'generate':
@@ -247,6 +251,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
     setDiscardTarget((previous) => (previous && !roots.has(previous.repo) ? null : previous));
     setIgnoreTarget((previous) => (previous && !roots.has(previous.repo) ? null : previous));
     setHistoryTarget((previous) => (previous && !roots.has(previous.repo) ? null : previous));
+    setLogTarget((previous) => (previous && !roots.has(previous) ? null : previous));
   }
 
   /** 拉单仓库状态；`token` 用于丢弃换工作区后的迟到响应。 */
@@ -411,6 +416,28 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
     try {
       await pushGit(workspaceId, repo.root);
       showToast(t('workspaceGit.pushed'), 'success');
+      await reloadAll();
+    } catch (cause) {
+      showToast(t('workspaceGit.operationFailed', { message: failureText(cause) }), 'error');
+    } finally {
+      patchState(repo.root, { op: null });
+    }
+  }
+
+  /** 先拉取、成功后再推送；拉取出现冲突则中止推送，避免把本地改动推到脏状态上。 */
+  async function pullPush(repo: GitRepo): Promise<void> {
+    const workspaceId = props.workspaceId;
+    if (!workspaceId || stateOf(repo.root).op) return;
+    patchState(repo.root, { op: 'pullPush' });
+    try {
+      const pulled = await pullGit(workspaceId, repo.root);
+      if (pulled.conflicts.length > 0) {
+        showToast(t('workspaceGit.pullConflicts', { count: pulled.conflicts.length }), 'error');
+        await reloadAll();
+        return;
+      }
+      await pushGit(workspaceId, repo.root);
+      showToast(t('workspaceGit.pullPushed'), 'success');
       await reloadAll();
     } catch (cause) {
       showToast(t('workspaceGit.operationFailed', { message: failureText(cause) }), 'error');
@@ -655,7 +682,7 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
             </For>
           </select>
           <button
-            class="btn"
+            class="btn ws-git-icon-btn"
             disabled={hasConflict() || busy()}
             title={hasConflict() ? t('workspaceGit.conflictHint') : t('workspaceGit.pull')}
             onClick={() => void pull(repo())}
@@ -663,10 +690,9 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
             <Show when={state().op === 'pull'} fallback={<Icon name="arrow-down" size={14} />}>
               <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
             </Show>
-            {state().op === 'pull' ? t('workspaceGit.pulling') : t('workspaceGit.pull')}
           </button>
           <button
-            class="btn"
+            class="btn ws-git-icon-btn"
             disabled={hasConflict() || busy() || !repo().hasUpstream}
             title={
               hasConflict()
@@ -680,7 +706,24 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
             <Show when={state().op === 'push'} fallback={<Icon name="arrow-up" size={14} />}>
               <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
             </Show>
-            {state().op === 'push' ? t('workspaceGit.pushing') : t('workspaceGit.push')}
+          </button>
+          <button
+            class="btn ws-git-icon-btn"
+            disabled={hasConflict() || busy() || !repo().hasUpstream}
+            title={hasConflict() ? t('workspaceGit.conflictHint') : t('workspaceGit.pullPush')}
+            onClick={() => void pullPush(repo())}
+          >
+            <Show when={state().op === 'pullPush'} fallback={<Icon name="refresh" size={14} />}>
+              <span class="spinner ws-git-btn-spinner" aria-hidden="true" />
+            </Show>
+          </button>
+          <button
+            class="btn ws-git-icon-btn"
+            title={t('workspaceGit.historyTitle')}
+            aria-label={t('workspaceGit.historyTitle')}
+            onClick={() => setLogTarget(repo().root)}
+          >
+            <Icon name="more" size={14} />
           </button>
         </div>
 
@@ -994,6 +1037,16 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
             repo={target().repo}
             path={target().path}
             onClose={() => setHistoryTarget(null)}
+          />
+        )}
+      </Show>
+
+      <Show when={logTarget()}>
+        {(repoRoot) => (
+          <WorkspaceGitLogDialog
+            workspaceId={props.workspaceId ?? ''}
+            repo={repoRoot()}
+            onClose={() => setLogTarget(null)}
           />
         )}
       </Show>

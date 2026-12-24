@@ -1,0 +1,606 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>Git 提交历史弹层 · 方案对比（待决策）</title>
+<style>
+  :root {
+    --bg: #0f1319;
+    --surface: #161c24;
+    --surface-2: #1d242e;
+    --border: #2a3441;
+    --border-strong: #3a4756;
+    --text: #e8edf3;
+    --text-dim: #9aa7b5;
+    --text-faint: #6b7784;
+    --green: #3ddc7a;
+    --green-deep: #1d6b3e;
+    --green-soft: rgba(61, 220, 122, .12);
+    --amber: #f5b84d;
+    --amber-soft: rgba(245, 184, 77, .12);
+    --blue: #5ab0ff;
+    --blue-soft: rgba(90, 176, 255, .12);
+    --danger: #ff6b6b;
+    --danger-soft: rgba(255, 107, 107, .10);
+    --radius: 12px;
+    --radius-sm: 8px;
+    --mono: "Cascadia Code", "JetBrains Mono", Consolas, "Courier New", monospace;
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font: 15px/1.75 "Segoe UI", "Microsoft YaHei", "PingFang SC", sans-serif;
+    padding: 32px 20px 80px;
+  }
+  .wrap { max-width: 1100px; margin: 0 auto; }
+
+  /* ---------- 头部 ---------- */
+  header { margin-bottom: 28px; }
+  .eyebrow { font-size: 12px; letter-spacing: .18em; color: var(--green); text-transform: uppercase; }
+  h1 { font-size: 28px; line-height: 1.35; margin: 8px 0 12px; font-weight: 650; }
+  .meta { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+  .badge {
+    display: inline-flex; align-items: center; gap: 6px;
+    font-size: 12.5px; padding: 3px 11px; border-radius: 999px;
+    border: 1px solid var(--border); color: var(--text-dim); background: var(--surface);
+  }
+  .badge.wait { border-color: rgba(245,184,77,.45); color: var(--amber); background: var(--amber-soft); }
+  .badge.ok { border-color: rgba(61,220,122,.4); color: var(--green); background: var(--green-soft); }
+  .badge.info { border-color: rgba(90,176,255,.35); color: var(--blue); background: var(--blue-soft); }
+  .lead {
+    margin-top: 16px; padding: 16px 18px; border-radius: var(--radius);
+    background: var(--surface); border: 1px solid var(--border); border-left: 3px solid var(--green);
+  }
+  .lead b { color: var(--green); }
+  .lead p + p { margin-top: 8px; }
+
+  /* ---------- 通用区块 ---------- */
+  section { margin-top: 36px; }
+  h2 {
+    font-size: 19px; font-weight: 640; margin-bottom: 14px;
+    display: flex; align-items: center; gap: 10px;
+  }
+  h2 .num {
+    font-size: 12px; color: var(--green); background: var(--green-soft);
+    border: 1px solid rgba(61,220,122,.3); border-radius: 6px; padding: 1px 8px; font-weight: 600;
+  }
+  h3 { font-size: 15.5px; margin: 18px 0 8px; font-weight: 620; }
+  .hint { color: var(--text-dim); font-size: 13.5px; margin-bottom: 12px; }
+  code, .mono { font-family: var(--mono); font-size: .9em; }
+  code {
+    background: var(--surface-2); border: 1px solid var(--border);
+    padding: 1px 6px; border-radius: 5px; color: var(--blue); word-break: break-all;
+  }
+
+  /* ---------- 表格 ---------- */
+  table { width: 100%; border-collapse: collapse; font-size: 13.5px; }
+  th, td { padding: 10px 12px; border: 1px solid var(--border); text-align: left; vertical-align: top; }
+  th { background: var(--surface-2); color: var(--text-dim); font-weight: 600; white-space: nowrap; }
+  td { background: var(--surface); }
+  td:first-child { white-space: nowrap; color: var(--text-dim); }
+  .table-scroll { overflow-x: auto; border-radius: var(--radius); }
+  .yes { color: var(--green); }
+  .no { color: var(--text-faint); }
+  .partial { color: var(--amber); }
+  .cmp td.pick { background: var(--green-soft); }
+  .cmp th.pick { color: var(--green); background: rgba(61,220,122,.16); }
+
+  /* ---------- 方案卡片 ---------- */
+  .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; }
+  .card {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 18px; position: relative;
+  }
+  .card.rec { border-color: rgba(61,220,122,.55); box-shadow: 0 0 0 1px rgba(61,220,122,.18); }
+  .card .tag {
+    position: absolute; top: -11px; left: 16px; font-size: 11.5px; font-weight: 650;
+    padding: 2px 10px; border-radius: 999px; background: var(--green); color: #0c2a17;
+  }
+  .card .tag.alt { background: var(--blue); color: #082036; }
+  .card .tag.gray { background: var(--border-strong); color: var(--text); }
+  .card h3 { margin: 2px 0 6px; font-size: 16.5px; }
+  .card .sub { color: var(--text-dim); font-size: 13px; margin-bottom: 12px; }
+  .card ul { list-style: none; font-size: 13.5px; }
+  .card li { padding: 4px 0 4px 20px; position: relative; }
+  .card li::before { content: ""; position: absolute; left: 4px; top: 12px; width: 7px; height: 7px; border-radius: 2px; background: var(--border-strong); }
+  .card li.pro::before { background: var(--green); }
+  .card li.con::before { background: var(--danger); }
+  .card .foot { margin-top: 14px; padding-top: 12px; border-top: 1px dashed var(--border); font-size: 12.5px; color: var(--text-dim); }
+
+  /* ---------- 详情块 ---------- */
+  .detail {
+    background: var(--surface); border: 1px solid var(--border);
+    border-radius: var(--radius); padding: 20px 22px; margin-top: 14px;
+  }
+  .detail.a { border-left: 3px solid var(--text-faint); }
+  .detail.b { border-left: 3px solid var(--green); }
+  .detail.c { border-left: 3px solid var(--amber); }
+  .detail h3 { margin-top: 0; }
+  .kv { display: grid; grid-template-columns: 110px 1fr; gap: 6px 14px; font-size: 13.5px; margin: 10px 0; }
+  .kv dt { color: var(--text-faint); padding-top: 1px; }
+  .kv dd { color: var(--text); }
+  .file-list { list-style: none; font-size: 13px; }
+  .file-list li { padding: 5px 0; border-bottom: 1px dashed var(--border); }
+  .file-list li:last-child { border-bottom: none; }
+
+  /* ---------- 线框 mockup ---------- */
+  .wire-row { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 14px; margin-top: 14px; }
+  .wire {
+    background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius);
+    padding: 14px; font-size: 12px; color: var(--text-dim);
+  }
+  .wire .frame {
+    border-radius: var(--radius-sm); border: 1px solid var(--border);
+    background: var(--surface-2); overflow: hidden; margin-bottom: 10px;
+  }
+  .wire .wire-title { font-size: 12.5px; color: var(--text-dim); margin-bottom: 8px; }
+
+  /* 工具栏 mock */
+  .mock-toolbar {
+    display: flex; align-items: center; gap: 6px; padding: 10px 12px;
+    background: var(--surface); border-bottom: 1px solid var(--border);
+  }
+  .mock-select {
+    flex: 1; min-width: 0; height: 28px; padding: 0 8px; border-radius: 6px;
+    border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text);
+    font-size: 12px; display: flex; align-items: center; justify-content: space-between;
+  }
+  .mock-btn {
+    width: 28px; height: 28px; border-radius: 6px; border: 1px solid var(--border-strong);
+    background: var(--surface-2); color: var(--text); display: inline-flex;
+    align-items: center; justify-content: center; font-size: 14px; flex: none;
+  }
+  .mock-btn.more { border-color: rgba(61,220,122,.5); color: var(--green); }
+  .mock-btn .tip {
+    position: absolute; margin-top: 44px; font-size: 11px; color: var(--green);
+    background: var(--surface); border: 1px solid var(--border); border-radius: 5px; padding: 2px 8px;
+    white-space: nowrap; opacity: 0; transition: opacity .15s; pointer-events: none;
+  }
+  .mock-btn:hover .tip { opacity: 1; }
+  .toolbar-note { padding: 8px 12px; font-size: 12px; color: var(--text-faint); }
+
+  /* 弹层 mock 通用 */
+  .mock-dialog { border: 1px solid var(--border-strong); border-radius: var(--radius-sm); overflow: hidden; }
+  .mock-dialog-head {
+    display: flex; align-items: center; gap: 10px; padding: 10px 14px;
+    background: var(--surface-2); border-bottom: 1px solid var(--border); font-size: 13px;
+  }
+  .mock-dialog-head .spacer { flex: 1; }
+  .mock-body { padding: 0; }
+  .mock-table { width: 100%; font-size: 12px; }
+  .mock-table th, .mock-table td { padding: 7px 10px; border-bottom: 1px solid var(--border); text-align: left; }
+  .mock-table th { color: var(--text-faint); font-weight: 600; }
+  .mock-table td { color: var(--text-dim); }
+  .ref-tag { display: inline-block; font-family: var(--mono); font-size: 10.5px; border-radius: 4px; padding: 1px 6px; margin-right: 5px; }
+  .ref-tag.head { background: var(--blue-soft); color: var(--blue); }
+  .ref-tag.origin { background: var(--green-soft); color: var(--green); }
+  .ref-tag.feature { background: var(--amber-soft); color: var(--amber); }
+  .hash { font-family: var(--mono); color: var(--blue); }
+  .stat-add { color: var(--green); }
+  .stat-del { color: var(--danger); }
+  .mock-filebar {
+    display: grid; grid-template-columns: 1fr 70px 70px 60px 60px; gap: 8px;
+    padding: 8px 14px; border-top: 1px solid var(--border); font-size: 11.5px; color: var(--text-faint);
+  }
+  .mock-filebar .row { display: contents; }
+  .mock-graph-col { width: 34px; display: flex; justify-content: center; }
+  .graph-line { position: relative; width: 2px; height: 100%; background: var(--border-strong); }
+  .graph-dot { width: 9px; height: 9px; border-radius: 50%; background: var(--green); border: 2px solid var(--bg); }
+
+  /* ---------- 决策区 ---------- */
+  .decision { background: var(--surface); border: 1px solid var(--border-strong); border-radius: var(--radius); padding: 22px; }
+  .decision h2 { margin-bottom: 10px; }
+  .opts { display: grid; gap: 10px; margin: 14px 0; }
+  .opt {
+    display: flex; gap: 12px; align-items: flex-start;
+    border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 12px 14px;
+  }
+  .opt code { flex-shrink: 0; }
+  .opt .desc { font-size: 13px; color: var(--text-dim); }
+  .risk { background: var(--danger-soft); border: 1px solid rgba(255,107,107,.25); border-radius: var(--radius-sm); padding: 10px 14px; font-size: 13px; margin-top: 10px; }
+  .risk b { color: var(--danger); }
+  footer { margin-top: 44px; padding-top: 16px; border-top: 1px solid var(--border); color: var(--text-faint); font-size: 12px; }
+  .touch { font-family: var(--mono); font-size: 12px; color: var(--text-dim); }
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<header>
+  <div class="eyebrow">luban-agent · LubanAgentWebHost</div>
+  <h1>Git 提交历史弹层 · 方案对比（待决策）</h1>
+  <div class="meta">
+    <span class="badge wait">待决策</span>
+    <span class="badge">2026-12-24</span>
+    <span class="badge info">范围：LubanAgentWebHost/web + Services/Git</span>
+    <span class="badge">入口：git 管理工具栏最右侧 <code>···</code> 按钮</span>
+  </div>
+  <div class="lead">
+    <p><b>结论先行：</b>推荐 <b>方案 B（IDE 风格双栏：提交列表 + 选中提交文件变更统计）</b>。后端在现有 <code>/git/log</code> 基础上放开仓库级查询、补一个提交文件清单接口；前端新建宽弹窗复用现有 Modal 与单文件 diff 视图。开发量约 <b>1～1.5 天</b>，信息密度贴近参考图，图谱与提交对比这类高成本能力留到方案 C 再迭代。</p>
+    <p>工具栏按钮顺序已按要求调整为：<b>拉取 ↓ · 推送 ↑ · 同步 ⟳ ···</b>；<code>···</code> 为新增入口，弹层展示当前仓库的 <code>git log</code>。以下给三个方案的全量对比，<b>确认后落码</b>。</p>
+  </div>
+</header>
+
+<!-- ===== 1. 现状盘点 ===== -->
+<section>
+  <h2><span class="num">01</span>现有资产与限制</h2>
+  <div class="table-scroll">
+    <table>
+      <thead>
+        <tr><th>层</th><th>已有资产</th><th>现状限制</th></tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>前端组件</td>
+          <td>
+            <code>Dialog.tsx</code> 通用 Modal（遮罩 / Esc / busy）；<code>WorkspaceGitHistoryDialog.tsx</code> 现有单文件历史弹窗；<code>WorkspaceGitDiff.tsx</code> 单文件 diff 视图；图标体系（<code>arrow-up / arrow-down / refresh / more</code>）。
+          </td>
+          <td>现有历史弹窗只服务单文件（右键菜单「查看历史记录」），UI 是单行列表，无表格、无文件变更统计、无分支标签。</td>
+        </tr>
+        <tr>
+          <td>前端数据层</td>
+          <td>
+            <code>lib/gitPanel.ts</code>：<code>listGitLog(workspaceId, repo, path)</code> → <code>GET /git/log</code>；<code>GitCommitEntry</code> 字段：<code>hash / shortHash / author / date / subject</code>。
+          </td>
+          <td>DTO 无分支 refs、无父提交、无文件级增删行；<code>path</code> 为必填，后端对空路径 / 目录直接 400。</td>
+        </tr>
+        <tr>
+          <td>后端接口</td>
+          <td>
+            <code>GitController.Log</code> → <code>WorkspaceGitService.LogAsync / LogCoreAsync</code>；<code>GitLogParser</code> 按 US/RS 分隔解析；<code>GitCommitDto(Hash, ShortHash, Author, Date, Subject)</code>；diff 接口 <code>/git/diff</code> 支持 <code>base=head</code>。
+          </td>
+          <td>log 命令固定 <code>--follow -- &lt;path&gt;</code>，仅单文件；解析器只取 5 个字段；diff 接口的 <code>base</code> 目前只识别 <code>head</code>，未支持任意提交号。</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== 2. 参考图要素覆盖度 ===== -->
+<section>
+  <h2><span class="num">02</span>参考图要素 × 方案覆盖度</h2>
+  <p class="hint">参考图为 IDE 风格提交历史：上半是提交列表（图谱列、SHA、作者、分支标签 + 信息、日期），下半是选中提交的文件变更统计（路径、扩展名、状态、添加 / 删除行数）。</p>
+  <div class="table-scroll">
+    <table class="cmp">
+      <thead>
+        <tr>
+          <th>参考图要素</th>
+          <th>方案 A · 轻量列表</th>
+          <th class="pick">方案 B · 双栏统计（推荐）</th>
+          <th>方案 C · 完整图谱</th>
+        </tr>
+      </thead>
+      <tbody>
+        <tr>
+          <td>SHA-1 短号</td>
+          <td class="yes">✓</td>
+          <td class="yes pick">✓</td>
+          <td class="yes">✓</td>
+        </tr>
+        <tr>
+          <td>作者 + 日期</td>
+          <td class="yes">✓</td>
+          <td class="yes pick">✓</td>
+          <td class="yes">✓</td>
+        </tr>
+        <tr>
+          <td>信息：分支 refs 标签 + 提交标题</td>
+          <td class="partial">△ 仅标题</td>
+          <td class="yes pick">✓ refs + 标题</td>
+          <td class="yes">✓ refs + 标题</td>
+        </tr>
+        <tr>
+          <td>图谱列（分支分叉连线）</td>
+          <td class="no">✗</td>
+          <td class="no pick">✗（标签表达分支）</td>
+          <td class="yes">✓ SVG 图谱 + 父提交连线</td>
+        </tr>
+        <tr>
+          <td>选中提交文件变更（路径 / 扩展名 / 状态 / 增删行）</td>
+          <td class="no">✗</td>
+          <td class="yes pick">✓ 新接口出文件清单</td>
+          <td class="yes">✓</td>
+        </tr>
+        <tr>
+          <td>点击文件查看该提交内 diff</td>
+          <td class="no">✗</td>
+          <td class="yes pick">✓ 复用现有 diff 视图，base 支持提交号</td>
+          <td class="yes">✓</td>
+        </tr>
+        <tr>
+          <td>两个提交之间 diff 对比</td>
+          <td class="no">✗</td>
+          <td class="no pick">✗（预留）</td>
+          <td class="yes">✓ <code>git diff &lt;h1&gt; &lt;h2&gt;</code></td>
+        </tr>
+        <tr>
+          <td>预计工作量</td>
+          <td>0.5 天</td>
+          <td class="pick">1 ～ 1.5 天</td>
+          <td>2 ～ 3 天</td>
+        </tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== 3. 方案卡片 ===== -->
+<section>
+  <h2><span class="num">03</span>三个方案概览</h2>
+  <div class="cards">
+    <div class="card">
+      <span class="tag gray">方案 A</span>
+      <h3>轻量列表（仓库级）</h3>
+      <div class="sub">复用现有 Modal + 单行列表样式，只把查询从单文件扩到仓库级</div>
+      <ul>
+        <li class="pro">后端改动最小：放开空 path，log 去掉 <code>--follow</code> 与路径限定</li>
+        <li class="pro">前端沿用 <code>WorkspaceGitHistoryDialog</code>，表格化展示四列</li>
+        <li class="con">无文件变更统计、无分支标签，信息密度低于参考图</li>
+        <li class="con">后续要补文件清单时需二次改接口与弹窗</li>
+      </ul>
+      <div class="foot">工作量：S（约 0.5 天） · 风险低 · 适合只想要「能看本仓库提交记录」</div>
+    </div>
+
+    <div class="card rec">
+      <span class="tag">方案 B · 推荐</span>
+      <h3>IDE 风格双栏统计</h3>
+      <div class="sub">上半提交列表，下半选中提交的文件变更统计；点文件复用现有 diff 视图</div>
+      <ul>
+        <li class="pro">贴近参考图：refs 标签 + 标题 + 作者 + 日期，文件表带增删行</li>
+        <li class="pro">后端只加一个「提交文件清单」接口，diff 查看器直接复用</li>
+        <li class="pro">图谱列暂不做，分支归属用 <code>%D</code> refs 标签表达，规避图谱布局成本</li>
+        <li class="con">多分支交叉分叉的视觉表达弱于真实图谱</li>
+      </ul>
+      <div class="foot">工作量：M（1 ～ 1.5 天） · 风险中低 · 收益 / 成本最优</div>
+    </div>
+
+    <div class="card">
+      <span class="tag alt">方案 C</span>
+      <h3>完整提交图谱</h3>
+      <div class="sub">SVG 图谱列 + 父提交连线 + 分支标签 + 提交间 diff 对比</div>
+      <ul>
+        <li class="pro">最接近参考图 / IDE 的完整体验</li>
+        <li class="pro">支持任意两提交对比、提交内文件 diff</li>
+        <li class="con">图谱列分配与连线边角情况多，自研布局维护成本高</li>
+        <li class="con">当前面板以单仓库日常提交 / 同步为主，图谱收益有限</li>
+      </ul>
+      <div class="foot">工作量：L（2 ～ 3 天） · 风险中高 · 建议作为后续迭代项</div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 4. 方案详情 ===== -->
+<section>
+  <h2><span class="num">04</span>方案详情与改动点</h2>
+
+  <div class="detail a">
+    <h3>方案 A · 轻量列表（仓库级提交记录）</h3>
+    <dl class="kv">
+      <dt>后端改动</dt>
+      <dd><code>LogCoreAsync</code> 放开空 path 限制：path 为空时执行 <code>git log --max-count=50 --pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s</code>，去掉 <code>--follow</code> 与 <code>-- &lt;path&gt;</code>；<code>GitCommitDto</code> 字段不变。</dd>
+      <dt>前端改动</dt>
+      <dd><code>listGitLog</code> 的 <code>path</code> 改为可选；现有 <code>WorkspaceGitHistoryDialog</code> 加宽为表格弹窗，列：短 hash / 作者 / 提交标题 / 日期。</dd>
+      <dt>复用资产</dt>
+      <dd>Modal 外壳、history 空态 / 失败态文案、单文件历史右键入口保留不动。</dd>
+      <dt>优点</dt>
+      <dd>改动面最小，单测只需补一条仓库级 log 解析用例；上线快。</dd>
+      <dt>缺点</dt>
+      <dd>看不到某次提交改了哪些文件、增删多少行；分支归属靠标题猜。</dd>
+    </dl>
+  </div>
+
+  <div class="detail b">
+    <h3>方案 B · IDE 风格双栏统计（推荐）</h3>
+    <dl class="kv">
+      <dt>后端改动</dt>
+      <dd>
+        1) <code>/git/log</code> 支持仓库级（path 可空），pretty 格式补 <code>%D</code>（refs）与 <code>%P</code>（父提交）；<br>
+        2) 新增 <code>GET /git/commit/files?repo=&amp;hash=</code>，执行 <code>git diff-tree --no-commit-id --name-status -r --numstat &lt;hash&gt;</code>，回传：路径、扩展名、状态码（A/M/D/R）、新增行、删除行；<br>
+        3) diff 接口 <code>base</code> 参数扩展支持任意提交号（<code>git diff &lt;hash&gt;^ &lt;hash&gt; -- &lt;path&gt;</code>），供文件行内查看。
+      </dd>
+      <dt>前端改动</dt>
+      <dd>
+        新建 <code>WorkspaceGitLogDialog.tsx</code>（宽 Modal）：上半提交列表（图谱列留空 / 省略），下半文件变更表；工具栏最右侧挂 <code>···</code>（<code>more</code> 图标）入口。<br>
+        <code>gitPanel.ts</code> 补 <code>GitLogEntry</code>（refs / parents）与 <code>GitCommitFile</code> 类型、<code>listRepoLog</code> / <code>listCommitFiles</code> 两个请求方法。
+      </dd>
+      <dt>数据结构</dt>
+      <dd>
+        <code>GitLogEntry { hash, shortHash, author, date, subject, refs: string[], parents: string[] }</code><br>
+        <code>GitCommitFile { path, ext, status: 'A'|'M'|'D'|'R', added, removed }</code>
+      </dd>
+      <dt>优点</dt>
+      <dd>信息密度对齐参考图；文件清单接口独立，不污染现有 log 解析；diff 查看器复用，不重复造轮子；后续要加图谱可在列表列上叠加。</dd>
+      <dt>缺点 / 风险</dt>
+      <dd><code>diff-tree</code> 对 rename/rename+edit 的状态展示需约定取新路径；合并提交（多父）文件清单以第一父为基准，与 IDE 行为保持一致。</dd>
+    </dl>
+  </div>
+
+  <div class="detail c">
+    <h3>方案 C · 完整提交图谱</h3>
+    <dl class="kv">
+      <dt>后端改动</dt>
+      <dd>仓库级 log 回传父提交列表；图谱列位置可由前端按 parents 计算列分配，也可直接消费 <code>git log --graph --pretty=...</code> 的前缀字符；两提交对比接口 <code>git diff &lt;h1&gt; &lt;h2&gt; --stat</code>。</dd>
+      <dt>前端改动</dt>
+      <dd>自研 SVG 图谱：按提交父链分配列、绘制横向 / 纵向连线、节点圆点；refs 标签挂在节点右侧；提交对比抽屉复用 diff 视图。</dd>
+      <dt>优点</dt>
+      <dd>分叉 / 合并一目了然，支持任意两提交对比，体验最接近参考图 IDE。</dd>
+      <dt>缺点 / 风险</dt>
+      <dd>图谱布局在多分支交叉、Octopus 合并、游离 HEAD 等场景边角情况多；面板当前单仓库日常同步场景下投入产出比偏低。</dd>
+    </dl>
+  </div>
+</section>
+
+<!-- ===== 5. 线框 mockup ===== -->
+<section>
+  <h2><span class="num">05</span>线框示意</h2>
+
+  <h3>入口：工具栏（最终按钮顺序）</h3>
+  <div class="wire-row">
+    <div class="wire">
+      <div class="wire-title">git 管理 · 仓库工具栏（示意）</div>
+      <div class="mock-dialog">
+        <div class="mock-toolbar">
+          <div class="mock-select">develop <span>▾</span></div>
+          <div class="mock-btn" title="拉取">↓</div>
+          <div class="mock-btn" title="推送">↑</div>
+          <div class="mock-btn" title="先拉取再推送">⟳</div>
+          <div class="mock-btn more" title="提交历史">···<span class="tip">提交历史（git log）</span></div>
+        </div>
+        <div class="toolbar-note">顺序：拉取 ↓ · 推送 ↑ · 同步 ⟳ ··· ；<code>···</code> 固定在最右侧，图标按钮、不显示文字。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="wire-row">
+    <!-- 方案 A mock -->
+    <div class="wire">
+      <div class="wire-title">方案 A · 单列提交列表</div>
+      <div class="mock-dialog">
+        <div class="mock-dialog-head">提交历史 · 仓库 <span class="mono">.</span><span class="spacer"></span><span>✕</span></div>
+        <div class="mock-body">
+          <table class="mock-table">
+            <thead><tr><th>提交号</th><th>作者</th><th>提交标题</th><th>日期</th></tr></thead>
+            <tbody>
+              <tr><td class="hash">dc2b8f21</td><td>WALE</td><td>fix(content): 日志日记标记为全局表</td><td>12/24 09:49</td></tr>
+              <tr><td class="hash">56b06ee9</td><td>Jon Long</td><td>Merge branch 'MGQH-599' into develop</td><td>12/24 02:58</td></tr>
+              <tr><td class="hash">104973e8</td><td>Jon Long</td><td>feat(MGQH-603): 医生端原型升级至 v1.11</td><td>12/24 02:44</td></tr>
+              <tr><td class="hash">f35d3486</td><td>Jon Long</td><td>Merge branch 'feature/MGQH-603' into develop</td><td>12/23 23:45</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+
+    <!-- 方案 B mock -->
+    <div class="wire">
+      <div class="wire-title">方案 B · 提交列表 + 选中提交文件统计</div>
+      <div class="mock-dialog">
+        <div class="mock-dialog-head">提交历史 · 仓库 <span class="mono">.</span><span class="spacer"></span><span>✕</span></div>
+        <div class="mock-body">
+          <table class="mock-table">
+            <thead><tr><th>提交号</th><th>作者</th><th>信息（refs + 标题）</th><th>日期</th></tr></thead>
+            <tbody>
+              <tr style="background: var(--surface-2)">
+                <td class="hash">dc2b8f21</td><td>WALE</td>
+                <td><span class="ref-tag head">develop</span><span class="ref-tag origin">origin/develop</span>fix(content): 日志日记标记为全局表</td>
+                <td>12/24 09:49</td>
+              </tr>
+              <tr><td class="hash">56b06ee9</td><td>Jon Long</td><td><span class="ref-tag feature">origin/feature/MGQH-599</span>Merge MGQH-599 随访页</td><td>12/24 02:58</td></tr>
+              <tr><td class="hash">104973e8</td><td>Jon Long</td><td><span class="ref-tag feature">origin/feature/MGQH-603</span>医生端原型升级 v1.11</td><td>12/24 02:44</td></tr>
+            </tbody>
+          </table>
+          <div class="mock-filebar">
+            <span>路径（选中提交：dc2b8f21）</span><span>扩展名</span><span>状态</span><span class="stat-add">+ 添加</span><span class="stat-del">− 删除</span>
+            <span class="row">migrations/20261223...registered.sql</span><span>.sql</span><span>已添加</span><span class="stat-add">16</span><span class="stat-del">0</span>
+            <span class="row">docs/prototypes/医生端原型图-v1.11.html</span><span>.html</span><span>已添加</span><span class="stat-add">1035</span><span class="stat-del">0</span>
+            <span class="row">docs/prototypes/随访专员原型图-v1.11.html</span><span>.html</span><span>已添加</span><span class="stat-add">998</span><span class="stat-del">0</span>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- 方案 C mock -->
+    <div class="wire">
+      <div class="wire-title">方案 C · 图谱列 + 列表 + 文件表</div>
+      <div class="mock-dialog">
+        <div class="mock-dialog-head">提交历史 · 图谱<span class="spacer"></span><span>✕</span></div>
+        <div class="mock-body">
+          <table class="mock-table">
+            <thead><tr><th style="width:34px"></th><th>提交号</th><th>作者</th><th>信息</th><th>日期</th></tr></thead>
+            <tbody>
+              <tr>
+                <td class="mock-graph-col"><div class="graph-line"><div class="graph-dot" style="position:absolute;top:6px"></div></div></td>
+                <td class="hash">dc2b8f21</td><td>WALE</td><td><span class="ref-tag head">develop</span>fix(content): 日志日记全局表</td><td>12/24 09:49</td>
+              </tr>
+              <tr>
+                <td class="mock-graph-col"><div class="graph-line"><div class="graph-dot" style="position:absolute;top:6px"></div></div></td>
+                <td class="hash">56b06ee9</td><td>Jon Long</td><td><span class="ref-tag feature">feature/MGQH-599</span>Merge 随访页</td><td>12/24 02:58</td>
+              </tr>
+              <tr>
+                <td class="mock-graph-col"><div class="graph-line"><div class="graph-dot" style="position:absolute;top:6px"></div></div></td>
+                <td class="hash">104973e8</td><td>Jon Long</td><td>feat(MGQH-603): 原型 v1.11</td><td>12/24 02:44</td>
+              </tr>
+            </tbody>
+          </table>
+          <div class="toolbar-note">图谱列由父提交链计算列位置与连线；文件表与方案 B 一致。</div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ===== 6. 横向对比 ===== -->
+<section>
+  <h2><span class="num">06</span>横向对比</h2>
+  <div class="table-scroll">
+    <table class="cmp">
+      <thead>
+        <tr><th>维度</th><th>方案 A · 轻量列表</th><th class="pick">方案 B · 双栏统计</th><th>方案 C · 完整图谱</th></tr>
+      </thead>
+      <tbody>
+        <tr><td>后端接口</td><td>现有 log 放开仓库级</td><td class="pick">log 补 refs/parents + 新增 commit/files</td><td>log 父链 + 两提交 diff 对比</td></tr>
+        <tr><td>前端组件</td><td>改造现有历史弹窗为表格</td><td class="pick">新建宽弹窗 + 复用 diff 视图</td><td>新建弹窗 + 自研 SVG 图谱</td></tr>
+        <tr><td>文件变更统计</td><td class="no">无</td><td class="yes pick">有（路径 / 状态 / 增删行）</td><td class="yes">有</td></tr>
+        <tr><td>图谱可视化</td><td class="no">无</td><td class="no pick">无（refs 标签表达）</td><td class="yes">SVG 连线 + 节点</td></tr>
+        <tr><td>提交间对比</td><td class="no">无</td><td class="no pick">预留</td><td class="yes">有</td></tr>
+        <tr><td>复用现有资产</td><td class="yes">Modal / 历史弹窗 / 文案</td><td class="yes pick">Modal / diff 视图 / 图标 / 错误壳</td><td class="partial">Modal / diff 视图</td></tr>
+        <tr><td>工作量</td><td>S · 0.5 天</td><td class="pick">M · 1 ～ 1.5 天</td><td>L · 2 ～ 3 天</td></tr>
+        <tr><td>主要风险</td><td>信息不足，二次返工</td><td class="pick">rename / 合并提交的文件清单口径需对齐</td><td>图谱布局边角场景多，维护成本高</td></tr>
+      </tbody>
+    </table>
+  </div>
+</section>
+
+<!-- ===== 7. 待决策点 ===== -->
+<section>
+  <div class="decision">
+    <h2><span class="num">07</span>待确认决策点</h2>
+    <div class="opts">
+      <div class="opt">
+        <code>入口</code>
+        <div class="desc">工具栏最右侧 <code>···</code>（<code>more</code> 图标）打开仓库提交历史；现有文件右键「查看历史记录」单文件入口是否保留？<b>建议保留</b>。</div>
+      </div>
+      <div class="opt">
+        <code>图谱列</code>
+        <div class="desc">首版是否需要分支分叉连线？方案 B 用 refs 标签表达分支归属；若强需求分叉可视化，直接上方案 C。</div>
+      </div>
+      <div class="opt">
+        <code>文件统计</code>
+        <div class="desc">选中提交是否需要文件级变更清单（路径 / 扩展名 / 状态 / 增删行）？点文件是否在弹窗内复用现有 diff 视图查看该提交内改动？</div>
+      </div>
+      <div class="opt">
+        <code>提交对比</code>
+        <div class="desc">是否需要任选两个提交做 diff 对比？方案 B 仅预留接口，方案 C 直接提供。</div>
+      </div>
+      <div class="opt">
+        <code>列表规模</code>
+        <div class="desc">提交列表上限（建议 50，可滚动加载到 100）；是否需要按作者 / 关键字过滤搜索？</div>
+      </div>
+    </div>
+
+    <h3>涉及代码（确认后改动落点）</h3>
+    <ul class="file-list touch">
+      <li>LubanAgentWebHost/web/src/components/WorkspaceGitPanel.tsx — 工具栏 <code>···</code> 入口与弹窗挂载</li>
+      <li>LubanAgentWebHost/web/src/components/WorkspaceGitHistoryDialog.tsx — 现有单文件历史弹窗（方案 A 改造 / 方案 B 并存）</li>
+      <li>LubanAgentWebHost/web/src/lib/gitPanel.ts — GitCommitEntry 扩展 + 新请求方法与类型</li>
+      <li>LubanAgentWebHost/Controllers/GitController.cs — log 路由参数放开 / 新增 commit/files 路由</li>
+      <li>LubanAgentWebHost/Services/Git/WorkspaceGitService.cs — LogCoreAsync 仓库级化、提交文件清单、diff base 支持提交号</li>
+      <li>LubanAgentWebHost/Services/Git/GitLogParser.cs · GitDtos.cs — 解析字段与 DTO 扩展</li>
+      <li>LubanAgentWebHost/I18n/locales/*.json — 弹窗标题、空态、文件表列名等词条</li>
+    </ul>
+
+    <div class="risk">
+      <b>口径提醒：</b>合并提交（多父）的文件清单以第一父提交为基准；rename 记录在文件表中取新路径展示；二进制文件只标记不计增删行——与现有 diff 视图口径保持一致。
+    </div>
+  </div>
+</section>
+
+<footer>
+  依据：现有代码盘点（LubanAgentWebHost/web + Services/Git）+ 参考截图（IDE 提交历史）。按钮顺序已落码：拉取 ↓ · 推送 ↑ · 同步 ⟳ ··· ；弹层方案待上述决策点确认后实施。
+</footer>
+
+</div>
+</body>
+</html>

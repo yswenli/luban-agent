@@ -181,7 +181,33 @@ public sealed record GitFileRequest(string? WorkspaceId, string? Repo, string? P
 /// <param name="Author">作者名。</param>
 /// <param name="Date">作者时间（ISO 8601）。</param>
 /// <param name="Subject">提交标题。</param>
-public sealed record GitCommitDto(string Hash, string ShortHash, string Author, string Date, string Subject);
+/// <param name="Refs">指向该提交的分支 / 标签引用（<code>%D</code>，已去 <code>HEAD -&gt;</code> 前缀）。</param>
+/// <param name="Parents">父提交完整提交号列表（根提交为空；合并提交可有多个）。</param>
+public sealed record GitCommitDto(
+    string Hash,
+    string ShortHash,
+    string Author,
+    string Date,
+    string Subject,
+    IReadOnlyList<string>? Refs = null,
+    IReadOnlyList<string>? Parents = null);
+
+/// <summary>
+/// 仓库级提交历史分页结果。
+/// </summary>
+/// <param name="Commits">当前页提交（新→旧）。</param>
+/// <param name="Total">当前 HEAD 历史提交总数，供无限滚动判断是否到底。</param>
+public sealed record GitCommitLogPageDto(IReadOnlyList<GitCommitDto> Commits, int Total);
+
+/// <summary>
+/// 单次提交的单个文件变更条目。
+/// </summary>
+/// <param name="Path">文件相对路径（rename 取新路径）。</param>
+/// <param name="Ext">扩展名（含点，如 <c>.html</c>；无扩展名为空串）。</param>
+/// <param name="Status">变更状态：<c>A</c> 添加 / <c>M</c> 修改 / <c>D</c> 删除 / <c>R</c> 重命名。</param>
+/// <param name="Added">新增行数；二进制文件为 0。</param>
+/// <param name="Removed">删除行数；二进制文件为 0。</param>
+public sealed record GitCommitFileDto(string Path, string Ext, string Status, int Added, int Removed);
 
 /// <summary>
 /// 分支条目。
