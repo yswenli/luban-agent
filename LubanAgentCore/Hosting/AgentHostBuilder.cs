@@ -278,6 +278,7 @@ public static class AgentHostBuilder
         services.AddScoped<ISkillCatalogService, SkillCatalogService>();
         services.AddScoped<IRuleManagementService, RuleManagementService>();
         services.AddScoped<IMcpManagementService, McpManagementService>();
+        services.AddScoped<IMcpCatalogService, McpCatalogService>();
         services.AddScoped<IConnectorManagementService, ConnectorManagementService>();
         services.AddScoped<IWorkspaceManagementService, WorkspaceManagementService>();
         services.AddScoped<IChatSessionService, ChatSessionService>();
