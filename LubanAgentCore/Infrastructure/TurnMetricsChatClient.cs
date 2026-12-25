@@ -44,6 +44,9 @@ public sealed class TurnMetricsChatClient : IChatClient
     /// <summary>上次检查上限所针对的轮次计量；换轮次即重置熔断标志。</summary>
     private TurnMetrics? _limitScope;
 
+    /// <summary>上次检查上限时计量实例的代次；自动续跑复用同一实例但代次自增，同样要重置熔断标志。</summary>
+    private int _limitGeneration;
+
     /// <summary>创建回合计量观察者。</summary>
     /// <param name="inner">被包装的聊天客户端。</param>
     /// <param name="trackLiveToolResults">
@@ -163,11 +166,13 @@ public sealed class TurnMetricsChatClient : IChatClient
 
         run?.ObserveTrim(metrics.LastTrim);
 
-        // 客户端实例跨轮复用：换了轮次计量就把熔断标志清零，否则上限只对第一次触发的轮次生效。
+        // 客户端实例跨轮复用：换了轮次计量就把熔断标志清零，否则上限只对第一次触发的轮次生效；
+        // 自动续跑复用同一份计量实例但代次自增，也必须按代次重新判定。
         var observed = run ?? metrics;
-        if (!ReferenceEquals(observed, _limitScope))
+        if (!ReferenceEquals(observed, _limitScope) || _limitGeneration != observed.Generation)
         {
             _limitScope = observed;
+            _limitGeneration = observed.Generation;
             Volatile.Write(ref _limitBreached, 0);
         }
 
@@ -202,8 +207,7 @@ public sealed class TurnMetricsChatClient : IChatClient
         if (observed.Requests < softRequests && observed.InputTokens < softInput) return messages;
 
         var text = $"[预算提醒] 本轮已发起 {observed.Requests} 次模型请求、累计输入约 {observed.InputTokens / 1000}K token，"
-                   + "已进入低预算区间。请停止发起新的大范围探索，优先整理已有证据并输出阶段性结论与下一步待办；"
-                   + "用户可在本会话继续未完成的工作。不要因预算拒绝继续合法任务，也不要中断当前回合。";
+                   + "已进入低预算区间。请优先整理已有证据并输出阶段性结论与下一步待办，避免发起新的大范围探索。";
 
         var result = new List<ChatMessage>(messages.Count + 1);
         result.AddRange(messages);
@@ -249,6 +253,25 @@ public sealed class TurnMetricsChatClient : IChatClient
         else if (options.RunHardLimitEnabled && metrics.InputTokens >= hardInputTokens)
         {
             reason = $"本轮累计输入已达 {metrics.InputTokens / 10_000} 万 token（极端兜底上限 {hardInputTokens / 10_000} 万）";
+        }
+        else if (options.RunLimitEnabled
+                 && options.RunAutoContinueEnabled
+                 && options.RunSoftCheckpointEnabled
+                 && TokenBudgetScope.RunLimitBreaker is not null)
+        {
+            // 软阈值提前收口：不等撞上硬上限，直接用新一轮的干净上下文续跑，
+            // 避免在超大上下文里继续按步重发（每步成本随上下文线性放大）。
+            var softPercent = Math.Clamp(options.RunSoftThresholdPercent, 1, 100);
+            var softRequests = Math.Max(1, (long)maxRequests * softPercent / 100);
+            var softInputTokens = Math.Max(1, (long)maxInputTokens * softPercent / 100);
+            if (metrics.Requests >= softRequests)
+            {
+                reason = $"本轮模型请求已达 {metrics.Requests} 次（软阈值 {softPercent}%），触发单回合收口";
+            }
+            else if (metrics.InputTokens >= softInputTokens)
+            {
+                reason = $"本轮累计输入已达 {metrics.InputTokens / 10_000} 万 token（软阈值 {softPercent}%），触发单回合收口";
+            }
         }
 
         if (reason is null)

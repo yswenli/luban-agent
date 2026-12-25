@@ -91,6 +91,12 @@ public sealed class TokenBudgetOptions
     /// <summary>动态本轮上限的上限（token）；避免大窗口模型单次请求被工具结果推得过高。</summary>
     public int ToolResultCurrentTurnCeilingTokens { get; set; } = 120_000;
 
+    /// <summary>
+    /// 触发本轮压缩后压到的水位线（占本轮上限的百分比）；默认 60。
+    /// 水位线越低单次释放越多，两次裁剪间隔越长，前缀缓存越稳定；过高会导致每步都刚过线、反复重写前缀。
+    /// </summary>
+    public int ToolResultCurrentTurnTargetPercent { get; set; } = 60;
+
     /// <summary>单条结果截断时保留的头部字符数。</summary>
     public int ToolResultHeadChars { get; set; } = 12_000;
 
@@ -130,7 +136,8 @@ public sealed class TokenBudgetOptions
 
     /// <summary>
     /// 单次清理至少释放触发线的百分比（%）。待清理的合格结果释放量不足该比例时本次不清理，
-    /// 等总量继续累积后一次性清理，避免「裁掉少量字符、废掉大段缓存前缀」。0 表示关闭该守卫（旧行为）。
+    /// 等总量继续累积后一次性清理，避免「裁掉少量字符、废掉大段缓存前缀」。
+    /// 同时作用于「总量超阈值」与「本轮硬上限」两条清理路径；0 表示关闭该守卫（旧行为）。
     /// </summary>
     public int ToolResultTrimMinReleasePercent { get; set; } = 0;
 
@@ -196,6 +203,27 @@ public sealed class TokenBudgetOptions
 
     /// <summary>软预算提醒触发比例（%），按 <see cref="RunMaxRequests"/> 与 <see cref="RunMaxInputTokens"/> 派生；默认 70。</summary>
     public int RunSoftThresholdPercent { get; set; } = 70;
+
+    /// <summary>
+    /// 单回合上限触发后是否自动续跑：自动收口并开启新一轮（沿用待办与工作区），用户无需手动回复「继续」。
+    /// </summary>
+    public bool RunAutoContinueEnabled { get; set; } = true;
+
+    /// <summary>单回合内最多自动续跑次数；超过后达到上限即停止，等待用户手动继续。默认 2。</summary>
+    public int RunMaxAutoContinues { get; set; } = 2;
+
+    /// <summary>单回合（含自动续跑）累计输入 token 总上限；超过后不再自动续跑。默认 2400 万。</summary>
+    public int RunMaxTotalInputTokens { get; set; } = 24_000_000;
+
+    /// <summary>
+    /// 是否在软阈值（<see cref="RunSoftThresholdPercent"/>）到达时提前收口并自动续跑，
+    /// 用新一轮的干净上下文继续任务，避免在超大上下文里继续按步重发。
+    /// 仅在 <see cref="RunAutoContinueEnabled"/> 开启且宿主支持自动续跑时生效；代码默认关闭以保持旧行为。
+    /// </summary>
+    public bool RunSoftCheckpointEnabled { get; set; } = false;
+
+    /// <summary>自动续跑时注入的用户输入；默认「继续」。</summary>
+    public string RunAutoContinuePrompt { get; set; } = "继续";
 
     /// <summary>
     /// 是否启用极端硬兜底：仅当请求次数或累计输入达到常规上限的 <see cref="RunHardLimitMultiplier"/> 倍时才熔断。

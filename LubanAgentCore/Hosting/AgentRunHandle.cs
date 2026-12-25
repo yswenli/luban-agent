@@ -105,7 +105,10 @@ public sealed class AgentRunHandle
     private readonly DiContainer _services;
     private readonly AgentRunHubOptions _options;
     private readonly Action<string> _log;
-    private readonly CancellationTokenSource _runCts;
+    private readonly CancellationToken _shutdownToken;
+
+    /// <summary>本轮取消源；自动续跑时会替换为新的链接源（旧源已取消），读写都在 <see cref="_gate"/> 内。</summary>
+    private CancellationTokenSource _runCts;
 
     /// <summary>尾帧缓冲上限；构造时由 <see cref="AgentRunHubOptions.BacklogCapacity"/> 钳到非负，避免负数导致空队列出队。</summary>
     private readonly int _backlogCapacity;
@@ -197,6 +200,7 @@ public sealed class AgentRunHandle
         IAgentHost host,
         DiContainer services,
         CancellationTokenSource runCts,
+        CancellationToken shutdownToken,
         AgentRunHubOptions options,
         Action<string> log)
     {
@@ -206,6 +210,7 @@ public sealed class AgentRunHandle
         _host = host;
         _services = services;
         _runCts = runCts;
+        _shutdownToken = shutdownToken;
         _options = options;
         _log = log;
         _backlogCapacity = Math.Max(0, options.BacklogCapacity);
@@ -252,7 +257,28 @@ public sealed class AgentRunHandle
     }
 
     /// <summary>本轮取消令牌；对话体用它。宿主关闭时会一并取消。</summary>
-    public CancellationToken Token => _runCts.Token;
+    public CancellationToken Token
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _runCts.Token;
+            }
+        }
+    }
+
+    /// <summary>已自动续跑次数（单回合上限触发后由轮次中心自动开启的新一轮）。</summary>
+    public int AutoContinueCount { get; private set; }
+
+    /// <summary>此前各次自动续跑尝试累计的输入 token（不含当前尝试）。</summary>
+    public long AutoContinueInputTokens { get; private set; }
+
+    /// <summary>当前尝试是否为自动续跑（宿主据此改用续跑输入，不重复携带原附件）。</summary>
+    public bool IsContinuation => AutoContinueCount > 0;
+
+    /// <summary>本次自动续跑注入的用户输入；非续跑时为 null。</summary>
+    public string? AutoContinuePrompt { get; private set; }
 
     /// <summary>本轮累计计量（主代理与子代理的模型请求都并入）；中断收尾据此补写真实用量。</summary>
     public Infrastructure.TurnMetrics RunMetrics { get; } = new();
@@ -271,6 +297,9 @@ public sealed class AgentRunHandle
 
     /// <summary>是否已经向订阅者发过错误帧；收尾时避免重复补发。</summary>
     private volatile bool _errorFrameSent;
+
+    /// <summary>是否收到过外部取消（用户停止 / 抢占 / 冲突退让）；单回合上限熔断的自动收口不算。</summary>
+    private volatile bool _externalCancelRequested;
 
     /// <summary>是否已经向订阅者发过错误帧。</summary>
     public bool ErrorFrameSent => _errorFrameSent;
@@ -295,7 +324,71 @@ public sealed class AgentRunHandle
         RunLimitReason = reason;
         MarkInterrupted(InterruptKind.RunLimit, reason);
         _log($"单回合上限触发收口：run={RunId} {reason}");
-        Cancel();
+        // 走熔断专用取消：不置外部取消标记，否则收口后无法自动续跑
+        CancelForRunLimit();
+    }
+
+    /// <summary>
+    /// 判断当前尝试被单回合上限收口后是否还能自动续跑（受次数与累计输入总上限双重约束）。
+    /// </summary>
+    /// <param name="options">token 预算配置；null 或关闭自动续跑时返回 false。</param>
+    /// <returns>可以自动续跑时返回 true。</returns>
+    public bool CanAutoContinue(Configuration.TokenBudgetOptions? options)
+    {
+        if (options is null || !options.RunAutoContinueEnabled) return false;
+        if (AutoContinueCount >= Math.Max(0, options.RunMaxAutoContinues)) return false;
+        // 外部取消（用户停止/抢占）或服务正在关闭：即使刚才是被上限收口的，也不能再自动拉起
+        if (_externalCancelRequested || _shutdownToken.IsCancellationRequested) return false;
+        // 只对「单回合上限」触发的收口自动续跑：用户取消、抢占、失败、服务关闭都不能被自动拉起
+        if (_interruption?.Kind != InterruptKind.RunLimit) return false;
+        var totalBudget = Math.Max(1, options.RunMaxTotalInputTokens);
+        return AutoContinueInputTokens + RunMetrics.InputTokens < totalBudget;
+    }
+
+    /// <summary>
+    /// 开始一次自动续跑：累计本次尝试用量、重置轮次计量与中断状态、重建取消源，并清空上一次尝试的流式缓冲
+    /// （上一次的部分输出已由 <see cref="PersistInterruptedAsync"/> 落库为中断消息）。
+    /// </summary>
+    /// <param name="options">token 预算配置，提供续跑输入文案。</param>
+    public void BeginAutoContinue(Configuration.TokenBudgetOptions options)
+    {
+        lock (_gate)
+        {
+            AutoContinueInputTokens += RunMetrics.InputTokens;
+            AutoContinueCount++;
+            AutoContinuePrompt = string.IsNullOrWhiteSpace(options.RunAutoContinuePrompt)
+                ? "继续"
+                : options.RunAutoContinuePrompt;
+
+            RunMetrics.Reset();
+            RunLimitReason = null;
+            _runLimitBreached = 0;
+            _interruption = null;
+            _errorFrameSent = false;
+            _stage = AgentRunStage.Running;
+
+            _segments.Clear();
+            _plans.Clear();
+            _progress.Clear();
+            _notices.Clear();
+            _subAgentActivities.Clear();
+            _pendingConfirmations.Clear();
+            _pendingQuestions.Clear();
+            _pendingQuestionCallIds.Clear();
+            _toolStartedAtMs.Clear();
+            _segmentTextBuilder = null;
+            _segmentTextIndex = -1;
+            _subAgentActivityBuilder = null;
+            _subAgentActivityIndex = -1;
+            _thinkingStartedAtMs = 0;
+            _thinkingLastAtMs = 0;
+            _pendingUserInput = null;
+            _userPrompt = null;
+
+            var previous = _runCts;
+            _runCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdownToken);
+            previous.Dispose();
+        }
     }
 
     /// <summary>
@@ -421,7 +514,11 @@ public sealed class AgentRunHandle
     /// 落库失败不能影响收尾：订阅者通道还等着关闭，否则前端表现为对话静默卡住。
     /// </para>
     /// </remarks>
-    internal async Task PersistInterruptedAsync(AgentRunStage stage, string? reason)
+    internal async Task PersistInterruptedAsync(
+        AgentRunStage stage,
+        string? reason,
+        int autoContinueIndex = 0,
+        int autoContinueMax = 0)
     {
         string text;
         string thinking;
@@ -467,7 +564,7 @@ public sealed class AgentRunHandle
         // 中断结论卡：写清停下原因、待办进度与续跑方式，让「被自动停下 / 被手动停止 / 出错」
         // 和「模型自己做完了」在历史里可区分。卡片只进正文（content），段落时间线由末尾的
         // interrupt 保留段承载结构化原因；不再把卡片重复加进文本段，避免历史回显两遍。
-        var card = BuildInterruptCard(interruption, completedCount, totalCount, remainingTodos);
+        var card = BuildInterruptCard(interruption, completedCount, totalCount, remainingTodos, autoContinueIndex, autoContinueMax);
         if (!string.IsNullOrWhiteSpace(card))
         {
             text = string.IsNullOrWhiteSpace(text) ? card : text + Environment.NewLine + Environment.NewLine + card;
@@ -596,11 +693,20 @@ public sealed class AgentRunHandle
     /// <param name="completedCount">已完成待办数。</param>
     /// <param name="totalCount">待办总数。</param>
     /// <param name="remainingTodos">未完成待办正文（已截断）。</param>
+    /// <param name="autoContinueIndex">本次收口后自动续跑的序号（从 1 开始）；0 表示不自动续跑。</param>
+    /// <param name="autoContinueMax">单回合最多自动续跑次数。</param>
     /// <returns>卡片正文；没有可展示内容时返回空串。</returns>
-    private string BuildInterruptCard(AgentRunInterrupt interruption, int completedCount, int totalCount, IReadOnlyList<string> remainingTodos)
+    private string BuildInterruptCard(
+        AgentRunInterrupt interruption,
+        int completedCount,
+        int totalCount,
+        IReadOnlyList<string> remainingTodos,
+        int autoContinueIndex = 0,
+        int autoContinueMax = 0)
     {
+        var autoContinue = autoContinueIndex > 0;
         var builder = new StringBuilder();
-        builder.Append("【").Append(InterruptTitle(interruption.Kind)).Append("】");
+        builder.Append("【").Append(autoContinue ? "单回合上限·已自动续跑" : InterruptTitle(interruption.Kind)).Append("】");
         if (!string.IsNullOrWhiteSpace(interruption.Reason))
         {
             builder.Append(interruption.Reason.TrimEnd('。')).Append("。");
@@ -617,7 +723,11 @@ public sealed class AgentRunHandle
         }
 
         // 失败原因里已带重试/查日志提示，这里不再重复；其余中断给一条续跑说明。
-        if (interruption.Kind != InterruptKind.Failed)
+        if (autoContinue)
+        {
+            builder.Append($"系统已自动续跑（第 {autoContinueIndex}/{autoContinueMax} 次），新一轮重新开始计量与预算。");
+        }
+        else if (interruption.Kind != InterruptKind.Failed)
         {
             builder.Append("工作区里已落盘的改动不会丢失；回复「继续」即可在新一轮接着做，新一轮重新开始计量与预算。");
         }
@@ -665,12 +775,27 @@ public sealed class AgentRunHandle
         }
     }
 
-    /// <summary>轮次取消；重复调用与已释放均不抛。</summary>
+    /// <summary>轮次取消（用户停止 / 抢占 / 冲突退让）；重复调用与已释放均不抛。</summary>
     internal void Cancel()
     {
+        _externalCancelRequested = true;
+        CancelCore();
+    }
+
+    /// <summary>单回合上限熔断专用取消：只取消当前尝试，不阻断收口后的自动续跑。</summary>
+    private void CancelForRunLimit() => CancelCore();
+
+    private void CancelCore()
+    {
+        CancellationTokenSource cts;
+        lock (_gate)
+        {
+            cts = _runCts;
+        }
+
         try
         {
-            _runCts.Cancel();
+            cts.Cancel();
         }
         catch (ObjectDisposedException)
         {
@@ -886,7 +1011,10 @@ public sealed class AgentRunHandle
         }
 
         // 收尾后不再有人等这个令牌；Cancel 对已释放的取消源按空操作处理
-        _runCts.Dispose();
+        lock (_gate)
+        {
+            _runCts.Dispose();
+        }
     }
 
     private List<AgentSseFrame> BuildPending(int? fromSeq, bool snapshotOnGap)

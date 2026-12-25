@@ -46,6 +46,13 @@ public readonly record struct ReadCacheEntry(string CallId, string Fingerprint);
 public sealed class TurnMetrics
 {
     private readonly object _gate = new();
+    private int _generation;
+
+    /// <summary>
+    /// 计量代次：每次 <see cref="Reset"/> 自增。上游（单回合熔断标志）据此识别「同一实例已进入新一轮」，
+    /// 自动续跑复用同一份轮次计量实例，不能只靠引用比较判断换轮。
+    /// </summary>
+    public int Generation => Volatile.Read(ref _generation);
 
     /// <summary>本回合模型请求次数（仅 turn 计数）。</summary>
     public int Requests { get; private set; }
@@ -157,6 +164,33 @@ public sealed class TurnMetrics
         {
             TrimRequests++;
             TrimFreedTokens += Math.Max(0, trim.FreedTokens);
+        }
+    }
+
+    /// <summary>
+    /// 清零本轮累计并推进 <see cref="Generation"/>，用于单回合上限触发自动续跑后的新一轮计量。
+    /// 已建立的重复读取缓存（<see cref="ReadCache"/>）保留：续跑仍在同一工作区、同一任务上。
+    /// </summary>
+    public void Reset()
+    {
+        lock (_gate)
+        {
+            Requests = 0;
+            ToolCalls = 0;
+            MeasuredRequests = 0;
+            InputTokens = 0;
+            OutputTokens = 0;
+            ReasoningTokens = 0;
+            LastInputTokens = 0;
+            PeakInputTokens = 0;
+            CachedTokens = 0;
+            TrimRequests = 0;
+            TrimFreedTokens = 0;
+            TotalTokens = 0;
+            StartedAt = DateTimeOffset.UtcNow;
+            LastTrim = ToolTrimStats.None;
+            LiveToolCallIds = new HashSet<string>(StringComparer.Ordinal);
+            Interlocked.Increment(ref _generation);
         }
     }
 }

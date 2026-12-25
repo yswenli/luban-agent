@@ -50,12 +50,18 @@ public class AgentRunHubUnitTest
         int backlogMaxBytes = 8 * 1024 * 1024,
         TimeSpan? preemptTimeout = null,
         TimeSpan? shutdownTimeout = null,
-        IInterruptedMessageStore? store = null)
+        IInterruptedMessageStore? store = null,
+        LubanAgentCore.Configuration.TokenBudgetOptions? budget = null)
     {
         var services = new DiContainer().AddSingleton<IAgentHost>(new FakeAgentHost());
         if (store is not null)
         {
             services.AddSingleton(store);
+        }
+
+        if (budget is not null)
+        {
+            services.AddSingleton(budget);
         }
 
         var root = services.Build(validateScopes: false, validateOnBuild: false);
@@ -1397,6 +1403,156 @@ public class AgentRunHubUnitTest
             StringAssert.Contains(store.Content, "继续");
             // 卡片只进正文，段落时间线由末尾 interrupt 保留段承载，不再重复一份卡片文本段
             StringAssert.Contains(store.Segments!, "\"kind\":\"interrupt\"");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 单回合上限自动续跑_用户无需手动继续()
+    {
+        // 撞上单回合上限后，轮次中心自动收口并在同一条 SSE 流里开启新一轮，
+        // 上一轮中断内容落库为「已自动续跑」，用户不用手动回复「继续」。
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunMaxTotalInputTokens = 24_000_000
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                h.Publish(TextDelta($"第{calls}段"));
+                if (calls == 1)
+                {
+                    h.BreakForRunLimit("本轮累计输入已达 800 万 token（上限 800 万）");
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(2, calls, "触发上限后应自动开启第二轮，无需用户发消息");
+            Assert.AreEqual(AgentRunStage.Done, handle.Stage);
+            Assert.AreEqual(1, handle.AutoContinueCount);
+            Assert.IsNotNull(store.Content);
+            StringAssert.Contains(store.Content, "第1段");
+            StringAssert.Contains(store.Content, "已自动续跑");
+            StringAssert.Contains(store.Content, "第 1/2 次");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 单回合上限自动续跑_次数用尽后停止等待手动继续()
+    {
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 1,
+            RunMaxTotalInputTokens = 24_000_000
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                h.Publish(TextDelta($"第{calls}段"));
+                h.BreakForRunLimit("本轮模型请求已达 120 次（上限 120）");
+                await Task.Delay(Timeout.Infinite, ct);
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(2, calls, "只允许续跑 1 次：首次 + 1 次自动续跑");
+            Assert.AreEqual(AgentRunStage.Cancelled, handle.Stage);
+            Assert.AreEqual(1, handle.AutoContinueCount);
+            Assert.IsNotNull(store.Content);
+            StringAssert.Contains(store.Content, "回复「继续」");
+            Assert.IsFalse(store.Content.Contains("已自动续跑（第 2", StringComparison.Ordinal),
+                "次数用尽后不得再标记自动续跑");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 单回合上限自动续跑_累计输入总预算超限后不再续跑()
+    {
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunMaxTotalInputTokens = 500_000
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                h.RunMetrics.ObserveTokens(600_000, 100, null, 600_100);
+                h.BreakForRunLimit("本轮累计输入已达 800 万 token（上限 800 万）");
+                await Task.Delay(Timeout.Infinite, ct);
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(1, calls, "累计输入已达总预算上限，不得再自动续跑");
+            Assert.AreEqual(AgentRunStage.Cancelled, handle.Stage);
+            Assert.AreEqual(0, handle.AutoContinueCount);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 单回合上限自动续跑_用户停止优先于自动续跑()
+    {
+        // 上限收口与自动续跑之间用户点了停止：外部取消标记必须阻断续跑，不能被自动拉起。
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunMaxTotalInputTokens = 24_000_000
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                h.BreakForRunLimit("本轮累计输入已达 800 万 token（上限 800 万）");
+                hub.Cancel("u", "s1");
+                await Task.Delay(Timeout.Infinite, ct);
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(1, calls, "用户已停止，不得自动续跑");
+            Assert.AreEqual(AgentRunStage.Cancelled, handle.Stage);
+            Assert.AreEqual(0, handle.AutoContinueCount);
         }
         finally
         {

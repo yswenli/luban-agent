@@ -129,7 +129,7 @@ public sealed class AgentRunHub : IAsyncDisposable
 
             var runCts = CancellationTokenSource.CreateLinkedTokenSource(_shutdown.Token);
             var runId = Guid.NewGuid().ToString("N");
-            var handle = new AgentRunHandle(runId, sessionId, userId, host, scope, runCts, _options, _log);
+            var handle = new AgentRunHandle(runId, sessionId, userId, host, scope, runCts, _shutdown.Token, _options, _log);
 
             // 并发 StartAsync 可能互相覆盖：只有值确实是自己的才继续
             if (!_runs.TryAdd(key, handle))
@@ -172,6 +172,8 @@ public sealed class AgentRunHub : IAsyncDisposable
                 as LuBan.AIAgent.Abstractions.IWorkspaceContext;
             var user = scope.GetService(typeof(LuBan.AIAgent.Abstractions.IUserContext))
                 as LuBan.AIAgent.Abstractions.IUserContext;
+            var budgetOptions = scope.GetService(typeof(Configuration.TokenBudgetOptions))
+                as Configuration.TokenBudgetOptions;
 
             // 后台跑本轮；Completion 在构造时就存在，收尾末尾才置位，抢占方不会读到「假完成」
             _ = Task.Run(async () =>
@@ -189,30 +191,56 @@ public sealed class AgentRunHub : IAsyncDisposable
                     handle.BreakForRunLimit);
                 var stage = AgentRunStage.Done;
                 string? failureMessage = null;
+                var persisted = false;
                 try
                 {
-                    await body(handle, handle.Token).ConfigureAwait(false);
-                }
-                catch (OperationCanceledException) when (handle.Token.IsCancellationRequested)
-                {
-                    stage = AgentRunStage.Cancelled;
-                    // 熔断/手动停止/抢占已在对应来源处登记分类；这里兜底归为用户取消
-                    handle.MarkInterrupted(InterruptKind.UserCancel, "本轮被取消");
-                }
-                catch (Exception ex)
-                {
-                    stage = AgentRunStage.Failed;
-                    failureMessage = BuildFailureMessage(ex);
-                    handle.MarkInterrupted(InterruptKind.Failed, failureMessage, ex.Message);
-                    // 输出完整堆栈：仅记录 Message 时，来自 BCL/第三方库的异常无法定位抛出点
-                    _log($"轮次失败：session={sessionId} run={handle.RunId} {ex}");
+                    while (true)
+                    {
+                        stage = AgentRunStage.Done;
+                        failureMessage = null;
+                        persisted = false;
+                        try
+                        {
+                            await body(handle, handle.Token).ConfigureAwait(false);
+                        }
+                        catch (OperationCanceledException) when (handle.Token.IsCancellationRequested)
+                        {
+                            stage = AgentRunStage.Cancelled;
+                            // 熔断/手动停止/抢占已在对应来源处登记分类；这里兜底归为用户取消
+                            handle.MarkInterrupted(InterruptKind.UserCancel, "本轮被取消");
+                        }
+                        catch (Exception ex)
+                        {
+                            stage = AgentRunStage.Failed;
+                            failureMessage = BuildFailureMessage(ex);
+                            handle.MarkInterrupted(InterruptKind.Failed, failureMessage, ex.Message);
+                            // 输出完整堆栈：仅记录 Message 时，来自 BCL/第三方库的异常无法定位抛出点
+                            _log($"轮次失败：session={sessionId} run={handle.RunId} {ex}");
+                        }
+
+                        if (stage == AgentRunStage.Done) break;
+
+                        // 单回合上限触发且允许自动续跑：本轮中断内容照常落库（卡片写明已自动续跑），
+                        // 随后重置计量、换新取消源，在同一个 SSE 流里自动开启新一轮，用户无需手动回复「继续」。
+                        var canContinue = stage == AgentRunStage.Cancelled && handle.CanAutoContinue(budgetOptions);
+                        var continueIndex = canContinue ? handle.AutoContinueCount + 1 : 0;
+                        var continueMax = canContinue ? Math.Max(0, budgetOptions!.RunMaxAutoContinues) : 0;
+
+                        await handle.PersistInterruptedAsync(stage, failureMessage, continueIndex, continueMax).ConfigureAwait(false);
+                        persisted = true;
+
+                        if (!canContinue) break;
+
+                        handle.BeginAutoContinue(budgetOptions!);
+                        _log($"单回合上限自动续跑：session={sessionId} run={handle.RunId} 第 {continueIndex}/{continueMax} 次");
+                    }
                 }
                 finally
                 {
                     // 顺序固定：补写中断内容 → 完成订阅者通道 → 释放作用域（含宿主实例） → 移除登记 → 置位 Completion
                     // 补写必须早于 Finish：Finish 之后轮次即被探活判为「已结束」，前端会立刻回读历史，
                     // 此时若还没写完，半成品气泡会随历史覆盖而消失，内容就彻底丢了
-                    if (stage != AgentRunStage.Done)
+                    if (stage != AgentRunStage.Done && !persisted)
                     {
                         await handle.PersistInterruptedAsync(stage, failureMessage).ConfigureAwait(false);
                     }

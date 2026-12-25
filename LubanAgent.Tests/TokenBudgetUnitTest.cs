@@ -278,6 +278,125 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 软阈值收口_开启自动续跑时提前触发()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunMaxRequests = 10,
+            RunMaxInputTokens = int.MaxValue,
+            RunSoftThresholdPercent = 70,
+            RunAutoContinueEnabled = true,
+            RunSoftCheckpointEnabled = true
+        };
+        string? reason = null;
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, new LubanAgentCore.Infrastructure.TurnMetrics(), r => reason = r);
+        var client = new TurnMetricsChatClient(new CapturingChatClient(), true, options);
+
+        for (var i = 0; i < 7; i++)
+        {
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, $"第 {i + 1} 问") });
+        }
+
+        Assert.IsNotNull(reason, "达到 70% 软阈值应提前收口并交给轮次入口自动续跑");
+        StringAssert.Contains(reason, "软阈值");
+        StringAssert.Contains(reason, "单回合收口");
+    }
+
+    [TestMethod]
+    public async Task 单回合上限_同实例重置后重新具备熔断能力()
+    {
+        // 自动续跑复用同一份轮次计量实例：Reset 后代次自增，熔断标志必须重新归零。
+        var options = new TokenBudgetOptions
+        {
+            RunMaxRequests = 2,
+            RunMaxInputTokens = int.MaxValue,
+            RunAutoContinueEnabled = false,
+            RunSoftCheckpointEnabled = false
+        };
+        var reasons = new List<string>();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, r => reasons.Add(r));
+        var client = new TurnMetricsChatClient(new CapturingChatClient(), true, options);
+
+        await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第一轮 1") });
+        await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "第一轮 2") });
+        Assert.AreEqual(1, reasons.Count, "第一轮达到上限应熔断一次");
+
+        run.Reset();
+        await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "续跑 1") });
+        await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, "续跑 2") });
+        Assert.AreEqual(2, reasons.Count, "Reset 后的新一轮必须重新具备上限保护");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮批量压到水位线而非每步挤牙膏()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 10_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 10_000,
+            ToolResultCurrentTurnTargetPercent = 60,
+            ToolResultTrimMinReleasePercent = 25,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallTokens = 0
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        var messages = new List<ChatMessage> { new(ChatRole.User, "批量读") };
+        for (var i = 0; i < 12; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('中', 1_000))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var total = ToolTokens(inner.LastMessages!);
+        Assert.IsTrue(total <= 6_000, $"一次应压到 60% 水位线内（≤ 6000），实际 {total}");
+        var results = inner.LastMessages!.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.IsTrue(results.TakeLast(2).All(r => r.Length == 1_000), "最近 2 条仍应保留原文");
+    }
+
+    [TestMethod]
+    public async Task 工具结果预算_当前轮释放量不足最小比例时本次不裁()
+    {
+        var options = new TokenBudgetOptions
+        {
+            ToolResultMaxTokens = 10_000,
+            ToolResultTriggerTokens = 1_000_000,
+            ToolResultCurrentTurnMaxTokens = 10_000,
+            ToolResultCurrentTurnTargetPercent = 60,
+            ToolResultTrimMinReleasePercent = 25,
+            ToolResultKeepCurrentTurn = 2,
+            ToolResultKeepSmallTokens = 0
+        };
+        var inner = new CapturingChatClient();
+        var client = new ToolResultBudgetChatClient(inner, options);
+        // 1 条候选 1,500 tokens + 2 条受保护 4,500 tokens = 10,500 超上限；
+        // 候选只能释放约 1,446 < 25% × 10,000 = 2,500，本次应保持原样等待累计。
+        var messages = new List<ChatMessage> { new(ChatRole.User, "读") };
+        for (var i = 0; i < 3; i++)
+        {
+            var len = i == 0 ? 1_500 : 4_500;
+            messages.Add(new ChatMessage(ChatRole.Assistant, [new FunctionCallContent($"c{i}", "Read", null)]));
+            messages.Add(new ChatMessage(ChatRole.Tool, [new FunctionResultContent($"c{i}", new string('中', len))]));
+        }
+
+        await client.GetResponseAsync(messages);
+
+        var results = inner.LastMessages!.Where(m => m.Role == ChatRole.Tool)
+            .SelectMany(m => m.Contents.OfType<FunctionResultContent>())
+            .Select(r => (string)r.Result!)
+            .ToList();
+        Assert.AreEqual(1_500, results[0].Length, "释放量不足最小比例时本次不应改写前缀");
+    }
+
+    [TestMethod]
     public async Task 工具结果预算_单条超限头尾保留且带截断提示()
     {
         var options = new TokenBudgetOptions

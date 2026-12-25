@@ -402,7 +402,7 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                 }
             }
 
-            // 触发线 20%（默认）作为最小释放门槛：释放量不够就本次不裁，等累积到值得打断一次缓存再裁
+            // 触发线的固定比例作为最小释放门槛（宿主配置 25）：释放量不够就本次不裁，等累积到值得打断一次缓存再裁
             var minReleasePercent = Math.Clamp(_options.ToolResultTrimMinReleasePercent, 0, 100);
             var minRelease = minReleasePercent > 0
                 ? (int)Math.Min(int.MaxValue, (long)trigger * minReleasePercent / 100)
@@ -433,8 +433,9 @@ public sealed class ToolResultBudgetChatClient : IChatClient
             if (turnTotal > currentTurnMax)
             {
                 // 只压到刚好不超限会让下一步又立刻超限，每次都重写本轮尾部、前缀缓存反复失效；
-                // 因此设水位线（上限的 80%），批量压到位再停手。
-                var turnTarget = currentTurnMax - currentTurnMax / 5;
+                // 因此设水位线（上限的 ToolResultCurrentTurnTargetPercent%，默认 60），批量压到位再停手。
+                var targetPercent = Math.Clamp(_options.ToolResultCurrentTurnTargetPercent, 1, 100);
+                var turnTarget = Math.Max(1, (int)((long)currentTurnMax * targetPercent / 100));
 
                 // 最近 KeepCurrentTurn 条仍受保护；但硬上限优先，保护条数 ≥ 本轮条数时也不整条丢弃，
                 // 而是在压完其他结果后降级为头尾截断，模型至少还能看到本轮证据。
@@ -453,9 +454,15 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                     .Concat(protectedResults.Where(r => r.Failed).Reverse())
                     .ToList();
 
-                void Compress(BudgetedToolResult result, bool isProtected)
+                // 先规划、后一次性应用：与总量清理共用「最小释放比例」守卫。
+                // 否则每次只压掉刚好超线的少量结果，下一步又超线，形成每步改写前缀的挤牙膏循环。
+                var planned = new List<(BudgetedToolResult Result, string Replacement)>();
+                var plannedKeys = new HashSet<(int MessageIndex, int ContentIndex)>();
+                var plannedFreed = 0;
+
+                void Plan(BudgetedToolResult result, bool isProtected)
                 {
-                    if (superseded.Contains(result.Key)) return;
+                    if (superseded.Contains(result.Key) || !plannedKeys.Add(result.Key)) return;
                     var current = CurrentText(result, replacements);
                     string replacement;
                     if (spilledResults.TryGetValue(result.Key, out var spill))
@@ -477,23 +484,36 @@ public sealed class ToolResultBudgetChatClient : IChatClient
                     var delta = EstimateTokens(replacement) - EstimateTokens(current);
                     if (delta >= 0) return;
 
+                    planned.Add((result, replacement));
                     turnTotal += delta;
-                    total += delta;
-                    if (delta < 0) freedTokens += -delta;
-                    replacements[result.Key] = replacement;
-                    touchedMessages.Add(result.MessageIndex);
+                    plannedFreed += -delta;
                 }
 
                 foreach (var result in successCandidates)
                 {
                     if (turnTotal <= turnTarget) break;
-                    Compress(result, isProtected: false);
+                    Plan(result, isProtected: false);
                 }
 
                 foreach (var result in lastResort)
                 {
                     if (turnTotal <= currentTurnMax) break;
-                    Compress(result, isProtected: protectedKeys.Contains(result.Key));
+                    Plan(result, isProtected: protectedKeys.Contains(result.Key));
+                }
+
+                var minReleasePercent = Math.Clamp(_options.ToolResultTrimMinReleasePercent, 0, 100);
+                var minRelease = minReleasePercent > 0
+                    ? (int)Math.Min(int.MaxValue, (long)currentTurnMax * minReleasePercent / 100)
+                    : 0;
+                // 真实会话压缩阈值才是硬线：currentTurnMax 只是本轮软上限，有会话预算时可容忍暂时略超，
+                // 等累计到能一次性释放够多再改写前缀；只有逼近会话阈值时才必须立即压。
+                var hardCap = effectiveThreshold > 0 ? effectiveThreshold : currentTurnMax;
+                if (planned.Count > 0 && (plannedFreed >= minRelease || turnTotal > hardCap))
+                {
+                    foreach (var (result, replacement) in planned)
+                    {
+                        total += Replace(result, replacement);
+                    }
                 }
             }
         }

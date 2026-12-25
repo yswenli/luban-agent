@@ -19,6 +19,7 @@ using System.Text.Json;
 
 using LuBan.AIAgent.Orchestration.Models;
 using LuBan.AIAgent.Tools.Todo;
+using LubanAgentCore.Configuration;
 using LubanAgentCore.Hosting;
 using LubanAgentCore.Services;
 using LubanAgentCore.Services.Agents;
@@ -409,13 +410,19 @@ public static class WebAgentService
                 WebApi.Runtime.Settings.UseHttps);
             run = await WebApi.Runtime.Runs.StartAsync(userId, resolution.SessionId, async (handle, ct) =>
             {
+                // 自动续跑：上一次尝试被单回合上限收口后由轮次中心自动拉起，输入改为「继续」，
+                // 原提问已落库，不重复携带附件；续跑输入同样先落库，刷新页面时历史不丢这一句。
+                var isContinuation = handle.IsContinuation;
+                var turnInput = isContinuation ? handle.AutoContinuePrompt ?? "继续" : preparedPrompt;
+                var turnPrompt = isContinuation ? turnInput : prompt;
+
                 // 发送即落库：本轮提问先写进历史。框架只在收尾时一次性写用户 + 助手两条，
                 // 轮次运行中刷新或重开页面时历史里没有这一句，用户看到的就是「自己的提问凭空消失」。
                 if (handle.Host.Services.GetService(typeof(IPendingUserMessageStore)) is IPendingUserMessageStore pendingUserStore)
                 {
                     try
                     {
-                        await pendingUserStore.SaveUserMessageOnSendAsync(resolution.SessionId, preparedPrompt).ConfigureAwait(false);
+                        await pendingUserStore.SaveUserMessageOnSendAsync(resolution.SessionId, turnInput).ConfigureAwait(false);
                     }
                     catch (Exception ex)
                     {
@@ -425,10 +432,10 @@ public static class WebAgentService
 
                 // 用户原始输入：正常收尾由历史提供者写库，中断时由轮次收尾兜底补写，
                 // 否则刷新后用户消息会随未落库的助手气泡一起消失
-                handle.SetPendingUserInput(preparedPrompt);
+                handle.SetPendingUserInput(turnInput);
                 // 同时把用户敲下的原文交给快照：轮次运行中刷新页面时，历史里还没有这一轮的用户消息，
                 // 只能靠快照把提问还原出来（否则重开后自己的输入看不见）
-                handle.SetUserPrompt(prompt);
+                handle.SetUserPrompt(turnPrompt);
 
                 // 轮次体内读取会话权威待办快照：此时抢占等待已完成，上一轮的写入已落库
                 var initialTodo = await LoadTodoSnapshotAsync(handle.Host.Services, resolution.SessionId, ct)
@@ -491,7 +498,7 @@ public static class WebAgentService
                 // 也不会让 token/耗时统计被第二次运行重置。LlmWiki 不启用 todo 工具组。
                 var shouldInjectTodo = !workspace.ReadOnly
                     && workspace.Type != WorkspaceTypes.LlmWiki
-                    && ShouldInjectTodoDirective(initialTodo, UserAskedToStop(prompt));
+                    && ShouldInjectTodoDirective(initialTodo, UserAskedToStop(turnPrompt));
 
                 var todoDirective = shouldInjectTodo && initialTodo is not null
                     ? BuildTodoEnforcementDirective(initialTodo)
@@ -518,10 +525,10 @@ public static class WebAgentService
 
                 var request = new AgentRunRequest
                 {
-                    Input = preparedPrompt,
+                    Input = turnInput,
                     SessionId = resolution.SessionId,
                     SystemPrompt = systemPrompt,
-                    AttachmentPaths = preparedPaths,
+                    AttachmentPaths = isContinuation ? [] : preparedPaths,
                     Attachments = [],
                     EnableTools = input.EnableTools,
                     ReasoningEffort = ParseEffort(input.ReasoningEffort)
@@ -1068,15 +1075,24 @@ public static class WebAgentService
         var locale = Localizer.Locale;
 
         // 取消帧：登记终态、标记错误帧已下发，按句柄上的中断分类带上原因、分类码与未完成待办。
+        // 若本轮将被轮次中心自动续跑，原因里直接写明续跑序号，前端提示条据此区分「真停下」与「自动续跑」。
         AgentSseFrame CancelFrame()
         {
             var interrupt = handle.Interruption;
             outcome.Stage = AgentRunStage.Cancelled;
             handle.MarkErrorFrameSent();
             var remaining = handle.RemainingTodoContents;
+            var budgetOptions = handle.Host.Services.GetService(typeof(TokenBudgetOptions))
+                as TokenBudgetOptions;
+            var reason = interrupt?.Reason;
+            if (interrupt?.Kind == InterruptKind.RunLimit && handle.CanAutoContinue(budgetOptions))
+            {
+                reason = $"{reason}，已自动续跑（第 {handle.AutoContinueCount + 1}/{Math.Max(0, budgetOptions!.RunMaxAutoContinues)} 次）";
+            }
+
             return AgentSseFrame.ForError(
                 Localizer.Render(CancelledMessage, locale),
-                interrupt?.Reason,
+                reason,
                 interrupt?.KindCode,
                 runId,
                 remaining.Count > 0 ? remaining : null);
