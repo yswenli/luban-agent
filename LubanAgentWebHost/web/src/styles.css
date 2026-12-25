@@ -3784,6 +3784,13 @@ button.attachment-chip:focus-visible {
   color: var(--text-dim);
 }
 
+.interrupt-detail {
+  font-size: 12px;
+  color: var(--text-dim);
+  opacity: 0.85;
+  overflow-wrap: anywhere;
+}
+
 .interrupt-progress {
   font-size: 12px;
   opacity: 0.85;

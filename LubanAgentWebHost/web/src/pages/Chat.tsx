@@ -3546,6 +3546,9 @@ function InterruptNotice(props: { payload: InterruptPayload }) {
           <span class="interrupt-label">{label}</span>
           <span class="interrupt-reason">{p.reason}</span>
         </span>
+        <Show when={p.detail}>
+          <span class="interrupt-detail">{p.detail}</span>
+        </Show>
         <Show when={p.totalCount > 0}>
           <span class="interrupt-progress">
             {t('chat.interruptProgress', { done: p.completedCount, total: p.totalCount })}

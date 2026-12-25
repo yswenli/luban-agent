@@ -48,12 +48,6 @@ public static class WebAgentService
         /// <summary>终态；正常跑完为 <see cref="AgentRunStage.Done"/>。</summary>
         public AgentRunStage Stage { get; set; } = AgentRunStage.Done;
 
-        /// <summary>中断/失败原因；可空。</summary>
-        public string? Reason { get; set; }
-
-        /// <summary>中断分类码；可空。</summary>
-        public string? Code { get; set; }
-
         /// <summary>原始异常；失败时用于向上重抛，取消时为 null。</summary>
         public Exception? Error { get; set; }
     }
@@ -581,7 +575,7 @@ public static class WebAgentService
 
                     if (outcome.Stage == AgentRunStage.Failed)
                     {
-                        throw outcome.Error ?? new Exception(outcome.Reason ?? CancelledMessage);
+                        throw outcome.Error ?? new Exception(CancelledMessage);
                     }
                 }
                 finally
@@ -1072,19 +1066,19 @@ public static class WebAgentService
         // 语言在进入流时定一次：长连接后续的续写不再持有请求上下文
         var locale = Localizer.Locale;
 
-        // 取消帧：登记终态、标记错误帧已下发，按句柄上的中断分类带上原因与分类码。
+        // 取消帧：登记终态、标记错误帧已下发，按句柄上的中断分类带上原因、分类码与未完成待办。
         AgentSseFrame CancelFrame()
         {
             var interrupt = handle.Interruption;
             outcome.Stage = AgentRunStage.Cancelled;
-            outcome.Reason = interrupt?.Reason;
-            outcome.Code = interrupt?.KindCode;
             handle.MarkErrorFrameSent();
+            var remaining = handle.RemainingTodoContents;
             return AgentSseFrame.ForError(
                 Localizer.Render(CancelledMessage, locale),
                 interrupt?.Reason,
                 interrupt?.KindCode,
-                runId);
+                runId,
+                remaining.Count > 0 ? remaining : null);
         }
 
         var heartbeat = TimeSpan.FromSeconds(Math.Max(1, WebApi.Runtime.Settings.HeartbeatSeconds));
@@ -1166,15 +1160,15 @@ public static class WebAgentService
                 if (failure is not null)
                 {
                     outcome.Stage = AgentRunStage.Failed;
-                    outcome.Reason = failure;
-                    outcome.Code = "failed";
                     outcome.Error = failureEx;
                     handle.MarkErrorFrameSent();
+                    var remaining = handle.RemainingTodoContents;
                     yield return AgentSseFrame.ForError(
                         Localizer.Render(failure, locale),
                         failure,
                         "failed",
-                        runId);
+                        runId,
+                        remaining.Count > 0 ? remaining : null);
                     break;
                 }
 

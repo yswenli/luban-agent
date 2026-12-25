@@ -1395,7 +1395,8 @@ public class AgentRunHubUnitTest
             StringAssert.Contains(store.Content, "做到一半");
             StringAssert.Contains(store.Content, "单回合上限");
             StringAssert.Contains(store.Content, "继续");
-            StringAssert.Contains(store.Segments!, "单回合上限");
+            // 卡片只进正文，段落时间线由末尾 interrupt 保留段承载，不再重复一份卡片文本段
+            StringAssert.Contains(store.Segments!, "\"kind\":\"interrupt\"");
         }
         finally
         {
@@ -1427,7 +1428,7 @@ public class AgentRunHubUnitTest
             Assert.AreEqual("run-limit", store.Interrupt.KindCode);
             StringAssert.Contains(store.Interrupt.Reason, "120");
             Assert.IsNotNull(store.Segments);
-            // 保留段落供前端结构化回放；卡片正文同时在普通 text 段落里
+            // 保留段落供前端结构化回放；卡片正文只在 content，段落里不重复文本卡
             StringAssert.Contains(store.Segments, "\"kind\":\"interrupt\"");
             StringAssert.Contains(store.Segments, "\"kindCode\":\"run-limit\"");
         }

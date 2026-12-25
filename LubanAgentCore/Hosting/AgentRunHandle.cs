@@ -366,6 +366,15 @@ public sealed class AgentRunHandle
             ActiveForm = item.ActiveForm
         }).ToList();
 
+    /// <summary>未完成待办正文（最多 5 条）；中断错误帧与落库元数据共用。</summary>
+    public IReadOnlyList<string> RemainingTodoContents =>
+        TodoTruth?.Todos
+            .Where(item => !string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase))
+            .Take(5)
+            .Select(item => item.Content)
+            .ToList()
+        ?? [];
+
     /// <summary>
     /// 本轮后台收尾任务：完成即表示作用域已释放、登记已移除。
     /// </summary>
@@ -444,12 +453,7 @@ public sealed class AgentRunHandle
         var completedCount = todo is null
             ? 0
             : todo.Todos.Count(item => string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase));
-        var remainingTodos = (todo?.Todos
-                .Where(item => !string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase))
-                .Take(5)
-                .Select(item => item.Content)
-                .ToList())
-            ?? [];
+        var remainingTodos = RemainingTodoContents;
 
         var meta = new InterruptMeta(
             InterruptMeta.NameOf(interruption.Kind),
@@ -461,16 +465,12 @@ public sealed class AgentRunHandle
             remainingTodos);
 
         // 中断结论卡：写清停下原因、待办进度与续跑方式，让「被自动停下 / 被手动停止 / 出错」
-        // 和「模型自己做完了」在历史里可区分。
+        // 和「模型自己做完了」在历史里可区分。卡片只进正文（content），段落时间线由末尾的
+        // interrupt 保留段承载结构化原因；不再把卡片重复加进文本段，避免历史回显两遍。
         var card = BuildInterruptCard(interruption, completedCount, totalCount, remainingTodos);
         if (!string.IsNullOrWhiteSpace(card))
         {
             text = string.IsNullOrWhiteSpace(text) ? card : text + Environment.NewLine + Environment.NewLine + card;
-            segments.Add(new AgentRunSegmentSnapshot
-            {
-                Kind = AgentRunSegmentSnapshot.TextKind,
-                Text = card
-            });
         }
 
         var segmentsJson = SerializeSegments(segments);
