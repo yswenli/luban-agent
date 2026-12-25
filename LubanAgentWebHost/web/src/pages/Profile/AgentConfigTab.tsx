@@ -11,14 +11,14 @@ import { FieldHelp } from './FieldHelp';
  * 智能体配置页（仅管理员）：编辑 `LuBanAgent` 配置节的运行参数。
  *
  * 两种编辑方式同屏共存：
- * 1. 行式表单（主）—— 5 个分组共 49 个字段，每行「左说明 / 右控件」，覆盖高频可调项；
- *    上下文与预算组顶部另有一根消耗档位滑竿，可一键套用一组预算参数；
+ * 1. 行式表单（主）—— 4 张顶层卡片、5 个分组共 49 个字段，每行「左说明 / 右控件」；
+ *    「Token 消耗档位」大卡片包含档位徽章与「会话与压缩」「上下文与预算」两个子卡片；
  * 2. 「高级配置（JSON）」折叠块 —— 表单未覆盖的键在此补充。
  *
  * 状态口径：整份配置节对象是唯一数据源（信号 `doc`），表单字段按「冒号分隔的配置键路径」
  * 读写它，未渲染的键原样保留（读-改-写，不做整体替换）；JSON 文本域是同一份对象的文本视图，
  * 只有文本域内的编辑会反向灌回对象，表单改动则把对象重新序列化进文本域。
- * 档位滑竿同样只写既有的 TokenBudget 键，不引入档位配置键；加载页面时按当前值反推档位，
+ * 档位徽章同样只写既有的 Session / Compaction / TokenBudget 键，不引入档位配置键；加载页面时按当前值反推档位，
  * 不匹配任何档位则显示「自定义」，因此进入页面不会自动改写任何配置。
  *
  * 取值类型：库里 seed 的值来自 `IConfiguration` 展平结果，数字 / 布尔都是字符串形态，
@@ -69,11 +69,9 @@ interface FieldDef {
 interface GroupDef {
   titleKey: MessageKey;
   fields: FieldDef[];
-  /** 组头是否插入消耗档位滑竿。 */
-  levelSlider?: boolean;
 }
 
-/** 消耗档位：选档即把下列 TokenBudget 子键一次性写入配置节，不新增档位配置键。 */
+/** 消耗档位：选档即把下列完整键路径一次性写入配置节，不新增档位配置键。 */
 interface ConsumptionLevel {
   id: string;
   labelKey: MessageKey;
@@ -84,7 +82,9 @@ interface ConsumptionLevel {
 
 /**
  * 六档消耗预算，按「单细胞 → 终极智体」从最省到最充裕；每档都保证单条上限不小于落盘阈值，
- * 避免被代码里的 min 约束静默压低。影响前缀缓存与审计的键不纳入档位。
+ * 避免被代码里的 min 约束静默压低。同时联动「会话与压缩」和「上下文与预算」共 15 个完整键路径；
+ * 单回合熔断与 Grep 宽模式拒绝统一关闭，避免中断对话，改由预算自律提示词引导模型分阶段收尾与缩小检索范围。
+ * 影响缓存清理粒度的键（如 ToolResultTrimMinReleasePercent）与审计、空闲卸载、摘要模型不纳入档位。
  */
 const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
   {
@@ -93,15 +93,21 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
     tipKey: 'agentConfig.level.0.tip',
     hintKey: 'agentConfig.level.0.hint',
     values: {
-      ToolResultSpillEnabled: true,
-      ToolResultSpillThresholdTokens: 1000,
-      ToolResultMaxTokens: 2500,
-      ToolResultSpillHeadChars: 1000,
-      ToolResultSpillTailChars: 400,
-      RunLimitEnabled: true,
-      RunMaxRequests: 40,
-      RunMaxInputTokens: 2_000_000,
-      GrepGuardEnabled: true,
+      'Session:CompactTargetMessages': 6,
+      'Session:CompactThreshold': 4,
+      'Compaction:KeepTokens': 12_000,
+      'Compaction:BufferPercent': 20,
+      'Compaction:MinBufferTokens': 20_000,
+      'Compaction:SummarizeMaxTokens': 24_000,
+      'TokenBudget:ToolResultSpillEnabled': true,
+      'TokenBudget:ToolResultSpillThresholdTokens': 1000,
+      'TokenBudget:ToolResultMaxTokens': 2500,
+      'TokenBudget:ToolResultSpillHeadChars': 1000,
+      'TokenBudget:ToolResultSpillTailChars': 400,
+      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunMaxRequests': 40,
+      'TokenBudget:RunMaxInputTokens': 2_000_000,
+      'TokenBudget:GrepGuardEnabled': false,
     },
   },
   {
@@ -110,15 +116,21 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
     tipKey: 'agentConfig.level.1.tip',
     hintKey: 'agentConfig.level.1.hint',
     values: {
-      ToolResultSpillEnabled: true,
-      ToolResultSpillThresholdTokens: 1500,
-      ToolResultMaxTokens: 4000,
-      ToolResultSpillHeadChars: 1500,
-      ToolResultSpillTailChars: 500,
-      RunLimitEnabled: true,
-      RunMaxRequests: 60,
-      RunMaxInputTokens: 3_000_000,
-      GrepGuardEnabled: true,
+      'Session:CompactTargetMessages': 8,
+      'Session:CompactThreshold': 6,
+      'Compaction:KeepTokens': 20_000,
+      'Compaction:BufferPercent': 18,
+      'Compaction:MinBufferTokens': 18_000,
+      'Compaction:SummarizeMaxTokens': 40_000,
+      'TokenBudget:ToolResultSpillEnabled': true,
+      'TokenBudget:ToolResultSpillThresholdTokens': 1500,
+      'TokenBudget:ToolResultMaxTokens': 4000,
+      'TokenBudget:ToolResultSpillHeadChars': 1500,
+      'TokenBudget:ToolResultSpillTailChars': 500,
+      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunMaxRequests': 60,
+      'TokenBudget:RunMaxInputTokens': 3_000_000,
+      'TokenBudget:GrepGuardEnabled': false,
     },
   },
   {
@@ -127,15 +139,21 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
     tipKey: 'agentConfig.level.2.tip',
     hintKey: 'agentConfig.level.2.hint',
     values: {
-      ToolResultSpillEnabled: true,
-      ToolResultSpillThresholdTokens: 3000,
-      ToolResultMaxTokens: 6000,
-      ToolResultSpillHeadChars: 3000,
-      ToolResultSpillTailChars: 1000,
-      RunLimitEnabled: true,
-      RunMaxRequests: 100,
-      RunMaxInputTokens: 6_000_000,
-      GrepGuardEnabled: true,
+      'Session:CompactTargetMessages': 10,
+      'Session:CompactThreshold': 8,
+      'Compaction:KeepTokens': 26_000,
+      'Compaction:BufferPercent': 16,
+      'Compaction:MinBufferTokens': 16_000,
+      'Compaction:SummarizeMaxTokens': 50_000,
+      'TokenBudget:ToolResultSpillEnabled': true,
+      'TokenBudget:ToolResultSpillThresholdTokens': 3000,
+      'TokenBudget:ToolResultMaxTokens': 6000,
+      'TokenBudget:ToolResultSpillHeadChars': 3000,
+      'TokenBudget:ToolResultSpillTailChars': 1000,
+      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunMaxRequests': 100,
+      'TokenBudget:RunMaxInputTokens': 6_000_000,
+      'TokenBudget:GrepGuardEnabled': false,
     },
   },
   {
@@ -144,15 +162,21 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
     tipKey: 'agentConfig.level.3.tip',
     hintKey: 'agentConfig.level.3.hint',
     values: {
-      ToolResultSpillEnabled: true,
-      ToolResultSpillThresholdTokens: 6000,
-      ToolResultMaxTokens: 12000,
-      ToolResultSpillHeadChars: 4000,
-      ToolResultSpillTailChars: 1000,
-      RunLimitEnabled: true,
-      RunMaxRequests: 120,
-      RunMaxInputTokens: 8_000_000,
-      GrepGuardEnabled: true,
+      'Session:CompactTargetMessages': 10,
+      'Session:CompactThreshold': 10,
+      'Compaction:KeepTokens': 30_000,
+      'Compaction:BufferPercent': 15,
+      'Compaction:MinBufferTokens': 16_000,
+      'Compaction:SummarizeMaxTokens': 60_000,
+      'TokenBudget:ToolResultSpillEnabled': true,
+      'TokenBudget:ToolResultSpillThresholdTokens': 6000,
+      'TokenBudget:ToolResultMaxTokens': 12000,
+      'TokenBudget:ToolResultSpillHeadChars': 4000,
+      'TokenBudget:ToolResultSpillTailChars': 1000,
+      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunMaxRequests': 120,
+      'TokenBudget:RunMaxInputTokens': 8_000_000,
+      'TokenBudget:GrepGuardEnabled': false,
     },
   },
   {
@@ -161,15 +185,21 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
     tipKey: 'agentConfig.level.4.tip',
     hintKey: 'agentConfig.level.4.hint',
     values: {
-      ToolResultSpillEnabled: true,
-      ToolResultSpillThresholdTokens: 12000,
-      ToolResultMaxTokens: 24000,
-      ToolResultSpillHeadChars: 4000,
-      ToolResultSpillTailChars: 1000,
-      RunLimitEnabled: true,
-      RunMaxRequests: 200,
-      RunMaxInputTokens: 15_000_000,
-      GrepGuardEnabled: true,
+      'Session:CompactTargetMessages': 14,
+      'Session:CompactThreshold': 12,
+      'Compaction:KeepTokens': 40_000,
+      'Compaction:BufferPercent': 15,
+      'Compaction:MinBufferTokens': 16_000,
+      'Compaction:SummarizeMaxTokens': 80_000,
+      'TokenBudget:ToolResultSpillEnabled': true,
+      'TokenBudget:ToolResultSpillThresholdTokens': 12000,
+      'TokenBudget:ToolResultMaxTokens': 24000,
+      'TokenBudget:ToolResultSpillHeadChars': 4000,
+      'TokenBudget:ToolResultSpillTailChars': 1000,
+      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunMaxRequests': 200,
+      'TokenBudget:RunMaxInputTokens': 15_000_000,
+      'TokenBudget:GrepGuardEnabled': false,
     },
   },
   {
@@ -178,20 +208,26 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
     tipKey: 'agentConfig.level.5.tip',
     hintKey: 'agentConfig.level.5.hint',
     values: {
-      ToolResultSpillEnabled: true,
-      ToolResultSpillThresholdTokens: 24000,
-      ToolResultMaxTokens: 48000,
-      ToolResultSpillHeadChars: 4000,
-      ToolResultSpillTailChars: 1000,
-      RunLimitEnabled: true,
-      RunMaxRequests: 300,
-      RunMaxInputTokens: 30_000_000,
-      GrepGuardEnabled: true,
+      'Session:CompactTargetMessages': 20,
+      'Session:CompactThreshold': 16,
+      'Compaction:KeepTokens': 60_000,
+      'Compaction:BufferPercent': 12,
+      'Compaction:MinBufferTokens': 12_000,
+      'Compaction:SummarizeMaxTokens': 120_000,
+      'TokenBudget:ToolResultSpillEnabled': true,
+      'TokenBudget:ToolResultSpillThresholdTokens': 24000,
+      'TokenBudget:ToolResultMaxTokens': 48000,
+      'TokenBudget:ToolResultSpillHeadChars': 4000,
+      'TokenBudget:ToolResultSpillTailChars': 1000,
+      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunMaxRequests': 300,
+      'TokenBudget:RunMaxInputTokens': 30_000_000,
+      'TokenBudget:GrepGuardEnabled': false,
     },
   },
 ];
 
-/** 参与档位匹配与套用的键集合（六档键集合一致）。 */
+/** 参与档位匹配与套用的完整键路径集合（六档一致，跨 Session / Compaction / TokenBudget）。 */
 const LEVEL_KEYS = Object.keys(CONSUMPTION_LEVELS[0].values);
 
 /** 六档进化意象的配色与形状，圆盘内嵌矢量，无外部图片依赖。 */
@@ -444,7 +480,6 @@ const GROUPS: GroupDef[] = [
   },
   {
     titleKey: 'agentConfig.group.context',
-    levelSlider: true,
     fields: [
       {
         id: 'toolPreset',
@@ -721,6 +756,31 @@ const GROUPS: GroupDef[] = [
   },
 ];
 
+/** 顶层卡片：普通分组直接渲染字段，父卡片把若干分组收进子卡片。 */
+interface CardDef {
+  titleKey: MessageKey;
+  /** 卡片头部是否放消耗档位徽章与说明。 */
+  levelSlider?: boolean;
+  /** 有子卡片时忽略 fields。 */
+  children?: GroupDef[];
+  fields?: FieldDef[];
+}
+
+/**
+ * 页面顶层卡片顺序：模型与提示词 → Token 消耗档位（含会话与压缩、上下文与预算两个子卡片）
+ * → 工具与安全 → 编排与辅助。
+ */
+const CARDS: CardDef[] = [
+  { titleKey: GROUPS[0].titleKey, fields: GROUPS[0].fields },
+  {
+    titleKey: 'agentConfig.level.title',
+    levelSlider: true,
+    children: [GROUPS[1], GROUPS[2]],
+  },
+  { titleKey: GROUPS[3].titleKey, fields: GROUPS[3].fields },
+  { titleKey: GROUPS[4].titleKey, fields: GROUPS[4].fields },
+];
+
 /** 是否为普通对象（非 null、非数组）。 */
 const isObject = (value: unknown): value is JsonObject =>
   value !== null && typeof value === 'object' && !Array.isArray(value);
@@ -849,10 +909,10 @@ export function AgentConfigTab(): JSX.Element {
   /** 当前配置完全命中某一档时才返回该档；否则返回 null（自定义）。 */
   const activeLevel = (): ConsumptionLevel | null =>
     CONSUMPTION_LEVELS.find((level) =>
-      LEVEL_KEYS.every((key) => sameLevelValue(`TokenBudget:${key}`, level.values[key])),
+      LEVEL_KEYS.every((key) => sameLevelValue(key, level.values[key])),
     ) ?? null;
 
-  /** 自定义状态下让滑竿停在落盘阈值最接近的档位，仅作位置参考，不代表已套用。 */
+  /** 自定义状态下让徽章连线停在落盘阈值最接近的档位，仅作位置参考，不代表已套用。 */
   const sliderValue = (): string => {
     const active = activeLevel();
     if (active) return active.id;
@@ -871,11 +931,11 @@ export function AgentConfigTab(): JSX.Element {
     return best.id;
   };
 
-  /** 套用档位：只写档位表内的既有 TokenBudget 键，其余配置原样保留。 */
+  /** 套用档位：按完整键路径写入档位表内的 15 个键，其余配置原样保留。 */
   const applyLevel = (level: ConsumptionLevel): void => {
     let next = doc();
     for (const [key, value] of Object.entries(level.values)) {
-      next = setPath(next, `TokenBudget:${key}`, value);
+      next = setPath(next, key, value);
     }
     applyDoc(next);
   };
@@ -986,23 +1046,7 @@ export function AgentConfigTab(): JSX.Element {
   /** 消耗档位徽章：六档头像排在粗连线上，左段主题深绿、右段深灰；点击即套用。 */
   const renderConsumptionLevel = (): JSX.Element => (
     <div class="acfg-level">
-      <div class="acfg-level-head">
-        <div class="acfg-label">
-          <span id="f-consumptionLevel">{t('agentConfig.level.title')}</span>
-          <FieldHelp
-            label={t('agentConfig.level.title')}
-            text={t('agentConfig.level.tip')}
-            code="TokenBudget"
-          />
-        </div>
-        <Show
-          when={activeLevel()}
-          fallback={<span class="acfg-level-active is-custom">{t('agentConfig.level.custom')}</span>}
-        >
-          {(level) => <span class="acfg-level-active">{t(level().labelKey)}</span>}
-        </Show>
-      </div>
-      <div class="acfg-b-rail" role="group" aria-labelledby="f-consumptionLevel">
+      <div class="acfg-b-rail" role="group" aria-label={t('agentConfig.level.title')}>
         <div class="acfg-b-line" aria-hidden="true">
           <div class="acfg-b-line-fill" style={{ width: lineFillWidth() }} />
         </div>
@@ -1179,12 +1223,49 @@ export function AgentConfigTab(): JSX.Element {
             </div>
           </Show>
 
-          <For each={GROUPS}>
-            {(group) => (
-              <div class="acfg-card">
-                <div class="acfg-card-head">{t(group.titleKey)}</div>
-                <Show when={group.levelSlider}>{renderConsumptionLevel()}</Show>
-                <For each={group.fields}>{(field) => renderRow(field)}</For>
+          <For each={CARDS}>
+            {(card) => (
+              <div class="acfg-card" classList={{ 'is-parent': !!card.children }}>
+                <div class="acfg-card-head">
+                  <span class="acfg-card-title">
+                    {t(card.titleKey)}
+                    <Show when={card.levelSlider}>
+                      <FieldHelp
+                        label={t('agentConfig.level.title')}
+                        text={t('agentConfig.level.tip')}
+                        code="TokenBudget / Session / Compaction"
+                      />
+                    </Show>
+                  </span>
+                  <Show when={card.levelSlider}>
+                    <Show
+                      when={activeLevel()}
+                      fallback={
+                        <span class="acfg-level-active is-custom">{t('agentConfig.level.custom')}</span>
+                      }
+                    >
+                      {(level) => <span class="acfg-level-active">{t(level().labelKey)}</span>}
+                    </Show>
+                  </Show>
+                </div>
+                <Show when={card.levelSlider}>{renderConsumptionLevel()}</Show>
+                <Show
+                  when={card.children}
+                  fallback={<For each={card.fields ?? []}>{(field) => renderRow(field)}</For>}
+                >
+                  {(children) => (
+                    <div class="acfg-subcards">
+                      <For each={children()}>
+                        {(group) => (
+                          <div class="acfg-subcard">
+                            <div class="acfg-subcard-head">{t(group.titleKey)}</div>
+                            <For each={group.fields}>{(field) => renderRow(field)}</For>
+                          </div>
+                        )}
+                      </For>
+                    </div>
+                  )}
+                </Show>
               </div>
             )}
           </For>

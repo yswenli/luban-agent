@@ -2525,7 +2525,7 @@
         "agentConfig.f.auxiliaryDefaultBackend.tip": "auto prioritizes the local model and falls back to the LLM when unavailable or low confidence; llm only uses the LLM; local only uses the local non-LLM model (FallbackToLlm controls the fallback)",
         "agentConfig.f.auxiliaryDefaultBackend.hint": "Default policy when a task does not specify a backend",
         "agentConfig.level.title": "Token consumption level",
-        "agentConfig.level.tip": "Drag the slider or pick a level to apply a budget preset at once; individual fields below remain editable",
+        "agentConfig.level.tip": "Pick a level to apply a budget preset at once; individual fields in the two sub-cards below remain editable",
         "agentConfig.level.custom": "Custom values",
         "agentConfig.level.customHint": "Current values do not fully match a preset level; picking a level overwrites every field included in that level",
         "agentConfig.level.0.label": "单细胞",

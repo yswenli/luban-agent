@@ -13009,6 +13009,7 @@ a.nav-item {
 .agent-config-page .acfg-card-head {
   display: flex;
   align-items: center;
+  justify-content: space-between;
   gap: 8px;
   padding: 11px 16px;
   border-bottom: 1px solid var(--border);
@@ -13023,6 +13024,46 @@ a.nav-item {
   height: 13px;
   border-radius: 2px;
   background: var(--accent-fill);
+}
+
+.agent-config-page .acfg-card-title {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+/* 消耗档位大卡片：内部再分「会话与压缩」「上下文与预算」两个子卡片 */
+.agent-config-page .acfg-subcards {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  padding: 12px 16px 16px;
+}
+
+.agent-config-page .acfg-subcard {
+  background: var(--surface-2);
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  overflow: hidden;
+}
+
+.agent-config-page .acfg-subcard-head {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  padding: 9px 14px;
+  border-bottom: 1px solid var(--border);
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text);
+}
+
+.agent-config-page .acfg-subcard-head::before {
+  content: '';
+  width: 2px;
+  height: 12px;
+  border-radius: 1px;
+  background: var(--accent-border);
 }
 
 .agent-config-page .acfg-row {
@@ -13102,16 +13143,7 @@ a.nav-item {
 
 /* 消耗档位徽章：六档头像排在粗连线上，选中档位左侧主题深绿、右侧深灰 */
 .agent-config-page .acfg-level {
-  padding: 14px 16px 14px;
-  border-bottom: 1px solid var(--border);
-}
-
-.agent-config-page .acfg-level-head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 10px;
+  padding: 14px 16px 4px;
 }
 
 .agent-config-page .acfg-level-active {
@@ -13176,7 +13208,7 @@ a.nav-item {
   width: 58px;
   height: 58px;
   border-radius: 50%;
-  border: 3px solid var(--surface-2);
+  border: 3px solid var(--surface);
   filter: grayscale(0.35) saturate(0.7);
   transition: width 0.18s ease, height 0.18s ease, margin-top 0.18s ease,
     border-color 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;

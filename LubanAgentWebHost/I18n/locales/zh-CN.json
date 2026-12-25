@@ -2525,7 +2525,7 @@
     "agentConfig.f.auxiliaryDefaultBackend.tip": "auto=优先本地模型、不可用或低置信时回退 LLM；llm=只走 LLM；local=只走本地非 LLM 模型（FallbackToLlm 控制是否回退 LLM）",
     "agentConfig.f.auxiliaryDefaultBackend.hint": "未按任务指定后端时的默认策略",
     "agentConfig.level.title": "Token 消耗档位",
-    "agentConfig.level.tip": "拖动滑竿或点选档位，一键套用一组预算参数；下方单项仍可微调",
+    "agentConfig.level.tip": "点选档位一键套用一组预算参数；下方两个子卡片中的单项仍可微调",
     "agentConfig.level.custom": "自定义参数",
     "agentConfig.level.customHint": "当前参数与预设档位不完全一致；选择档位会覆盖该档包含的所有项",
     "agentConfig.level.0.label": "单细胞",
