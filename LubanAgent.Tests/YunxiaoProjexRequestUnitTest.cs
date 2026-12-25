@@ -123,9 +123,9 @@ public class YunxiaoProjexRequestUnitTest
         Assert.AreEqual(42, result!.Total);
         Assert.AreEqual(2, result.Page);
         Assert.AreEqual(20, result.PerPage);
-        Assert.AreEqual(1, result.Items.Count);
-        Assert.AreEqual("w-1", result.Items[0].Id);
-        Assert.AreEqual("s-1", result.Items[0].Sprint?.Id);
+        Assert.AreEqual(1, result!.Items!.Count);
+        Assert.AreEqual("w-1", result!.Items![0].Id);
+        Assert.AreEqual("s-1", result!.Items![0].Sprint?.Id);
     }
 
     [TestMethod]

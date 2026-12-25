@@ -1092,7 +1092,7 @@ public class YunxiaoInitServiceUnitTest
             "master").ToList();
         expected.Add(GitCommandPlanner.PlanSwitchDevelopLocal($"{root}/NEWX-Mixed"));
         CollectionAssert.AreEqual(expected.Select(s => s.Command).ToList(), approved!.ToList());
-        StringAssert.Contains(approved[^1], "checkout -b develop");
+        StringAssert.Contains(approved![^1], "checkout -b develop");
 
         // instruction 明示将执行的命令序列（与 GitCommands 同源）且无凭据形态
         foreach (var step in expected)

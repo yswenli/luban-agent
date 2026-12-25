@@ -322,6 +322,10 @@ public class ConnectorAssetStore : IConnectorAssetStore
     public static string NormalizeCredentialKey(string? rawKey, string connectorName)
     {
         var name = connectorName.Trim().ToLowerInvariant();
+        if (string.IsNullOrWhiteSpace(rawKey))
+        {
+            throw new ArgumentException($"凭据键必须形如 connector:{name}:<字段>");
+        }
         var normalized = CredentialKeys.Normalize(rawKey);
         if (!CredentialKeys.TryParseConnectorKey(normalized, out var instanceName, out var field)
             || !string.Equals(instanceName, name, StringComparison.Ordinal)

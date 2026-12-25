@@ -91,7 +91,7 @@ public sealed class CapabilityController : Controller
         }
 
         var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
-        var saved = await new CapabilityStore().SaveAsync(kind, request, WebApi.UserId, isAdmin).ConfigureAwait(false);
+        var saved = await new CapabilityStore().SaveAsync(kind, request!, WebApi.UserId, isAdmin).ConfigureAwait(false);
         return WebApi.OkJson(saved);
     });
 

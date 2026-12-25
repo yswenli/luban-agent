@@ -943,9 +943,10 @@ public static class WebAgentService
         var answers = input.Answers ?? [];
 
         IReadOnlyList<QaQuestionRecord> questions;
-        if ((input.Questions ?? []).Count > 0)
+        var questionsMeta = input.Questions ?? [];
+        if (questionsMeta.Count > 0)
         {
-            questions = input.Questions.Select(meta =>
+            questions = questionsMeta.Select(meta =>
             {
                 var answer = answers.FirstOrDefault(a =>
                     string.Equals(a.Question, meta.Question, StringComparison.Ordinal));

@@ -317,7 +317,7 @@ public class AgentManagementServiceUnitTest
         var row = repo.Rows.Single(x => x.AgentId == copy!.Summary.AgentId);
         Assert.AreEqual("w-own", row.DefaultWorkspaceId);
         Assert.AreEqual("m-own", row.ModelName);
-        Assert.AreEqual(0, copy.Warnings.Count);
+        Assert.AreEqual(0, copy!.Warnings.Count);
     }
 
     [TestMethod]

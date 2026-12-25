@@ -174,7 +174,7 @@ public sealed class TaskDetailService
             {
                 Id = c.Id ?? string.Empty,
                 Author = string.IsNullOrWhiteSpace(c.User?.Name) ? "未知用户" : c.User!.Name!,
-                Content = NormalizeText(c.Content, c.ContentFormat),
+                Content = NormalizeText(c.Content, c.ContentFormat) ?? string.Empty,
                 CreatedAt = c.GmtCreate.HasValue
                     ? DateTimeOffset.FromUnixTimeMilliseconds(c.GmtCreate.Value).ToLocalTime()
                     : null

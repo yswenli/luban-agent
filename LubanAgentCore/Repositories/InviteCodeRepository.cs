@@ -46,11 +46,15 @@ public class InviteCodeRepository : AgentRepository<DbInviteCode>
     /// <param name="createdBy">创建者用户标识。</param>
     /// <param name="nowUtc">当前 UTC 时间。</param>
     /// <returns>邀请码；没有可复用的返回 <c>null</c>。</returns>
-    public Task<DbInviteCode?> GetLatestUnusedAsync(string createdBy, DateTime nowUtc)
-        => AsQueryable()
+    public async Task<DbInviteCode?> GetLatestUnusedAsync(string createdBy, DateTime nowUtc)
+    {
+        var entity = await AsQueryable()
             .Where(c => !c.IsDelete && c.CreatedBy == createdBy && c.UsedBy == null && c.ExpiresAt > nowUtc)
             .OrderByDescending(c => c.CreateTime)
-            .FirstAsync();
+            .FirstAsync()
+            .ConfigureAwait(false);
+        return entity;
+    }
 
     /// <summary>
     /// 原子占用邀请码：只有「未使用、未过期、未删除」时才会成功，避免并发注册重复使用同一码。

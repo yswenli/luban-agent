@@ -1262,7 +1262,7 @@ public static class WorkspaceGitService
             return failure;
         }
 
-        var commitHash = hash?.Trim();
+        var commitHash = hash?.Trim()!;
         if (!IsSafeCommitRef(commitHash))
         {
             return WebApi.FailJson(400, "提交号不合法");
