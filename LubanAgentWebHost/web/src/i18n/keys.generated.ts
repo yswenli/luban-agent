@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2576 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2587 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -130,6 +130,10 @@ export type MessageKey =
   | 'agentConfig.f.reasoningEffort.hint'
   | 'agentConfig.f.reasoningEffort.label'
   | 'agentConfig.f.reasoningEffort.tip'
+  | 'agentConfig.f.runHardLimitEnabled.label'
+  | 'agentConfig.f.runHardLimitEnabled.tip'
+  | 'agentConfig.f.runHardLimitMultiplier.label'
+  | 'agentConfig.f.runHardLimitMultiplier.tip'
   | 'agentConfig.f.runLimitEnabled.hint'
   | 'agentConfig.f.runLimitEnabled.label'
   | 'agentConfig.f.runLimitEnabled.tip'
@@ -139,6 +143,10 @@ export type MessageKey =
   | 'agentConfig.f.runMaxRequests.hint'
   | 'agentConfig.f.runMaxRequests.label'
   | 'agentConfig.f.runMaxRequests.tip'
+  | 'agentConfig.f.runSoftBudgetEnabled.label'
+  | 'agentConfig.f.runSoftBudgetEnabled.tip'
+  | 'agentConfig.f.runSoftThresholdPercent.label'
+  | 'agentConfig.f.runSoftThresholdPercent.tip'
   | 'agentConfig.f.securityReviewEnabled.hint'
   | 'agentConfig.f.securityReviewEnabled.label'
   | 'agentConfig.f.securityReviewEnabled.tip'
@@ -579,7 +587,9 @@ export type MessageKey =
   | 'chat.mentionFilesLoading'
   | 'chat.mentionFilesSearching'
   | 'chat.mentionGroupFiles'
+  | 'chat.mentionGroupMcp'
   | 'chat.mentionGroupSkills'
+  | 'chat.mentionMcpEmpty'
   | 'chat.mentionSkillsEmpty'
   | 'chat.messageDuration'
   | 'chat.messageTokens'
@@ -783,6 +793,7 @@ export type MessageKey =
   | 'common.save'
   | 'common.saving'
   | 'common.status'
+  | 'composer.mcpPill'
   | 'composer.skillPill'
   | 'connector.credential'
   | 'connector.credentialAdd'

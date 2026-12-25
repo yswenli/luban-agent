@@ -194,6 +194,62 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 软预算提醒_达阈值时注入收尾提示且不熔断()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunMaxRequests = 10,
+            RunMaxInputTokens = int.MaxValue,
+            RunSoftThresholdPercent = 70,
+        };
+        string? reason = null;
+        var inner = new CapturingChatClient();
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, new LubanAgentCore.Infrastructure.TurnMetrics(), r => reason = r);
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        // 前 7 次调用完成后轮次累计为 7，达到 10 * 70% 的软阈值；第 8 次请求应带上提醒。
+        for (var i = 0; i < 8; i++)
+        {
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, $"第 {i + 1} 问") });
+        }
+
+        Assert.IsNull(reason, "软提醒不得触发熔断");
+        Assert.IsNotNull(inner.LastMessages);
+        StringAssert.Contains(inner.LastMessages[^1].Text!, "[预算提醒]");
+        Assert.AreEqual(ChatRole.User, inner.LastMessages[^1].Role);
+    }
+
+    [TestMethod]
+    public async Task 极端硬兜底_关闭常规熔断后仍拦住无限长跑()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = true,
+            RunHardLimitMultiplier = 3,
+            RunMaxRequests = 2,
+            RunMaxInputTokens = int.MaxValue,
+            RunSoftBudgetEnabled = false,
+        };
+        string? reason = null;
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, new LubanAgentCore.Infrastructure.TurnMetrics(), r => reason = r);
+        var client = new TurnMetricsChatClient(new CapturingChatClient(), true, options);
+
+        for (var i = 0; i < 6; i++)
+        {
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, $"第 {i + 1} 问") });
+            if (i == 1) Assert.IsNull(reason, "常规熔断关闭后不应在 2 次请求时收口");
+        }
+
+        Assert.IsNotNull(reason, "达到 3 倍硬兜底上限必须收口");
+        StringAssert.Contains(reason, "极端兜底上限");
+    }
+
+    [TestMethod]
     public async Task 单回合上限_换轮次后重新计量()
     {
         // 聊天客户端实例跨轮复用：上一轮触过熔断后，新一轮必须重新具备上限保护，

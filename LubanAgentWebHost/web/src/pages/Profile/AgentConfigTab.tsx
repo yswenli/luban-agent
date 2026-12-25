@@ -11,7 +11,7 @@ import { FieldHelp } from './FieldHelp';
  * 智能体配置页（仅管理员）：编辑 `LuBanAgent` 配置节的运行参数。
  *
  * 两种编辑方式同屏共存：
- * 1. 行式表单（主）—— 4 张顶层卡片、5 个分组共 49 个字段，每行「左说明 / 右控件」；
+ * 1. 行式表单（主）—— 4 张顶层卡片、5 个分组共 53 个字段，每行「左说明 / 右控件」；
  *    「Token 消耗档位」大卡片包含档位徽章与「会话与压缩」「上下文与预算」两个子卡片；
  * 2. 「高级配置（JSON）」折叠块 —— 表单未覆盖的键在此补充。
  *
@@ -329,7 +329,7 @@ const BACKEND_OPTIONS: SelectOption[] = [
   { value: 'local', labelKey: 'agentConfig.option.backendLocal' },
 ];
 
-/** 5 个分组、49 个字段；顺序与分组结构沿用既有配置页布局。 */
+/** 5 个分组、53 个字段；顺序与分组结构沿用既有配置页布局。 */
 const GROUPS: GroupDef[] = [
   {
     titleKey: 'agentConfig.group.model',
@@ -602,6 +602,34 @@ const GROUPS: GroupDef[] = [
         labelKey: 'agentConfig.f.runMaxInputTokens.label',
         tipKey: 'agentConfig.f.runMaxInputTokens.tip',
         hintKey: 'agentConfig.f.runMaxInputTokens.hint',
+      },
+      {
+        id: 'runSoftBudgetEnabled',
+        path: 'TokenBudget:RunSoftBudgetEnabled',
+        kind: 'check',
+        labelKey: 'agentConfig.f.runSoftBudgetEnabled.label',
+        tipKey: 'agentConfig.f.runSoftBudgetEnabled.tip',
+      },
+      {
+        id: 'runSoftThresholdPercent',
+        path: 'TokenBudget:RunSoftThresholdPercent',
+        kind: 'number',
+        labelKey: 'agentConfig.f.runSoftThresholdPercent.label',
+        tipKey: 'agentConfig.f.runSoftThresholdPercent.tip',
+      },
+      {
+        id: 'runHardLimitEnabled',
+        path: 'TokenBudget:RunHardLimitEnabled',
+        kind: 'check',
+        labelKey: 'agentConfig.f.runHardLimitEnabled.label',
+        tipKey: 'agentConfig.f.runHardLimitEnabled.tip',
+      },
+      {
+        id: 'runHardLimitMultiplier',
+        path: 'TokenBudget:RunHardLimitMultiplier',
+        kind: 'number',
+        labelKey: 'agentConfig.f.runHardLimitMultiplier.label',
+        tipKey: 'agentConfig.f.runHardLimitMultiplier.tip',
       },
       {
         id: 'grepGuardEnabled',

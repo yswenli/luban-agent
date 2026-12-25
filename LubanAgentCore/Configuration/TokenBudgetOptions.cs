@@ -190,6 +190,23 @@ public sealed class TokenBudgetOptions
     public int RunMaxInputTokens { get; set; } = 8_000_000;
 
     /// <summary>
+    /// 是否启用软预算提醒：达到常规上限的软阈值比例时，在下一次请求末尾注入收尾提醒，不中断对话。
+    /// </summary>
+    public bool RunSoftBudgetEnabled { get; set; } = true;
+
+    /// <summary>软预算提醒触发比例（%），按 <see cref="RunMaxRequests"/> 与 <see cref="RunMaxInputTokens"/> 派生；默认 70。</summary>
+    public int RunSoftThresholdPercent { get; set; } = 70;
+
+    /// <summary>
+    /// 是否启用极端硬兜底：仅当请求次数或累计输入达到常规上限的 <see cref="RunHardLimitMultiplier"/> 倍时才熔断。
+    /// 与 <see cref="RunLimitEnabled"/> 独立，关闭常规熔断后仍可防止无限长跑。
+    /// </summary>
+    public bool RunHardLimitEnabled { get; set; } = true;
+
+    /// <summary>极端硬兜底相对常规上限的倍数；默认 3。</summary>
+    public int RunHardLimitMultiplier { get; set; } = 3;
+
+    /// <summary>
     /// 是否启用 Grep 收敛守卫：拒绝「既无 rootPath 又无 filePattern」的全库检索与匹配一切的模式，
     /// 并对同一回合内同条件、且文件未变更的重复检索短路。全库宽模式 Grep 的结果会长期驻留上下文，是单项最大的输入浪费。
     /// </summary>

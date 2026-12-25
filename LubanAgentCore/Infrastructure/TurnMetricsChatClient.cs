@@ -10,8 +10,8 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/22
-*描述：回合计量观察者。只累加 TurnMetrics（请求/工具调用/token/上下文存活结果），
-*      不修改消息、不裁剪工具、不注入提醒，也不依赖审计开关。
+*描述：回合计量观察者。累加 TurnMetrics（请求/工具调用/token/上下文存活结果），
+*      达到软预算阈值时在请求末尾注入收尾提醒，达硬上限时触发熔断；不裁剪工具，也不依赖审计开关。
 *
 *****************************************************************************/
 
@@ -64,7 +64,7 @@ public sealed class TurnMetricsChatClient : IChatClient
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var list = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
+        var list = AppendSoftReminder(messages as IReadOnlyList<ChatMessage> ?? messages.ToList());
         try
         {
             var response = await _inner.GetResponseAsync(list, options, cancellationToken).ConfigureAwait(false);
@@ -84,7 +84,7 @@ public sealed class TurnMetricsChatClient : IChatClient
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var list = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
+        var list = AppendSoftReminder(messages as IReadOnlyList<ChatMessage> ?? messages.ToList());
         UsageDetails? usage = null;
         try
         {
@@ -175,28 +175,80 @@ public sealed class TurnMetricsChatClient : IChatClient
     }
 
     /// <summary>
-    /// 单回合上限检查：请求次数或累计输入超过阈值时通知轮次入口收口。
+    /// 软预算提醒：达到常规上限的软阈值后，在下一次请求末尾追加一条收尾提醒，不中断对话。
+    /// </summary>
+    /// <remarks>
+    /// 追加在消息列表末尾，不改动前部历史，供应商前缀缓存仍然命中；提醒只作用于本次请求副本，
+    /// 不写入会话历史，因此不会随轮次累积成多条重复提醒。
+    /// </remarks>
+    private IReadOnlyList<ChatMessage> AppendSoftReminder(IReadOnlyList<ChatMessage> messages)
+    {
+        var options = _options;
+        if (options is null || !options.RunSoftBudgetEnabled) return messages;
+
+        var purpose = TokenBudgetScope.Purpose;
+        if (!string.IsNullOrWhiteSpace(purpose)
+            && !string.Equals(purpose, "turn", StringComparison.Ordinal))
+        {
+            return messages;
+        }
+
+        var observed = TokenBudgetScope.RunMetrics ?? TokenBudgetScope.TurnMetrics;
+        if (observed is null) return messages;
+
+        var percent = Math.Clamp(options.RunSoftThresholdPercent, 1, 100);
+        var softRequests = Math.Max(1, (long)Math.Max(1, options.RunMaxRequests) * percent / 100);
+        var softInput = Math.Max(1, (long)Math.Max(1, options.RunMaxInputTokens) * percent / 100);
+        if (observed.Requests < softRequests && observed.InputTokens < softInput) return messages;
+
+        var text = $"[预算提醒] 本轮已发起 {observed.Requests} 次模型请求、累计输入约 {observed.InputTokens / 1000}K token，"
+                   + "已进入低预算区间。请停止发起新的大范围探索，优先整理已有证据并输出阶段性结论与下一步待办；"
+                   + "用户可在本会话继续未完成的工作。不要因预算拒绝继续合法任务，也不要中断当前回合。";
+
+        var result = new List<ChatMessage>(messages.Count + 1);
+        result.AddRange(messages);
+        result.Add(new ChatMessage(ChatRole.User, text));
+        return result;
+    }
+
+    /// <summary>
+    /// 单回合上限检查：常规阈值或极端硬兜底超限时通知轮次入口收口。
     /// </summary>
     /// <remarks>
     /// 长跑回合的成本按步数近似平方增长（每步都要重发全部历史），一轮几百次请求会把预算吃光，
     /// 且模型在超长回合里更容易跑偏。收口后由轮次入口落一张结论卡，下一轮从同一工作区继续。
+    /// 常规熔断（<see cref="Configuration.TokenBudgetOptions.RunLimitEnabled"/>）关闭后，
+    /// 极端硬兜底（<see cref="Configuration.TokenBudgetOptions.RunHardLimitEnabled"/>）仍独立生效。
     /// </remarks>
     private void CheckRunLimit(TurnMetrics metrics)
     {
-        if (_options is not { RunLimitEnabled: true }) return;
+        var options = _options;
+        if (options is null) return;
+        if (!options.RunLimitEnabled && !options.RunHardLimitEnabled) return;
         if (Interlocked.Exchange(ref _limitBreached, 1) == 1) return;
 
-        var maxRequests = Math.Max(1, _options.RunMaxRequests);
-        var maxInputTokens = Math.Max(1, _options.RunMaxInputTokens);
+        var maxRequests = Math.Max(1, options.RunMaxRequests);
+        var maxInputTokens = Math.Max(1, options.RunMaxInputTokens);
+        var multiplier = Math.Max(1, options.RunHardLimitMultiplier);
+        var hardRequests = (int)Math.Min(int.MaxValue, (long)maxRequests * multiplier);
+        var hardInputTokens = (int)Math.Min(int.MaxValue, (long)maxInputTokens * multiplier);
 
         string? reason = null;
-        if (metrics.Requests >= maxRequests)
+        if (options.RunLimitEnabled && metrics.Requests >= maxRequests)
         {
             reason = $"本轮模型请求已达 {metrics.Requests} 次（上限 {maxRequests}）";
         }
-        else if (metrics.InputTokens >= maxInputTokens)
+        else if (options.RunLimitEnabled && metrics.InputTokens >= maxInputTokens)
         {
             reason = $"本轮累计输入已达 {metrics.InputTokens / 10_000} 万 token（上限 {maxInputTokens / 10_000} 万）";
+        }
+        else if (options.RunHardLimitEnabled && metrics.Requests >= hardRequests)
+        {
+            reason = $"本轮模型请求已达 {metrics.Requests} 次（极端兜底上限 {hardRequests}）";
+        }
+        else if (options.RunHardLimitEnabled && metrics.InputTokens >= hardInputTokens)
+        {
+            reason = $"本轮累计输入已达 {metrics.InputTokens / 10_000} 万 token（极端兜底上限 {hardInputTokens / 10_000} 万）";
         }
 
         if (reason is null)
