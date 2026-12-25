@@ -1,0 +1,23 @@
+# 行尾策略：Unix 侧脚本与包描述文件强制 LF
+#
+# 背景：本仓库开了 core.autocrlf=true，且长期没有 .gitattributes。
+# git stash / checkout 触碰工作区时会把 .sh 改写为 CRLF，在 WSL/Linux 执行时报
+# `set: pipefail: invalid option name`，打包在 deb 环节中断。
+# 详见 docs/发布手册-WebHost三平台安装包.md §8 第 16 条。
+
+*.sh text eol=lf
+
+# deb 控制文件与启动脚本（无扩展名，dpkg 与 sh 都要求 LF）
+LubanAgentWebHost/Packaging/linux/DEBIAN/* text eol=lf
+LubanAgentWebHost/Packaging/linux/luban-agent-webhost text eol=lf
+LubanAgentWebHost/Packaging/linux/*.service text eol=lf
+LubanAgentWebHost/Packaging/linux/*.default text eol=lf
+
+# macOS 的 launchd plist
+LubanAgentWebHost/Packaging/macos/*.plist text eol=lf
+
+# 容器侧
+LubanAgentWebHost/Docker/Dockerfile text eol=lf
+LubanAgentWebHost/Docker/docker-compose.yml text eol=lf
+LubanAgentWebHost/Docker/.dockerignore text eol=lf
+LubanAgentWebHost/Docker/.env.example text eol=lf
