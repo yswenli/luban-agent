@@ -25,8 +25,8 @@ namespace LubanAgentWebHost.Controllers;
 /// <see cref="ICapabilityStore"/>，本控制器只负责取当前用户身份、管理员判定与错误码映射。
 /// </description></item>
 /// <item><description>
-/// 技能动作（<c>skill/*</c>）：<c>skill/loaded</c> 供输入 <c>@</c> 时列出当前会话可用技能，
-/// <c>skill/import</c> 导入技能 ZIP 包，均由 <see cref="WebSkillService"/> 承载。
+/// 技能 / MCP 动作（<c>skill/*</c>、<c>mcp/loaded</c>）：<c>skill/loaded</c> 供输入 <c>@</c> 时列出当前会话可用技能，
+/// <c>skill/import</c> 导入技能 ZIP 包（<see cref="WebSkillService"/>）；<c>mcp/loaded</c> 列出可手动引用的 MCP 服务器（<see cref="WebMcpService"/>）。
 /// </description></item>
 /// </list>
 /// <para>
@@ -153,6 +153,14 @@ public sealed class CapabilityController : Controller
     [HttpGet("skill/loaded")]
     public Task<ActionResult> SkillLoaded(string? sessionId, string? workspaceId) =>
         WebSkillService.LoadedAsync(sessionId, workspaceId);
+
+    /// <summary>列出输入 <c>@</c> 时可选的 MCP 服务器（当前会话可用，已启用且已连接）。</summary>
+    /// <param name="sessionId">会话标识；草稿会话为空，此时按 <paramref name="workspaceId"/> 或当前工作区解析。</param>
+    /// <param name="workspaceId">草稿会话所属工作区；<paramref name="sessionId"/> 为空时使用。</param>
+    /// <returns>已启用且已连接的 MCP 服务器数组。</returns>
+    [HttpGet("mcp/loaded")]
+    public Task<ActionResult> McpLoaded(string? sessionId, string? workspaceId) =>
+        WebMcpService.LoadedAsync(sessionId, workspaceId);
 
     /// <summary>导入技能 ZIP 包。</summary>
     /// <param name="payload">包装后的 <see cref="SkillImportRequest"/> JSON。</param>

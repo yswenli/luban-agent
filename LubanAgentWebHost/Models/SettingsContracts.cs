@@ -25,6 +25,13 @@ namespace LubanAgentWebHost.Models;
 /// <param name="IsBuiltin">是否内置技能。</param>
 public sealed record AvailableSkillDto(string Id, string Name, string Description, string Category, bool IsBuiltin);
 
+/// <summary>输入 <c>@</c> 时可选的 MCP 服务器（当前会话可用，只含已启用且已连接项）。</summary>
+/// <param name="Id">MCP 标识（插入输入框的文本）。</param>
+/// <param name="Name">展示名。</param>
+/// <param name="Description">描述。</param>
+/// <param name="IsBuiltin">是否内置客户端。</param>
+public sealed record AvailableMcpDto(string Id, string Name, string Description, bool IsBuiltin);
+
 /// <summary>导入技能 ZIP 包。</summary>
 public sealed record SkillImportRequest
 {
