@@ -3451,9 +3451,19 @@ export function ChatPage(props: { sessionId: string }) {
   );
 }
 
+/** 中断原因块的结构化载荷（`kind === 'interrupt'` 时有值）。 */
+interface InterruptPayload {
+  code: string;
+  reason: string;
+  detail?: string | null;
+  completedCount: number;
+  totalCount: number;
+  remainingTodos: string[];
+}
+
 /** 助手气泡的渲染组：思考 / 正文各自一块，相邻工具调用合成一组。 */
 interface AssistantGroup {
-  kind: 'thinking' | 'text' | 'tools' | 'subagent' | 'divider';
+  kind: 'thinking' | 'text' | 'tools' | 'subagent' | 'divider' | 'interrupt';
   text: string;
   tools: ToolCard[];
   /** 派发子智能体的那次调用（`kind === 'subagent'` 时有值）：只用来拼一句播报。 */
@@ -3462,6 +3472,8 @@ interface AssistantGroup {
   durationMs?: number;
   /** 压缩分隔条状态（`kind === 'divider'` 时有值）。 */
   divider?: 'running' | 'done' | 'failed';
+  /** 中断原因块（`kind === 'interrupt'` 时有值）。 */
+  interrupt?: InterruptPayload;
 }
 
 /**
@@ -3471,13 +3483,15 @@ interface AssistantGroup {
  * 也让长会话白白渲染上百个折叠块；汇总成一行后只留次数与累计用时。
  */
 interface AssistantSection {
-  kind: 'text' | 'activity' | 'subagent' | 'divider';
+  kind: 'text' | 'activity' | 'subagent' | 'divider' | 'interrupt';
   text: string;
   groups: AssistantGroup[];
   /** 派发子智能体的调用（`kind === 'subagent'` 时有值）。 */
   tool?: ToolCard;
   /** 压缩分隔条状态（`kind === 'divider'` 时有值）。 */
   divider?: 'running' | 'done' | 'failed';
+  /** 中断原因块（`kind === 'interrupt'` 时有值）。 */
+  interrupt?: InterruptPayload;
 }
 
 /**
@@ -3502,6 +3516,47 @@ function CompactionDivider(props: { state: 'running' | 'done' | 'failed' }) {
       aria-label={label()}
     >
       <span class="ctx-divider-text">{label()}</span>
+    </div>
+  );
+}
+
+/**
+ * 中断原因块：轮次被手动停止 / 熔断 / 出错 / 抢占 / 关闭时，把“为什么停、做到哪、还剩什么”
+ * 直接展示在对话流里；历史回放从落库的中断段落重建，不依赖实时帧。
+ */
+function InterruptNotice(props: { payload: InterruptPayload }) {
+  const p = props.payload;
+  const tone = p.code === 'failed' ? 'error' : 'warn';
+  const labels: Record<string, string> = {
+    'run-limit': t('chat.interruptKind.runLimit'),
+    'user-cancel': t('chat.interruptKind.userCancel'),
+    failed: t('chat.interruptKind.failed'),
+    preempted: t('chat.interruptKind.preempted'),
+    'host-shutdown': t('chat.interruptKind.hostShutdown'),
+  };
+  const label = labels[p.code] ?? t('chat.interruptKind.unknown');
+
+  return (
+    <div class={`notice ${tone} interrupt-notice`}>
+      <span class="notice-icon">
+        <Icon name="alert" size={15} />
+      </span>
+      <span class="notice-body">
+        <span class="interrupt-head">
+          <span class="interrupt-label">{label}</span>
+          <span class="interrupt-reason">{p.reason}</span>
+        </span>
+        <Show when={p.totalCount > 0}>
+          <span class="interrupt-progress">
+            {t('chat.interruptProgress', { done: p.completedCount, total: p.totalCount })}
+          </span>
+        </Show>
+        <Show when={p.remainingTodos.length > 0}>
+          <ul class="interrupt-todos">
+            <For each={p.remainingTodos}>{(todo) => <li>{todo}</li>}</For>
+          </ul>
+        </Show>
+      </span>
     </div>
   );
 }
@@ -3585,6 +3640,23 @@ function ChatRow(props: {
         groups.push({ kind: 'divider', text: '', tools: [], divider: block.state });
         continue;
       }
+      // 中断原因块自成一段：原因、待办进度与未完成项单独成块，不并入活动汇总
+      if (block.kind === 'interrupt') {
+        groups.push({
+          kind: 'interrupt',
+          text: '',
+          tools: [],
+          interrupt: {
+            code: block.code,
+            reason: block.reason,
+            detail: block.detail ?? null,
+            completedCount: block.completedCount,
+            totalCount: block.totalCount,
+            remainingTodos: block.remainingTodos,
+          },
+        });
+        continue;
+      }
       groups.push({ kind: block.kind, text: block.text, tools: [], durationMs: block.kind === 'thinking' ? block.durationMs : undefined });
     }
     return groups;
@@ -3600,6 +3672,10 @@ function ChatRow(props: {
       }
       if (group.kind === 'divider') {
         sections.push({ kind: 'divider', text: '', groups: [], divider: group.divider });
+        continue;
+      }
+      if (group.kind === 'interrupt') {
+        sections.push({ kind: 'interrupt', text: '', groups: [], interrupt: group.interrupt });
         continue;
       }
       // 派发子智能体是独立一句播报，不并进上方/下方的活动汇总
@@ -3763,6 +3839,10 @@ function ChatRow(props: {
 
                     <Match when={section().kind === 'divider'}>
                       <CompactionDivider state={section().divider ?? 'done'} />
+                    </Match>
+
+                    <Match when={section().kind === 'interrupt' && section().interrupt}>
+                      {(interrupt) => <InterruptNotice payload={interrupt()} />}
                     </Match>
 
                     <Match when={section().kind === 'subagent' && section().tool}>

@@ -19,6 +19,7 @@ using System.Text.Json;
 
 using LuBan.AIAgent.Orchestration.Models;
 using LuBan.AIAgent.Tools.Todo;
+using LubanAgentCore.Hosting;
 using LubanAgentCore.Services;
 using LubanAgentCore.Services.Agents;
 using LubanAgentCore.Services.Management.Models;
@@ -37,6 +38,25 @@ public static class WebAgentService
         "LuBan Agent 未启用：请检查 appsettings 的 LuBanAgent 节与数据库配置";
 
     private const string CancelledMessage = "本轮对话已取消";
+
+    /// <summary>
+    /// 一轮迭代结束后的终态记录：迭代器原本吞掉取消/异常，这里把终态回传给轮次体，
+    /// 由轮次体按需重抛，使轮次中心能正确归类（取消/失败）并补写中断历史。
+    /// </summary>
+    internal sealed class AgentRunOutcome
+    {
+        /// <summary>终态；正常跑完为 <see cref="AgentRunStage.Done"/>。</summary>
+        public AgentRunStage Stage { get; set; } = AgentRunStage.Done;
+
+        /// <summary>中断/失败原因；可空。</summary>
+        public string? Reason { get; set; }
+
+        /// <summary>中断分类码；可空。</summary>
+        public string? Code { get; set; }
+
+        /// <summary>原始异常；失败时用于向上重抛，取消时为 null。</summary>
+        public Exception? Error { get; set; }
+    }
 
     /// <summary>会话待办的权威快照是否还有未完成项。</summary>
     internal static bool HasIncompleteTodos(TodoSnapshot? snapshot)
@@ -522,9 +542,10 @@ public static class WebAgentService
                     SecurityReviewer = securityReviewer.ReviewAsync
                 };
 
+                var outcome = new AgentRunOutcome();
                 try
                 {
-                    await foreach (var frame in StreamFramesAsync(handle.Host, request, resolution, sideFrames, handle.RunId, ct)
+                    await foreach (var frame in StreamFramesAsync(handle, request, resolution, sideFrames, outcome, ct)
                         .ConfigureAwait(false))
                     {
                         // null 是心跳占位帧（轮次中心 Publish 本就会丢弃），必须在判空前跳过：
@@ -549,6 +570,18 @@ public static class WebAgentService
 
                         // null（心跳占位）由轮次中心丢弃：心跳改由每个订阅者的写出泵自己发
                         handle.Publish(outgoing);
+                    }
+
+                    // 迭代器已把取消/异常记录进 outcome：按终态重抛，让轮次中心归类并补写中断历史。
+                    // 错误帧已由迭代器下发，重抛不会重复发帧（收尾 Finish 有 ErrorFrameSent 判重）。
+                    if (outcome.Stage == AgentRunStage.Cancelled)
+                    {
+                        throw new OperationCanceledException(handle.Token);
+                    }
+
+                    if (outcome.Stage == AgentRunStage.Failed)
+                    {
+                        throw outcome.Error ?? new Exception(outcome.Reason ?? CancelledMessage);
                     }
                 }
                 finally
@@ -1023,31 +1056,49 @@ public static class WebAgentService
     });
 
     /// <summary>把宿主事件与传输层补写事件合成 SSE 帧序列；<c>null</c> 表示心跳。</summary>
+    /// <param name="handle">本轮句柄：读取中断分类、标记错误帧已下发。</param>
+    /// <param name="outcome">终态回传容器；取消/失败时在此记录终态，由轮次体重抛。</param>
     private static async IAsyncEnumerable<AgentSseFrame?> StreamFramesAsync(
-        IAgentHost host,
+        AgentRunHandle handle,
         AgentRunRequest request,
         SessionResolution resolution,
         ConcurrentQueue<AgentSseFrame> sideFrames,
-        string runId,
+        AgentRunOutcome outcome,
         [EnumeratorCancellation] CancellationToken ct)
     {
+        var runId = handle.RunId;
         yield return AgentSseFrame.ForSession(resolution.SessionId, resolution.Created, runId);
 
         // 语言在进入流时定一次：长连接后续的续写不再持有请求上下文
         var locale = Localizer.Locale;
 
+        // 取消帧：登记终态、标记错误帧已下发，按句柄上的中断分类带上原因与分类码。
+        AgentSseFrame CancelFrame()
+        {
+            var interrupt = handle.Interruption;
+            outcome.Stage = AgentRunStage.Cancelled;
+            outcome.Reason = interrupt?.Reason;
+            outcome.Code = interrupt?.KindCode;
+            handle.MarkErrorFrameSent();
+            return AgentSseFrame.ForError(
+                Localizer.Render(CancelledMessage, locale),
+                interrupt?.Reason,
+                interrupt?.KindCode,
+                runId);
+        }
+
         var heartbeat = TimeSpan.FromSeconds(Math.Max(1, WebApi.Runtime.Settings.HeartbeatSeconds));
         using var timer = new PeriodicTimer(heartbeat);
         var tick = timer.WaitForNextTickAsync(ct).AsTask();
 
-        var enumerator = host.RunStreamingAsync(request, ct).GetAsyncEnumerator(ct);
+        var enumerator = handle.Host.RunStreamingAsync(request, ct).GetAsyncEnumerator(ct);
         try
         {
             while (true)
             {
                 if (ct.IsCancellationRequested)
                 {
-                    yield return AgentSseFrame.ForError(Localizer.Render(CancelledMessage, locale));
+                    yield return CancelFrame();
                     break;
                 }
 
@@ -1079,12 +1130,13 @@ public static class WebAgentService
                 if (ct.IsCancellationRequested)
                 {
                     // 底层流未响应取消时不再等它：直接收尾，finally 负责释放枚举器
-                    yield return AgentSseFrame.ForError(Localizer.Render(CancelledMessage, locale));
+                    yield return CancelFrame();
                     break;
                 }
 
                 var hasNext = false;
                 string? failure = null;
+                Exception? failureEx = null;
                 var cancelled = false;
                 try
                 {
@@ -1096,6 +1148,7 @@ public static class WebAgentService
                 }
                 catch (Exception ex)
                 {
+                    failureEx = ex;
                     failure = WebApi.SafeErrorMessage(ex);
                 }
 
@@ -1106,13 +1159,22 @@ public static class WebAgentService
 
                 if (cancelled)
                 {
-                    yield return AgentSseFrame.ForError(Localizer.Render(CancelledMessage, locale));
+                    yield return CancelFrame();
                     break;
                 }
 
                 if (failure is not null)
                 {
-                    yield return AgentSseFrame.ForError(Localizer.Render(failure, locale));
+                    outcome.Stage = AgentRunStage.Failed;
+                    outcome.Reason = failure;
+                    outcome.Code = "failed";
+                    outcome.Error = failureEx;
+                    handle.MarkErrorFrameSent();
+                    yield return AgentSseFrame.ForError(
+                        Localizer.Render(failure, locale),
+                        failure,
+                        "failed",
+                        runId);
                     break;
                 }
 

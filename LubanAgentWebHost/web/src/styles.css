@@ -3761,6 +3761,42 @@ button.attachment-chip:focus-visible {
   color: var(--ok);
 }
 
+/* ── 中断原因块：为什么停、做到哪、还剩什么 ── */
+.interrupt-notice .notice-body {
+  display: flex;
+  min-width: 0;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.interrupt-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 8px;
+}
+
+.interrupt-label {
+  font-weight: 600;
+}
+
+.interrupt-reason {
+  color: var(--text-dim);
+}
+
+.interrupt-progress {
+  font-size: 12px;
+  opacity: 0.85;
+}
+
+.interrupt-todos {
+  margin: 2px 0 0;
+  padding-left: 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
 /* ── Agent 提问与作答留痕卡片（方案 B：问题 + 答案合并一张卡片） ── */
 .msg-qa {
   width: 100%;

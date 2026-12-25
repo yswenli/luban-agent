@@ -208,8 +208,14 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
     /// <param name="durationMs">本轮已运行的耗时（毫秒）。</param>
     /// <param name="tokens">Token 估算值；为空时按正文估算。</param>
     /// <param name="usage">本轮真实用量明细；未采集到时为 null（沿用正文估算）。</param>
-    public Task SaveInterruptedMessageAsync(string sessionId, string content, string? thinking, string? segments, int? durationMs, int? tokens, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null)
-        => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls: null, segments, durationMs, SessionMessageStatus.Interrupted, usage);
+    public Task SaveInterruptedMessageAsync(string sessionId, string content, string? thinking, string? segments, int? durationMs, int? tokens, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null, InterruptMeta? interrupt = null)
+        => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls: null, segments, durationMs, SessionMessageStatus.Interrupted, usage, SerializeInterrupt(interrupt));
+
+    /// <summary>序列化中断元数据；为空返回 null（不落库空列）。</summary>
+    private static string? SerializeInterrupt(InterruptMeta? interrupt)
+        => interrupt is null
+            ? null
+            : JsonSerializer.Serialize(interrupt, SubAgentUsageJsonOptions);
 
     /// <summary>
     /// 发送即落库：写入本轮用户提问，标记为「待收尾」。
@@ -237,7 +243,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
     /// <summary>
     /// 添加消息到会话（带消息状态）。
     /// </summary>
-    private async Task<SessionMessage> AddMessageCoreAsync(string sessionId, string role, string content, int? tokens, string? thinking, string? attachments, string? toolCalls, string? segments, int? durationMs, string? status, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null)
+    private async Task<SessionMessage> AddMessageCoreAsync(string sessionId, string role, string content, int? tokens, string? thinking, string? attachments, string? toolCalls, string? segments, int? durationMs, string? status, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null, string? interruptJson = null)
     {
         // 越权防护：拒绝向非本用户会话写入。计数更新虽已按 userId 过滤，但消息行本身无用户列，
         // 若不前置拦截会向他人会话落库孤儿消息。命中时返回未持久化的消息（Id=0），不抛异常以保持框架运行链路稳定。
@@ -313,6 +319,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             ToolCalls = toolCalls,
             Segments = segments,
             Status = status,
+            InterruptJson = interruptJson,
             CreateTime = DateTime.Now,
             IsDelete = false
         };

@@ -16,7 +16,18 @@
 
 using System.Text;
 using LuBan.AIAgent.Tools.Todo;
+using LubanAgentCore.Services;
 namespace LubanAgentCore.Hosting;
+
+/// <summary>一轮中断的分类、原因与可选技术细节。</summary>
+/// <param name="Kind">中断来源分类。</param>
+/// <param name="Reason">面向用户的一句话原因。</param>
+/// <param name="Detail">可选技术细节（异常类型/消息），仅落库留痕。</param>
+public sealed record AgentRunInterrupt(InterruptKind Kind, string Reason, string? Detail)
+{
+    /// <summary>稳定分类码，供前端按码映射本地化标签。</summary>
+    public string KindCode => InterruptMeta.CodeOf(Kind);
+}
 
 /// <summary>轮次阶段。</summary>
 public enum AgentRunStage
@@ -252,6 +263,18 @@ public sealed class AgentRunHandle
     /// <summary>熔断只报一次（并发轮次里多个请求可能同时超限）。</summary>
     private int _runLimitBreached;
 
+    /// <summary>本轮中断的分类与原因；正常跑完为 null。</summary>
+    private volatile AgentRunInterrupt? _interruption;
+
+    /// <summary>本轮中断的分类与原因；正常跑完为 null（只读投影）。</summary>
+    public AgentRunInterrupt? Interruption => _interruption;
+
+    /// <summary>是否已经向订阅者发过错误帧；收尾时避免重复补发。</summary>
+    private volatile bool _errorFrameSent;
+
+    /// <summary>是否已经向订阅者发过错误帧。</summary>
+    public bool ErrorFrameSent => _errorFrameSent;
+
     /// <summary>
     /// 单回合上限熔断：记录原因并取消本轮，由收尾流程补写结论卡。
     /// </summary>
@@ -270,9 +293,28 @@ public sealed class AgentRunHandle
 
         if (Interlocked.Exchange(ref _runLimitBreached, 1) == 1) return;
         RunLimitReason = reason;
+        MarkInterrupted(InterruptKind.RunLimit, reason);
         _log($"单回合上限触发收口：run={RunId} {reason}");
         Cancel();
     }
+
+    /// <summary>
+    /// 标记本轮中断来源与原因；首次非空标记生效，熔断优先于其余取消来源。
+    /// </summary>
+    /// <param name="kind">中断分类。</param>
+    /// <param name="reason">面向用户的一句话原因。</param>
+    /// <param name="detail">可选技术细节，仅落库留痕。</param>
+    public void MarkInterrupted(InterruptKind kind, string reason, string? detail = null)
+    {
+        var existing = _interruption;
+        // 已登记的确定性来源（熔断 / 抢占 / 关闭 / 失败 / 用户取消）不被后续兜底覆盖；
+        // 例如旧轮被新轮次抢占后，轮次体抛 OCE，兜底归类不应把 Preempted 改写成 UserCancel。
+        if (existing is not null && existing.Kind != InterruptKind.Unknown) return;
+        _interruption = new AgentRunInterrupt(kind, reason, detail);
+    }
+
+    /// <summary>记录已向订阅者发出错误帧，收尾时不再重复补发。</summary>
+    public void MarkErrorFrameSent() => _errorFrameSent = true;
 
     /// <summary>是否已进入终态。</summary>
     public bool IsCompleted => _stage != AgentRunStage.Running;
@@ -385,11 +427,44 @@ public sealed class AgentRunHandle
             segments = BuildSegmentsSnapshot();
         }
 
-        // 单回合上限收口：补一张结论卡，写清超限原因、待办进度与续跑方式，
-        // 让「被自动停下」和「模型自己做完了」在历史里可区分。
-        if (RunLimitReason is { } limitReason)
+        // 解析中断分类：优先句柄上已登记的熔断/取消来源，否则按终态兜底归类。
+        var interruption = _interruption;
+        if (interruption is null)
         {
-            var card = BuildRunLimitCard(limitReason);
+            var kind = stage == AgentRunStage.Failed ? InterruptKind.Failed : InterruptKind.Unknown;
+            var fallback = stage == AgentRunStage.Failed
+                ? (string.IsNullOrWhiteSpace(reason) ? "本轮执行失败" : reason)
+                : "本轮已被停止";
+            interruption = new AgentRunInterrupt(kind, fallback, reason);
+        }
+
+        // 待办进度：已完成 / 总数 / 未完成清单（截断到 5 条），随中断记录一起落库与回放。
+        var todo = TodoTruth;
+        var totalCount = todo?.Todos.Count ?? 0;
+        var completedCount = todo is null
+            ? 0
+            : todo.Todos.Count(item => string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase));
+        var remainingTodos = (todo?.Todos
+                .Where(item => !string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase))
+                .Take(5)
+                .Select(item => item.Content)
+                .ToList())
+            ?? [];
+
+        var meta = new InterruptMeta(
+            InterruptMeta.NameOf(interruption.Kind),
+            interruption.KindCode,
+            interruption.Reason,
+            interruption.Detail,
+            completedCount,
+            totalCount,
+            remainingTodos);
+
+        // 中断结论卡：写清停下原因、待办进度与续跑方式，让「被自动停下 / 被手动停止 / 出错」
+        // 和「模型自己做完了」在历史里可区分。
+        var card = BuildInterruptCard(interruption, completedCount, totalCount, remainingTodos);
+        if (!string.IsNullOrWhiteSpace(card))
+        {
             text = string.IsNullOrWhiteSpace(text) ? card : text + Environment.NewLine + Environment.NewLine + card;
             segments.Add(new AgentRunSegmentSnapshot
             {
@@ -397,6 +472,9 @@ public sealed class AgentRunHandle
                 Text = card
             });
         }
+
+        var segmentsJson = SerializeSegments(segments);
+        segmentsJson = AppendInterruptSegment(segmentsJson, meta);
 
         try
         {
@@ -429,12 +507,13 @@ public sealed class AgentRunHandle
                 SessionId,
                 text,
                 string.IsNullOrWhiteSpace(thinking) ? null : thinking,
-                SerializeSegments(segments),
+                segmentsJson,
                 durationMs,
                 tokens: usage is null ? null : usageTotal,
-                usage: usage).ConfigureAwait(false);
+                usage: usage,
+                interrupt: meta).ConfigureAwait(false);
 
-            _log($"中断轮次已补写历史：run={RunId} stage={stage} chars={text.Length} segments={segments.Count} requests={usage?.RequestCount ?? 0} tokens={usageTotal} {reason}");
+            _log($"中断轮次已补写历史：run={RunId} stage={stage} kind={interruption.KindCode} chars={text.Length} segments={segments.Count} requests={usage?.RequestCount ?? 0} tokens={usageTotal} {reason}");
         }
         catch (Exception ex)
         {
@@ -499,33 +578,91 @@ public sealed class AgentRunHandle
             _ => (int)value
         };
 
+    /// <summary>中断分类对应的卡片标题。</summary>
+    private static string InterruptTitle(InterruptKind kind) => kind switch
+    {
+        InterruptKind.RunLimit => "单回合上限·已自动收口",
+        InterruptKind.UserCancel => "本轮已被手动停止",
+        InterruptKind.Failed => "本轮执行失败",
+        InterruptKind.Preempted => "本轮被新消息中断",
+        InterruptKind.HostShutdown => "服务已关闭",
+        _ => "本轮已中断"
+    };
+
     /// <summary>
-    /// 生成单回合上限的结论卡正文：超限原因、待办进度与续跑方式。
+    /// 生成中断结论卡正文：停下原因、待办进度与续跑方式。
     /// </summary>
-    /// <param name="reason">熔断原因。</param>
-    /// <returns>卡片正文。</returns>
-    private string BuildRunLimitCard(string reason)
+    /// <param name="interruption">中断分类与原因。</param>
+    /// <param name="completedCount">已完成待办数。</param>
+    /// <param name="totalCount">待办总数。</param>
+    /// <param name="remainingTodos">未完成待办正文（已截断）。</param>
+    /// <returns>卡片正文；没有可展示内容时返回空串。</returns>
+    private string BuildInterruptCard(AgentRunInterrupt interruption, int completedCount, int totalCount, IReadOnlyList<string> remainingTodos)
     {
         var builder = new StringBuilder();
-        builder.Append("【单回合上限·已自动收口】").Append(reason).AppendLine("。");
-        if (TodoTruth is { Todos.Count: > 0 } todo)
+        builder.Append("【").Append(InterruptTitle(interruption.Kind)).Append("】");
+        if (!string.IsNullOrWhiteSpace(interruption.Reason))
         {
-            var completed = todo.Todos.Count(item =>
-                string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase));
-            builder.AppendLine($"待办进度：{completed}/{todo.Todos.Count} 已完成。");
-            var remaining = todo.Todos
-                .Where(item => !string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase))
-                .Take(5)
-                .Select(item => item.Content)
-                .ToList();
-            if (remaining.Count > 0)
+            builder.Append(interruption.Reason.TrimEnd('。')).Append("。");
+        }
+
+        if (totalCount > 0)
+        {
+            builder.AppendLine();
+            builder.Append($"待办进度：{completedCount}/{totalCount} 已完成。");
+            if (remainingTodos.Count > 0)
             {
-                builder.AppendLine("未完成：" + string.Join("；", remaining));
+                builder.AppendLine("未完成：" + string.Join("；", remainingTodos));
             }
         }
 
-        builder.Append("工作区里已落盘的改动不会丢失；回复「继续」即可在新一轮接着做，新一轮重新开始计量与预算。");
+        // 失败原因里已带重试/查日志提示，这里不再重复；其余中断给一条续跑说明。
+        if (interruption.Kind != InterruptKind.Failed)
+        {
+            builder.Append("工作区里已落盘的改动不会丢失；回复「继续」即可在新一轮接着做，新一轮重新开始计量与预算。");
+        }
+
         return builder.ToString();
+    }
+
+    /// <summary>
+    /// 把中断元数据作为保留段落追加到段落 JSON 末尾；解析失败时退回原段落串。
+    /// </summary>
+    /// <param name="segmentsJson">基础段落 JSON 数组。</param>
+    /// <param name="meta">中断元数据。</param>
+    /// <returns>合并后的段落 JSON；无法合并时返回原串。</returns>
+    private static string? AppendInterruptSegment(string? segmentsJson, InterruptMeta meta)
+    {
+        try
+        {
+            using var doc = string.IsNullOrWhiteSpace(segmentsJson)
+                ? null
+                : JsonDocument.Parse(segmentsJson);
+            var list = doc is not null && doc.RootElement.ValueKind == JsonValueKind.Array
+                ? doc.RootElement.EnumerateArray().Select(el => el.GetRawText()).ToList()
+                : new List<string>();
+
+            var node = JsonSerializer.SerializeToElement(new
+            {
+                kind = "interrupt",
+                interrupt = new
+                {
+                    kind = meta.Kind,
+                    kindCode = meta.KindCode,
+                    reason = meta.Reason,
+                    detail = meta.Detail,
+                    completedCount = meta.CompletedCount,
+                    totalCount = meta.TotalCount,
+                    remainingTodos = meta.RemainingTodos
+                }
+            }, SegmentJsonOptions);
+            list.Add(node.GetRawText());
+            return "[" + string.Join(",", list) + "]";
+        }
+        catch (JsonException)
+        {
+            return segmentsJson;
+        }
     }
 
     /// <summary>轮次取消；重复调用与已释放均不抛。</summary>
@@ -706,10 +843,16 @@ public sealed class AgentRunHandle
     /// </remarks>
     internal void Finish(AgentRunStage stage, string? errorMessage = null)
     {
-        // 必须在置终态之前发布：Publish 只接收 Running 阶段的帧
-        if (stage == AgentRunStage.Failed && !string.IsNullOrWhiteSpace(errorMessage))
+        // 必须在置终态之前发布：Publish 只接收 Running 阶段的帧。
+        // 迭代器已经发过错误帧时不再重复补发；否则收尾这里补一条，避免订阅者只看到断流。
+        if (stage == AgentRunStage.Failed && !ErrorFrameSent && !string.IsNullOrWhiteSpace(errorMessage))
         {
-            Publish(AgentSseFrame.ForError(errorMessage));
+            var interrupt = Interruption;
+            Publish(AgentSseFrame.ForError(
+                errorMessage,
+                interrupt?.Reason,
+                interrupt?.KindCode,
+                RunId));
         }
 
         List<ChannelWriter<AgentSseFrame>> writers;

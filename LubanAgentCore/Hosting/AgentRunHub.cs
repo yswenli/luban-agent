@@ -14,6 +14,8 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Services;
+
 namespace LubanAgentCore.Hosting;
 
 /// <summary>轮次中心参数。</summary>
@@ -102,6 +104,7 @@ public sealed class AgentRunHub : IAsyncDisposable
             // 不做主动移除——旧轮次收尾时自己摘登记，摘除前 Find 仍能命中它，重连方看到的是它的终态
             if (_runs.TryGetValue(key, out var previous))
             {
+                previous.MarkInterrupted(InterruptKind.Preempted, "同会话新消息抢占了本轮");
                 previous.Cancel();
                 try
                 {
@@ -193,11 +196,14 @@ public sealed class AgentRunHub : IAsyncDisposable
                 catch (OperationCanceledException) when (handle.Token.IsCancellationRequested)
                 {
                     stage = AgentRunStage.Cancelled;
+                    // 熔断/手动停止/抢占已在对应来源处登记分类；这里兜底归为用户取消
+                    handle.MarkInterrupted(InterruptKind.UserCancel, "本轮被取消");
                 }
                 catch (Exception ex)
                 {
                     stage = AgentRunStage.Failed;
                     failureMessage = BuildFailureMessage(ex);
+                    handle.MarkInterrupted(InterruptKind.Failed, failureMessage, ex.Message);
                     // 输出完整堆栈：仅记录 Message 时，来自 BCL/第三方库的异常无法定位抛出点
                     _log($"轮次失败：session={sessionId} run={handle.RunId} {ex}");
                 }
@@ -290,6 +296,7 @@ public sealed class AgentRunHub : IAsyncDisposable
             return false;
         }
 
+        handle.MarkInterrupted(InterruptKind.UserCancel, "用户手动停止了本轮");
         handle.Cancel();
         return true;
     }
@@ -332,6 +339,7 @@ public sealed class AgentRunHub : IAsyncDisposable
             return false;
         }
 
+        handle.MarkInterrupted(InterruptKind.UserCancel, "用户手动停止了本轮");
         handle.Cancel();
         try
         {
@@ -372,6 +380,7 @@ public sealed class AgentRunHub : IAsyncDisposable
         {
             try
             {
+                handle.MarkInterrupted(InterruptKind.HostShutdown, "服务关闭导致本轮中断");
                 await handle.Completion.WaitAsync(_options.ShutdownTimeout).ConfigureAwait(false);
             }
             catch (TimeoutException)

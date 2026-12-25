@@ -220,6 +220,7 @@ public static class DatabaseInitializer
             EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.PeakInputTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.TrimRequests), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.SubAgentUsage), "TEXT NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSessionMessage.InterruptJson), "TEXT NULL");
         }
         catch (Exception ex)
         {

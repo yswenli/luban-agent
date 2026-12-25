@@ -63,10 +63,21 @@ public sealed record AgentSseFrame(string Name, string Data)
             : Create(AgentSseEventNames.Done, new { sessionId, todos, todoRevision, todoUpdatedAt });
 
     /// <summary>错误帧。</summary>
-    /// <param name="message">错误文案。</param>
+    /// <param name="message">错误文案（兜底展示）。</param>
+    /// <param name="reason">中断/失败原因；可空，前端优先展示。</param>
+    /// <param name="code">中断分类码（如 <c>run-limit</c>/<c>user-cancel</c>/<c>failed</c>）；可空。</param>
+    /// <param name="runId">本轮标识；可空。</param>
+    /// <param name="todos">未完成待办清单；可空。</param>
     /// <returns>帧。</returns>
-    public static AgentSseFrame ForError(string message)
-        => Create(AgentSseEventNames.Error, new { message });
+    public static AgentSseFrame ForError(string message, string? reason = null, string? code = null, string? runId = null, object? todos = null)
+    {
+        var payload = new Dictionary<string, object?> { ["message"] = message };
+        if (!string.IsNullOrWhiteSpace(reason)) payload["reason"] = reason;
+        if (!string.IsNullOrWhiteSpace(code)) payload["code"] = code;
+        if (!string.IsNullOrWhiteSpace(runId)) payload["runId"] = runId;
+        if (todos is not null) payload["todos"] = todos;
+        return Create(AgentSseEventNames.Error, payload);
+    }
 
     /// <summary>转成可写入响应流的文本（含结尾空行）。</summary>
     /// <returns>SSE 文本；已分配序号时带 <c>id:</c> 行。</returns>

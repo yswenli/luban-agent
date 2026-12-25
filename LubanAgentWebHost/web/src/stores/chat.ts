@@ -62,6 +62,16 @@ export type AssistantBlock =
   | { kind: 'text'; text: string }
   | { kind: 'tool'; tool: ToolCard }
   | {
+      /** 中断原因块：轮次被手动停止 / 熔断 / 出错 / 抢占 / 关闭时落库的结构化原因。 */
+      kind: 'interrupt';
+      code: string;
+      reason: string;
+      detail?: string | null;
+      completedCount: number;
+      totalCount: number;
+      remainingTodos: string[];
+    }
+  | {
       /** 上下文压缩分隔条：running = 摘要生成中，done = 已压缩，failed = 压缩未生效。 */
       kind: 'divider';
       state: 'running' | 'done' | 'failed';
@@ -494,6 +504,22 @@ function parseSegments(raw: string | null | undefined): AssistantBlock[] | null 
     if (!Array.isArray(list) || list.length === 0) return null;
     const blocks: AssistantBlock[] = [];
     for (const segment of list) {
+      if (segment.kind === 'interrupt') {
+        const meta = segment.interrupt;
+        if (meta?.reason) {
+          blocks.push({
+            kind: 'interrupt',
+            code: meta.kindCode ?? 'unknown',
+            reason: meta.reason,
+            detail: meta.detail ?? null,
+            completedCount: meta.completedCount ?? 0,
+            totalCount: meta.totalCount ?? 0,
+            remainingTodos: meta.remainingTodos ?? [],
+          });
+        }
+        continue;
+      }
+
       if (segment.kind === 'tool') {
         // 主动压缩由 `summary` 消息派生的分隔条代表（见 toHistoryItems），不再显示工具卡
         if (segment.name === COMPACT_TOOL_NAME) continue;
@@ -1679,12 +1705,19 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         void refreshSessions();
         return false;
 
-      case 'error':
+      case 'error': {
         // 快照回放（带 key）只还原历史提示，不再补响一次
         roundErrored = true;
-        pushFrameNotice(String(payload.message ?? t('chat.chatFailed')), 'error', noticeKey);
-        if (noticeKey === undefined) notify('error');
+        const reason = String(payload.reason ?? payload.message ?? t('chat.chatFailed'));
+        const code = String(payload.code ?? '');
+        const failed = code === 'failed';
+        const tone = failed ? 'error' : 'warn';
+        const todos = Array.isArray(payload.todos) ? (payload.todos as string[]).filter(Boolean) : [];
+        const text = todos.length > 0 ? `${reason}\n${t('chat.interruptRemaining')}：${todos.join('；')}` : reason;
+        pushFrameNotice(text, tone, noticeKey);
+        if (noticeKey === undefined && failed) notify('error');
         return false;
+      }
 
       case 'todo.updated':
         // 工具提交成功后的权威快照（revision 单调递增）；乱序/重复帧由 applyTodoSnapshot 丢弃

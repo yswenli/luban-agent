@@ -53,6 +53,7 @@ public interface IInterruptedMessageStore
     /// <param name="durationMs">本轮已运行的耗时（毫秒）。</param>
     /// <param name="tokens">Token 估算值；为空时由实现估算。</param>
     /// <param name="usage">本轮真实用量明细（输入/缓存/思考/输出/请求数）；未采集到时为 null。</param>
+    /// <param name="interrupt">中断分类与原因元数据；正常收尾或实现不支持时为 null。</param>
     Task SaveInterruptedMessageAsync(
         string sessionId,
         string content,
@@ -60,7 +61,8 @@ public interface IInterruptedMessageStore
         string? segments,
         int? durationMs,
         int? tokens,
-        LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null);
+        LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null,
+        InterruptMeta? interrupt = null);
 }
 
 /// <summary>
@@ -82,5 +84,6 @@ internal sealed class NullInterruptedMessageStore : IInterruptedMessageStore
         string? segments,
         int? durationMs,
         int? tokens,
-        LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null) => Task.CompletedTask;
+        LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null,
+        InterruptMeta? interrupt = null) => Task.CompletedTask;
 }

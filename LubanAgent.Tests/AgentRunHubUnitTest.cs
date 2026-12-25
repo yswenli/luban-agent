@@ -90,6 +90,8 @@ public class AgentRunHubUnitTest
 
         public LuBan.AIAgent.Sessions.TurnUsageDetails? Usage { get; private set; }
 
+        public InterruptMeta? Interrupt { get; private set; }
+
         public int InterruptedCalls { get; private set; }
 
         public Task SaveUserMessageAsync(string sessionId, string content)
@@ -105,7 +107,8 @@ public class AgentRunHubUnitTest
             string? segments,
             int? durationMs,
             int? tokens,
-            LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null)
+            LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null,
+            InterruptMeta? interrupt = null)
         {
             InterruptedCalls++;
             Content = content;
@@ -114,6 +117,7 @@ public class AgentRunHubUnitTest
             DurationMs = durationMs;
             Tokens = tokens;
             Usage = usage;
+            Interrupt = interrupt;
             return Task.CompletedTask;
         }
     }
@@ -1351,7 +1355,9 @@ public class AgentRunHubUnitTest
             Assert.AreEqual(AgentRunStage.Cancelled, handle.Stage);
             Assert.AreEqual("继续", store.UserText, "用户输入必须补写，否则刷新后这一问就没了");
             Assert.AreEqual(1, store.InterruptedCalls);
-            Assert.AreEqual("构建成功（EXIT =0）。", store.Content);
+            // 正文之后追加中断结论卡：原始产出必须完整保留，卡片另起一段
+            StringAssert.Contains(store.Content, "构建成功（EXIT =0）。");
+            StringAssert.Contains(store.Content, "本轮已被手动停止");
             Assert.IsNotNull(store.Segments);
             // 段落口径必须与历史接口一致（camelCase），前端才能按同一套逻辑回放
             StringAssert.Contains(store.Segments, "\"kind\":\"text\"");
@@ -1390,6 +1396,91 @@ public class AgentRunHubUnitTest
             StringAssert.Contains(store.Content, "单回合上限");
             StringAssert.Contains(store.Content, "继续");
             StringAssert.Contains(store.Segments!, "单回合上限");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 熔断落库中断元数据与保留段落()
+    {
+        // 熔断收口必须把分类、原因结构化落库，并在段落 JSON 里保留可回放的 interrupt 段落，
+        // 历史回放才能区分「自动收口」与「模型自己做完」，并显示原因与剩余待办。
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                h.Publish(TextDelta("做到一半"));
+                h.BreakForRunLimit("本轮模型请求已达 120 次（上限 120）");
+                await gate.Task.WaitAsync(ct);
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.IsNotNull(store.Interrupt, "中断元数据必须随中断消息一并落库");
+            Assert.AreEqual("RunLimit", store.Interrupt.Kind);
+            Assert.AreEqual("run-limit", store.Interrupt.KindCode);
+            StringAssert.Contains(store.Interrupt.Reason, "120");
+            Assert.IsNotNull(store.Segments);
+            // 保留段落供前端结构化回放；卡片正文同时在普通 text 段落里
+            StringAssert.Contains(store.Segments, "\"kind\":\"interrupt\"");
+            StringAssert.Contains(store.Segments, "\"kindCode\":\"run-limit\"");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 被抢占旧轮归类为Preempted而非用户取消()
+    {
+        // 旧轮被新轮次抢占后，轮次体会抛 OCE；兜底归类不得把已登记的 Preempted 改写成 UserCancel。
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var first = await hub.StartAsync("u", "s1", HangAsync);
+            var second = await hub.StartAsync("u", "s1", HangAsync);
+
+            Assert.AreEqual(InterruptKind.Preempted, first.Interruption!.Kind);
+            Assert.AreEqual("preempted", first.Interruption.KindCode);
+            Assert.IsNotNull(store.Interrupt);
+            Assert.AreEqual("preempted", store.Interrupt.KindCode);
+            // second 仍在后台挂起，收尾由 hub.DisposeAsync 统一取消
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 失败轮归类为Failed并落元数据()
+    {
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", async (h, _) =>
+            {
+                h.Publish(TextDelta("半成品正文"));
+                await Task.Yield();
+                throw new InvalidOperationException("boom");
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(AgentRunStage.Failed, handle.Stage);
+            Assert.IsNotNull(handle.Interruption);
+            Assert.AreEqual(InterruptKind.Failed, handle.Interruption.Kind);
+            Assert.AreEqual("failed", store.Interrupt!.KindCode);
+            StringAssert.Contains(store.Interrupt.Reason, "boom");
         }
         finally
         {
@@ -1452,7 +1543,8 @@ public class AgentRunHubUnitTest
             await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
 
             Assert.AreEqual(AgentRunStage.Failed, handle.Stage);
-            Assert.AreEqual("半成品正文", store.Content);
+            StringAssert.Contains(store.Content, "半成品正文");
+            StringAssert.Contains(store.Content, "本轮执行失败");
             Assert.AreEqual(1, store.InterruptedCalls);
         }
         finally

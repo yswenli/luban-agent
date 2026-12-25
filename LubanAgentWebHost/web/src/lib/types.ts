@@ -458,6 +458,24 @@ export interface StoredToolCall {
   arguments: string;
 }
 
+/** 中断段落携带的结构化原因（`kind === 'interrupt'` 时挂在 `interrupt` 字段）。 */
+export interface InterruptSegment {
+  /** 分类枚举名（UserCancel / RunLimit / Failed / Preempted / HostShutdown / Unknown）。 */
+  kind?: string | null;
+  /** 稳定分类码（run-limit / user-cancel / failed / preempted / host-shutdown / unknown）。 */
+  kindCode?: string | null;
+  /** 面向用户的中断原因。 */
+  reason?: string | null;
+  /** 可选技术细节，仅留痕。 */
+  detail?: string | null;
+  /** 已完成待办数。 */
+  completedCount?: number | null;
+  /** 待办总数。 */
+  totalCount?: number | null;
+  /** 未完成待办正文。 */
+  remainingTodos?: string[] | null;
+}
+
 /** 会话消息里的一段有序内容（`SessionMessage.segments` 的元素）。 */
 export interface StoredSegment {
   kind?: string;
@@ -467,6 +485,8 @@ export interface StoredSegment {
   arguments?: string | null;
   /** 段落耗时（毫秒）：思考段为区间时长，tool 段为一次调用时长；旧数据为空。 */
   durationMs?: number | null;
+  /** 中断段落的结构化原因；仅 `kind === 'interrupt'` 时有值。 */
+  interrupt?: InterruptSegment | null;
 }
 
 /** 待发送附件（本地队列项）。 */

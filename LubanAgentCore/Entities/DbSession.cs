@@ -237,4 +237,10 @@ public class DbSessionMessage : EntityBase
     /// </summary>
     [SugarColumn(ColumnDescription = "消息状态", Length = 32, IsNullable = true)]
     public string? Status { get; set; }
+
+    /// <summary>
+    /// 中断元数据 JSON（分类/原因/待办进度/未完成项）；仅 <c>interrupted</c> 消息有值，正常收尾为 null。
+    /// </summary>
+    [SugarColumn(ColumnDescription = "中断元数据", ColumnDataType = "text", IsNullable = true)]
+    public string? InterruptJson { get; set; }
 }
