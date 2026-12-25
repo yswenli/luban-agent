@@ -4547,9 +4547,10 @@ button.attachment-chip:focus-visible {
   cursor: default;
 }
 
-/* 输入区内联附件胶囊：与 @技能 胶囊同款，仅替换图标为缩略图 */
+/* 输入区内联附件胶囊：与 @技能 胶囊同款，仅替换图标为缩略图/扩展名徽章 */
 .inline-attachment-chip {
   gap: 5px;
+  margin: 0 4px 0 1px;
   max-width: 180px;
 }
 
@@ -4577,6 +4578,14 @@ button.attachment-chip:focus-visible {
   vertical-align: middle;
   background: var(--surface-3);
   cursor: zoom-in;
+}
+
+.inline-attachment-chip .attachment-glyph {
+  width: 16px;
+  height: 16px;
+  flex: 0 0 16px;
+  font-size: 8px;
+  vertical-align: middle;
 }
 
 .mention-chip .chip-icon {
@@ -5032,6 +5041,21 @@ button.attachment-chip:focus-visible {
   white-space: nowrap;
   color: var(--text-dim);
   font-size: 11px;
+}
+
+/* `@` 分组行：分组图标与右侧进入箭头 */
+.command-row-icon {
+  flex: none;
+  color: var(--text-dim);
+}
+
+.mention-group-row .command-name {
+  min-width: 0;
+}
+
+/* `@` 文件候选行：扩展名小图标与名称、相对路径 */
+.command-row .ws-glyph {
+  flex: none;
 }
 
 /* `#` Agent 候选空态：与菜单行同缩进，不撑出输入区 */
@@ -13076,6 +13100,118 @@ a.nav-item {
   height: 32px;
 }
 
+/* 消耗档位徽章：六档头像排在粗连线上，选中档位左侧主题深绿、右侧深灰 */
+.agent-config-page .acfg-level {
+  padding: 14px 16px 14px;
+  border-bottom: 1px solid var(--border);
+}
+
+.agent-config-page .acfg-level-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-bottom: 10px;
+}
+
+.agent-config-page .acfg-level-active {
+  flex: none;
+  padding: 2px 9px;
+  border-radius: 999px;
+  background: var(--accent-soft);
+  color: var(--accent-fill);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.agent-config-page .acfg-level-active.is-custom {
+  background: var(--border-strong);
+  color: var(--text);
+}
+
+.agent-config-page .acfg-b-rail {
+  position: relative;
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  align-items: start;
+  padding: 6px 0 2px;
+}
+
+/* 从首档中心连到末档中心；未选中的右段为深灰，已选中的左段用主题深绿覆盖 */
+.agent-config-page .acfg-b-line {
+  position: absolute;
+  left: 8.333%;
+  right: 8.333%;
+  top: 35px;
+  height: 8px;
+  transform: translateY(-50%);
+  border-radius: 999px;
+  background: var(--border-strong);
+  z-index: 0;
+}
+
+.agent-config-page .acfg-b-line-fill {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--accent-fill);
+  transition: width 0.2s ease;
+}
+
+.agent-config-page .acfg-b-item {
+  position: relative;
+  z-index: 1;
+  border: 0;
+  background: none;
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 7px;
+}
+
+.agent-config-page .acfg-b-avatar {
+  width: 58px;
+  height: 58px;
+  border-radius: 50%;
+  border: 3px solid var(--surface-2);
+  filter: grayscale(0.35) saturate(0.7);
+  transition: width 0.18s ease, height 0.18s ease, margin-top 0.18s ease,
+    border-color 0.18s ease, box-shadow 0.18s ease, filter 0.18s ease;
+}
+
+.agent-config-page .acfg-b-item:hover .acfg-b-avatar {
+  filter: none;
+}
+
+.agent-config-page .acfg-b-item.is-active .acfg-b-avatar {
+  width: 72px;
+  height: 72px;
+  margin-top: -7px;
+  border-color: var(--accent-fill);
+  filter: none;
+  box-shadow: 0 0 0 4px var(--accent-soft), 0 0 20px 4px rgba(var(--green-deep-rgb), 0.45);
+}
+
+.agent-config-page .acfg-b-name {
+  font-size: 12.5px;
+  font-weight: 600;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.agent-config-page .acfg-b-item.is-active .acfg-b-name {
+  color: var(--accent-fill);
+}
+
+.agent-config-page .acfg-level-custom {
+  margin-top: 8px;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
 /* 布尔项用开关：比复选框更易读，点按面积也更大 */
 .agent-config-page .acfg-switch {
   appearance: none;
@@ -13132,6 +13268,26 @@ a.nav-item {
 
   .agent-config-page .acfg-text {
     width: 100%;
+  }
+
+  .agent-config-page .acfg-b-line {
+    top: 28px;
+    height: 6px;
+  }
+
+  .agent-config-page .acfg-b-avatar {
+    width: 44px;
+    height: 44px;
+  }
+
+  .agent-config-page .acfg-b-item.is-active .acfg-b-avatar {
+    width: 54px;
+    height: 54px;
+    margin-top: -5px;
+  }
+
+  .agent-config-page .acfg-b-name {
+    font-size: 11px;
   }
 }
 

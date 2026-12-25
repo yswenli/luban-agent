@@ -11,12 +11,15 @@ import { FieldHelp } from './FieldHelp';
  * 智能体配置页（仅管理员）：编辑 `LuBanAgent` 配置节的运行参数。
  *
  * 两种编辑方式同屏共存：
- * 1. 行式表单（主）—— 5 个分组共 40 个字段，每行「左说明 / 右控件」，覆盖高频可调项；
+ * 1. 行式表单（主）—— 5 个分组共 49 个字段，每行「左说明 / 右控件」，覆盖高频可调项；
+ *    上下文与预算组顶部另有一根消耗档位滑竿，可一键套用一组预算参数；
  * 2. 「高级配置（JSON）」折叠块 —— 表单未覆盖的键在此补充。
  *
  * 状态口径：整份配置节对象是唯一数据源（信号 `doc`），表单字段按「冒号分隔的配置键路径」
  * 读写它，未渲染的键原样保留（读-改-写，不做整体替换）；JSON 文本域是同一份对象的文本视图，
  * 只有文本域内的编辑会反向灌回对象，表单改动则把对象重新序列化进文本域。
+ * 档位滑竿同样只写既有的 TokenBudget 键，不引入档位配置键；加载页面时按当前值反推档位，
+ * 不匹配任何档位则显示「自定义」，因此进入页面不会自动改写任何配置。
  *
  * 取值类型：库里 seed 的值来自 `IConfiguration` 展平结果，数字 / 布尔都是字符串形态，
  * 故读取端一律按「字符串或原生类型都认」，写入端写原生类型（JSON 配置提供程序会再转成字符串）。
@@ -42,9 +45,7 @@ type FieldKind =
   /** 「永久等待」勾选：勾上写 -1，取消勾选写回原有正值或既定缺省。 */
   | 'wait'
   /** 逗号分隔的字符串数组。 */
-  | 'list'
-  /** 逐任务映射：`task=value` 清单。 */
-  | 'tasks';
+  | 'list';
 
 interface FieldDef {
   /** 字段标识：同时用作 DOM id 与词表键前缀（`agentConfig.f.<id>.*`）。 */
@@ -68,6 +69,195 @@ interface FieldDef {
 interface GroupDef {
   titleKey: MessageKey;
   fields: FieldDef[];
+  /** 组头是否插入消耗档位滑竿。 */
+  levelSlider?: boolean;
+}
+
+/** 消耗档位：选档即把下列 TokenBudget 子键一次性写入配置节，不新增档位配置键。 */
+interface ConsumptionLevel {
+  id: string;
+  labelKey: MessageKey;
+  tipKey: MessageKey;
+  hintKey: MessageKey;
+  values: Record<string, number | boolean>;
+}
+
+/**
+ * 六档消耗预算，按「单细胞 → 终极智体」从最省到最充裕；每档都保证单条上限不小于落盘阈值，
+ * 避免被代码里的 min 约束静默压低。影响前缀缓存与审计的键不纳入档位。
+ */
+const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
+  {
+    id: '0',
+    labelKey: 'agentConfig.level.0.label',
+    tipKey: 'agentConfig.level.0.tip',
+    hintKey: 'agentConfig.level.0.hint',
+    values: {
+      ToolResultSpillEnabled: true,
+      ToolResultSpillThresholdTokens: 1000,
+      ToolResultMaxTokens: 2500,
+      ToolResultSpillHeadChars: 1000,
+      ToolResultSpillTailChars: 400,
+      RunLimitEnabled: true,
+      RunMaxRequests: 40,
+      RunMaxInputTokens: 2_000_000,
+      GrepGuardEnabled: true,
+    },
+  },
+  {
+    id: '1',
+    labelKey: 'agentConfig.level.1.label',
+    tipKey: 'agentConfig.level.1.tip',
+    hintKey: 'agentConfig.level.1.hint',
+    values: {
+      ToolResultSpillEnabled: true,
+      ToolResultSpillThresholdTokens: 1500,
+      ToolResultMaxTokens: 4000,
+      ToolResultSpillHeadChars: 1500,
+      ToolResultSpillTailChars: 500,
+      RunLimitEnabled: true,
+      RunMaxRequests: 60,
+      RunMaxInputTokens: 3_000_000,
+      GrepGuardEnabled: true,
+    },
+  },
+  {
+    id: '2',
+    labelKey: 'agentConfig.level.2.label',
+    tipKey: 'agentConfig.level.2.tip',
+    hintKey: 'agentConfig.level.2.hint',
+    values: {
+      ToolResultSpillEnabled: true,
+      ToolResultSpillThresholdTokens: 3000,
+      ToolResultMaxTokens: 6000,
+      ToolResultSpillHeadChars: 3000,
+      ToolResultSpillTailChars: 1000,
+      RunLimitEnabled: true,
+      RunMaxRequests: 100,
+      RunMaxInputTokens: 6_000_000,
+      GrepGuardEnabled: true,
+    },
+  },
+  {
+    id: '3',
+    labelKey: 'agentConfig.level.3.label',
+    tipKey: 'agentConfig.level.3.tip',
+    hintKey: 'agentConfig.level.3.hint',
+    values: {
+      ToolResultSpillEnabled: true,
+      ToolResultSpillThresholdTokens: 6000,
+      ToolResultMaxTokens: 12000,
+      ToolResultSpillHeadChars: 4000,
+      ToolResultSpillTailChars: 1000,
+      RunLimitEnabled: true,
+      RunMaxRequests: 120,
+      RunMaxInputTokens: 8_000_000,
+      GrepGuardEnabled: true,
+    },
+  },
+  {
+    id: '4',
+    labelKey: 'agentConfig.level.4.label',
+    tipKey: 'agentConfig.level.4.tip',
+    hintKey: 'agentConfig.level.4.hint',
+    values: {
+      ToolResultSpillEnabled: true,
+      ToolResultSpillThresholdTokens: 12000,
+      ToolResultMaxTokens: 24000,
+      ToolResultSpillHeadChars: 4000,
+      ToolResultSpillTailChars: 1000,
+      RunLimitEnabled: true,
+      RunMaxRequests: 200,
+      RunMaxInputTokens: 15_000_000,
+      GrepGuardEnabled: true,
+    },
+  },
+  {
+    id: '5',
+    labelKey: 'agentConfig.level.5.label',
+    tipKey: 'agentConfig.level.5.tip',
+    hintKey: 'agentConfig.level.5.hint',
+    values: {
+      ToolResultSpillEnabled: true,
+      ToolResultSpillThresholdTokens: 24000,
+      ToolResultMaxTokens: 48000,
+      ToolResultSpillHeadChars: 4000,
+      ToolResultSpillTailChars: 1000,
+      RunLimitEnabled: true,
+      RunMaxRequests: 300,
+      RunMaxInputTokens: 30_000_000,
+      GrepGuardEnabled: true,
+    },
+  },
+];
+
+/** 参与档位匹配与套用的键集合（六档键集合一致）。 */
+const LEVEL_KEYS = Object.keys(CONSUMPTION_LEVELS[0].values);
+
+/** 六档进化意象的配色与形状，圆盘内嵌矢量，无外部图片依赖。 */
+const LEVEL_AVATAR_PALETTES: [string, string][] = [
+  ['#8be9c8', '#2bb39a'],
+  ['#d9a06a', '#7b4525'],
+  ['#9fd0ff', '#2b4d7a'],
+  ['#7ee8ff', '#1d5f8a'],
+  ['#c8a6ff', '#442487'],
+  ['#a9c4dd', '#243447'],
+];
+
+/** 消耗档位头像：单细胞 → 直立人 → 现代智人 → 赛博格 → 硅基先驱 → 终极智体。 */
+function ConsumptionAvatar(props: { index: number; label: string }): JSX.Element {
+  const gradientId = `acfg-level-avatar-${props.index}`;
+  const [from, to] = LEVEL_AVATAR_PALETTES[props.index];
+  const shapes: JSX.Element[] = [
+    <>
+      <circle cx="32" cy="32" r="13" fill="#eafff7" opacity="0.88" />
+      <circle cx="28" cy="28" r="4" fill="#2bb39a" />
+      <circle cx="37" cy="35" r="3" fill="#2bb39a" />
+      <path d="M20 18 L12 10 M44 18 L53 10 M18 44 L10 52 M46 45 L54 53" stroke="#eafff7" stroke-width="2.4" stroke-linecap="round" />
+    </>,
+    <>
+      <ellipse cx="32" cy="27" rx="10" ry="13" fill="#f2d3b3" />
+      <path d="M18 56 Q32 41 46 56 Z" fill="#4a2817" />
+      <path d="M22 25 Q32 12 42 25 L40 19 Q32 12 24 19 Z" fill="#3a2012" />
+    </>,
+    <>
+      <rect x="20" y="16" width="24" height="31" rx="10" fill="#dce9f7" />
+      <rect x="23" y="26" width="18" height="8" rx="4" fill="#18304d" />
+      <circle cx="27.5" cy="30" r="2.2" fill="#69d2ff" />
+      <circle cx="36.5" cy="30" r="2.2" fill="#69d2ff" />
+      <path d="M29 40 H35" stroke="#18304d" stroke-width="2" stroke-linecap="round" />
+    </>,
+    <>
+      <path d="M20 18 Q32 10 44 18 L44 42 Q32 56 20 42 Z" fill="#d9f6ff" />
+      <rect x="22" y="26" width="20" height="8" rx="4" fill="#0e3c5c" />
+      <path d="M22 30 H42" stroke="#5be3ff" stroke-width="2.4" />
+      <path d="M44 24 L52 28 L44 34" fill="none" stroke="#5be3ff" stroke-width="2.4" />
+    </>,
+    <>
+      <rect x="21" y="21" width="22" height="22" rx="4" fill="#efe6ff" />
+      <rect x="26" y="26" width="12" height="12" rx="2" fill="#5a2fb0" />
+      <path d="M25 15 V21 M32 15 V21 M39 15 V21 M25 43 V49 M32 43 V49 M39 43 V49 M15 25 H21 M15 32 H21 M15 39 H21 M43 25 H49 M43 32 H49 M43 39 H49" stroke="#efe6ff" stroke-width="2.2" stroke-linecap="round" />
+    </>,
+    <>
+      <circle cx="32" cy="32" r="18" fill="#d9e8f8" opacity="0.92" />
+      <circle cx="32" cy="32" r="10" fill="#1b2d42" />
+      <circle cx="32" cy="32" r="5" fill="#5be3ff" />
+      <path d="M32 10 V16 M32 48 V54 M10 32 H16 M48 32 H54 M17 17 L21 21 M43 43 L47 47 M47 17 L43 21 M21 43 L17 47" stroke="#8ed8ff" stroke-width="2.4" stroke-linecap="round" />
+    </>,
+  ];
+
+  return (
+    <svg class="acfg-b-avatar" viewBox="0 0 64 64" role="img" aria-label={props.label}>
+      <defs>
+        <linearGradient id={gradientId} x1="0" y1="0" x2="1" y2="1">
+          <stop offset="0" stop-color={from} />
+          <stop offset="1" stop-color={to} />
+        </linearGradient>
+      </defs>
+      <circle cx="32" cy="32" r="32" fill={`url(#${gradientId})`} />
+      {shapes[props.index]}
+    </svg>
+  );
 }
 
 const EFFORT_OPTIONS: SelectOption[] = [
@@ -103,7 +293,7 @@ const BACKEND_OPTIONS: SelectOption[] = [
   { value: 'local', labelKey: 'agentConfig.option.backendLocal' },
 ];
 
-/** 5 个分组、40 个字段；顺序与字段说明均取自已批准的 mockup。 */
+/** 5 个分组、49 个字段；顺序与分组结构沿用既有配置页布局。 */
 const GROUPS: GroupDef[] = [
   {
     titleKey: 'agentConfig.group.model',
@@ -254,6 +444,7 @@ const GROUPS: GroupDef[] = [
   },
   {
     titleKey: 'agentConfig.group.context',
+    levelSlider: true,
     fields: [
       {
         id: 'toolPreset',
@@ -283,12 +474,28 @@ const GROUPS: GroupDef[] = [
         hintKey: 'agentConfig.f.toolResultMax.hint',
       },
       {
+        id: 'toolResultSpillEnabled',
+        path: 'TokenBudget:ToolResultSpillEnabled',
+        kind: 'check',
+        labelKey: 'agentConfig.f.toolResultSpillEnabled.label',
+        tipKey: 'agentConfig.f.toolResultSpillEnabled.tip',
+        hintKey: 'agentConfig.f.toolResultSpillEnabled.hint',
+      },
+      {
         id: 'toolResultSpill',
         path: 'TokenBudget:ToolResultSpillThresholdTokens',
         kind: 'number',
         labelKey: 'agentConfig.f.toolResultSpill.label',
         tipKey: 'agentConfig.f.toolResultSpill.tip',
         hintKey: 'agentConfig.f.toolResultSpill.hint',
+      },
+      {
+        id: 'toolResultSpillHeadChars',
+        path: 'TokenBudget:ToolResultSpillHeadChars',
+        kind: 'number',
+        labelKey: 'agentConfig.f.toolResultSpillHeadChars.label',
+        tipKey: 'agentConfig.f.toolResultSpillHeadChars.tip',
+        hintKey: 'agentConfig.f.toolResultSpillHeadChars.hint',
       },
       {
         id: 'toolResultTriggerPercent',
@@ -336,6 +543,38 @@ const GROUPS: GroupDef[] = [
         kind: 'check',
         labelKey: 'agentConfig.f.readDedup.label',
         tipKey: 'agentConfig.f.readDedup.tip',
+      },
+      {
+        id: 'runLimitEnabled',
+        path: 'TokenBudget:RunLimitEnabled',
+        kind: 'check',
+        labelKey: 'agentConfig.f.runLimitEnabled.label',
+        tipKey: 'agentConfig.f.runLimitEnabled.tip',
+        hintKey: 'agentConfig.f.runLimitEnabled.hint',
+      },
+      {
+        id: 'runMaxRequests',
+        path: 'TokenBudget:RunMaxRequests',
+        kind: 'number',
+        labelKey: 'agentConfig.f.runMaxRequests.label',
+        tipKey: 'agentConfig.f.runMaxRequests.tip',
+        hintKey: 'agentConfig.f.runMaxRequests.hint',
+      },
+      {
+        id: 'runMaxInputTokens',
+        path: 'TokenBudget:RunMaxInputTokens',
+        kind: 'number',
+        labelKey: 'agentConfig.f.runMaxInputTokens.label',
+        tipKey: 'agentConfig.f.runMaxInputTokens.tip',
+        hintKey: 'agentConfig.f.runMaxInputTokens.hint',
+      },
+      {
+        id: 'grepGuardEnabled',
+        path: 'TokenBudget:GrepGuardEnabled',
+        kind: 'check',
+        labelKey: 'agentConfig.f.grepGuardEnabled.label',
+        tipKey: 'agentConfig.f.grepGuardEnabled.tip',
+        hintKey: 'agentConfig.f.grepGuardEnabled.hint',
       },
     ],
   },
@@ -420,12 +659,36 @@ const GROUPS: GroupDef[] = [
         hintKey: 'agentConfig.f.autoNameMaxChars.hint',
       },
       {
-        id: 'auxMaxOutputTokens',
-        path: 'Auxiliary:Tasks',
-        kind: 'tasks',
-        labelKey: 'agentConfig.f.auxMaxOutputTokens.label',
-        tipKey: 'agentConfig.f.auxMaxOutputTokens.tip',
-        hintKey: 'agentConfig.f.auxMaxOutputTokens.hint',
+        id: 'auxGitCommitMaxTokens',
+        path: 'Auxiliary:Tasks:git_commit_message:MaxOutputTokens',
+        kind: 'number',
+        labelKey: 'agentConfig.f.auxGitCommitMaxTokens.label',
+        tipKey: 'agentConfig.f.auxGitCommitMaxTokens.tip',
+        hintKey: 'agentConfig.f.auxGitCommitMaxTokens.hint',
+      },
+      {
+        id: 'auxIterationTestCasesMaxTokens',
+        path: 'Auxiliary:Tasks:iteration_test_cases:MaxOutputTokens',
+        kind: 'number',
+        labelKey: 'agentConfig.f.auxIterationTestCasesMaxTokens.label',
+        tipKey: 'agentConfig.f.auxIterationTestCasesMaxTokens.tip',
+        hintKey: 'agentConfig.f.auxIterationTestCasesMaxTokens.hint',
+      },
+      {
+        id: 'auxPrdSplitMaxTokens',
+        path: 'Auxiliary:Tasks:prd_split:MaxOutputTokens',
+        kind: 'number',
+        labelKey: 'agentConfig.f.auxPrdSplitMaxTokens.label',
+        tipKey: 'agentConfig.f.auxPrdSplitMaxTokens.tip',
+        hintKey: 'agentConfig.f.auxPrdSplitMaxTokens.hint',
+      },
+      {
+        id: 'auxSecurityReviewMaxTokens',
+        path: 'Auxiliary:Tasks:tool_security_review:MaxOutputTokens',
+        kind: 'number',
+        labelKey: 'agentConfig.f.auxSecurityReviewMaxTokens.label',
+        tipKey: 'agentConfig.f.auxSecurityReviewMaxTokens.tip',
+        hintKey: 'agentConfig.f.auxSecurityReviewMaxTokens.hint',
       },
       {
         id: 'plannerReasoningEffort',
@@ -576,37 +839,43 @@ export function AgentConfigTab(): JSX.Element {
     return typeof value === 'string' ? value : '';
   };
 
-  /** 逐任务的输出上限：`task=value` 清单（配置里没有统一的辅助任务上限键，只能按任务列出）。 */
-  const readTaskPairs = (): string => {
-    const tasks = getPath(doc(), 'Auxiliary:Tasks');
-    if (!isObject(tasks)) return '';
-    const pairs: string[] = [];
-    for (const [name, task] of Object.entries(tasks)) {
-      if (!isObject(task)) continue;
-      const raw = task.MaxOutputTokens;
-      const text = typeof raw === 'number' ? String(raw) : typeof raw === 'string' ? raw.trim() : '';
-      if (text !== '') pairs.push(`${name}=${text}`);
-    }
-    return pairs.sort().join(', ');
+  /** 档位字段的值比较：与表单读值口径一致，兼容字符串形态的布尔与数字。 */
+  const sameLevelValue = (path: string, expected: number | boolean): boolean => {
+    if (typeof expected === 'boolean') return readBool(path) === expected;
+    const raw = readNumber(path);
+    return raw !== '' && Number(raw) === expected;
   };
 
-  /** 写回逐任务的输出上限：清单里给出的任务写 `MaxOutputTokens`，清单里没有的删掉该键。 */
-  const writeTaskPairs = (raw: string): void => {
-    const wanted = new Map<string, number>();
-    for (const pair of splitList(raw)) {
-      const at = pair.lastIndexOf('=');
-      if (at <= 0) continue;
-      const name = pair.slice(0, at).trim();
-      const value = Number.parseInt(pair.slice(at + 1).trim(), 10);
-      if (name === '' || Number.isNaN(value)) continue;
-      wanted.set(name, value);
-    }
+  /** 当前配置完全命中某一档时才返回该档；否则返回 null（自定义）。 */
+  const activeLevel = (): ConsumptionLevel | null =>
+    CONSUMPTION_LEVELS.find((level) =>
+      LEVEL_KEYS.every((key) => sameLevelValue(`TokenBudget:${key}`, level.values[key])),
+    ) ?? null;
 
+  /** 自定义状态下让滑竿停在落盘阈值最接近的档位，仅作位置参考，不代表已套用。 */
+  const sliderValue = (): string => {
+    const active = activeLevel();
+    if (active) return active.id;
+    const raw = readNumber('TokenBudget:ToolResultSpillThresholdTokens');
+    const value = Number(raw);
+    if (raw === '' || !Number.isFinite(value)) return '2';
+    let best = CONSUMPTION_LEVELS[0];
+    let bestDistance = Number.POSITIVE_INFINITY;
+    for (const level of CONSUMPTION_LEVELS) {
+      const distance = Math.abs(Number(level.values.ToolResultSpillThresholdTokens) - value);
+      if (distance < bestDistance) {
+        best = level;
+        bestDistance = distance;
+      }
+    }
+    return best.id;
+  };
+
+  /** 套用档位：只写档位表内的既有 TokenBudget 键，其余配置原样保留。 */
+  const applyLevel = (level: ConsumptionLevel): void => {
     let next = doc();
-    const tasks = getPath(next, 'Auxiliary:Tasks');
-    const names = new Set([...Object.keys(isObject(tasks) ? tasks : {}), ...wanted.keys()]);
-    for (const name of names) {
-      next = setPath(next, `Auxiliary:Tasks:${name}:MaxOutputTokens`, wanted.get(name));
+    for (const [key, value] of Object.entries(level.values)) {
+      next = setPath(next, `TokenBudget:${key}`, value);
     }
     applyDoc(next);
   };
@@ -708,8 +977,55 @@ export function AgentConfigTab(): JSX.Element {
   };
 
   /** 整行堆叠的控件：多行文本 / 长清单塞进行尾会挤压说明，改为独占一行。 */
-  const isStacked = (field: FieldDef): boolean =>
-    field.kind === 'area' || field.kind === 'list' || field.kind === 'tasks';
+  const isStacked = (field: FieldDef): boolean => field.kind === 'area' || field.kind === 'list';
+
+  /** 选中档位左侧连线的填充比例：从首节点中心到当前档位中心。 */
+  const lineFillWidth = (): string =>
+    `${(Number(sliderValue()) / (CONSUMPTION_LEVELS.length - 1)) * 100}%`;
+
+  /** 消耗档位徽章：六档头像排在粗连线上，左段主题深绿、右段深灰；点击即套用。 */
+  const renderConsumptionLevel = (): JSX.Element => (
+    <div class="acfg-level">
+      <div class="acfg-level-head">
+        <div class="acfg-label">
+          <span id="f-consumptionLevel">{t('agentConfig.level.title')}</span>
+          <FieldHelp
+            label={t('agentConfig.level.title')}
+            text={t('agentConfig.level.tip')}
+            code="TokenBudget"
+          />
+        </div>
+        <Show
+          when={activeLevel()}
+          fallback={<span class="acfg-level-active is-custom">{t('agentConfig.level.custom')}</span>}
+        >
+          {(level) => <span class="acfg-level-active">{t(level().labelKey)}</span>}
+        </Show>
+      </div>
+      <div class="acfg-b-rail" role="group" aria-labelledby="f-consumptionLevel">
+        <div class="acfg-b-line" aria-hidden="true">
+          <div class="acfg-b-line-fill" style={{ width: lineFillWidth() }} />
+        </div>
+        <For each={CONSUMPTION_LEVELS}>
+          {(level, index) => (
+            <button
+              type="button"
+              class="acfg-b-item"
+              classList={{ 'is-active': activeLevel()?.id === level.id }}
+              title={`${t(level.labelKey)}：${t(level.hintKey)}`}
+              onClick={() => applyLevel(level)}
+            >
+              <ConsumptionAvatar index={index()} label={t(level.labelKey)} />
+              <span class="acfg-b-name">{t(level.labelKey)}</span>
+            </button>
+          )}
+        </For>
+      </div>
+      <Show when={!activeLevel()}>
+        <div class="acfg-level-custom">{t('agentConfig.level.customHint')}</div>
+      </Show>
+    </div>
+  );
 
   const renderRow = (field: FieldDef): JSX.Element => {
     const id = `f-${field.id}`;
@@ -820,16 +1136,6 @@ export function AgentConfigTab(): JSX.Element {
           onChange={(event) => applyValue(field, splitList(event.currentTarget.value))}
         />
       );
-    } else if (field.kind === 'tasks') {
-      control = (
-        <input
-          class="text-input"
-          id={id}
-          type="text"
-          value={readTaskPairs()}
-          onChange={(event) => writeTaskPairs(event.currentTarget.value)}
-        />
-      );
     } else {
       control = (
         <input
@@ -877,6 +1183,7 @@ export function AgentConfigTab(): JSX.Element {
             {(group) => (
               <div class="acfg-card">
                 <div class="acfg-card-head">{t(group.titleKey)}</div>
+                <Show when={group.levelSlider}>{renderConsumptionLevel()}</Show>
                 <For each={group.fields}>{(field) => renderRow(field)}</For>
               </div>
             )}
