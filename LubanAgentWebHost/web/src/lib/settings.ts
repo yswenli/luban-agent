@@ -2,6 +2,7 @@ import { get, post } from './api';
 import type {
   AgentsMdInfo,
   AgentsMdResult,
+  AvailableMcp,
   AvailableSkill,
   ConnectorItem,
   ConnectorProviderOption,
@@ -58,6 +59,8 @@ const ownerBody = (owner?: string | null): { ownerUserId?: string } => (owner ? 
 export const settingsApi = {
   listAvailableSkills: async (sessionId?: string, workspaceId?: string): Promise<AvailableSkill[]> =>
     (await get<ListResponse<AvailableSkill>>('/skill/loaded', { sessionId, workspaceId }))?.items ?? [],
+  listAvailableMcp: async (sessionId?: string, workspaceId?: string): Promise<AvailableMcp[]> =>
+    (await get<ListResponse<AvailableMcp>>('/mcp/loaded', { sessionId, workspaceId }))?.items ?? [],
   listProviders: async (owner?: string | null): Promise<ProviderListItem[]> =>
     (await get<ListResponse<ProviderListItem>>('/provider/list', ownerQuery(owner)))?.items ?? [],
   listProviderPresets: async (): Promise<ProviderPreset[]> =>

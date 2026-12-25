@@ -44,7 +44,7 @@ import { WINDOW_PRESETS } from '../lib/modelWindow';
 import { openSettings, openSessions, openWiki, replaceSession } from '../lib/router';
 import { resetAgent, settingsApi } from '../lib/settings';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
-import type { AgentSummary, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
+import type { AgentSummary, AvailableMcp, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { hasWorkspaceDrag, readWorkspaceDrag, type WorkspaceDropEntry } from '../lib/workspaceDrag';
 import {
@@ -384,6 +384,8 @@ export function ChatPage(props: { sessionId: string }) {
   const [commandIndex, setCommandIndex] = createSignal(0);
   /** `@` 技能候选：候选集（当前会话可用技能）与是否正在展示。 */
   const [mentionSkills, setMentionSkills] = createSignal<AvailableSkill[]>([]);
+  /** `@` MCP 候选：候选集（当前会话已启用且已连接的 MCP 服务器）。 */
+  const [mentionMcps, setMentionMcps] = createSignal<AvailableMcp[]>([]);
   const [mentionOpen, setMentionOpen] = createSignal(false);
   const [mentionQuery, setMentionQuery] = createSignal('');
   const [mentionIndex, setMentionIndex] = createSignal(0);
@@ -393,8 +395,8 @@ export function ChatPage(props: { sessionId: string }) {
   const MENTION_FILE_PAGE_SIZE = 30;
   /** 文件组远端搜索防抖：输入停顿满该时长才发请求。 */
   const MENTION_FILE_SEARCH_DEBOUNCE_MS = 2_000;
-  /** `@` 面板当前层级：根分组 / 技能组 / 文件组。 */
-  type MentionGroup = 'root' | 'skills' | 'files';
+  /** `@` 面板当前层级：根分组 / 技能组 / 文件组 / MCP 组。 */
+  type MentionGroup = 'root' | 'skills' | 'files' | 'mcp';
   const [mentionGroup, setMentionGroup] = createSignal<MentionGroup>('root');
   /** 文件组分页：已累计条目、总数、首屏/翻页请求中、下一页 offset。 */
   const [fileEntries, setFileEntries] = createSignal<WorkspaceEntry[]>([]);
@@ -1129,12 +1131,35 @@ export function ChatPage(props: { sessionId: string }) {
   }
 
   /**
+   * `@` MCP 候选匹配：id / 名称 / 描述任一包含输入即命中，
+   * id 或名称以输入开头的排前面（同档保持原有顺序）。口径与技能组对齐。
+   */
+  function matchMcps(mcps: AvailableMcp[], token: string): AvailableMcp[] {
+    const query = token.trim().toLowerCase();
+    const ranked: Array<{ mcp: AvailableMcp; rank: number }> = [];
+    for (const mcp of mcps) {
+      const id = mcp.id.toLowerCase();
+      const name = mcp.name.toLowerCase();
+      const hit = id.includes(query) || name.includes(query) || (mcp.description ?? '').toLowerCase().includes(query);
+      if (!hit) continue;
+      ranked.push({ mcp, rank: id.startsWith(query) || name.startsWith(query) ? 0 : 1 });
+    }
+    ranked.sort((left, right) => left.rank - right.rank);
+    return ranked.slice(0, 10).map((entry) => entry.mcp);
+  }
+
+  /**
    * `@` 技能候选：只在单行、且光标前是「行首或空白 + @token」时命中。
    * 含路径分隔符的 token（`@D:\a.cs`、`@./src`）不当作技能，留给附件路径引用。
    */
   const matchedSkills = createMemo<AvailableSkill[]>(() => {
     if (!mentionOpen()) return [];
     return matchSkills(mentionSkills(), mentionQuery());
+  });
+
+  const matchedMcps = createMemo<AvailableMcp[]>(() => {
+    if (!mentionOpen() || mentionGroup() !== 'mcp') return [];
+    return matchMcps(mentionMcps(), mentionQuery());
   });
 
   /** 文件组在不可附加附件的会话里隐藏（未归属 / 只读知识库），与附件入口同口径。 */
@@ -1156,10 +1181,11 @@ export function ChatPage(props: { sessionId: string }) {
     );
   });
 
-  /** 统一候选行：根分组 / 技能 / 文件三种行共用一套 ↑↓/Enter 导航。 */
+  /** 统一候选行：根分组 / 技能 / MCP / 文件四种行共用一套 ↑↓/Enter 导航。 */
   type MentionRow =
     | { kind: 'group'; group: Exclude<MentionGroup, 'root'> }
     | { kind: 'skill'; skill: AvailableSkill }
+    | { kind: 'mcp'; mcp: AvailableMcp }
     | { kind: 'file'; file: WorkspaceEntry };
 
   /** 根分组行（渲染专用，便于 JSX 里收窄类型）。 */
@@ -1167,6 +1193,7 @@ export function ChatPage(props: { sessionId: string }) {
     if (!mentionOpen()) return [];
     const rows: Extract<MentionRow, { kind: 'group' }>[] = [{ kind: 'group', group: 'skills' }];
     if (mentionFilesAvailable()) rows.push({ kind: 'group', group: 'files' });
+    rows.push({ kind: 'group', group: 'mcp' });
     return rows;
   });
 
@@ -1175,6 +1202,9 @@ export function ChatPage(props: { sessionId: string }) {
     if (mentionGroup() === 'root') return mentionGroupRows();
     if (mentionGroup() === 'skills') {
       return matchedSkills().map((skill) => ({ kind: 'skill', skill }) satisfies MentionRow);
+    }
+    if (mentionGroup() === 'mcp') {
+      return matchedMcps().map((mcp) => ({ kind: 'mcp', mcp }) satisfies MentionRow);
     }
     return matchedFiles().map((file) => ({ kind: 'file', file }) satisfies MentionRow);
   });
@@ -1256,6 +1286,7 @@ export function ChatPage(props: { sessionId: string }) {
       }
       scheduleMentionFileSearch();
     }
+    if (group === 'mcp') void ensureMcps();
   }
 
   /** 选中当前行：分组行进入分组；技能行落胶囊；文件行加入附件队列。 */
@@ -1268,7 +1299,11 @@ export function ChatPage(props: { sessionId: string }) {
     closeMention();
     if (!token) return;
     if (row.kind === 'skill') {
-      composerApi?.applyToken(token, { id: row.skill.id, label: row.skill.name || row.skill.id });
+      composerApi?.applyToken(token, { id: row.skill.id, label: row.skill.name || row.skill.id, kind: 'skill' });
+      return;
+    }
+    if (row.kind === 'mcp') {
+      composerApi?.applyToken(token, { id: row.mcp.id, label: row.mcp.name || row.mcp.id, kind: 'mcp' });
       return;
     }
     composerApi?.removeToken(token);
@@ -1300,6 +1335,13 @@ export function ChatPage(props: { sessionId: string }) {
   /** 技能请求代次：会话切换时自增，用于丢弃上一个会话的迟到响应。 */
   let skillsEpoch = 0;
 
+  let mcpsLoading = false;
+  let mcpsLoaded = false;
+  let mcpsFailed = false;
+  /** MCP 请求代次：会话切换时自增，用于丢弃上一个会话的迟到响应。 */
+  let mcpsEpoch = 0;
+  let mcpsPromise: Promise<void> | null = null;
+
   /** 技能加载失败提示只弹一次。 */
   function notifySkillsFailure(error?: unknown): void {
     if (skillsFailureNotified) return;
@@ -1307,7 +1349,7 @@ export function ChatPage(props: { sessionId: string }) {
     showToast(error instanceof Error ? error.message : t('chat.skillsLoadFailed'), 'error');
   }
 
-  // 会话切换：可用技能按会话绑定的工作区解析，需重新拉取（否则会展示上一个工作区的技能）
+  // 会话切换：可用技能 / MCP 按会话绑定的工作区解析，需重新拉取（否则会展示上一个工作区的条目）
   createEffect(() => {
     void props.sessionId;
     skillsEpoch++;
@@ -1316,10 +1358,17 @@ export function ChatPage(props: { sessionId: string }) {
     skillsFailed = false;
     skillsFailureNotified = false;
     skillsPromise = null;
+    mcpsEpoch++;
+    mcpsLoading = false;
+    mcpsLoaded = false;
+    mcpsFailed = false;
+    mcpsPromise = null;
     setMentionSkills([]);
+    setMentionMcps([]);
     closeMention();
     // 历史消息气泡与草稿回填都要靠技能表把 `@id` 还原成胶囊，不等用户敲 `@` 才拉
     void ensureSkills(true);
+    void ensureMcps(true);
   });
 
   /** 加载更早消息，并在插入后按高度差恢复滚动位置，避免视口跳到顶部。 */
@@ -1654,11 +1703,41 @@ export function ChatPage(props: { sessionId: string }) {
     return skillsPromise;
   }
 
-  /** 历史消息气泡用的技能索引：把文本里的 `@id` 映射回显示名。 */
+  /** 拉取当前会话可手动引用的 MCP（每次会话切换后一次；silent 用于后台预取，失败留到用户输入 `@` 时再提示）。 */
+  function ensureMcps(silent = false): Promise<void> {
+    if (mcpsPromise) return mcpsPromise;
+    if (mcpsLoaded || mcpsFailed) return Promise.resolve();
+    mcpsLoading = true;
+    const epoch = mcpsEpoch;
+    mcpsPromise = (async () => {
+      try {
+        const items = await settingsApi.listAvailableMcp(
+          isDraft() ? undefined : props.sessionId,
+          draftWorkspace() ?? undefined,
+        );
+        // 会话已切换：丢弃上一个会话的迟到响应，避免弹层里混入别的工作区的 MCP
+        if (epoch !== mcpsEpoch) return;
+        setMentionMcps(items);
+        mcpsLoaded = true;
+      } catch (error) {
+        if (epoch !== mcpsEpoch) return;
+        mcpsFailed = true;
+        if (!silent) notifySkillsFailure(error);
+      } finally {
+        if (epoch === mcpsEpoch) mcpsLoading = false;
+      }
+    })();
+    return mcpsPromise;
+  }
+
+  /** 历史消息气泡用的引用索引：把文本里的 `@id` 映射回显示名（技能与 MCP 共用一套胶囊）。 */
   const skillChipMap = createMemo(() => {
     const map = new Map<string, SkillChipInfo>();
     for (const skill of mentionSkills()) {
-      map.set(skill.id, { id: skill.id, label: skill.name || skill.id });
+      map.set(skill.id, { id: skill.id, label: skill.name || skill.id, kind: 'skill' });
+    }
+    for (const mcp of mentionMcps()) {
+      map.set(mcp.id, { id: mcp.id, label: mcp.name || mcp.id, kind: 'mcp' });
     }
     return map;
   });
@@ -1688,6 +1767,9 @@ export function ChatPage(props: { sessionId: string }) {
     if (mentionGroup() === 'files') scheduleMentionFileSearch();
     void ensureSkills().then(() => {
       if (skillsFailed) notifySkillsFailure();
+    });
+    void ensureMcps().then(() => {
+      if (mcpsFailed) notifySkillsFailure();
     });
   }
 
@@ -2874,7 +2956,9 @@ export function ChatPage(props: { sessionId: string }) {
               disabled={optimizing() || unassigned()}
               resolveSkill={(id) => {
                 const skill = mentionSkills().find((item) => item.id === id);
-                return skill ? { id: skill.id, label: skill.name || skill.id } : null;
+                if (skill) return { id: skill.id, label: skill.name || skill.id, kind: 'skill' };
+                const mcp = mentionMcps().find((item) => item.id === id);
+                return mcp ? { id: mcp.id, label: mcp.name || mcp.id, kind: 'mcp' } : null;
               }}
               attachmentsEnabled={!unassigned() && !readonlyWikiSession()}
               resolveAttachment={(index) => {
@@ -3170,12 +3254,16 @@ export function ChatPage(props: { sessionId: string }) {
                           onClick={() => applyMentionRow(row)}
                         >
                           <Icon
-                            name={row.group === 'skills' ? 'sparkles' : 'folder'}
+                            name={row.group === 'skills' ? 'sparkles' : row.group === 'files' ? 'folder' : 'mcp'}
                             size={15}
                             class="command-row-icon"
                           />
                           <span class="command-name">
-                            {row.group === 'skills' ? t('chat.mentionGroupSkills') : t('chat.mentionGroupFiles')}
+                            {row.group === 'skills'
+                              ? t('chat.mentionGroupSkills')
+                              : row.group === 'files'
+                                ? t('chat.mentionGroupFiles')
+                                : t('chat.mentionGroupMcp')}
                           </span>
                           <span class="command-tag">›</span>
                         </button>
@@ -3203,6 +3291,29 @@ export function ChatPage(props: { sessionId: string }) {
                     </For>
                     <Show when={matchedSkills().length === 0}>
                       <div class="agent-menu-empty">{t('chat.mentionSkillsEmpty')}</div>
+                    </Show>
+                  </Match>
+
+                  <Match when={mentionGroup() === 'mcp'}>
+                    <For each={matchedMcps()}>
+                      {(mcp, index) => (
+                        <button
+                          class="command-row"
+                          classList={{ active: index() === mentionIndex() }}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setMentionIndex(index())}
+                          onClick={() => applyMentionRow({ kind: 'mcp', mcp })}
+                        >
+                          <span class="command-name">@{mcp.id}</span>
+                          <span class="command-desc">{mcp.description || mcp.name}</span>
+                          <Show when={mcp.isBuiltin}>
+                            <span class="command-tag">{t('chat.builtinSkill')}</span>
+                          </Show>
+                        </button>
+                      )}
+                    </For>
+                    <Show when={matchedMcps().length === 0}>
+                      <div class="agent-menu-empty">{t('chat.mentionMcpEmpty')}</div>
                     </Show>
                   </Match>
 

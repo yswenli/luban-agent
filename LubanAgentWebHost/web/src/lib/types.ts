@@ -525,6 +525,15 @@ export interface AvailableSkill {
   isBuiltin: boolean;
 }
 
+/** 输入 `@` 时可选的 MCP 服务器（当前会话可用，只含已启用且已连接项）。 */
+export interface AvailableMcp {
+  /** MCP 标识：选中后插入输入框的文本。 */
+  id: string;
+  name: string;
+  description: string;
+  isBuiltin: boolean;
+}
+
 export interface SkillFile {
   /** 目录名；新建时为占位空串。 */
   id: string;

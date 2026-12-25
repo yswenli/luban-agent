@@ -14,6 +14,7 @@ const IMAGE_TOKEN_SOURCE = '\\[\\[img:(\\d{1,2})\\]\\]';
 export interface SkillLike {
   id: string;
   label: string;
+  kind?: 'skill' | 'mcp';
 }
 
 export interface InlineSegment {

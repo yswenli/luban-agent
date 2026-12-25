@@ -46,7 +46,7 @@ export const profileTabs: ProfileTab[] = [
   { id: 'git-credentials', labelKey: 'settings.tab.gitCredentials', icon: 'git', group: 'credential', userScoped: true },
   { id: 'connector', labelKey: 'profile.tab.connector', icon: 'connector', group: 'credential', userScoped: true },
   { id: 'rule', labelKey: 'settings.tab.rule', icon: 'shield', group: 'capability' },
-  { id: 'skill', labelKey: 'settings.tab.skill', icon: 'spark', group: 'capability' },
+  { id: 'skill', labelKey: 'settings.tab.skill', icon: 'skill-diamond', group: 'capability' },
   { id: 'mcp', labelKey: 'settings.tab.mcp', icon: 'mcp', group: 'capability' },
   { id: 'notify', labelKey: 'settings.tab.notify', icon: 'bell', group: 'env' },
   { id: 'desk-pet', labelKey: 'settings.tab.deskPet', icon: 'pet', group: 'env' },

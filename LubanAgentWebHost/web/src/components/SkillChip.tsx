@@ -3,10 +3,14 @@ import { SKILL_TOKEN_INLINE_SOURCE } from '../lib/inlineContent';
 
 export { SKILL_TOKEN_INLINE_SOURCE };
 
+/** 胶囊类型：技能与 MCP 共用同一枚分层菱形胶囊，仅标题文案不同。 */
+export type MentionChipKind = 'skill' | 'mcp';
+
 /** 技能胶囊的展示信息：`id` 对应消息文本里的 `@id`，`label` 是显示名。 */
 export interface SkillChipInfo {
   id: string;
   label: string;
+  kind?: MentionChipKind;
 }
 
 /** 胶囊图标：分层形状，与 Icons.tsx 的线性图标同风格（24 视口、currentColor）。 */
@@ -49,10 +53,11 @@ export function splitSkillMentions(
   return segments;
 }
 
-/** 只读技能胶囊：与输入区共用 `.mention-chip` 外观，无删除按钮。 */
+/** 只读引用胶囊：与输入区共用 `.mention-chip` 外观，无删除按钮。 */
 export function SkillChip(props: { skill: SkillChipInfo }) {
+  const titleKey = props.skill.kind === 'mcp' ? 'composer.mcpPill' : 'composer.skillPill';
   return (
-    <span class="mention-chip" title={t('composer.skillPill', { name: props.skill.id })}>
+    <span class="mention-chip" title={t(titleKey, { name: props.skill.id })}>
       <span class="chip-icon" innerHTML={SKILL_CHIP_ICON} />
       <span class="chip-name">{props.skill.label}</span>
     </span>

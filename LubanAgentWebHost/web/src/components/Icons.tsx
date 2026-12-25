@@ -332,6 +332,14 @@ const paths: Record<string, () => JSX.Element> = {
     </>
   ),
   spark: () => <path d="M12 3v4m0 10v4M3 12h4m10 0h4M5.6 5.6l2.8 2.8m7.2 7.2 2.8 2.8m0-12.8-2.8 2.8m-7.2 7.2-2.8 2.8" />,
+  // 三层菱形：与输入框技能胶囊同款（SkillChip.tsx SKILL_CHIP_ICON），侧边栏技能页签使用
+  'skill-diamond': () => (
+    <>
+      <path d="m12 3 8 4.5-8 4.5-8-4.5L12 3Z" />
+      <path d="m4 12 8 4.5 8-4.5" />
+      <path d="m4 16.5 8 4.5 8-4.5" />
+    </>
+  ),
   // 需求改写：四角星 + 右上小星点，与输入框右上角的动作位一致
   sparkles: () => (
     <>

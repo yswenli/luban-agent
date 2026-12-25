@@ -40,10 +40,11 @@ export interface ComposerAnchor {
  * 发送链路（submit / optimize）无需知道胶囊存在。
  */
 
-/** 胶囊显示用的技能信息：`id` 参与序列化，`label` 只是显示名。 */
+/** 胶囊显示用的引用信息：`id` 参与序列化，`label` 只是显示名；`kind` 区分技能 / MCP。 */
 export interface ComposerSkill {
   id: string;
   label: string;
+  kind?: 'skill' | 'mcp';
 }
 
 /**
@@ -128,7 +129,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
     chip.className = 'mention-chip';
     chip.contentEditable = 'false';
     chip.dataset.chipId = skill.id;
-    chip.title = t('composer.skillPill', { name: skill.id });
+    chip.title = t(skill.kind === 'mcp' ? 'composer.mcpPill' : 'composer.skillPill', { name: skill.id });
 
     const icon = document.createElement('span');
     icon.className = 'chip-icon';
