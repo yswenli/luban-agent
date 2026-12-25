@@ -123,6 +123,26 @@ public sealed record SessionUsageOverviewDto(
     IReadOnlyList<WorkspaceAuxUsageDto>? AuxUsages = null,
     string? Range = null);
 
+/// <summary>单个项目的词元用量（会话累计 + 项目级辅助调用）。</summary>
+/// <param name="WorkspaceId">项目（工作区）标识。</param>
+/// <param name="SessionTokens">该项目下会话的累计 Token。</param>
+/// <param name="AuxTokens">该项目下不绑定会话的辅助调用 Token。</param>
+/// <param name="TotalTokens">两项之和。</param>
+public sealed record WorkspaceTokenUsageDto(
+    string WorkspaceId,
+    long SessionTokens,
+    long AuxTokens,
+    long TotalTokens);
+
+/// <summary>按项目汇总的词元用量。</summary>
+/// <param name="TotalTokens">全部项目合计。</param>
+/// <param name="Items">逐项目用量，按合计降序。</param>
+/// <param name="Range">生效的时间区间（today / 7d / 30d / all）；未传时为 null（全历史）。</param>
+public sealed record WorkspaceTokensDto(
+    long TotalTokens,
+    IReadOnlyList<WorkspaceTokenUsageDto> Items,
+    string? Range = null);
+
 /// <summary>单日 Token 用量点。</summary>
 /// <param name="Date">日期，格式 yyyy-MM-dd。</param>
 /// <param name="InputTokens">输入合计。</param>

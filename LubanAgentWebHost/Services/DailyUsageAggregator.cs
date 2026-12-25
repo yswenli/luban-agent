@@ -220,6 +220,43 @@ public static class DailyUsageAggregator
     }
 
     /// <summary>
+    /// 合并「会话累计」与「项目级辅助调用」两份按工作区的词元合计，输出逐项目用量。
+    /// </summary>
+    /// <remarks>
+    /// 两份来源的工作区集合不必相同（只有辅助调用记录、或只有会话的项目都会出现），
+    /// 故按键并集遍历；同一工作区两项相加。未归属工作区的部分键为空串，直接丢弃。
+    /// </remarks>
+    /// <param name="sessionTotals">工作区标识 → 会话累计词元。</param>
+    /// <param name="auxTotals">工作区标识 → 辅助调用累计词元。</param>
+    /// <returns>按合计值降序（同值按标识升序）的项目用量；无数据时为空列表。</returns>
+    public static List<WorkspaceTokenUsageDto> BuildWorkspaceTokenSlices(
+        IReadOnlyDictionary<string, long> sessionTotals,
+        IReadOnlyDictionary<string, long>? auxTotals = null)
+    {
+        var keys = new HashSet<string>(StringComparer.Ordinal);
+        foreach (var key in sessionTotals.Keys) keys.Add(key);
+        if (auxTotals is not null)
+        {
+            foreach (var key in auxTotals.Keys) keys.Add(key);
+        }
+
+        var slices = new List<WorkspaceTokenUsageDto>(keys.Count);
+        foreach (var key in keys)
+        {
+            if (string.IsNullOrWhiteSpace(key)) continue;
+
+            var session = sessionTotals.GetValueOrDefault(key);
+            var aux = auxTotals?.GetValueOrDefault(key) ?? 0;
+            slices.Add(new WorkspaceTokenUsageDto(key, session, aux, session + aux));
+        }
+
+        return slices
+            .OrderByDescending(slice => slice.TotalTokens)
+            .ThenBy(slice => slice.WorkspaceId, StringComparer.Ordinal)
+            .ToList();
+    }
+
+    /// <summary>
     /// 按项目（工作区）汇总项目级辅助调用用量（不绑定会话的模型调用）。
     /// </summary>
     /// <param name="rows">辅助调用用量行。</param>

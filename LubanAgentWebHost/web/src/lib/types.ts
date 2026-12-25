@@ -602,6 +602,23 @@ export interface GlobalSessionStats {
   averageDailyTokens: number;
 }
 
+/** 按项目汇总的词元用量（/session/workspaceTokens）。 */
+export interface WorkspaceTokenUsage {
+  workspaceId: string;
+  /** 该项目下会话的累计 Token。 */
+  sessionTokens: number;
+  /** 该项目下不绑定会话的辅助调用 Token。 */
+  auxTokens: number;
+  totalTokens: number;
+}
+
+/** 逐项目词元用量结果。 */
+export interface WorkspaceTokens {
+  totalTokens: number;
+  items: WorkspaceTokenUsage[];
+  range?: string | null;
+}
+
 /* ── 工作区缓存 ───────────────────────────────────────────────────────── */
 
 /** 单个工作区 .luban-agent/temp 的占用。 */

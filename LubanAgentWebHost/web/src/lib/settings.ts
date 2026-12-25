@@ -21,6 +21,7 @@ import type {
   Workspace,
   WorkspaceCacheClean,
   WorkspaceCacheScan,
+  WorkspaceTokens,
 } from './types';
 
 /**
@@ -159,6 +160,10 @@ export const settingsApi = {
       workspaceId: target.workspaceId ?? null,
       allWorkspaces: target.allWorkspaces === true,
     }),
+
+  /* ── 项目词元用量 ── */
+  workspaceTokens: (range?: string | null): Promise<WorkspaceTokens> =>
+    get<WorkspaceTokens>('/session/workspaceTokens', { range }),
 
   /* ── 工作区缓存 ── */
   workspaceCacheScan: (keepDays: number): Promise<WorkspaceCacheScan> =>

@@ -69,6 +69,44 @@ public class AuxUsageRepository : AgentRepository<DbAuxUsage>
     }
 
     /// <summary>
+    /// 按工作区（项目）汇总指定用户的辅助调用累计词元。
+    /// </summary>
+    /// <remarks>聚合下推到 SQL，一次查询覆盖全部项目。</remarks>
+    /// <param name="userId">归属用户；为空时返回空映射。</param>
+    /// <param name="since">起始时间（含）；为 null 表示不限。</param>
+    /// <returns>工作区标识到累计词元的映射；未归属项目的记录不计入。</returns>
+    public async Task<Dictionary<string, long>> GetWorkspaceTokenTotalsAsync(string userId, DateTime? since = null)
+    {
+        var result = new Dictionary<string, long>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(userId)) return result;
+
+        var query = AsQueryable()
+            .Where(u => u.UserId == userId && !u.IsDelete && u.WorkspaceId != "");
+        if (since is { } from)
+        {
+            query = query.Where(u => u.CreateTime >= from);
+        }
+
+        var rows = await query
+            .GroupBy(u => u.WorkspaceId)
+            .Select(u => new
+            {
+                u.WorkspaceId,
+                Tokens = (long?)SqlFunc.AggregateSum((long)u.Tokens)
+            })
+            .ToListAsync()
+            .ConfigureAwait(false);
+
+        foreach (var row in rows)
+        {
+            if (string.IsNullOrWhiteSpace(row.WorkspaceId)) continue;
+            result[row.WorkspaceId] = row.Tokens ?? 0;
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// 物理删除指定工作区下当前用户的辅助调用用量（删除项目时级联清理）。
     /// </summary>
     /// <param name="workspaceId">工作区标识。</param>

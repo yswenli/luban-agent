@@ -189,6 +189,12 @@ public sealed class SessionController : Controller
     [HttpGet]
     public Task<ActionResult> UsageOverview(string? limit, string? owner = null, string? range = null) => WebSessionService.UsageOverviewAsync(limit, owner, range);
 
+    /// <summary>按项目（工作区）汇总的词元用量。</summary>
+    /// <param name="range">时间区间：today / 7d / 30d / all；缺省或 all 为全历史口径。</param>
+    /// <returns>逐项目用量（会话累计 + 项目级辅助调用）。</returns>
+    [HttpGet]
+    public Task<ActionResult> WorkspaceTokens(string? range = null) => WebSessionService.WorkspaceTokensAsync(range);
+
     /// <summary>按天聚合的 Token 用量趋势，供个人中心图表使用。</summary>
     /// <param name="days">统计天数，1-365，缺省 30；未传 range 时生效。</param>
     /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>

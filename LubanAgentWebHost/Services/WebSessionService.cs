@@ -837,6 +837,39 @@ public static class WebSessionService
             parsedRange is null ? null : range!.Trim().ToLowerInvariant()));
     });
 
+    /// <summary>按项目（工作区）汇总的词元用量。</summary>
+    /// <param name="range">时间区间：today / 7d / 30d / all；缺省或 all 为全历史口径。</param>
+    /// <returns>逐项目用量（会话累计 + 项目级辅助调用）。</returns>
+    public static Task<ActionResult> WorkspaceTokensAsync(string? range = null) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (!await WebApi.RequireAdminAsync().ConfigureAwait(false))
+        {
+            return WebApi.FailJson(403, "仅管理员可访问");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+
+        var parsedRange = DailyUsageAggregator.ParseRange(range);
+        DateTime? since = parsedRange is { All: false, Days: { } rangeDays }
+            ? DateTime.Today.AddDays(-(rangeDays - 1))
+            : null;
+
+        // 会话累计与辅助调用各一次 GROUP BY 查询：不走会话列表分页，不设条数上限，
+        // 口径与「使用概览」的累计词元同源（ai_session.TotalTokens 与 ai_aux_usage.Tokens）。
+        var sessionTotals = await scope.GetRequiredService<SessionRepository>()
+            .GetWorkspaceTokenTotalsAsync(WebApi.UserId, since)
+            .ConfigureAwait(false);
+        var auxTotals = await new AuxUsageRepository()
+            .GetWorkspaceTokenTotalsAsync(WebApi.UserId, since)
+            .ConfigureAwait(false);
+
+        var items = DailyUsageAggregator.BuildWorkspaceTokenSlices(sessionTotals, auxTotals);
+        return WebApi.OkJson(new WorkspaceTokensDto(
+            items.Sum(item => item.TotalTokens),
+            items,
+            parsedRange is null ? null : range!.Trim().ToLowerInvariant()));
+    });
+
     /// <summary>按天聚合的 Token 用量趋势。</summary>
     /// <param name="days">统计天数，1-365，缺省 30；仅在未传 range 或缺省时生效。</param>
     /// <param name="owner">管理员视角下指定查看的用户；留空在管理员下表示全部用户，非管理员传入无效。</param>

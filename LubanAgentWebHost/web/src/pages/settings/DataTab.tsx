@@ -5,7 +5,7 @@ import { Icon } from '../../components/Icons';
 import { ErrorBlock, LoadingMask } from '../../components/LoadingMask';
 import { pruneSessionView } from '../../lib/router';
 import { settingsApi } from '../../lib/settings';
-import type { GlobalSessionStats, WorkspaceCacheItem, WorkspaceCacheScan } from '../../lib/types';
+import type { GlobalSessionStats, WorkspaceCacheItem, WorkspaceCacheScan, WorkspaceTokens } from '../../lib/types';
 import { bootstrap, refreshSessions, sessions, showToast } from '../../stores/app';
 import { dropChat } from '../../stores/chats';
 import { SelectField } from './Shared';
@@ -54,6 +54,10 @@ export function DataTab() {
   const [optTemp, setOptTemp] = createSignal(true);
   const [optOrphan, setOptOrphan] = createSignal(true);
   const [optReferenced, setOptReferenced] = createSignal(false);
+  /** 逐项目词元用量（全历史口径，不跟「使用概览」的时间范围选择）。 */
+  const [tokens, setTokens] = createSignal<WorkspaceTokens | null>(null);
+  /** 取数失败：该列显示「—」，不落 0 误导。 */
+  const [tokensFailed, setTokensFailed] = createSignal(false);
 
   const workspaces = () => bootstrap()?.workspaces ?? [];
 
@@ -84,6 +88,35 @@ export function DataTab() {
     } finally {
       setCacheBusy(null);
     }
+  };
+
+  /**
+   * 逐项目词元用量。与缓存扫描互不阻塞：失败时只把该列置为「—」。
+   *
+   * 接口口径与「使用概览」的累计词元同源，故不随概览的时间范围变化。
+   */
+  const loadTokens = async () => {
+    setTokensFailed(false);
+    try {
+      setTokens(await settingsApi.workspaceTokens());
+    } catch {
+      setTokens(null);
+      setTokensFailed(true);
+    }
+  };
+
+  /** 单个项目的词元用量文本；数据未到显示空串，失败显示「—」。 */
+  const tokenText = (workspaceId: string) => {
+    const map = tokenMap();
+    if (map) return formatTokenCompact(map.get(workspaceId) ?? 0);
+    return tokensFailed() ? '—' : '';
+  };
+
+  /** 工作区标识 → 合计词元的索引；未取到数据时为 null。 */
+  const tokenMap = () => {
+    const current = tokens();
+    if (!current) return null;
+    return new Map(current.items.map((item) => [item.workspaceId, item.totalTokens]));
   };
 
   /** 统计范围与清理选项按用户持久化到服务端。 */
@@ -133,6 +166,7 @@ export function DataTab() {
       .finally(() => {
         void load();
         void loadCache();
+        void loadTokens();
       });
   });
 
@@ -159,6 +193,8 @@ export function DataTab() {
       // 被清掉的会话若是当前打开项，退回首页；设置浮层打开时只修底层视图
       pruneSessionView(remaining);
       await load();
+      // 会话被物理删除，该项目下的会话累计词元随之变化，需重取；失败不阻断清空流程
+      void loadTokens();
       showToast(t('data.cleared'), 'success');
     } catch (error) {
       showToast((error as Error).message, 'error');
@@ -377,7 +413,10 @@ export function DataTab() {
           class="icon-btn"
           title={t('common.refresh')}
           disabled={cacheBusy() === 'clean'}
-          onClick={() => void loadCache()}
+          onClick={() => {
+            void loadCache();
+            void loadTokens();
+          }}
         >
           <Icon name="refresh" size={16} />
         </button>
@@ -398,6 +437,7 @@ export function DataTab() {
           <div class="cache-table">
             <div class="cache-row cache-head">
               <span>{t('cache.colWorkspace')}</span>
+              <span>{t('cache.colTokens')}</span>
               <span>{t('cache.colTemp')}</span>
               <span>{t('cache.colOrphan')}</span>
               <span>{t('cache.colReferenced')}</span>
@@ -410,6 +450,7 @@ export function DataTab() {
                   <span class="cache-name" title={item.rootPath || item.tempPath}>
                     {item.name || item.rootPath || item.workspaceId}
                   </span>
+                  <span class="cache-tokens">{tokenText(item.workspaceId)}</span>
                   <span>{formatBytes(item.tempBytes)}</span>
                   <span>{formatBytes(Math.max(0, item.uploadBytes - item.referencedBytes))}</span>
                   <span>{formatBytes(item.referencedBytes)}</span>

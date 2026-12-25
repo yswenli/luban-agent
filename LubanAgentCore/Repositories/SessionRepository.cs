@@ -673,6 +673,46 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
+    /// 按工作区（项目）汇总指定用户的会话累计词元。
+    /// </summary>
+    /// <remarks>
+    /// 聚合下推到 SQL（<c>GROUP BY workspace_id</c>），一次查询覆盖全部项目，
+    /// 不经会话列表分页，不会因条数上限截断。
+    /// </remarks>
+    /// <param name="userId">归属用户；为空时返回空映射。</param>
+    /// <param name="since">最近活跃时间下限（按 <c>UpdateTime ?? CreateTime</c>）；null 表示不限制。</param>
+    /// <returns>工作区标识到累计词元的映射；没有会话的项目不出现在结果里。</returns>
+    public async Task<Dictionary<string, long>> GetWorkspaceTokenTotalsAsync(string userId, DateTime? since = null)
+    {
+        var result = new Dictionary<string, long>(StringComparer.Ordinal);
+        if (string.IsNullOrWhiteSpace(userId)) return result;
+
+        var query = AsQueryable().Where(s => s.UserId == userId && !s.IsDelete && s.WorkspaceId != null);
+        if (since is { } from)
+        {
+            query = query.Where(s => (s.UpdateTime ?? s.CreateTime) >= from);
+        }
+
+        var rows = await query
+            .GroupBy(s => s.WorkspaceId)
+            .Select(s => new
+            {
+                s.WorkspaceId,
+                Tokens = (long?)SqlFunc.AggregateSum((long)s.TotalTokens)
+            })
+            .ToListAsync()
+            .ConfigureAwait(false);
+
+        foreach (var row in rows)
+        {
+            if (string.IsNullOrWhiteSpace(row.WorkspaceId)) continue;
+            result[row.WorkspaceId] = row.Tokens ?? 0;
+        }
+
+        return result;
+    }
+
+    /// <summary>
     /// 取用量视图所需的会话行投影（不含待办 JSON 等大文本列）。
     /// </summary>
     /// <param name="userId">按用户过滤；null 表示全部用户（管理员视角）。</param>

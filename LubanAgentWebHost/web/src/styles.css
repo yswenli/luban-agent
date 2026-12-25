@@ -7364,7 +7364,7 @@ a.nav-item {
 
 .cache-row {
   display: grid;
-  grid-template-columns: minmax(0, 1.6fr) repeat(4, minmax(0, 1fr)) auto;
+  grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) repeat(4, minmax(0, 1fr)) auto;
   gap: 10px;
   align-items: center;
   padding: 8px 10px;
@@ -7388,6 +7388,11 @@ a.nav-item {
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text);
+}
+
+/* 词元用量列：数字等宽对齐，未取到数据时留空 */
+.cache-tokens {
+  font-variant-numeric: tabular-nums;
 }
 
 .cache-reclaim {
