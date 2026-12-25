@@ -1394,8 +1394,8 @@ export function ChatPage(props: { sessionId: string }) {
     // 会话实例常驻：离开对话页或切到别的会话再回来，把未发送草稿回填进编辑器
     const draft = chat.composerDraft();
     if (draft) {
-      // 等技能表就位再回填，草稿里的 `@id` 才能还原成胶囊；等待期间用户已开始输入则放弃回填
-      void ensureSkills(true).then(() => {
+      // 等技能 / MCP 目录就位再回填，草稿里的 `@id` 才能还原成胶囊；等待期间用户已开始输入则放弃回填
+      void Promise.all([ensureSkills(true), ensureMcps(true)]).then(() => {
         if (!composerApi || composerApi.text() !== '' || input() !== draft) return;
         composerApi.setText(draft, true);
       });
