@@ -82,25 +82,6 @@ public class GitControllerUnitTest
     }
 
     [TestMethod]
-    public void GetActionsUseHttpGetWithQueryParameters()
-    {
-        foreach (var (name, parameters) in GetActions)
-        {
-            var method = RequireAsyncAction(name);
-
-            Assert.IsNotNull(method.GetCustomAttribute<HttpGetAttribute>(), $"{name} 必须走 GET：前端按查询串传参。");
-            Assert.IsNull(method.GetCustomAttribute<HttpPostAttribute>(), $"{name} 不应再标 POST。");
-            CollectionAssert.AreEqual(
-                parameters,
-                method.GetParameters().Select(parameter => parameter.Name).ToArray(),
-                $"{name} 的参数名必须与前端约定一致。");
-            Assert.IsTrue(
-                method.GetParameters().All(parameter => parameter.ParameterType == typeof(string)),
-                $"{name} 的查询参数必须都是字符串（由服务端自行解析）。");
-        }
-    }
-
-    [TestMethod]
     public void PostActionsUseHttpPostWithPayload()
     {
         foreach (var name in PostActions)

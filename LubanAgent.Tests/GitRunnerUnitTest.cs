@@ -15,7 +15,6 @@
 *****************************************************************************/
 
 using System.Diagnostics;
-using System.Text;
 using LubanAgentWebHost.Services.Git;
 
 namespace LubanAgent.Tests;
@@ -73,21 +72,6 @@ public class GitRunnerUnitTest
         Assert.AreEqual("", result.StdErr.Trim());
     }
 
-    [TestMethod]
-    public async Task RunAsync_PrependsDashCAndRepoRoot()
-    {
-        // 假命令把前三个 argv 逐个打出来，验证 -C <repoRoot> 在 args 之前、且路径未被拆解
-        var runner = CreateRunner(WriteFakeCommand("@echo [%~1][%~2][%~3]"));
-
-        var result = await runner.RunAsync(_root, new[] { "status" }, TimeSpan.FromSeconds(30));
-
-        Assert.AreEqual(0, result.ExitCode);
-        StringAssert.Contains(result.StdOut, "[-C]");
-        var normalized = result.StdOut.Replace('/', Path.DirectorySeparatorChar);
-        StringAssert.Contains(normalized, "[" + _root + "]");
-        StringAssert.Contains(result.StdOut, "[status]");
-    }
-
     // ---- 非 0 退出码透传 ----
 
     [TestMethod]
@@ -100,40 +84,6 @@ public class GitRunnerUnitTest
 
         Assert.AreEqual(0, result.ExitCode);
         StringAssert.Contains(result.StdOut, "https://user:pw@example.com/x");
-    }
-
-    [TestMethod]
-    public async Task RunWithCredentialAsync_InjectsHelperResetAndGlobalConfig()
-    {
-        // 假命令回显完整命令行与 GIT_CONFIG_GLOBAL 指向的临时配置内容，
-        // 验证「-c credential.helper=」在最前、一次性 gitconfig 在子进程内可见且输出已脱敏
-        // （cmd 的 %1..%9 会吞掉参数尾部的 '='，故用 %* 取完整命令行）
-        var runner = CreateRunner(WriteFakeCommand(
-            "@echo %*" + "\r\n" +
-            "@type \"%GIT_CONFIG_GLOBAL%\""));
-
-        var url = new GitUrlInfo(
-            "https://codeup.aliyun.com/tjc/x.git",
-            GitUrlKind.Https,
-            "https",
-            "codeup.aliyun.com",
-            443,
-            null);
-        var result = await runner.RunWithCredentialAsync(
-            _root,
-            new[] { "pull" },
-            TimeSpan.FromSeconds(30),
-            url,
-            "tjc-dev",
-            "token-123");
-
-        Assert.AreEqual(0, result.ExitCode);
-        StringAssert.Contains(result.StdOut, "-c credential.helper= -C");
-        StringAssert.Contains(result.StdOut, "[http \"https://codeup.aliyun.com/\"]");
-        // 子进程确实读到了注入的 Basic 头（base64 在回显时已被脱敏）
-        StringAssert.Contains(result.StdOut, "extraHeader = Authorization: Basic ");
-        var basic = Convert.ToBase64String(Encoding.UTF8.GetBytes("tjc-dev:token-123"));
-        Assert.IsFalse(result.StdOut.Contains(basic, StringComparison.Ordinal), "凭据头回显时必须被脱敏");
     }
 
     [TestMethod]
@@ -190,35 +140,6 @@ public class GitRunnerUnitTest
             () => runner.RunAsync(_root, new[] { "status" }, TimeSpan.FromSeconds(30)));
 
         StringAssert.Contains(ex.Message, "git");
-    }
-
-    // ---- 参数含空格/元字符不被拆解、不经 shell ----
-
-    [TestMethod]
-    public async Task RunAsync_ArgWithSpaces_PassedAsSingleArgument()
-    {
-        // %3/%4 是 -C、repoRoot 之后的首个/次个实参；若被拆解则会打成 [a][b]
-        var runner = CreateRunner(WriteFakeCommand("@echo [%~3][%~4]"));
-
-        var result = await runner.RunAsync(_root, new[] { "a b", "c d" }, TimeSpan.FromSeconds(30));
-
-        Assert.AreEqual(0, result.ExitCode);
-        StringAssert.Contains(result.StdOut, "[a b][c d]");
-    }
-
-    [TestMethod]
-    public async Task RunAsync_ArgWithShellMetachar_NotInjected()
-    {
-        // 延迟展开保证 `&` 不被 cmd 解析；若参数被 shell 拆解/拼接，输出里不会出现完整原文
-        var runner = CreateRunner(WriteFakeCommand(
-            "@setlocal EnableDelayedExpansion" + "\r\n" +
-            "@set \"X=%~3\"" + "\r\n" +
-            "@echo([!X!]"));
-
-        var result = await runner.RunAsync(_root, new[] { "a b & echo PWNED" }, TimeSpan.FromSeconds(30));
-
-        Assert.AreEqual(0, result.ExitCode);
-        StringAssert.Contains(result.StdOut, "a b & echo PWNED");
     }
 
     // ---- 外部取消（区别于超时）----

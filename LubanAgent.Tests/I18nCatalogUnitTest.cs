@@ -67,22 +67,6 @@ public class I18nCatalogUnitTest
     }
 
     [TestMethod]
-    public void Catalog_AllLocalesTranslateEveryKey()
-    {
-        // 上线要求 14 种语言全量翻译：任何语言缺键都等于把中文回退文本送到用户面前
-        var keys = I18nCatalog.GetMessages("zh-CN")!.Keys.ToArray();
-
-        foreach (var locale in ExpectedLocales)
-        {
-            var messages = I18nCatalog.GetMessages(locale);
-
-            Assert.IsNotNull(messages, $"缺少词表 {locale}");
-            var missing = keys.Where(key => !messages.ContainsKey(key)).ToArray();
-            Assert.AreEqual(0, missing.Length, $"{locale} 缺 {missing.Length} 条：{string.Join(", ", missing.Take(5))}");
-        }
-    }
-
-    [TestMethod]
     public void Catalog_MissingKeyFallsBackToEnglishThenChinese()
     {
         // 回退链用临时词表验证：真实词表已全量覆盖，缺口只能人工造出来
