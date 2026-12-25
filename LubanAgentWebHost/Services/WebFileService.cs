@@ -40,6 +40,15 @@ public static class WebFileService
     /// <summary>单个目录一次最多回传的条目数（超出部分由前端提示改用筛选或显示忽略项）。</summary>
     public const int MaxEntriesPerDirectory = 2000;
 
+    /// <summary>递归列举单页默认条数（输入框 `@ 文件` 候选分页）。</summary>
+    public const int RecursiveDefaultLimit = 30;
+
+    /// <summary>递归列举单页条数上限，避免一次返回过量条目。</summary>
+    public const int RecursiveMaxLimit = 100;
+
+    /// <summary>递归列举最多访问的目录与文件数（含目录项本身），与文件搜索同一道硬上限。</summary>
+    private const int RecursiveMaxVisited = 1_000_000;
+
     /// <summary>
     /// 读取工作区内文件原文。
     /// </summary>
@@ -287,6 +296,124 @@ public static class WebFileService
             AgentWebRuntime.Log($"工作区目录列举失败：{directory}：{ex}");
             return WebApi.FailJson(500, WebApi.L("err.dir.readFailedWithDetail", ex.Message));
         }
+    });
+
+    /// <summary>
+    /// 递归列举工作区内文件（扁平分页，只含文件）。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="ListAsync"/> 共用工作区解析、忽略规则与越界判定；排序在分页前完成，保证跨页顺序稳定。
+    /// </remarks>
+    public static Task<ActionResult> ListRecursiveAsync(string? workspaceId, int offset, int limit, string? showIgnored = null) => WebApi.RunGuardedAsync(async () =>
+    {
+        if (string.IsNullOrWhiteSpace(workspaceId))
+        {
+            return WebApi.FailJson(400, "workspaceId 不能为空");
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var workspace = await scope.GetRequiredService<IWorkspaceManager>()
+            .GetWorkspaceAsync(workspaceId.Trim())
+            .ConfigureAwait(false);
+
+        if (string.IsNullOrWhiteSpace(workspace?.RootPath))
+        {
+            return WebApi.FailJson(404, "未找到工作区");
+        }
+
+        if (!WebFilePath.TryResolveDirectory(workspace.RootPath, string.Empty, out var root))
+        {
+            return WebApi.FailJson(404, WebApi.L("err.workspace.rootMissing"));
+        }
+
+        if (WorkspaceRootsStore.IsDeniedPath(root, WebApi.UserId))
+        {
+            return WebApi.FailJson(403, "该目录属于宿主私有数据");
+        }
+
+        var includeIgnored = string.Equals(showIgnored, "1", StringComparison.Ordinal)
+            || string.Equals(showIgnored, "true", StringComparison.OrdinalIgnoreCase);
+
+        var skip = Math.Max(0, offset);
+        var take = limit < 1 ? RecursiveDefaultLimit : Math.Min(limit, RecursiveMaxLimit);
+
+        var skipAttributes = FileAttributes.Hidden | FileAttributes.System | FileAttributes.ReparsePoint;
+
+        var collected = new List<(string Path, FileInfo File)>();
+        var visited = 0;
+        var truncated = false;
+
+        // 内置递归枚举器只能按属性裁剪、无法按目录名剪枝；忽略目录（node_modules/bin/.git 等）
+        // 若不手动整棵跳过，其内部文件仍会被枚举出来。这里用手写栈在目录入栈前剪枝。
+        var pending = new Stack<string>();
+        pending.Push(root);
+
+        while (pending.Count > 0 && !truncated)
+        {
+            var current = pending.Pop();
+            FileSystemInfo[] entries;
+            try
+            {
+                entries = new DirectoryInfo(current).GetFileSystemInfos();
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or DirectoryNotFoundException)
+            {
+                AgentWebRuntime.Log($"工作区递归列举失败：{current}：{ex}");
+                truncated = true;
+                continue;
+            }
+
+            foreach (var info in entries)
+            {
+                if (++visited > RecursiveMaxVisited)
+                {
+                    truncated = true;
+                    break;
+                }
+                if ((info.Attributes & skipAttributes) != 0) continue;
+
+                if (info is DirectoryInfo subDir)
+                {
+                    if (!includeIgnored && WebFileIgnore.IsIgnored(subDir.Name, true)) continue;
+                    pending.Push(subDir.FullName);
+                    continue;
+                }
+
+                if (info is not FileInfo file) continue;
+                if (EscapesWorkspace(root, file)) continue;
+                collected.Add((ToRelative(workspace.RootPath, file.FullName), file));
+            }
+        }
+
+        collected.Sort((left, right) => StringComparer.OrdinalIgnoreCase.Compare(left.Path, right.Path));
+
+        var total = collected.Count;
+        var page = collected
+            .Skip(skip)
+            .Take(take)
+            .Select(entry =>
+            {
+                var file = entry.File;
+                return new
+                {
+                    name = file.Name,
+                    path = entry.Path,
+                    type = "file",
+                    size = file.Length,
+                    modified = file.LastWriteTimeUtc
+                };
+            })
+            .ToList();
+
+        return WebApi.OkJson(new
+        {
+            workspaceId = workspace.WorkspaceId,
+            offset = skip,
+            limit = take,
+            total,
+            truncated,
+            entries = page
+        });
     });
 
     /// <summary>

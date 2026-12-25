@@ -48,6 +48,14 @@ import type { AgentSummary, AvailableSkill, ModelProfile, SessionSummary, Stored
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
 import { hasWorkspaceDrag, readWorkspaceDrag, type WorkspaceDropEntry } from '../lib/workspaceDrag';
 import {
+  fileGlyph,
+  fileKindClass,
+  flattenSearchFiles,
+  listWorkspaceFiles,
+  searchWorkspaceFiles,
+  type WorkspaceEntry,
+} from '../lib/workspaceFiles';
+import {
   WORKSPACE_MIN_WIDTH,
   applyRememberedPanelOpen,
   maxWorkspaceWidth,
@@ -381,6 +389,24 @@ export function ChatPage(props: { sessionId: string }) {
   const [mentionIndex, setMentionIndex] = createSignal(0);
   /** `@` token 的 DOM 定位（不透明句柄），选中技能后据此原地替换成胶囊。 */
   const [mentionToken, setMentionToken] = createSignal<MentionToken | null>(null);
+  /** 文件组首屏与翻页条数。 */
+  const MENTION_FILE_PAGE_SIZE = 30;
+  /** 文件组远端搜索防抖：输入停顿满该时长才发请求。 */
+  const MENTION_FILE_SEARCH_DEBOUNCE_MS = 2_000;
+  /** `@` 面板当前层级：根分组 / 技能组 / 文件组。 */
+  type MentionGroup = 'root' | 'skills' | 'files';
+  const [mentionGroup, setMentionGroup] = createSignal<MentionGroup>('root');
+  /** 文件组分页：已累计条目、总数、首屏/翻页请求中、下一页 offset。 */
+  const [fileEntries, setFileEntries] = createSignal<WorkspaceEntry[]>([]);
+  const [fileTotal, setFileTotal] = createSignal(0);
+  const [fileLoading, setFileLoading] = createSignal(false);
+  let fileNextOffset = 0;
+  /** 文件组远端搜索：结果（null 展示累计列表）、请求中、迟到响应代次。 */
+  const [fileRemote, setFileRemote] = createSignal<WorkspaceEntry[] | null>(null);
+  const [fileSearching, setFileSearching] = createSignal(false);
+  let fileEpoch = 0;
+  /** 文件组远端搜索防抖定时器：停顿满 2 秒才发请求。 */
+  let mentionFileTimer: number | undefined;
   /** `#` Agent 候选：候选集（自己的 + 他人共享的）、展示状态、过滤词与高亮行。 */
   const [agentOptions, setAgentOptions] = createSignal<AgentSummary[]>([]);
   const [agentMenuOpen, setAgentMenuOpen] = createSignal(false);
@@ -1111,6 +1137,160 @@ export function ChatPage(props: { sessionId: string }) {
     return matchSkills(mentionSkills(), mentionQuery());
   });
 
+  /** 文件组在不可附加附件的会话里隐藏（未归属 / 只读知识库），与附件入口同口径。 */
+  const mentionFilesAvailable = createMemo(() => !unassigned() && !readonlyWikiSession());
+
+  /**
+   * 文件组展示过滤：远端搜索结果直接信任后端（子序列匹配），不再二次包含过滤；
+   * 本地累计列表才按名称 / 路径包含匹配。
+   */
+  const matchedFiles = createMemo<WorkspaceEntry[]>(() => {
+    if (!mentionOpen() || mentionGroup() !== 'files') return [];
+    const remote = fileRemote();
+    if (remote) return remote;
+    const query = mentionQuery().trim().toLowerCase();
+    const list = fileEntries();
+    if (!query) return list;
+    return list.filter(
+      (entry) => entry.name.toLowerCase().includes(query) || entry.path.toLowerCase().includes(query),
+    );
+  });
+
+  /** 统一候选行：根分组 / 技能 / 文件三种行共用一套 ↑↓/Enter 导航。 */
+  type MentionRow =
+    | { kind: 'group'; group: Exclude<MentionGroup, 'root'> }
+    | { kind: 'skill'; skill: AvailableSkill }
+    | { kind: 'file'; file: WorkspaceEntry };
+
+  /** 根分组行（渲染专用，便于 JSX 里收窄类型）。 */
+  const mentionGroupRows = createMemo<Extract<MentionRow, { kind: 'group' }>[]>(() => {
+    if (!mentionOpen()) return [];
+    const rows: Extract<MentionRow, { kind: 'group' }>[] = [{ kind: 'group', group: 'skills' }];
+    if (mentionFilesAvailable()) rows.push({ kind: 'group', group: 'files' });
+    return rows;
+  });
+
+  const mentionRows = createMemo<MentionRow[]>(() => {
+    if (!mentionOpen()) return [];
+    if (mentionGroup() === 'root') return mentionGroupRows();
+    if (mentionGroup() === 'skills') {
+      return matchedSkills().map((skill) => ({ kind: 'skill', skill }) satisfies MentionRow);
+    }
+    return matchedFiles().map((file) => ({ kind: 'file', file }) satisfies MentionRow);
+  });
+
+  /** 清空文件组分页 / 远端搜索状态与会话外定时器（关闭面板或切会话时调用）。 */
+  function clearMentionFiles(): void {
+    window.clearTimeout(mentionFileTimer);
+    mentionFileTimer = undefined;
+    fileEpoch++;
+    fileNextOffset = 0;
+    setFileEntries([]);
+    setFileTotal(0);
+    setFileLoading(false);
+    setFileRemote(null);
+    setFileSearching(false);
+  }
+
+  /** 加载文件组下一页（offset 为 0 时重置累计列表）。 */
+  async function loadMentionFiles(offset: number): Promise<void> {
+    const context = currentWorkspace();
+    if (!context || fileLoading()) return;
+    setFileLoading(true);
+    const epoch = fileEpoch;
+    try {
+      const page = await listWorkspaceFiles(context.workspaceId, offset, MENTION_FILE_PAGE_SIZE, false);
+      if (epoch !== fileEpoch) return;
+      setFileEntries((prev) => (offset === 0 ? page.entries : [...prev, ...page.entries]));
+      setFileTotal(page.total);
+      fileNextOffset = offset + page.entries.length;
+    } catch (error) {
+      if (epoch !== fileEpoch) return;
+      showToast(error instanceof Error ? error.message : t('chat.filesLoadFailed'), 'error');
+    } finally {
+      if (epoch === fileEpoch) setFileLoading(false);
+    }
+  }
+
+  /** 触发文件组远端搜索：输入停顿满防抖时长后才发请求；query 清空即回累计列表。 */
+  function scheduleMentionFileSearch(): void {
+    window.clearTimeout(mentionFileTimer);
+    mentionFileTimer = undefined;
+    const query = mentionQuery().trim();
+    if (!query) {
+      setFileRemote(null);
+      setFileSearching(false);
+      return;
+    }
+    mentionFileTimer = window.setTimeout(() => {
+      mentionFileTimer = undefined;
+      if (!mentionOpen() || mentionGroup() !== 'files') return;
+      void runMentionFileSearch(query);
+    }, MENTION_FILE_SEARCH_DEBOUNCE_MS);
+  }
+
+  async function runMentionFileSearch(query: string): Promise<void> {
+    const context = currentWorkspace();
+    if (!context) return;
+    setFileSearching(true);
+    const epoch = fileEpoch;
+    try {
+      const result = await searchWorkspaceFiles(context.workspaceId, query, false);
+      if (epoch !== fileEpoch) return;
+      setFileRemote(flattenSearchFiles(result.roots));
+    } catch {
+      if (epoch !== fileEpoch) return;
+      // 远端失败：保留现有累计列表，不清空
+    } finally {
+      if (epoch === fileEpoch) setFileSearching(false);
+    }
+  }
+
+  /** 进入某个分组：重置键盘选中项；文件组首次进入拉第一页，已有输入词则排队远端搜索。 */
+  function enterMentionGroup(group: Exclude<MentionGroup, 'root'>): void {
+    setMentionGroup(group);
+    setMentionIndex(0);
+    if (group === 'files') {
+      if (fileEntries().length === 0 && !fileLoading()) {
+        void loadMentionFiles(0);
+      }
+      scheduleMentionFileSearch();
+    }
+  }
+
+  /** 选中当前行：分组行进入分组；技能行落胶囊；文件行加入附件队列。 */
+  function applyMentionRow(row: MentionRow): void {
+    if (row.kind === 'group') {
+      enterMentionGroup(row.group);
+      return;
+    }
+    const token = mentionToken();
+    closeMention();
+    if (!token) return;
+    if (row.kind === 'skill') {
+      composerApi?.applyToken(token, { id: row.skill.id, label: row.skill.name || row.skill.id });
+      return;
+    }
+    composerApi?.removeToken(token);
+    attachWorkspaceEntries([
+      {
+        workspaceId: currentWorkspace()?.workspaceId ?? '',
+        path: row.file.path,
+        name: row.file.name,
+        type: 'file',
+        size: row.file.size,
+      },
+    ]);
+  }
+
+  /** 菜单滚动接近底部：文件组（非远端搜索结果）翻页加载下一批。 */
+  function onMentionMenuScroll(event: Event): void {
+    if (mentionGroup() !== 'files' || fileRemote() !== null || fileLoading()) return;
+    const el = event.currentTarget as HTMLElement;
+    if (fileEntries().length >= fileTotal()) return;
+    if (el.scrollHeight - el.scrollTop - el.clientHeight < 40) void loadMentionFiles(fileNextOffset);
+  }
+
   let skillsLoading = false;
   let skillsLoaded = false;
   let skillsFailed = false;
@@ -1355,7 +1535,7 @@ export function ChatPage(props: { sessionId: string }) {
   });
 
   createEffect(() => {
-    const list = matchedSkills();
+    const list = mentionRows();
     if (mentionIndex() >= list.length) setMentionIndex(0);
   });
 
@@ -1489,6 +1669,8 @@ export function ChatPage(props: { sessionId: string }) {
     setMentionQuery('');
     setMentionToken(null);
     setMentionIndex(0);
+    setMentionGroup('root');
+    clearMentionFiles();
   }
 
   /** 根据光标位置重算 `@` token；不满足条件即关闭候选。 */
@@ -1503,17 +1685,10 @@ export function ChatPage(props: { sessionId: string }) {
     setMentionQuery(token.query);
     setMentionIndex(0);
     setMentionOpen(true);
+    if (mentionGroup() === 'files') scheduleMentionFileSearch();
     void ensureSkills().then(() => {
       if (skillsFailed) notifySkillsFailure();
     });
-  }
-
-  /** 把选中的技能按 token 位置原地替换成胶囊（序列化仍是 `@id `）。 */
-  function applyMention(skill: AvailableSkill): void {
-    const token = mentionToken();
-    closeMention();
-    if (!token) return;
-    composerApi?.applyToken(token, { id: skill.id, label: skill.name || skill.id });
   }
 
   /* ── `#` Agent 候选 ───────────────────────────────────────────────── */
@@ -2756,23 +2931,23 @@ export function ChatPage(props: { sessionId: string }) {
                   }
                 }
 
-                // `@` 技能候选优先于斜杠菜单：两者不会同时展示（`@` 不满足斜杠的整串前缀条件）
-                const skills = matchedSkills();
+                // `@` 候选优先于斜杠菜单：两者不会同时展示（`@` 不满足斜杠的整串前缀条件）
+                const mentionRowsList = mentionRows();
                 if (mentionOpen()) {
-                  if (skills.length > 0) {
+                  if (mentionRowsList.length > 0) {
                     if (event.key === 'ArrowDown') {
                       event.preventDefault();
-                      setMentionIndex((index) => (index + 1) % skills.length);
+                      setMentionIndex((index) => (index + 1) % mentionRowsList.length);
                       return;
                     }
                     if (event.key === 'ArrowUp') {
                       event.preventDefault();
-                      setMentionIndex((index) => (index - 1 + skills.length) % skills.length);
+                      setMentionIndex((index) => (index - 1 + mentionRowsList.length) % mentionRowsList.length);
                       return;
                     }
                     if (event.key === 'Enter' || event.key === 'Tab') {
                       event.preventDefault();
-                      applyMention(skills[mentionIndex()] ?? skills[0]);
+                      applyMentionRow(mentionRowsList[mentionIndex()] ?? mentionRowsList[0]);
                       return;
                     }
                   }
@@ -2981,23 +3156,83 @@ export function ChatPage(props: { sessionId: string }) {
               </div>
             </Show>
 
-            <Show when={mentionOpen() && matchedSkills().length > 0}>
-              <div class="command-menu">
-                <For each={matchedSkills()}>
-                  {(skill, index) => (
-                    <button
-                      class="command-row"
-                      classList={{ active: index() === mentionIndex() }}
-                      onMouseDown={(event) => event.preventDefault()}
-                      onMouseEnter={() => setMentionIndex(index())}
-                      onClick={() => applyMention(skill)}
-                    >
-                      <span class="command-name">@{skill.id}</span>
-                      <span class="command-desc">{skill.description || skill.name}</span>
-                      <span class="command-tag">{skill.isBuiltin ? t('chat.builtinSkill') : skill.category}</span>
-                    </button>
-                  )}
-                </For>
+            <Show when={mentionOpen()}>
+              <div class="command-menu" onScroll={onMentionMenuScroll}>
+                <Switch>
+                  <Match when={mentionGroup() === 'root'}>
+                    <For each={mentionGroupRows()}>
+                      {(row, index) => (
+                        <button
+                          class="command-row mention-group-row"
+                          classList={{ active: index() === mentionIndex() }}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setMentionIndex(index())}
+                          onClick={() => applyMentionRow(row)}
+                        >
+                          <Icon
+                            name={row.group === 'skills' ? 'sparkles' : 'folder'}
+                            size={15}
+                            class="command-row-icon"
+                          />
+                          <span class="command-name">
+                            {row.group === 'skills' ? t('chat.mentionGroupSkills') : t('chat.mentionGroupFiles')}
+                          </span>
+                          <span class="command-tag">›</span>
+                        </button>
+                      )}
+                    </For>
+                  </Match>
+
+                  <Match when={mentionGroup() === 'skills'}>
+                    <For each={matchedSkills()}>
+                      {(skill, index) => (
+                        <button
+                          class="command-row"
+                          classList={{ active: index() === mentionIndex() }}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setMentionIndex(index())}
+                          onClick={() => applyMentionRow({ kind: 'skill', skill })}
+                        >
+                          <span class="command-name">@{skill.id}</span>
+                          <span class="command-desc">{skill.description || skill.name}</span>
+                          <span class="command-tag">
+                            {skill.isBuiltin ? t('chat.builtinSkill') : skill.category}
+                          </span>
+                        </button>
+                      )}
+                    </For>
+                    <Show when={matchedSkills().length === 0}>
+                      <div class="agent-menu-empty">{t('chat.mentionSkillsEmpty')}</div>
+                    </Show>
+                  </Match>
+
+                  <Match when={mentionGroup() === 'files'}>
+                    <Show when={fileLoading()}>
+                      <div class="agent-menu-empty">{t('chat.mentionFilesLoading')}</div>
+                    </Show>
+                    <Show when={fileSearching()}>
+                      <div class="agent-menu-empty">{t('chat.mentionFilesSearching')}</div>
+                    </Show>
+                    <For each={matchedFiles()}>
+                      {(file, index) => (
+                        <button
+                          class="command-row"
+                          classList={{ active: index() === mentionIndex() }}
+                          onMouseDown={(event) => event.preventDefault()}
+                          onMouseEnter={() => setMentionIndex(index())}
+                          onClick={() => applyMentionRow({ kind: 'file', file })}
+                        >
+                          <span class={`ws-glyph ${fileKindClass(file.name)}`}>{fileGlyph(file.name)}</span>
+                          <span class="command-name">{file.name}</span>
+                          <span class="command-desc">{file.path}</span>
+                        </button>
+                      )}
+                    </For>
+                    <Show when={!fileLoading() && !fileSearching() && matchedFiles().length === 0}>
+                      <div class="agent-menu-empty">{t('chat.mentionFilesEmpty')}</div>
+                    </Show>
+                  </Match>
+                </Switch>
               </div>
             </Show>
 

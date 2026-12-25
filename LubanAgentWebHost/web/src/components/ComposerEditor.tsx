@@ -1,12 +1,15 @@
 import { createEffect, onCleanup, onMount } from 'solid-js';
 import { t } from '../i18n';
+import { isImageMediaType } from '../lib/format';
 import { splitInlineContent } from '../lib/inlineContent';
+import { fileGlyph, fileKindClass } from '../lib/workspaceFiles';
 import { SKILL_CHIP_ICON } from './SkillChip';
 
 /** 输入区内联附件的显示数据；真源是 store 的 PendingAttachment。 */
 export interface ComposerAttachment {
   id: string;
   fileName: string;
+  mediaType?: string;
   previewUrl?: string;
   previewSrc?: string;
   status: 'uploading' | 'ready' | 'error';
@@ -259,7 +262,22 @@ export function ComposerEditor(props: ComposerEditorProps) {
     return item.previewUrl || item.previewSrc || '';
   }
 
-  /** 附件胶囊：`@技能` 胶囊同款不可编辑节点，内部 16×16 缩略图 + 文件名 + 删除按钮。 */
+  /** 胶囊左侧前导元素：图片走 16×16 缩略图；其余文件用与工作区文件列表同款的扩展名徽章。 */
+  function attachmentLeading(item: ComposerAttachment): HTMLElement {
+    if (isImageMediaType(item.mediaType)) {
+      const thumb = document.createElement('img');
+      thumb.className = 'attachment-thumb';
+      thumb.src = attachmentSrc(item);
+      thumb.alt = '';
+      return thumb;
+    }
+    const badge = document.createElement('span');
+    badge.className = `attachment-glyph ws-glyph ${fileKindClass(item.fileName)}`;
+    badge.textContent = fileGlyph(item.fileName);
+    return badge;
+  }
+
+  /** 附件胶囊：`@技能` 胶囊同款不可编辑节点，内部 16×16 前导图标 + 文件名 + 删除按钮。 */
   function makeAttachmentChip(item: ComposerAttachment): HTMLSpanElement {
     const chip = document.createElement('span');
     chip.className = 'mention-chip inline-attachment-chip';
@@ -269,10 +287,9 @@ export function ComposerEditor(props: ComposerEditorProps) {
     chip.classList.toggle('uploading', item.status === 'uploading');
     chip.classList.toggle('error', item.status === 'error');
 
-    const thumb = document.createElement('img');
-    thumb.className = 'attachment-thumb';
-    thumb.src = attachmentSrc(item);
-    thumb.alt = '';
+    const leading = attachmentLeading(item);
+    const isImage = isImageMediaType(item.mediaType);
+    chip.dataset.isImage = isImage ? '1' : '0';
 
     const name = document.createElement('span');
     name.className = 'chip-name';
@@ -291,7 +308,7 @@ export function ComposerEditor(props: ComposerEditorProps) {
       removeInlineChip(chip);
     });
 
-    chip.appendChild(thumb);
+    chip.appendChild(leading);
     chip.appendChild(name);
     chip.appendChild(remove);
     chip.addEventListener('mousedown', (event) => event.preventDefault());
@@ -301,7 +318,8 @@ export function ComposerEditor(props: ComposerEditorProps) {
       placeCaretAfter(chip);
       notifyCaret();
       const id = chip.dataset.attachmentId;
-      if (id) props.onOpenAttachment?.(id);
+      // 仅图片缩略图可点开全屏查看器；非图片徽章不响应
+      if (id && chip.dataset.isImage === '1') props.onOpenAttachment?.(id);
     });
     return chip;
   }

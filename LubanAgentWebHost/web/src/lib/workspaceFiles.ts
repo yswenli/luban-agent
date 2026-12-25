@@ -36,6 +36,35 @@ export function listWorkspaceDir(
   });
 }
 
+/** `/file/listRecursive` 的响应：扁平分页，只含文件；`truncated` 表示遍历触顶被截断。 */
+export interface WorkspaceFilePage {
+  workspaceId: string;
+  offset: number;
+  limit: number;
+  total: number;
+  truncated: boolean;
+  entries: WorkspaceEntry[];
+}
+
+/**
+ * 递归列举工作区内文件（扁平分页，只含文件），供输入框 `@ 文件` 候选面板。
+ *
+ * 忽略规则与 `/file/list` 一致；`offset` 跳过条数、`limit` 本页条数（服务端夹在 1..100，默认 30）。
+ */
+export function listWorkspaceFiles(
+  workspaceId: string | null | undefined,
+  offset: number,
+  limit: number,
+  showIgnored: boolean,
+): Promise<WorkspaceFilePage> {
+  return get<WorkspaceFilePage>('/file/listRecursive', {
+    workspaceId: workspaceId ?? undefined,
+    offset,
+    limit,
+    showIgnored: showIgnored ? 1 : undefined,
+  });
+}
+
 /** `/file/search` 返回的视图树节点：只含命中项及其祖先目录。 */
 export interface WorkspaceSearchNode {
   path: string;
@@ -71,6 +100,20 @@ export function searchWorkspaceFiles(
     query,
     showIgnored: showIgnored ? 1 : undefined,
   });
+}
+
+/** 把搜索视图树拍平成文件条目（目录节点丢弃）；附件队列只接收文件。 */
+export function flattenSearchFiles(roots: readonly WorkspaceSearchNode[]): WorkspaceEntry[] {
+  const out: WorkspaceEntry[] = [];
+  const stack: WorkspaceSearchNode[] = [...roots];
+  while (stack.length > 0) {
+    const node = stack.pop()!;
+    if (node.type === 'file') {
+      out.push({ name: node.name, path: node.path, type: 'file', size: null, modified: '' });
+    }
+    stack.push(...node.children);
+  }
+  return out;
 }
 
 /** `/file/readText` 的响应：正文加上写回所需的编码、换行与内容指纹。 */

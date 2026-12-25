@@ -47,6 +47,28 @@ public sealed class FileController : Controller
     public Task<ActionResult> List(string? workspaceId, string? path, string? showIgnored)
         => WebFileService.ListAsync(workspaceId, path, showIgnored);
 
+    /// <summary>递归列举工作区内文件（扁平分页，只含文件），供输入框 `@ 文件` 候选面板。</summary>
+    /// <param name="workspaceId">工作区标识；必填。</param>
+    /// <param name="offset">跳过的条目数；默认 0。</param>
+    /// <param name="limit">本页条数；默认 30，上限 100。</param>
+    /// <param name="showIgnored">是否包含默认忽略的构建产物目录（<c>1</c>/<c>true</c> 为包含）。</param>
+    /// <returns>本页文件条目、命中总数与截断标记。</returns>
+    [HttpGet]
+    public Task<ActionResult> ListRecursive(string? workspaceId, string? offset, string? limit, string? showIgnored)
+        => WebFileService.ListRecursiveAsync(
+            workspaceId,
+            ParseNonNegative(offset),
+            ParseCount(limit, WebFileService.RecursiveDefaultLimit),
+            showIgnored);
+
+    /// <summary>查询串计数解析：非法或缺省回退 <paramref name="fallback"/>。</summary>
+    private static int ParseCount(string? raw, int fallback)
+        => int.TryParse(raw?.Trim(), out var value) ? value : fallback;
+
+    /// <summary>查询串偏移解析：非法、负数或缺省回退 0。</summary>
+    private static int ParseNonNegative(string? raw)
+        => int.TryParse(raw?.Trim(), out var value) && value >= 0 ? value : 0;
+
     /// <summary>在整个工作区内按目录名或文件名搜索，返回只含命中链的视图树。</summary>
     /// <param name="workspaceId">工作区标识；必填。</param>
     /// <param name="query">搜索词；大小写不敏感，按子序列匹配。</param>
