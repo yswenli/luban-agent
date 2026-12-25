@@ -5,16 +5,16 @@
 
 ## 1. 产出一览
 
-| 平台 | 文件名 | 大小（3.26.12.211 实测） | 安装形态 |
+| 平台 | 文件名 | 大小（3.26.12.251 实测） | 安装形态 |
 |---|---|---|---|
-| Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 126.5 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
-| Ubuntu 22.04+/Debian 12+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 121.8 MB | `/opt/luban-agent` + systemd 服务 |
-| macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 153.8 MB | 解包执行 `install.sh` |
+| Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 128.5 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
+| Ubuntu 22.04+/Debian 12+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 123.7 MB | `/opt/luban-agent` + systemd 服务 |
+| macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 155.8 MB | 解包执行 `install.sh` |
 | 校验 | `SHA256SUMS` | — | `sha256sum -c` |
 | Release 正文 | `GitHub-Release-<ver>.md` | — | 直接粘贴到 Release 描述 |
 
 命名规则：Windows/macOS 用 `LubanAgentWebHost-<ver>-<rid>.<ext>`，Linux 遵循 Debian 规范 `包名_版本_架构.deb`。
-`<ver>` 是 csproj 的四段版本（当前 `3.26.12.211`）。
+`<ver>` 是 csproj 的四段版本（当前 `3.26.12.251`）。
 
 ## 2. 下次发布：五步
 
@@ -61,7 +61,7 @@ dotnet publish LubanAgentWebHost/LubanAgentWebHost.csproj -c Release -r <rid> --
   [-p:PlatformTarget=AnyCPU]      # 仅 osx-* / linux-arm* 需要
 ```
 
-体积构成（3.26.12.211 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
+体积构成（3.26.12.251 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
 Playwright 驱动 109 MB（含 node.exe 95 MB）、嵌入模型 52 MB、onnxruntime `.lib` 21 MB；
 剔除后 273 MB，MSI 压缩到 126 MB。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
 
@@ -116,14 +116,14 @@ LubanAgentWebHost-<ver>-osx-arm64/
 
 ## 6. 验证清单
 
-发布前至少过一遍（3.26.12.211 全部通过）：
+发布前至少过一遍（3.26.12.251 全部通过）：
 
 ```powershell
 # ① MSI 安装/卸载/快捷方式
-msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.211-win-x64.msi /qn /norestart
+msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.251-win-x64.msi /qn /norestart
 Test-Path "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe"
 Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Luban Agent"
-msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.211-win-x64.msi /qn /norestart
+msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.251-win-x64.msi /qn /norestart
 
 # ② 打包产物能否真跑（用临时数据根，不污染 ~/.luban-agent）
 $env:LUBAN_AGENT_HOME="$env:TEMP\luban-smoke\home"
@@ -180,6 +180,9 @@ gh release create "v$VER" \
 13. **macOS 上用 `sudo` 装完，数据根会归 root**：`sudo ./install.sh` 里 `mkdir -p ~/.luban-agent` 以 root 执行，之后普通用户启动就报 `SQLite Error 14: unable to open database file`、模型解压 `Access denied`，日志还试图写进 `/usr/local/lib/luban-agent/logs`。已做三层修复：安装脚本按 `SUDO_USER` 建目录并对已存在的目录 `chown -R`；宿主把 `LuBanLoggingOptions:Directory` 与 `TokenBudget:AuditDirectory` 的相对路径改解析到数据根；启动前先探一次数据根可写，不可写直接打印 `sudo chown -R "<用户>" ~/.luban-agent` 后退出，不再连环报错。
 14. **安装目录本身也必须对运行者可写**：宿主每次启动都会往自身 `wwwroot` 写 `runtime-config.js`（页面启动配置），插件页面镜像也落在 `wwwroot/plugin-web`。`/usr/local/lib/luban-agent`（sudo 安装）与 `/opt/luban-agent`（deb，服务以 `luban-agent` 运行）默认都是 root 所有，写不进去就启动失败。现在 `install.sh` 会把 `$APP` `chown -R` 给安装用户，deb `postinst` 会 `chown -R luban-agent:luban-agent /opt/luban-agent`；宿主侧失败时抛的是「安装目录不可写：<路径>」加对应修复命令，不再是一串 `Access denied`。升级 dpkg 包后 `postinst` 会重跑，权限自动归位。
 15. **Linux 依赖写死在 `control.in` 里，会随发行版过期**：两处踩过。① ICU 只有带版本号的包（`libicuXX`，没有通用的 `libicu`），必须列全备选，否则 Ubuntu 25.10 / Debian 13（`libicu76`）直接 `Unsatisfied dependencies` 装不上；现在列到 `libicu76`，新发行版出来后要往下补一个。② `libe_sqlite3.so`（SQLitePCLRaw 自带）要求 **glibc ≥ 2.34**，Ubuntu 20.04（2.31）上能启动、只有数据库初始化炸 `The type initializer for 'Microsoft.Data.Sqlite.SqliteConnection' threw an exception`，报错完全看不出是 glibc；`Depends` 已改为 `libc6 (>= 2.34)`，支持范围是 **Ubuntu 22.04+ / Debian 12+**。想在 20.04/11 上跑得把 `SQLitePCLRaw.lib.e_sqlite3` 钉到更老的版本重建，或换系统 SQLite provider。
+16. **仓库开了 `core.autocrlf=true`，`.sh` 会在 git 触碰工作区时变成 CRLF**：`git stash push`/`pop`、`git checkout -- <file>` 之后，`unix-build.sh`、`install.sh` 等工作区文件被重写成 CRLF，WSL 里执行直接报 `set: pipefail: invalid option name`，打包在 deb 环节中断（MSI 已经出来了，容易误以为整条链路没问题）。规避：改完 `.sh` 用 `bash -n` 验语法；发生过 stash/checkout 就把行尾转回 LF（`$t.Replace("\r\n","\n")` 后以 UTF-8 无 BOM 写回），或在仓库加 `.gitattributes` 的 `*.sh text eol=lf`。
+17. **`-Rids a,b` 经 `pwsh -File` 传入会变成单个字符串**：日志里看到 `publish linux-x64,osx-arm64` 就是踩了这个，`dotnet publish` 因 RID 非法直接失败。改用 `pwsh -NoProfile -Command "& '...\pack.ps1' -SkipWindows -Rids linux-x64,osx-arm64"`，参数才会按数组展开。
+18. **只重出 Unix 包**：MSI 成功后 Unix 环节失败时，不用整条重跑；`-SkipWindows -Rids linux-x64,osx-arm64` 即可，SHA256SUMS 会把已存在的 MSI 一并纳入。
 
 ## 9. 后续可优化（按收益排序）
 

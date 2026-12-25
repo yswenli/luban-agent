@@ -4,7 +4,7 @@
 
 [![License](https://img.shields.io/badge/license-MIT-blue.svg)](../LICENSE)
 [![.NET](https://img.shields.io/badge/.NET-10.0-purple.svg)](https://dotnet.microsoft.com/)
-[![Version](https://img.shields.io/badge/version-3.26.12.211-green.svg)](https://github.com/yswenli/luban-agent/releases)
+[![Version](https://img.shields.io/badge/version-3.26.12.251-green.svg)](https://github.com/yswenli/luban-agent/releases)
 
 [English](README.en.md) | 中文
 
