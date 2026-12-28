@@ -1138,14 +1138,14 @@ public static class WebSessionService
         return turns.Count > maxTurns ? turns[^maxTurns..] : turns;
     }
 
-    /// <summary>子代理用量 JSON 的序列化选项：与落库时一致（Web 默认 camelCase）。</summary>
+    /// <summary>子智能体用量 JSON 的序列化选项：与落库时一致（Web 默认 camelCase）。</summary>
     private static readonly JsonSerializerOptions SubAgentUsageJsonOptions = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// 解析助手消息上的子代理用量明细 JSON。
+    /// 解析助手消息上的子智能体用量明细 JSON。
     /// </summary>
     /// <param name="json">数据库中的明细 JSON；旧数据为 null。</param>
-    /// <returns>子代理明细；无明细或解析失败时返回 null。</returns>
+    /// <returns>子智能体明细；无明细或解析失败时返回 null。</returns>
     private static IReadOnlyList<SessionTurnSubAgentUsageDto>? ParseSubAgents(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
@@ -1312,17 +1312,26 @@ public static class WebSessionService
         }
 
         // 批量删会话前先判定：删掉之后运行中这一轮的内容无法回填
-        var running = clearScope.ClearAll
-            ? (await manager.GetUserSessionsAsync().ConfigureAwait(false)).Select(session => session.SessionId)
-            : (await scope.GetRequiredService<ISessionWorkspaceQuery>()
-                .GetByWorkspaceAsync(clearScope.WorkspaceId!, WebApi.UserId)
-                .ConfigureAwait(false)).Select(session => session.SessionId);
-        if (WebApi.Runtime.Runs.IsAnyRunning(WebApi.UserId, running))
+        var sessionIds = (clearScope.ClearAll
+                ? (await manager.GetUserSessionsAsync().ConfigureAwait(false)).Select(session => session.SessionId)
+                : (await scope.GetRequiredService<ISessionWorkspaceQuery>()
+                    .GetByWorkspaceAsync(clearScope.WorkspaceId!, WebApi.UserId)
+                    .ConfigureAwait(false)).Select(session => session.SessionId))
+            .ToList();
+        if (WebApi.Runtime.Runs.IsAnyRunning(WebApi.UserId, sessionIds))
         {
             return clearScope.ClearAll
                 ? WebApi.FailJson(409, "有会话正在进行中，请先停止")
                 : WebApi.FailJson(409, "该工作区下有正在进行中的会话，请先停止");
         }
+
+        // 删库前先卸载内存运行时，否则后台 Shell 与视觉伴侣要等空闲阈值（默认 30 分钟）才回收；
+        // 清全部按用户补扫、按工作区清空按工作区补扫，顺带收掉库里已无会话行的运行时残留。
+        await SessionRuntimeCleanup.UnloadAsync(
+            scope,
+            sessionIds,
+            workspaceId: clearScope.ClearAll ? null : clearScope.WorkspaceId,
+            userId: clearScope.ClearAll ? WebApi.UserId : null).ConfigureAwait(false);
 
         if (clearScope.ClearAll)
         {

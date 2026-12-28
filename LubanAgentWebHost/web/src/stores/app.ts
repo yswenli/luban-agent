@@ -442,7 +442,14 @@ export async function renameWorkspace(
  */
 export async function deleteWorkspace(workspaceId: string): Promise<boolean> {
   try {
-    await post('/workspace/delete', { workspaceId });
+    // 删库 + 递归删 .luban-agent 可能跑过默认 30 秒：关掉前端超时，
+    // 否则服务端已经删完，界面却按「网络异常」报失败。
+    const result = await post<{ deleted: boolean; leftover?: boolean }>(
+      '/workspace/delete',
+      { workspaceId },
+      { timeoutMs: 0 },
+    );
+    if (result.leftover) showToast(t('sidebar.deleteConfigLeftover'), 'info');
   } catch (error) {
     showToast((error as Error).message, 'error');
     return false;

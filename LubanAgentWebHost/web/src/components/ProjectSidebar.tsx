@@ -2,6 +2,7 @@ import { createEffect, createMemo, createSignal, For, onCleanup, onMount, Show, 
 
 import { ConfirmActionDialog, TextPromptDialog } from './Dialog';
 import { Icon } from './Icons';
+import { LoadingMask } from './LoadingMask';
 import { NewProjectWizard } from './NewProjectWizard';
 import { PopMenu, menuAt } from './PopMenu';
 import { createSessionActions } from './SessionActions';
@@ -75,6 +76,8 @@ function projectTitle(workspace: Workspace, collapsed: boolean): string {
 export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: (go: () => void) => void }) {
   const [projectMenu, setProjectMenu] = createSignal<{ x: number; y: number; workspaceId: string } | null>(null);
   const [projectDialog, setProjectDialog] = createSignal<ProjectAction | null>(null);
+  /** 正在删除的项目：非空时盖全屏遮罩，堵住接口返回前的重复点击。 */
+  const [deletingProject, setDeletingProject] = createSignal<string | null>(null);
   const [newProject, setNewProject] = createSignal(false);
   const [draggingProject, setDraggingProject] = createSignal<string | null>(null);
   const [dropSlot, setDropSlot] = createSignal<number | null>(null);
@@ -789,7 +792,11 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
               const target = action().workspaceId;
               const removed = sessionsOfProject(target).map((session) => session.sessionId);
               setProjectDialog(null);
+              // 删除要清会话库、内存运行时与 .luban-agent 目录，可能跑几十秒：遮罩期间不再接受第二个删除
+              if (deletingProject()) return;
+              setDeletingProject(target);
               void deleteWorkspace(target).then((ok) => {
+                setDeletingProject(null);
                 if (ok) removed.forEach((sessionId) => dropChat(sessionId));
               });
             }}
@@ -800,6 +807,8 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
       <Show when={newProject()}>
         <NewProjectWizard onClose={() => setNewProject(false)} onCreate={(input) => createWorkspace(input)} />
       </Show>
+
+      <LoadingMask when={deletingProject() !== null} overlay text={t('sidebar.deletingProject')} />
 
       {sessionActions.render()}
     </>

@@ -1639,6 +1639,8 @@
         "sidebar.renameProject": "Rename project",
         "sidebar.renameHint": "Changes the display name only; the directory is unchanged",
         "sidebar.deleteProject": "Delete project",
+        "sidebar.deletingProject": "Deleting workspace…",
+        "sidebar.deleteConfigLeftover": "Workspace deleted, but the .luban-agent folder is still in use and was left in place",
         "sidebar.deleteSessionsNote": "The {count} sessions in this project will be deleted too, ",
         "sidebar.deleteConfirm": "Delete project \"{name}\"? {cascade}The .luban-agent configuration directory will be cleaned up; other files in the directory are unaffected.",
         "sidebar.targetExists": "The target directory already exists",

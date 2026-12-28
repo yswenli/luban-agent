@@ -1639,6 +1639,8 @@
     "sidebar.renameProject": "重命名项目",
     "sidebar.renameHint": "只改显示名，磁盘目录不变",
     "sidebar.deleteProject": "删除项目",
+    "sidebar.deletingProject": "正在删除工作区…",
+    "sidebar.deleteConfigLeftover": "工作区已删除，但 .luban-agent 配置目录仍被占用，未能清理",
     "sidebar.deleteSessionsNote": "该项目下的 {count} 个会话会被一并物理删除且不可恢复，",
     "sidebar.deleteConfirm": "确定删除项目「{name}」？{cascade}.luban-agent 配置目录会一并清理，磁盘目录其他文件不受影响。",
     "sidebar.targetExists": "目标目录已存在",

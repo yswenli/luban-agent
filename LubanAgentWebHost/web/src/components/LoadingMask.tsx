@@ -9,6 +9,7 @@ import { Icon } from './Icons';
  * 只表达「这块内容正在取数」，不做全局拦截：遮罩层面不阻断整页交互，
  * 但会盖住所属区块，避免用户对着尚未刷新的数字或「暂无数据」下判断。
  * 首次加载用默认 tone，已有旧数据时的刷新用 tone="refresh"（更淡，旧数据仍可辨认）。
+ * `overlay` 用于删除工作区这类不可中途重入的长耗时操作：改为固定定位盖住整页并吞掉点击。
  */
 export function LoadingMask(props: {
   /** 是否显示遮罩；省略视为不显示。 */
@@ -17,12 +18,14 @@ export function LoadingMask(props: {
   text?: string;
   /** refresh 用于已有数据时的刷新，底色更淡。 */
   tone?: 'page' | 'refresh';
+  /** 全屏拦截式遮罩（position: fixed），用于长耗时且不允许并发点击的操作。 */
+  overlay?: boolean;
 }) {
   return (
     <Show when={props.when}>
       <div
         class="loading-mask"
-        classList={{ 'tone-refresh': props.tone === 'refresh' }}
+        classList={{ 'tone-refresh': props.tone === 'refresh', 'is-overlay': props.overlay === true }}
         role="status"
         aria-live="polite"
         aria-busy="true"

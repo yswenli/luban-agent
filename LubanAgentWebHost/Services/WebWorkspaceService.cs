@@ -1587,11 +1587,29 @@ public static class WebWorkspaceService
             return WebApi.FailJson(409, "该工作区下有正在进行中的会话，请先停止");
         }
 
+        // 同一根目录若还有别人的登记，核心层按设计保留 .luban-agent，不能当成删除残留报警。
+        var rootPath = ownerRecord?.RootPath;
+        var sharedRoot = rootPath is { Length: > 0 }
+            && await scope.GetRequiredService<WorkspaceRepository>()
+                .HasOtherRegistrationsIncludingDeletedAsync(rootPath, targetUserId)
+                .ConfigureAwait(false);
+
+        // 必须先停内存里的会话运行时：后台 Shell 与视觉伴侣的工作目录就在 <工作区>/.luban-agent 下，
+        // 不停掉直接递归删目录会撞 Windows 文件锁（核心层只记日志，界面会误以为删干净了）。
+        await SessionRuntimeCleanup
+            .UnloadAsync(scope, sessions.Select(s => s.SessionId), workspaceId: workspaceId)
+            .ConfigureAwait(false);
+
         var deleted = await scope.GetRequiredService<IWorkspaceManager>()
             .DeleteWorkspaceAsync(workspaceId)
             .ConfigureAwait(false);
+
+        // 自检一次配置目录：核心层删除失败只记日志，这里回标记让界面提示「目录没有删干净」而不是假成功。
+        var leftover = deleted && !sharedRoot && rootPath is { Length: > 0 }
+            && Directory.Exists(Path.Combine(rootPath, ".luban-agent"));
+
         return deleted
-            ? WebApi.OkJson(new { deleted = true })
+            ? WebApi.OkJson(new { deleted = true, sessions = sessions.Count, leftover })
             : WebApi.FailJson(404, "工作区不存在");
     });
 

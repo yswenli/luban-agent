@@ -12934,6 +12934,16 @@ a.nav-item {
   backdrop-filter: blur(0.5px);
 }
 
+/* 全屏拦截式遮罩：删除工作区等长耗时操作用它盖住整页，接口未返回前不允许继续操作 */
+.loading-mask.is-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 1200;
+  border-radius: 0;
+  background: color-mix(in srgb, var(--surface) 74%, transparent);
+  backdrop-filter: blur(2px);
+}
+
 .loading-mask-body {
   display: flex;
   align-items: center;

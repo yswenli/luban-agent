@@ -17,6 +17,7 @@
 global using LuBan.AIAgent.Abstractions;
 global using LuBan.AIAgent.Configuration;
 global using LuBan.AIAgent.Configuration.Providers;
+global using LuBan.AIAgent.Defaults;
 global using LuBan.AIAgent.Errors;
 global using LuBan.AIAgent.Hosting;
 global using LuBan.AIAgent.Hosting.Commands;
