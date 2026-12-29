@@ -36,7 +36,8 @@ ${union};
 `;
 
 if (checkOnly) {
-  const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8') : '';
+  // Windows core.autocrlf=true 检出会产生 CRLF，生成物固定 LF，比较前统一换行
+  const current = fs.existsSync(target) ? fs.readFileSync(target, 'utf8').replace(/\r\n/g, '\n') : '';
   if (current !== content) {
     console.error('keys.generated.ts 与 zh-CN.json 不一致，请运行 node LubanAgentWebHost/I18n/tools/gen-keys.mjs');
     process.exit(1);
