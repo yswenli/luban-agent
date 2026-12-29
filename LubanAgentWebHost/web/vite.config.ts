@@ -21,6 +21,7 @@ const apiPrefixes = [
   '/agent',
   '/session',
   '/workspace',
+  '/schedule',
   '/system',
   // 多国语言：词表与语言清单由后端下发
   '/i18n',
