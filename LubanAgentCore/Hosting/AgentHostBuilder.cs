@@ -289,6 +289,7 @@ public static class AgentHostBuilder
         services.AddScoped<IChatSessionService, ChatSessionService>();
         services.AddScoped<ILlmWikiManagementService, LlmWikiManagementService>();
         services.AddScoped<IPluginManagementService, PluginManagementService>();
+        services.AddScoped<IScheduleService, ScheduleService>();
         services.AddSingleton<ICredentialProtector, DpapiCredentialProtector>();
 
         services.AddScoped<IWorkspaceContextProvider>(sp =>

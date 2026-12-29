@@ -59,6 +59,7 @@ global using LubanAgentCore.Repositories;
 global using LubanAgentCore.Retrieval;
 global using LubanAgentCore.Security;
 global using LubanAgentCore.Services;
+global using LubanAgentCore.Services.Schedules;
 global using LubanAgentCore.Services.Management;
 global using LubanAgentCore.Services.Management.Models;
 global using LubanAgentCore.Tools.PublicRetrieval;
