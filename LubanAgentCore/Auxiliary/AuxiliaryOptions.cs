@@ -146,7 +146,8 @@ public static class AuxiliaryOptionsLoader
                 task.Enabled = true;
                 task.Backend = AuxBackendKind.Auto;
                 task.TimeoutSeconds = 5;
-                task.MaxOutputTokens = 200;
+                // 512：带 reasoning 的模型（如 deepseek-v4.1-flash）思考 token 也占输出预算，200 易截断 JSON
+                task.MaxOutputTokens = 512;
                 task.Temperature = 0;
                 task.AllowSessionFallback = true;
                 task.MinLocalConfidence = 0.75;
@@ -169,6 +170,10 @@ public static class AuxiliaryOptionsLoader
                 task.TimeoutSeconds = 300;
                 task.MaxOutputTokens = 32000;
                 break;
+            case AuxUsagePurposes.ScheduleParse:
+                task.Backend = AuxBackendKind.Llm;
+                task.TimeoutSeconds = 90;
+                break;
         }
 
         return task;
@@ -184,7 +189,8 @@ public static class AuxiliaryOptionsLoader
             AuxUsagePurposes.PromptOptimize,
             AuxUsagePurposes.AgentDraft,
             AuxUsagePurposes.PrdSplit,
-            AuxUsagePurposes.IterationTestCases
+            AuxUsagePurposes.IterationTestCases,
+            AuxUsagePurposes.ScheduleParse
         ];
 
         foreach (var purpose in known)
@@ -202,6 +208,9 @@ public static class AuxiliaryOptionsLoader
             {
                 task.MaxOutputTokens = defaults.MaxOutputTokens;
             }
+
+            // 注意：不强制提升用户显式配置的 MaxOutputTokens（即使小于默认值）；
+            // reasoning 模型截断 JSON 的场景由审查器「解析失败 → 1024 token 修复重试一次」兜底。
 
             task.Temperature ??= defaults.Temperature;
         }

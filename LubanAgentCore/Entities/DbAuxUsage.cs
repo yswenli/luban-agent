@@ -41,6 +41,9 @@ public static class AuxUsagePurposes
 
     /// <summary>迭代用例生成。</summary>
     public const string IterationTestCases = "iteration_test_cases";
+
+    /// <summary>定时任务对话创建时的配置解析。</summary>
+    public const string ScheduleParse = "schedule_parse";
 }
 
 /// <summary>
