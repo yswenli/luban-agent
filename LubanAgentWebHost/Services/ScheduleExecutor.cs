@@ -485,12 +485,15 @@ public sealed class ScheduleExecutor(IScheduleService schedule, ILogger? log = n
         return (InterruptKind.UserCancel, "本轮被取消", "本轮被取消");
     }
 
-    /// <summary>前置校验失败：写 Failed 终态并返回结果（不动一次性任务的 Completed）。</summary>
+    /// <summary>
+    /// 前置校验失败：写 Failed 终态并返回结果。
+    /// 一次性任务同样置终态（Completed/Enabled/NextRunAt），避免到期时间未推进而被每轮重复触发。
+    /// </summary>
     private async Task<ScheduleRunOutcome> FailAsync(
         string runId, DbScheduleTask task, DateTime startedUtc, string error)
     {
-        await TryFinishAsync(runId, task, ScheduleRunStatus.Failed, startedUtc, 0, null, error, completeOnce: false)
-            .ConfigureAwait(false);
+        await TryFinishAsync(runId, task, ScheduleRunStatus.Failed, startedUtc, 0, null, error,
+            task.TriggerType == ScheduleTriggerTypes.Once).ConfigureAwait(false);
         return new ScheduleRunOutcome(ScheduleRunStatus.Failed, 0, null, error);
     }
 

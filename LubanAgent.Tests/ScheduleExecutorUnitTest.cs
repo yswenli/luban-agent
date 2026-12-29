@@ -279,6 +279,24 @@ public class ScheduleExecutorUnitTest
     }
 
     [TestMethod]
+    public async Task Execute_一次性任务前置校验失败_仍置完成并停用()
+    {
+        await using var h = new Harness();
+        h.Agents.Rows.Clear();
+        var task = h.AddTask(triggerType: "Once");
+        var run = await h.Service.BeginRunAsync("u1", task.TaskId, "Manual");
+
+        await h.Executor.RunAsync(h.Runtime, task, run.RunId, "Manual");
+
+        var saved = h.Runs.Rows.Single(r => r.RunId == run.RunId);
+        Assert.AreEqual(ScheduleRunStatus.Failed, saved.Status);
+        Assert.AreEqual("关联的智能体不存在或无权访问", saved.Error);
+        Assert.IsTrue(task.Completed);
+        Assert.IsFalse(task.Enabled);
+        Assert.IsNull(task.NextRunAt);
+    }
+
+    [TestMethod]
     public async Task Execute_开始时已过期_判超时()
     {
         var t0 = new DateTime(2026, 12, 29, 10, 0, 0, DateTimeKind.Utc);

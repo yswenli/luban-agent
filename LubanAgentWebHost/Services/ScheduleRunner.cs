@@ -64,6 +64,8 @@ public sealed class ScheduleRunner(AgentWebRuntime runtime, ILogger? log = null,
         if (!IsEnabled())
         {
             log?.LogInformation("定时任务调度已关闭（LuBanAgent:Schedule:Enabled=false）");
+            // 调度关闭时仍要收敛上次进程中断残留的 Running 记录，避免详情永久显示运行中
+            _loop = Task.Run(() => RecoverInterruptedAsync(CancellationToken.None));
             return;
         }
 
