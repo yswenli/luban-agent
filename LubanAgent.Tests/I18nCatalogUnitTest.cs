@@ -111,7 +111,9 @@ public class I18nCatalogUnitTest
         Assert.AreEqual("cmd.category.manage", I18nCatalog.ResolveKey("管理"));
         Assert.AreEqual("err.auth.cannotDeleteSelf", I18nCatalog.ResolveKey("不能删除自己的账号"));
         Assert.AreEqual("err.arg.commitMessageRequired", I18nCatalog.ResolveKey("提交信息不能为空"));
-        Assert.AreEqual("err.arg.serviceNameRequired", I18nCatalog.ResolveKey("服务名不能为空"));
+        Assert.AreEqual("err.core.skillNameRequired", I18nCatalog.ResolveKey("技能的 name 不能为空"));
+        // /asset/* 端点下线后「服务名不能为空」只剩界面键，反查应为空
+        Assert.IsNull(I18nCatalog.ResolveKey("服务名不能为空"));
         Assert.AreEqual("err.auth.inviteRequired", I18nCatalog.ResolveKey("请填写邀请码"));
     }
 

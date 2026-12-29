@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2729 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2724 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -973,7 +973,6 @@ export type MessageKey =
   | 'err.arg.groupNameTooLong'
   | 'err.arg.kbTypeInvalid'
   | 'err.arg.keyRequired'
-  | 'err.arg.kindInvalid'
   | 'err.arg.limitInvalid'
   | 'err.arg.lineNumberInvalid'
   | 'err.arg.markdownRequired'
@@ -1006,7 +1005,6 @@ export type MessageKey =
   | 'err.arg.sceneRequired'
   | 'err.arg.scopeInvalid'
   | 'err.arg.selectionInvalid'
-  | 'err.arg.serviceNameRequired'
   | 'err.arg.sessionIdRequired'
   | 'err.arg.sourceInvalid'
   | 'err.arg.sourceKindInvalid'
@@ -1245,7 +1243,6 @@ export type MessageKey =
   | 'err.kb.topicFailed'
   | 'err.log.downloadFailed'
   | 'err.log.readFailed'
-  | 'err.mcp.notFound'
   | 'err.model.notReady'
   | 'err.model.notSelected'
   | 'err.model.unavailable'
@@ -1289,7 +1286,6 @@ export type MessageKey =
   | 'err.rewrite.empty'
   | 'err.rewrite.failed'
   | 'err.rewrite.timeout'
-  | 'err.rule.notFound'
   | 'err.schedule.agentUnavailable'
   | 'err.schedule.cronInvalid'
   | 'err.schedule.messageTooLong'
@@ -1328,7 +1324,6 @@ export type MessageKey =
   | 'err.session.workspaceLlmWiki'
   | 'err.session.workspaceNotFound'
   | 'err.session.workspaceRequired'
-  | 'err.skill.notFound'
   | 'err.system.accessDenied'
   | 'err.system.dirMissing'
   | 'err.system.externalFailed'
