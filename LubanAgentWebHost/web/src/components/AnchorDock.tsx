@@ -23,13 +23,13 @@ const RAIL_MAX_SPAN = 220;
 const TICK_HEIGHT = 4;
 /** 轨道上下留白（与 .anchor-rail 的 padding 无关，这里只用于几何换算）。 */
 const RAIL_PAD_Y = 16;
-const PANEL_GAP = 6;
-const PANEL_H_ACTIVE = 42;
-const PANEL_H_NEAR = 32;
-const PANEL_H_FAR = 26;
-const PANEL_W_ACTIVE = 330;
-const PANEL_W_NEAR = 248;
-const PANEL_W_FAR = 176;
+const PANEL_GAP = 4;
+const PANEL_H_ACTIVE = 36;
+const PANEL_H_NEAR = 28;
+const PANEL_H_FAR = 23;
+const PANEL_W_ACTIVE = 310;
+const PANEL_W_NEAR = 232;
+const PANEL_W_FAR = 164;
 const CLOSE_DELAY_MS = 140;
 const PANEL_LEAVE_MS = 240;
 
@@ -61,6 +61,8 @@ export function AnchorDock(props: AnchorDockProps) {
   let cleanupTimer = 0;
   let rafId = 0;
   let disposed = false;
+  /** 滚轮切换后的短暂窗口内不让轨道 hover 覆盖选中项，避免指针微动把切换结果抹掉。 */
+  let wheelHoverUntil = 0;
 
   /** 缓存用户轮次对象，流式帧只更新助手消息时保持引用稳定，避免刻度反复重建。 */
   const turns = createMemo<AnchorTurn[]>((prev) => {
@@ -180,7 +182,7 @@ export function AnchorDock(props: AnchorDockProps) {
     el.appendChild(span);
     el.title = turn.text;
     el.addEventListener('mouseenter', () => {
-      // 只负责保持展开：选中项严格由细刻度轨道上的光标位置驱动。
+      // 只负责保持展开：选中项由刻度轨道上的光标位置或滚轮驱动，不在面板上改写。
       // 若在面板上改写选中项，光标停在两块面板之间会来回触发重排，产生抖动。
       window.clearTimeout(closeTimer);
     });
@@ -296,6 +298,55 @@ export function AnchorDock(props: AnchorDockProps) {
     return clampIndex(Math.round(y / step()));
   }
 
+  /** 光标是否落在刻度轨道或可见文本面板列上：水平取列宽、垂直逐块容差，兼容面板位移动画与间隙。 */
+  function isPointInDock(clientX: number, clientY: number): boolean {
+    if (!railEl) return false;
+    const padX = 4;
+    const padY = RAIL_STEP_MAX + 2;
+    const rail = railEl.getBoundingClientRect();
+    if (clientX >= rail.left - padX && clientX <= rail.right + padX &&
+        clientY >= rail.top - 4 && clientY <= rail.bottom + 4) return true;
+    let left = Infinity;
+    let right = -Infinity;
+    const verticalRanges: Array<[number, number]> = [];
+    for (const rec of panelMap.values()) {
+      if (rec.el.style.pointerEvents !== 'auto') continue;
+      const rect = rec.el.getBoundingClientRect();
+      left = Math.min(left, rect.left);
+      right = Math.max(right, rect.right);
+      verticalRanges.push([rect.top - padY, rect.bottom + padY]);
+    }
+    if (left > right || clientX < left - padX || clientX > right + padX) return false;
+    return verticalRanges.some(([top, bottom]) => clientY >= top && clientY <= bottom);
+  }
+
+  /** 更高层级的浮层（菜单 / 弹窗）覆盖在导航区域上方时，不接管它的滚轮。 */
+  function isBlockedByOverlay(target: EventTarget | null): boolean {
+    if (!(target instanceof Node)) return true;
+    const el = target instanceof Element ? target : target.parentElement;
+    const host = railEl?.closest('.anchor-dock')?.parentElement;
+    if (!el || !host || !host.contains(el)) return true;
+    for (let node: Element | null = el; node && node !== host; node = node.parentElement) {
+      if (node.classList.contains('anchor-dock')) continue;
+      const style = getComputedStyle(node);
+      const z = Number(style.zIndex);
+      if (style.position !== 'static' && Number.isFinite(z) && z > 6) return true;
+    }
+    return false;
+  }
+
+  /** 滚轮只切换显示项，不滚动正文、不跳转；跳转只由文本面板点击触发。 */
+  function handleWheel(event: WheelEvent): void {
+    if (event.deltaY === 0 || count() <= 1 || isBlockedByOverlay(event.target)) return;
+    if (!isPointInDock(event.clientX, event.clientY)) return;
+    event.preventDefault();
+    event.stopPropagation();
+    wheelHoverUntil = performance.now() + 260;
+    // 先更新选中项再展开：关闭态首次滚轮只做一次面板布局，不从小一格的旧位置起过渡
+    setActive(clampIndex(active() + (event.deltaY > 0 ? 1 : -1)));
+    openDock();
+  }
+
   // 面板随 open / active / turns 更新；关闭态延迟清理 DOM
   createEffect(() => {
     const list = turns();
@@ -337,6 +388,9 @@ export function AnchorDock(props: AnchorDockProps) {
       el.addEventListener('scroll', onScroll, { passive: true });
       onCleanup(() => el.removeEventListener('scroll', onScroll));
     }
+    // 捕获阶段拦截：面板轮播时光标可能落在面板间隙，沿用几何命中判断保证滚轮连续生效
+    window.addEventListener('wheel', handleWheel, { passive: false, capture: true });
+    onCleanup(() => window.removeEventListener('wheel', handleWheel, { capture: true }));
     onCleanup(() => {
       disposed = true;
       window.clearTimeout(closeTimer);
@@ -362,12 +416,7 @@ export function AnchorDock(props: AnchorDockProps) {
           onMouseLeave={scheduleClose}
           onMouseMove={(event) => {
             if (!open()) openDock();
-            setActive(activeIndexAt(event.clientY));
-          }}
-          onClick={(event) => {
-            const index = activeIndexAt(event.clientY);
-            jumpTo(index);
-            closeDockNow();
+            if (performance.now() >= wheelHoverUntil) setActive(activeIndexAt(event.clientY));
           }}
         >
           <For each={turns()}>

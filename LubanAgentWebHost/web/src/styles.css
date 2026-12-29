@@ -46,6 +46,10 @@
   --question: #7c3aed;
   --question-soft: #f5f3ff;
   --question-border: #ddd6fe;
+  /* 安全审查「不确定」中性提示：信息蓝，区别于 warn 红色风险告警 */
+  --info: #175cd3;
+  --info-soft: #eff8ff;
+  --info-border: #b2ddff;
   --ok: #067647;
   --ok-soft: #ecfdf3;
   --radius-sm: 8px;
@@ -141,6 +145,9 @@ html[data-theme='dark'] {
   --question: #b18cff;
   --question-soft: rgba(177, 140, 255, 0.13);
   --question-border: rgba(177, 140, 255, 0.38);
+  --info: #84b4ff;
+  --info-soft: rgba(96, 165, 250, 0.13);
+  --info-border: rgba(96, 165, 250, 0.38);
   --ok: #56d364;
   --ok-soft: #14251a;
   --ok-border: #2a5138;
@@ -2873,13 +2880,13 @@ html[data-theme='dark'] .anchor-dock {
   right: 32px;
   display: flex;
   align-items: center;
-  padding: 0 13px;
-  border-radius: 10px;
+  padding: 0 9px;
+  border-radius: 7px;
   border: 1px solid var(--dock-item-border);
   background: var(--dock-item-bg);
   color: var(--dock-item-text);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 11.5px;
   line-height: 1;
   text-align: left;
   -webkit-backdrop-filter: blur(14px) saturate(1.25);
@@ -2922,9 +2929,9 @@ html[data-theme='dark'] .anchor-dock {
   content: "";
   position: absolute;
   left: 0;
-  top: 8px;
-  bottom: 8px;
-  width: 2.5px;
+  top: 6px;
+  bottom: 6px;
+  width: 2px;
   border-radius: 2px;
   background: var(--accent);
 }
@@ -4976,6 +4983,106 @@ button.attachment-chip:focus-visible {
   color: var(--text-faint);
 }
 
+/* 模型菜单顶部固定搜索框：不随列表滚动 */
+.menu-search {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  margin: 2px 2px 6px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+
+.menu-search:focus-within {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text-dim);
+}
+
+.menu-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 12.5px;
+}
+
+.menu-search input::placeholder {
+  color: var(--text-faint);
+}
+
+.menu-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.menu-search .icon-btn {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
+/* 模型行：主选择 + 仅图标设置按钮（避免 button 嵌套） */
+.menu-row {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  border-radius: var(--radius-sm);
+}
+
+.menu-row:hover,
+.menu-row.active {
+  background: var(--surface-2);
+}
+
+.menu-row-pick {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  text-align: left;
+  font-size: 13.5px;
+}
+
+.menu-row-gear {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  margin-right: 2px;
+  border-radius: var(--radius-sm);
+  color: var(--text-faint);
+  /* 平时隐藏，保留占位避免行高跳动；悬浮/选中/键盘聚焦才显示 */
+  opacity: 0;
+  pointer-events: none;
+  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+}
+
+.menu-row:hover .menu-row-gear,
+.menu-row.active .menu-row-gear,
+.menu-row:focus-within .menu-row-gear,
+.menu-row-gear:focus-visible {
+  opacity: 1;
+  pointer-events: auto;
+}
+
+.menu-row-gear:hover {
+  background: var(--surface-3);
+  color: var(--text);
+}
+
 .menu-item .tier {
   font-variant-numeric: tabular-nums;
 }
@@ -5585,6 +5692,40 @@ button.attachment-chip:focus-visible {
 }
 
 .confirm-alert-desc {
+  font-size: 12px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+/* 安全审查「不确定」中性提示：布局与告警条一致，配色用信息蓝，不改变主按钮语义 */
+.confirm-notice {
+  margin: 0 20px 12px;
+  padding: 10px 12px;
+  border-radius: var(--radius-sm);
+  background: var(--info-soft);
+  border: 1px solid var(--info-border);
+  color: var(--info);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.confirm-notice-title {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.confirm-notice-reason {
+  font-size: 13px;
+  line-height: 1.55;
+  color: var(--text);
+  word-break: break-word;
+}
+
+.confirm-notice-desc {
   font-size: 12px;
   line-height: 1.5;
   color: var(--text-dim);
@@ -7503,10 +7644,144 @@ a.nav-item {
   line-height: 1.5;
 }
 
+.model-toolbar {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  padding: 0 0 8px;
+  background: var(--surface);
+}
+
+.model-search {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  height: 32px;
+  padding: 0 6px 0 8px;
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  color: var(--text-faint);
+}
+
+.model-search:focus-within {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  color: var(--text-dim);
+}
+
+.model-search input {
+  flex: 1 1 auto;
+  min-width: 0;
+  height: 100%;
+  border: none;
+  outline: none;
+  background: transparent;
+  color: var(--text);
+  font-size: 13px;
+}
+
+.model-search input::placeholder {
+  color: var(--text-faint);
+}
+
+.model-search input::-webkit-search-cancel-button {
+  display: none;
+}
+
+.model-search .icon-btn {
+  flex: none;
+  width: 22px;
+  height: 22px;
+}
+
 .model-list {
   display: flex;
   flex-direction: column;
   gap: 6px;
+  /* 搜索框固定在上方，列表限高内部滚动 */
+  max-height: 260px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding-right: 2px;
+}
+
+/*
+ * 模型页（.model-page）：撑满可视高度——搜索框固定在列表上方，模型列表吃掉剩余高度并内部滚动，
+ * 「新增自定义模型」贴底。窄屏（<=760px）不套用，保持堆叠 + 列表 260px 限高。
+ * 公式：.settings-body 改为纵向 flex → .model-page / .settings-pane / .settings-form 逐层拉伸；
+ * 列表保底 140px，窗口过矮时整页仍由 .settings-body 滚动兜底。
+ */
+@media (min-width: 761px) {
+  .settings-body:has(> .model-page) {
+    display: flex;
+    flex-direction: column;
+  }
+
+  .settings-body:has(> .model-page) > .settings-head {
+    flex: 0 0 auto;
+  }
+
+  .model-page {
+    flex: 1 1 auto;
+    min-height: 0;
+    display: flex;
+    flex-direction: column;
+  }
+
+  .model-page > .settings-pane {
+    flex: 1 1 auto;
+    min-height: 0;
+    grid-template-rows: minmax(0, 1fr);
+    align-items: stretch;
+  }
+
+  .model-page .settings-list-col {
+    min-height: 0;
+  }
+
+  /* 左栏供应商清单沿用自身限高，再夹一层不超过可视高度 */
+  .model-page .settings-list {
+    max-height: min(560px, 58vh, 100%);
+  }
+
+  .model-page .settings-form {
+    display: flex;
+    flex-direction: column;
+    min-height: 0;
+  }
+
+  .model-page .settings-form > .settings-form-head,
+  .model-page .settings-form > .field-hint,
+  .model-page .settings-form > .model-toolbar,
+  .model-page .settings-form > .settings-actions {
+    flex: 0 0 auto;
+  }
+
+  .model-page .model-list {
+    flex: 1 1 auto;
+    min-height: 140px;
+    max-height: none;
+  }
+
+  /* 无模型时空态块兜住剩余高度，新增自定义模型仍贴底 */
+  .model-page .settings-form > .settings-list-empty {
+    flex: 1 1 auto;
+  }
+
+  .model-page .model-add-block {
+    flex: 0 0 auto;
+    margin-top: auto;
+    padding-top: 16px;
+  }
+}
+
+.model-add-block {
+  margin-top: 16px;
+}
+
+.model-image-check {
+  padding-top: 0;
 }
 
 .model-row {
