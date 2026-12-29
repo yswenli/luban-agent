@@ -79,6 +79,7 @@ public static class DatabaseInitializer
         EnsurePetTable(messages);
         EnsureSettingTables();
         EnsureAgentTables();
+        EnsureScheduleTables();
         EnsureCapabilityTables();
         EnsureWorkspaceColumns();
 
@@ -250,6 +251,7 @@ public static class DatabaseInitializer
             EnsureColumn(context, table, existing, names, nameof(DbSession.TitleTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.LastInputTokens), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.AgentId), "TEXT NULL");
+            EnsureColumn(context, table, existing, names, nameof(DbSession.ScheduleTaskId), "TEXT NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.TodoStateJson), "TEXT NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.TodoRevision), "INTEGER NULL");
             EnsureColumn(context, table, existing, names, nameof(DbSession.TodoUpdatedAt), "INTEGER NULL");
@@ -591,6 +593,22 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error($"为 {table} 补充可见性列失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保定时任务与执行记录表存在。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
+    /// </summary>
+    private static void EnsureScheduleTables()
+    {
+        try
+        {
+            new ScheduleTaskRepository().Context.CodeFirst.InitTables<DbScheduleTask, DbScheduleRun>();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("创建定时任务表失败", ex);
         }
     }
 

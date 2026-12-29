@@ -104,6 +104,16 @@ public class DbSession : EntityBase
     public string? AgentId { get; set; }
 
     /// <summary>
+    /// 由定时任务创建或复用时的任务标识；空表示普通会话。
+    /// </summary>
+    /// <remarks>
+    /// 空串哨兵：写入用空串而非 NULL，「清除关联」才能确定落库；读取侧统一用
+    /// <c>IsNullOrEmpty</c> 判断，旧库补列的 NULL 一并视为空。
+    /// </remarks>
+    [SugarColumn(ColumnDescription = "定时任务标识", Length = 64, IsNullable = true)]
+    public string? ScheduleTaskId { get; set; }
+
+    /// <summary>
     /// 会话待办权威状态 JSON（TodoState：revision / updatedAt / nextId / todos）；空表示从未建立待办。
     /// </summary>
     [SugarColumn(ColumnDescription = "待办状态", ColumnDataType = "text", IsNullable = true)]
@@ -196,8 +206,8 @@ public class DbSessionMessage : EntityBase
     [SugarColumn(ColumnDescription = "裁剪请求次数", IsNullable = true)]
     public int? TrimRequests { get; set; }
 
-    /// <summary>本轮子代理用量明细 JSON（每个子代理一条）；无子代理时为 null。</summary>
-    [SugarColumn(ColumnDescription = "子代理用量明细", ColumnDataType = "text", IsNullable = true)]
+    /// <summary>本轮子智能体用量明细 JSON（每个子智能体一条）；无子智能体时为 null。</summary>
+    [SugarColumn(ColumnDescription = "子智能体用量明细", ColumnDataType = "text", IsNullable = true)]
     public string? SubAgentUsage { get; set; }
 
     /// <summary>本轮使用的供应商名称（写入时按会话回查补齐）。</summary>

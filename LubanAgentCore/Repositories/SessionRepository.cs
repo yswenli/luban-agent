@@ -57,7 +57,7 @@ public sealed record SessionUsageRow(
 /// <param name="CachedOutputTokens">输出缓存 Token。</param>
 /// <param name="LastInputTokens">本轮最近输入 Token。</param>
 /// <param name="RequestCount">本轮请求次数。</param>
-/// <param name="SubAgentUsage">子代理用量 JSON。</param>
+/// <param name="SubAgentUsage">子智能体用量 JSON。</param>
 /// <param name="ModelName">本条消息记录的模型名（仅趋势聚合需要，轮次配对时为 null）。</param>
 /// <param name="Provider">本条消息记录的供应商（仅趋势聚合需要，轮次配对时为 null）。</param>
 /// <param name="PeakInputTokens">本轮单次请求输入峰值（仅轮次展示需要）。</param>
@@ -84,7 +84,7 @@ public sealed record SessionUsageMessageRow(
 /// <summary>
 /// Session 仓储
 /// </summary>
-public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQuery, IWorkspaceSharedSessionQuery, IAutoTitleStore
+public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQuery, IWorkspaceSharedSessionQuery, IAutoTitleStore, IScheduleSessionBinder
 {
     /// <summary>
     /// 创建 Session 仓储实例。
@@ -171,10 +171,19 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     /// <summary>
     /// 获取用户的所有会话
     /// </summary>
-    public async Task<List<DbSession>> GetUserSessionsAsync(string userId)
+    /// <param name="userId">用户标识。</param>
+    /// <param name="includeScheduled">是否包含定时任务会话；列表/搜索类调用点传 <c>false</c>。</param>
+    public async Task<List<DbSession>> GetUserSessionsAsync(string userId, bool includeScheduled = true)
     {
-        return await AsQueryable()
-            .Where(s => s.UserId == userId && !s.IsDelete)
+        var query = AsQueryable()
+            .Where(s => s.UserId == userId && !s.IsDelete);
+
+        if (!includeScheduled)
+        {
+            query = query.Where(s => s.ScheduleTaskId == null || s.ScheduleTaskId == "");
+        }
+
+        return await query
             .OrderByDescending(s => s.CreateTime)
             .ToListAsync();
     }
@@ -186,8 +195,9 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     /// <param name="page">页码，从 1 开始。</param>
     /// <param name="pageSize">页容量。</param>
     /// <param name="excludedWorkspaceIds">要排除的知识库工作区标识；用具体数组类型便于 SqlSugar 翻译 IN。</param>
+    /// <param name="includeScheduled">是否包含定时任务会话。</param>
     public async Task<PagedList<DbSession>> GetUserSessionPageAsync(
-        string userId, int page, int pageSize, string[] excludedWorkspaceIds)
+        string userId, int page, int pageSize, string[] excludedWorkspaceIds, bool includeScheduled = true)
     {
         var query = AsQueryable()
             .Where(s => s.UserId == userId && !s.IsDelete);
@@ -195,6 +205,11 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
         if (excludedWorkspaceIds.Length > 0)
         {
             query = query.Where(s => s.WorkspaceId == null || !excludedWorkspaceIds.Contains(s.WorkspaceId));
+        }
+
+        if (!includeScheduled)
+        {
+            query = query.Where(s => s.ScheduleTaskId == null || s.ScheduleTaskId == "");
         }
 
         return await query
@@ -381,6 +396,40 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     }
 
     /// <summary>
+    /// 写入会话的定时任务标记（限所属用户）；null 写空串，表示会话回归普通列表。
+    /// </summary>
+    /// <remarks>
+    /// 与 <see cref="SetAgentIdAsync"/> 同口径：不写 NULL，空串哨兵保证「清除关联」真的落库。
+    /// </remarks>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="taskId">定时任务标识；null 写空串。</param>
+    /// <returns>是否命中并更新了该会话。</returns>
+    public async Task<bool> SetScheduleTaskIdAsync(string sessionId, string userId, string? taskId)
+    {
+        var value = taskId ?? string.Empty;
+        return await UpdateAsync(
+            s => new DbSession { ScheduleTaskId = value },
+            s => s.SessionId == sessionId && s.UserId == userId && !s.IsDelete);
+    }
+
+    /// <summary>
+    /// 清除指定任务名下全部会话的定时任务标记（删除任务时让会话回归普通列表）。
+    /// </summary>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="taskId">定时任务标识。</param>
+    /// <returns>受影响行数。</returns>
+    public async Task<int> ClearScheduleTaskIdByTaskAsync(string userId, string taskId)
+    {
+        if (string.IsNullOrEmpty(taskId)) return 0;
+        return await Context.Updateable<DbSession>()
+            .SetColumns(s => s.ScheduleTaskId == string.Empty)
+            .SetColumns(s => s.UpdateTime == DateTime.Now)
+            .Where(s => s.UserId == userId && s.ScheduleTaskId == taskId && !s.IsDelete)
+            .ExecuteCommandAsync();
+    }
+
+    /// <summary>
     /// 取会话单独选定的生成参数（限所属用户）。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
@@ -518,14 +567,32 @@ public class SessionRepository : AgentRepository<DbSession>, ISessionWorkspaceQu
     /// <summary>
     /// 获取工作区下当前用户的所有会话
     /// </summary>
-    public async Task<List<DbSession>> GetByWorkspaceAsync(string workspaceId, string userId)
+    /// <param name="workspaceId">工作区标识。</param>
+    /// <param name="userId">归属用户。</param>
+    public Task<List<DbSession>> GetByWorkspaceAsync(string workspaceId, string userId)
+        => GetByWorkspaceAsync(workspaceId, userId, includeScheduled: true);
+
+    /// <summary>
+    /// 获取工作区下当前用户的所有会话（可选择是否包含定时任务会话）。
+    /// </summary>
+    /// <param name="workspaceId">工作区标识。</param>
+    /// <param name="userId">归属用户。</param>
+    /// <param name="includeScheduled">是否包含定时任务会话。</param>
+    public async Task<List<DbSession>> GetByWorkspaceAsync(string workspaceId, string userId, bool includeScheduled)
     {
         // 如果工作区ID为空，返回空列表，避免查询所有工作区的会话
         if (string.IsNullOrEmpty(workspaceId))
             return new List<DbSession>();
 
-        return await AsQueryable()
-            .Where(s => s.WorkspaceId == workspaceId && s.UserId == userId && !s.IsDelete)
+        var query = AsQueryable()
+            .Where(s => s.WorkspaceId == workspaceId && s.UserId == userId && !s.IsDelete);
+
+        if (!includeScheduled)
+        {
+            query = query.Where(s => s.ScheduleTaskId == null || s.ScheduleTaskId == "");
+        }
+
+        return await query
             .OrderByDescending(s => s.UpdateTime)
             .ToListAsync();
     }

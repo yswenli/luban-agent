@@ -95,6 +95,8 @@ public static class AgentHostBuilder
         services.AddSingleton<LlmWikiChunkRepository>();
         services.AddSingleton<ManagedAgentRepository>();
         services.AddSingleton<ManagedAgentDraftRepository>();
+        services.AddSingleton<ScheduleTaskRepository>();
+        services.AddSingleton<ScheduleRunRepository>();
 
         // 管理服务只依赖最小仓储缝（便于脱离数据库做单测），由具体仓储解析
         services.AddSingleton<ISessionWorkspaceQuery>(sp => sp.GetRequiredService<SessionRepository>());
@@ -105,6 +107,9 @@ public static class AgentHostBuilder
         services.AddSingleton<ILlmWikiChunkStore>(sp => sp.GetRequiredService<LlmWikiChunkRepository>());
         services.AddSingleton<IManagedAgentRepository>(sp => sp.GetRequiredService<ManagedAgentRepository>());
         services.AddSingleton<IManagedAgentDraftRepository>(sp => sp.GetRequiredService<ManagedAgentDraftRepository>());
+        services.AddSingleton<IScheduleTaskRepository>(sp => sp.GetRequiredService<ScheduleTaskRepository>());
+        services.AddSingleton<IScheduleRunRepository>(sp => sp.GetRequiredService<ScheduleRunRepository>());
+        services.AddSingleton<IScheduleSessionBinder>(sp => sp.GetRequiredService<SessionRepository>());
         services.AddSingleton<WorktreeSessionRepository>();
         services.AddSingleton<GitProcess>();
         services.AddSingleton<UserContextRegistry>();
