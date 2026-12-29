@@ -2532,9 +2532,12 @@ export function ChatPage(props: { sessionId: string }) {
         </span>
         <span class="chat-title" title={`${workspaceName(session()?.workspaceId)} / ${title()}`}>
           <Show when={workspaceName(session()?.workspaceId)}>
-            <button class="chat-title-project" title={t('chat.backToList')} onClick={goToProject}>
-              <span class="faint">{workspaceName(session()?.workspaceId)} / </span>
-            </button>
+            <>
+              <button class="chat-title-project" title={t('chat.backToList')} onClick={goToProject}>
+                <span class="faint">{workspaceName(session()?.workspaceId)} /</span>
+              </button>
+              {' '}
+            </>
           </Show>
           {title()}
         </span>
