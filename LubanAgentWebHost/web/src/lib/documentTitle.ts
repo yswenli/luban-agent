@@ -3,6 +3,7 @@ import { createEffect } from 'solid-js';
 import { t } from '../i18n';
 import { sessionTitle, sessions, workspaceName } from '../stores/app';
 import { draftWorkspaceId } from './draftSession';
+import { getCachedSessionSummary } from './sessionFallback';
 import type { Route } from './router';
 
 /**
@@ -29,6 +30,7 @@ export function useDocumentTitle(view: () => Route): void {
     if (current.name === 'chat') document.title = sessionTitleOf(current.sessionId);
     else if (current.name === 'profile') document.title = t('profile.title');
     else if (current.name === 'agents') document.title = t('agents.manage');
+    else if (current.name === 'schedules') document.title = t('schedule.title');
     else if (current.name === 'logs') document.title = t('logs.title');
     else document.title = APP_TITLE;
   });
@@ -36,7 +38,9 @@ export function useDocumentTitle(view: () => Route): void {
 
 /** 会话存在时取「工作区 / 标题」，会话尚未加载到时两侧都回落占位文案。 */
 function sessionTitleOf(sessionId: string): string {
-  const session = sessions().find((item) => item.sessionId === sessionId);
+  // 调度会话不在普通会话列表里，store 找不到时读兜底缓存（见 lib/sessionFallback.ts）
+  const session = sessions().find((item) => item.sessionId === sessionId)
+    ?? getCachedSessionSummary(sessionId);
   const project = workspaceName(session?.workspaceId ?? draftWorkspaceId(sessionId)) || t('topbar.unnamedProject');
   const title = session ? sessionTitle(session) : t('topbar.unnamedSession');
   return `${project}${TITLE_SEPARATOR}${title}`;

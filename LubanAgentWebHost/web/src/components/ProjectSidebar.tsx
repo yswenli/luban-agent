@@ -9,7 +9,7 @@ import { createSessionActions } from './SessionActions';
 import { SessionStatusPill } from './SessionStatusPill';
 import { beginDragSort } from '../lib/dragSort';
 import { formatAbsoluteTime, formatRelative, truncate } from '../lib/format';
-import { openAgents, openDraftSession, openPlugin, openPlugins, openSession, openSessions, openProfile, openWiki, useRoute } from '../lib/router';
+import { openAgents, openDraftSession, openPlugin, openPlugins, openSchedules, openSession, openSessions, openProfile, openWiki, useRoute } from '../lib/router';
 import { settingsApi } from '../lib/settings';
 import { sidebarCollapsed, sideWidth, toggleSidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { SessionSummary, Workspace } from '../lib/types';
@@ -624,6 +624,15 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
           >
             <Icon name="agents" size={16} />
             <Show when={!collapsed()}>{t('agents.manage')}</Show>
+          </button>
+          <button
+            class="side-link"
+            classList={{ current: route().name === 'schedules' }}
+            title={t('sidebar.schedules')}
+            onClick={() => guarded(() => openSchedules())}
+          >
+            <Icon name="alarm" size={16} />
+            <Show when={!collapsed()}>{t('sidebar.schedules')}</Show>
           </button>
           <button class="side-link" title={t('sidebar.wiki')} onClick={() => guarded(() => openWiki())}>
             <Icon name="landmark" size={16} />

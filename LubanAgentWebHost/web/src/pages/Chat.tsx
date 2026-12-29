@@ -40,9 +40,14 @@ import {
   truncate,
 } from '../lib/format';
 import { collapseFragmentedText } from '../lib/fragments';
+import { filterModelGroups } from '../lib/modelSearch';
+import { requestModelProfile } from '../lib/modelProfileRequest';
+import { ensureSessionSummary, fallbackRevision, getCachedSessionSummary } from '../lib/sessionFallback';
 import { WINDOW_PRESETS } from '../lib/modelWindow';
-import { openSettings, openSessions, openWiki, replaceSession } from '../lib/router';
+import { setProfileViewUserId } from '../lib/profileView';
+import { openProfile, openSettings, openSessions, openWiki, replaceSession } from '../lib/router';
 import { resetAgent, settingsApi } from '../lib/settings';
+import { SUBAGENT_TOOL_NAME } from '../lib/subAgent';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { AgentSummary, AvailableMcp, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
@@ -69,17 +74,20 @@ import {
   workspaceOpen,
   workspaceWidth,
 } from '../lib/workspacePanel';
-import type {
-  AssistantBlock,
-  ChatItem,
-  PendingQuestionRequest,
-  QaQuestionKind,
-  ToolCard,
-  UserQuestionAnswer,
+import { hasImageEntry, partitionImageFiles } from '../lib/attachmentSupport';
+import {
+  type AssistantBlock,
+  type ChatItem,
+  type PendingQuestionRequest,
+  type QaAnswerItem,
+  type QaQuestionKind,
+  type ToolCard,
+  type UserQuestionAnswer,
 } from '../stores/chat';
 import { dropChat, getChat } from '../stores/chats';
 import { openImageViewer, type ImageViewerItem } from '../stores/imageViewer';
 import { rememberSession } from '../stores/tabs';
+import { QUESTION_TOOL_NAME, type QaBlock } from '../lib/qaBlocks';
 import {
   UNASSIGNED_PROJECT,
   bootstrap,
@@ -109,6 +117,7 @@ import {
   wikiWorkspaceIds,
   workspaceName,
 } from '../stores/app';
+import { currentUser } from '../stores/auth';
 import { t, type MessageKey } from '../i18n';
 import { parsePetCommand, parsePetIntentRemote, splitPetCommand } from '../pet/command';
 import type { PetIntent } from '../pet/petIntent';
@@ -188,18 +197,7 @@ function searchRoleLabel(role: ChatSearchRole): string {
  */
 const DANGEROUS_COMMAND_ACTIONS = new Set(['action:clearMessages']);
 
-/**
- * 提问工具的对外工具名（与框架 InteractionToolGroup 暴露名一致）。
- *
- * 它只是一次界面交互（弹窗作答），不是有产出的工具调用：活动行里不显示卡片，
- * 也不计入「工具运行中」，否则问题框开着、时间线里还多一张参数是 JSON 的卡。
- */
-const QUESTION_TOOL_NAME = 'AskUserQuestion';
-
-/** 派发子智能体的工具名（与框架 TaskToolGroup.ToolName 一致）。 */
-const SUBAGENT_TOOL_NAME = 'Task';
-
-/** 子任务面板的一行：标题/角色来自 Task 参数，耗时与状态来自工具卡。 */
+/** 子任务面板的一行：标题/角色来自任务子智能体参数，耗时与状态来自工具卡。 */
 interface SubAgentRow {
   tool: ToolCard;
   title: string;
@@ -225,7 +223,7 @@ function parseToolArguments(text: string): Record<string, unknown> {
 }
 
 /**
- * 子智能体标题：Task 的 `description`（模型给的短标题），缺失时退到 prompt 首行。
+ * 子智能体标题：TaskSubAgent 的 `description`（模型给的短标题），缺失时退到 prompt 首行。
  * 面板行、弹窗副标题与派发播报行共用一个口径，三处不能各写一套回退。
  */
 function subAgentTitle(args: Record<string, unknown>): string {
@@ -377,6 +375,17 @@ export function ChatPage(props: { sessionId: string }) {
   let ctxMenuAnchor: DOMRect | null = null;
   const [modelMenu, setModelMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [modelsLoading, setModelsLoading] = createSignal(false);
+  /** 模型菜单顶部搜索框的关键词：即时筛选下方模型列表。 */
+  const [modelQuery, setModelQuery] = createSignal('');
+  let modelSearchEl: HTMLInputElement | undefined;
+  /** 模型菜单的过滤结果：按供应商分组裁剪，无命中的分组整体隐藏。 */
+  const filteredModelGroups = createMemo(() =>
+    filterModelGroups(bootstrap()?.providers ?? [], modelQuery()),
+  );
+  /** 是否存在任何可展示的模型：用于区分「还没有模型」与「搜索无命中」。 */
+  const hasAnyModel = createMemo(() =>
+    (bootstrap()?.providers ?? []).some((provider) => provider.models.length > 0),
+  );
   /** 会话「···」菜单：与列表侧共用同一套五项菜单（重命名 / 导出会话 / ─ / 清空消息 / 删除会话）。 */
   const sessionActions = createSessionActions({ onAfterDelete: () => openSessions() });
   const [dragging, setDragging] = createSignal(false);
@@ -498,12 +507,12 @@ export function ChatPage(props: { sessionId: string }) {
   /**
    * 本轮派发的子智能体（按派发时间倒序，最新的在最上面）。
    *
-   * 标题取 Task 的 `description`（模型给的短标题），缺失时退到 prompt 首行；
+   * 标题取 TaskSubAgent 的 `description`（模型给的短标题），缺失时退到 prompt 首行；
    * 角色取 `agentType`，仅用于弹窗副标题——面板行按约定的信息密度只显示标题与耗时。
    * 已结束的行同样保留：本轮仍有子智能体在跑时面板在，用户需要能回看先完成的那几个。
    */
   const subAgentRows = createMemo<SubAgentRow[]>(() => {
-    // 只取本轮：最后一条非历史的助手消息。历史消息与本轮之前的 Task 卡都是 `history`/已完成，
+    // 只取本轮：最后一条非历史的助手消息。历史消息与本轮之前的 TaskSubAgent 卡都是 `history`/已完成，
     // 混进来会让底部的「N 个子智能体」把上一轮的也算上。
     let blocks: AssistantBlock[] = [];
     for (const item of chat.items()) {
@@ -881,6 +890,10 @@ export function ChatPage(props: { sessionId: string }) {
   const session = createMemo<SessionSummary | null>(() => {
     const found = sessions().find((item) => item.sessionId === props.sessionId) ?? null;
     if (found) return found;
+    // 调度会话不在普通会话列表里：读 /session/get 兜底缓存（不写入 sessions()）
+    fallbackRevision();
+    const fallback = isDraftSessionId(props.sessionId) ? null : getCachedSessionSummary(props.sessionId);
+    if (fallback) return fallback;
     const workspaceId = draftWorkspace();
     if (!workspaceId) return null;
     // 草稿会话服务端尚未创建：用本地占位会话承载工作区归属与界面展示
@@ -905,6 +918,8 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** 本会话生效的生成参数；尚未拉取时为 null，按「跟随模型」处理。 */
   const generation = createMemo(() => sessionGeneration(props.sessionId));
+  /** 当前会话模型是否接受图片：仅明确登记为 false 才拦截；未知（null / undefined）乐观放行（与后端 SupportsVision 一致）。 */
+  const supportsImage = () => (generation()?.supportsImage ?? bootstrap()?.supportsImage) !== false;
   /** 草稿会话尚无服务端设置：本地暂存思考强度与上下文档位，首次建会话时一并落库。 */
   const [draftGeneration, setDraftGeneration] = createSignal<{ effort?: string; tier?: number | null }>({});
 
@@ -1412,6 +1427,10 @@ export function ChatPage(props: { sessionId: string }) {
       stickToBottom();
     })();
     if (sessions().length === 0) void refreshSessions();
+    // 调度会话：store 找不到时补拉摘要（标题 / 工作区 / 附件依赖它）；结果由 fallbackRevision 触发重算
+    if (!isDraftSessionId(props.sessionId) && !sessions().some((item) => item.sessionId === props.sessionId)) {
+      void ensureSessionSummary(props.sessionId);
+    }
     // 不在这里 abort：会话实例常驻，切换页面时流式回合继续在后台跑
 
     const element = scrollEl;
@@ -1493,6 +1512,10 @@ export function ChatPage(props: { sessionId: string }) {
         if (!isCaptureSupported()) return;
         event.preventDefault();
         setPlusMenu(null);
+        if (!supportsImage()) {
+          showToast(t('chat.imageUnsupported'), 'info');
+          return;
+        }
         setScreenshotOpen(true);
         return;
       }
@@ -1577,6 +1600,15 @@ export function ChatPage(props: { sessionId: string }) {
     if (isDraft()) return;
     void loadSessionGeneration(props.sessionId);
   });
+
+  // 模型菜单每次打开：搜索框清空并聚焦，直接输入即可过滤
+  createEffect(
+    on(modelMenu, (menu) => {
+      if (!menu) return;
+      setModelQuery('');
+      queueMicrotask(() => modelSearchEl?.focus());
+    }),
+  );
 
   createEffect(() => {
     const list = matchedCommands();
@@ -2245,8 +2277,18 @@ export function ChatPage(props: { sessionId: string }) {
       showToast(t('wiki.publicNoAttach'), 'info');
       return;
     }
+    let accepted = files;
+    // 当前模型明确不支持图片输入：图片附件一律拦下并提示，文本文件仍照常发送
+    if (!supportsImage()) {
+      const { images, others } = partitionImageFiles(files, bootstrap()?.attachments);
+      if (images.length > 0) {
+        showToast(t('chat.imageUnsupported'), 'info');
+        accepted = others;
+      }
+      if (accepted.length === 0) return;
+    }
     let next = anchor;
-    await chat.addFiles(files, (item) => {
+    await chat.addFiles(accepted, (item) => {
       next = onPendingAdded(item, next);
     });
   }
@@ -2271,8 +2313,20 @@ export function ChatPage(props: { sessionId: string }) {
       showToast(t('chat.unassignedReadonly'), 'info');
       return;
     }
+    let accepted = entries;
+    if (!supportsImage()) {
+      const policy = bootstrap()?.attachments;
+      // 目录条目不走图片判定（store 会给出「目录不能作为附件」的专门提示）
+      const fileEntries = accepted.filter((entry) => entry.type === 'file');
+      if (hasImageEntry(policy, fileEntries)) {
+        showToast(t('chat.imageUnsupported'), 'info');
+        const images = new Set(partitionImageFiles(fileEntries, policy).images);
+        accepted = accepted.filter((entry) => !images.has(entry));
+        if (accepted.length === 0) return;
+      }
+    }
     let anchor: ComposerAnchor | undefined;
-    chat.addWorkspaceEntries(entries, context, (item) => {
+    chat.addWorkspaceEntries(accepted, context, (item) => {
       anchor = onPendingAdded(item, anchor);
     });
     // 插入时已把光标落在最后一张胶囊之后，这里不能再 focus()，否则光标会被推到整段末尾
@@ -2304,10 +2358,21 @@ export function ChatPage(props: { sessionId: string }) {
     openImageViewer(items, index);
   }
 
+  /** 模型 pill 点击：未选择模型时直接去供应商页配置，已有模型才展开模型菜单。 */
+  function onModelPillClick(event: MouseEvent) {
+    const current = sessionModel(props.sessionId);
+    if (!current?.providerId || !current.modelId) {
+      openProfile('provider');
+      return;
+    }
+    openModelMenu(event);
+  }
+
   /** 展开模型下拉：缓存为空时按供应商补齐一次列表（有 API Key 才会真正请求远端）。 */
   function openModelMenu(event: MouseEvent) {
+    setModelQuery('');
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    setModelMenu(menuAt(rect, { width: 300, height: 420, gap: 6, align: 'start' }));
+    setModelMenu(menuAt(rect, { width: 320, height: 420, gap: 6, align: 'start' }));
 
     const pending = (bootstrap()?.providers ?? []).filter((provider) => provider.models.length === 0);
     if (pending.length === 0) return;
@@ -3103,7 +3168,7 @@ export function ChatPage(props: { sessionId: string }) {
                 class="pill-btn value"
                 title={t('chat.switchModel')}
                 disabled={optimizing() || unassigned()}
-                onClick={openModelMenu}
+                onClick={onModelPillClick}
               >
                 <Icon name="brain" size={14} />
                 <span class="model-name">{sessionModelLabel(props.sessionId)}</span>
@@ -3412,22 +3477,30 @@ export function ChatPage(props: { sessionId: string }) {
           <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '214px' }} onClose={() => setPlusMenu(null)}>
             <button
               class="menu-item"
-              disabled={!captureSupported}
+              disabled={!captureSupported || !supportsImage()}
               title={
-                captureSupported
-                  ? t('chat.screenshotTitle')
-                  : t('chat.screenshotUnsupported')
+                !supportsImage()
+                  ? t('chat.imageUnsupported')
+                  : captureSupported
+                    ? t('chat.screenshotTitle')
+                    : t('chat.screenshotUnsupported')
               }
               onClick={() => {
                 setPlusMenu(null);
+                if (!supportsImage()) {
+                  showToast(t('chat.imageUnsupported'), 'info');
+                  return;
+                }
                 setScreenshotOpen(true);
               }}
             >
               <Icon name="camera" size={16} />
               {t('chat.screenshot')}
               <div class="spacer" />
-              <Show when={captureSupported} fallback={<span class="sub">{t('chat.needsHttps')}</span>}>
-                <span class="sub">Ctrl+Shift+C</span>
+              <Show when={supportsImage()} fallback={null}>
+                <Show when={captureSupported} fallback={<span class="sub">{t('chat.needsHttps')}</span>}>
+                  <span class="sub">Ctrl+Shift+C</span>
+                </Show>
               </Show>
             </button>
             <button
@@ -3638,7 +3711,7 @@ export function ChatPage(props: { sessionId: string }) {
             style={{
               left: `${menu().x}px`,
               top: `${menu().y}px`,
-              width: '300px',
+              width: '320px',
               'max-height': '420px',
               display: 'flex',
               'flex-direction': 'column',
@@ -3646,37 +3719,81 @@ export function ChatPage(props: { sessionId: string }) {
             }}
             onClose={() => setModelMenu(null)}
           >
+            <div class="menu-search">
+              <Icon name="search" size={14} />
+              <input
+                ref={modelSearchEl}
+                type="search"
+                value={modelQuery()}
+                placeholder={t('model.searchPlaceholder')}
+                aria-label={t('model.searchPlaceholder')}
+                autocomplete="off"
+                spellcheck={false}
+                onInput={(event) => setModelQuery(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    setModelMenu(null);
+                  }
+                }}
+              />
+              <Show when={modelQuery()}>
+                <button
+                  class="icon-btn menu-search-clear"
+                  title={t('sessionList.searchClear')}
+                  onClick={() => {
+                    setModelQuery('');
+                    modelSearchEl?.focus();
+                  }}
+                >
+                  <Icon name="close" size={13} />
+                </button>
+              </Show>
+            </div>
             <div class="menu-scroll">
-              <For each={bootstrap()?.providers ?? []}>
+              <For each={filteredModelGroups()}>
                 {(provider) => (
                   <>
                     <div class="menu-section">{provider.displayName}</div>
                     <For each={provider.models}>
-                      {(model) => (
-                        <button
-                          class="menu-item"
-                          classList={{
-                            active:
-                              sessionModel(props.sessionId)?.providerId === provider.id &&
-                              sessionModel(props.sessionId)?.modelId === model,
-                          }}
-                          onClick={() => {
-                            setModelMenu(null);
-                            void switchSessionModel(provider.id, model);
-                          }}
-                        >
-                          <span class="mono">{model}</span>
-                          <div class="spacer" />
-                          <Show
-                            when={
-                              sessionModel(props.sessionId)?.providerId === provider.id &&
-                              sessionModel(props.sessionId)?.modelId === model
-                            }
-                          >
-                            <Icon name="check" size={15} />
-                          </Show>
-                        </button>
-                      )}
+                      {(model) => {
+                        const active = () =>
+                          sessionModel(props.sessionId)?.providerId === provider.id &&
+                          sessionModel(props.sessionId)?.modelId === model;
+                        return (
+                          <div class="menu-row" classList={{ active: active() }}>
+                            <button
+                              class="menu-row-pick"
+                              onClick={() => {
+                                setModelMenu(null);
+                                void switchSessionModel(provider.id, model);
+                              }}
+                            >
+                              <span class="mono">{model}</span>
+                              <div class="spacer" />
+                              <Show when={active()}>
+                                <Icon name="check" size={15} />
+                              </Show>
+                            </button>
+                            <button
+                              class="menu-row-gear"
+                              title={t('model.profileTitle')}
+                              aria-label={`${t('model.profileTitle')} ${model}`}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                setModelMenu(null);
+                                // 管理员进个人中心前先锁定本人视角，否则模型页会停在「请选择用户」空态
+                                const user = currentUser();
+                                if (user?.isAdmin) setProfileViewUserId(user.userId);
+                                requestModelProfile(provider.id, model);
+                                openProfile('model');
+                              }}
+                            >
+                              <Icon name="settings" size={14} />
+                            </button>
+                          </div>
+                        );
+                      }}
                     </For>
                   </>
                 )}
@@ -3686,6 +3803,9 @@ export function ChatPage(props: { sessionId: string }) {
               </Show>
               <Show when={modelsLoading()}>
                 <div class="menu-item faint">{t('chat.loadingModels')}</div>
+              </Show>
+              <Show when={!modelsLoading() && hasAnyModel() && filteredModelGroups().length === 0}>
+                <div class="menu-item faint">{t('model.searchEmpty')}</div>
               </Show>
             </div>
           </PopMenu>
@@ -3809,7 +3929,7 @@ interface InterruptPayload {
 
 /** 助手气泡的渲染组：思考 / 正文各自一块，相邻工具调用合成一组。 */
 interface AssistantGroup {
-  kind: 'thinking' | 'text' | 'tools' | 'subagent' | 'divider' | 'interrupt';
+  kind: 'thinking' | 'text' | 'tools' | 'subagent' | 'divider' | 'interrupt' | 'qa';
   text: string;
   tools: ToolCard[];
   /** 派发子智能体的那次调用（`kind === 'subagent'` 时有值）：只用来拼一句播报。 */
@@ -3820,6 +3940,8 @@ interface AssistantGroup {
   divider?: 'running' | 'done' | 'failed';
   /** 中断原因块（`kind === 'interrupt'` 时有值）。 */
   interrupt?: InterruptPayload;
+  /** 问答留痕段（`kind === 'qa'` 时有值）。 */
+  qa?: QaBlock;
 }
 
 /**
@@ -3829,7 +3951,7 @@ interface AssistantGroup {
  * 也让长会话白白渲染上百个折叠块；汇总成一行后只留次数与累计用时。
  */
 interface AssistantSection {
-  kind: 'text' | 'activity' | 'subagent' | 'divider' | 'interrupt';
+  kind: 'text' | 'activity' | 'subagent' | 'divider' | 'interrupt' | 'qa';
   text: string;
   groups: AssistantGroup[];
   /** 派发子智能体的调用（`kind === 'subagent'` 时有值）。 */
@@ -3838,6 +3960,71 @@ interface AssistantSection {
   divider?: 'running' | 'done' | 'failed';
   /** 中断原因块（`kind === 'interrupt'` 时有值）。 */
   interrupt?: InterruptPayload;
+  /** 问答留痕段（`kind === 'qa'` 时有值）。 */
+  qa?: QaBlock;
+}
+
+/** 题型角标文案。 */
+function qaKindLabel(kind: QaQuestionKind): string {
+  if (kind === 'multi') return t('chat.qaKindMulti');
+  if (kind === 'text') return t('chat.qaKindText');
+  return t('chat.qaKindSingle');
+}
+
+/**
+ * 问答留痕卡片：Agent 的提问与用户的作答聚在同一张卡片内。
+ *
+ * 既作为助手气泡内的段落（吸附在发起提问的工具调用处），也作为没有归属时的顶层卡片。
+ */
+function QaCard(props: { cancelled: boolean; questions: QaAnswerItem[]; time: string }) {
+  return (
+    <div class="qa-card">
+      <div class="qa-card-head">
+        <span class="qa-card-icon">
+          <Icon name="help" size={14} />
+        </span>
+        <span class="qa-card-name">{t('chat.qaCardTitle', { count: props.questions.length })}</span>
+        <Show when={props.cancelled}>
+          <span class="qa-card-status skipped">{t('chat.qaSkipped')}</span>
+        </Show>
+        <span class="qa-card-time">{formatMessageTime(props.time)}</span>
+      </div>
+      <div class="qa-card-body">
+        <Index each={props.questions}>
+          {(question) => (
+            <div class="qa-q-item">
+              <div class="qa-q-head">
+                <span class={`qa-q-type q-type ${question().kind}`}>{qaKindLabel(question().kind)}</span>
+                <Show when={question().header?.trim()}>
+                  <span class="qa-q-header">{question().header}</span>
+                </Show>
+                <span class="qa-q-text">{question().question}</span>
+              </div>
+              <div class="qa-q-ans">
+                <Switch fallback={null}>
+                  <Match when={props.cancelled}>
+                    <span class="qa-ans-skipped">{t('chat.qaSkipped')}</span>
+                  </Match>
+                  <Match when={true}>
+                    <Show when={question().labels.length > 0}>
+                      <div class="qa-ans-inline">
+                        <Index each={question().labels}>
+                          {(label) => <span class="qa-ans-chip">✓ {label()}</span>}
+                        </Index>
+                      </div>
+                    </Show>
+                    <Show when={question().freeText?.trim()}>
+                      <div class="qa-ans-text">{question().freeText}</div>
+                    </Show>
+                  </Match>
+                </Switch>
+              </div>
+            </div>
+          )}
+        </Index>
+      </div>
+    </div>
+  );
 }
 
 /**
@@ -3941,13 +4128,6 @@ function ChatRow(props: {
     return value.kind === 'qa' ? value : null;
   };
 
-  /** 题型角标文案。 */
-  function qaKindLabel(kind: QaQuestionKind): string {
-    if (kind === 'multi') return t('chat.qaKindMulti');
-    if (kind === 'text') return t('chat.qaKindText');
-    return t('chat.qaKindSingle');
-  }
-
   /** 用户消息文本 → 文本 / 技能胶囊 / 附件胶囊片段；技能表异步到位后会重新切分。 */
   const userSegments = createMemo<InlineSegment[]>(() => {
     const value = user();
@@ -3974,7 +4154,7 @@ function ChatRow(props: {
       if (block.kind === 'tool') {
         // 提问工具只在弹窗里交互：它的参数是一整段 JSON，留在时间线里既重复又占位
         if (block.tool.name === QUESTION_TOOL_NAME) continue;
-        // 派发子智能体同理不铺卡片：Task 的参数就是一整段 prompt，明细已经在底部面板与弹窗里
+        // 派发子智能体同理不铺卡片：TaskSubAgent 的参数就是一整段 prompt，明细已经在底部面板与弹窗里
         if (block.tool.name === SUBAGENT_TOOL_NAME) {
           groups.push({ kind: 'subagent', text: '', tools: [], tool: block.tool });
           continue;
@@ -3982,6 +4162,11 @@ function ChatRow(props: {
         const last = groups[groups.length - 1];
         if (last && last.kind === 'tools') last.tools.push(block.tool);
         else groups.push({ kind: 'tools', text: '', tools: [block.tool] });
+        continue;
+      }
+      // 问答留痕自成一段：卡片位置就是发起提问的调用位置，不并入活动汇总
+      if (block.kind === 'qa') {
+        groups.push({ kind: 'qa', text: '', tools: [], qa: block });
         continue;
       }
       // 压缩分隔条自成一段，不与前后正文/工具并组
@@ -4023,6 +4208,10 @@ function ChatRow(props: {
         sections.push({ kind: 'divider', text: '', groups: [], divider: group.divider });
         continue;
       }
+      if (group.kind === 'qa') {
+        sections.push({ kind: 'qa', text: '', groups: [], qa: group.qa });
+        continue;
+      }
       if (group.kind === 'interrupt') {
         sections.push({ kind: 'interrupt', text: '', groups: [], interrupt: group.interrupt });
         continue;
@@ -4055,52 +4244,7 @@ function ChatRow(props: {
       <Show when={qa()}>
         {(item) => (
           <div class="msg msg-qa" data-msg-role="qa" data-msg-id={item().id} data-msg-time={item().time}>
-            <div class="qa-card">
-              <div class="qa-card-head">
-                <span class="qa-card-icon">
-                  <Icon name="help" size={14} />
-                </span>
-                <span class="qa-card-name">{t('chat.qaCardTitle', { count: item().questions.length })}</span>
-                <Show when={item().cancelled}>
-                  <span class="qa-card-status skipped">{t('chat.qaSkipped')}</span>
-                </Show>
-                <span class="qa-card-time">{formatMessageTime(item().time)}</span>
-              </div>
-              <div class="qa-card-body">
-                <Index each={item().questions}>
-                  {(question) => (
-                    <div class="qa-q-item">
-                      <div class="qa-q-head">
-                        <span class={`qa-q-type q-type ${question().kind}`}>{qaKindLabel(question().kind)}</span>
-                        <Show when={question().header?.trim()}>
-                          <span class="qa-q-header">{question().header}</span>
-                        </Show>
-                        <span class="qa-q-text">{question().question}</span>
-                      </div>
-                      <div class="qa-q-ans">
-                        <Switch fallback={null}>
-                          <Match when={item().cancelled}>
-                            <span class="qa-ans-skipped">{t('chat.qaSkipped')}</span>
-                          </Match>
-                          <Match when={true}>
-                            <Show when={question().labels.length > 0}>
-                              <div class="qa-ans-inline">
-                                <Index each={question().labels}>
-                                  {(label) => <span class="qa-ans-chip">✓ {label()}</span>}
-                                </Index>
-                              </div>
-                            </Show>
-                            <Show when={question().freeText?.trim()}>
-                              <div class="qa-ans-text">{question().freeText}</div>
-                            </Show>
-                          </Match>
-                        </Switch>
-                      </div>
-                    </div>
-                  )}
-                </Index>
-              </div>
-            </div>
+            <QaCard cancelled={item().cancelled} questions={item().questions} time={item().time} />
           </div>
         )}
       </Show>
@@ -4196,6 +4340,12 @@ function ChatRow(props: {
 
                     <Match when={section().kind === 'subagent' && section().tool}>
                       {(tool) => <SubAgentDispatchLine tool={tool} />}
+                    </Match>
+
+                    <Match when={section().kind === 'qa' && section().qa}>
+                      {(qa) => (
+                        <QaCard cancelled={qa().cancelled} questions={qa().questions} time={qa().time} />
+                      )}
                     </Match>
 
                     <Match when={section().kind === 'activity'}>
@@ -4519,7 +4669,7 @@ function ToolCardView(props: { tool: () => ToolCard }) {
 /**
  * 派发子智能体只播报一句话。
  *
- * Task 的参数本身是一整段 prompt，铺成工具卡既长又与底部面板、「查看」弹窗完全重复：
+ * TaskSubAgent 的参数本身是一整段 prompt，铺成工具卡既长又与底部面板、「查看」弹窗完全重复：
  * 时间线里只留「已派发… / 已结束」，正在跑时行首带脉动点，明细仍从面板进弹窗。
  */
 function SubAgentDispatchLine(props: { tool: () => ToolCard }) {
@@ -4538,7 +4688,7 @@ function SubAgentDispatchLine(props: { tool: () => ToolCard }) {
   );
 }
 
-/** 格式化确认/提问来源：Task 子智能体用专用模板，编排节点复用原有模板；主代理为空。 */
+/** 格式化确认/提问来源：任务子智能体（TaskSubAgent）用专用模板，编排节点复用原有模板；主智能体为空。 */
 function formatOrigin(
   origin?: { nodeId?: string | null; role?: string | null; description?: string | null; kind?: string | null } | null,
 ): string | null {
@@ -4562,10 +4712,12 @@ function ToolConfirmDialog(props: {
     arguments: unknown;
     /** 等待上限（秒）；0 表示永久等待，弹窗不倒数、不自动关闭。 */
     timeoutSeconds: number;
-    /** 确认来源（编排子智能体节点或 Task 子智能体）；主代理发起时为空。 */
+    /** 确认来源（编排子智能体节点或任务子智能体（TaskSubAgent））；主智能体发起时为空。 */
     origin?: { nodeId?: string | null; role?: string | null; description?: string | null; kind?: string | null } | null;
     /** 弹框前的安全审查告警；无告警时为空。 */
     alert?: { reason: string } | null;
+    /** 安全审查不确定时的中性提示；与 alert 互斥。 */
+    notice?: { reason: string } | null;
   };
   onResolve: (result: 'allow' | 'deny' | 'allowAll' | 'allowSession') => void;
 }) {
@@ -4583,10 +4735,14 @@ function ToolConfirmDialog(props: {
     }
   });
 
-  // 来源标注：编排子智能体/Task 子智能体发起时显示来源，主代理发起时为空（不占行）
+  // 来源标注：编排子智能体/任务子智能体发起时显示来源，主智能体发起时为空（不占行）
   const originText = createMemo(() => formatOrigin(props.request.origin));
   // 安全审查告警原因：有值时显示告警条，主按钮改为「仍要执行」
   const alertReason = createMemo(() => props.request.alert?.reason?.trim() ?? '');
+  // 安全审查中性提示（判为不确定但给出原因）：仅中性展示，不改变按钮语义；与告警互斥
+  const noticeReason = createMemo(() =>
+    alertReason() ? '' : (props.request.notice?.reason?.trim() ?? ''),
+  );
 
   return (
     <div class="overlay">
@@ -4608,6 +4764,17 @@ function ToolConfirmDialog(props: {
               </div>
               <div class="confirm-alert-reason">{reason()}</div>
               <div class="confirm-alert-desc">{t('chat.securityAlertDesc')}</div>
+            </div>
+          )}
+        </Show>
+        <Show when={noticeReason()}>
+          {(reason) => (
+            <div class="confirm-notice" role="status">
+              <div class="confirm-notice-title">
+                <Icon name="info" size={15} /> {t('chat.securityNoticeTitle')}
+              </div>
+              <div class="confirm-notice-reason">{reason()}</div>
+              <div class="confirm-notice-desc">{t('chat.securityNoticeDesc')}</div>
             </div>
           )}
         </Show>
@@ -4686,7 +4853,7 @@ function QuestionDialog(props: {
     dialogEl?.focus();
   });
 
-  // 来源标注：编排子智能体/Task 子智能体发起时显示来源，主代理发起时为空（不占行）
+  // 来源标注：编排子智能体/任务子智能体发起时显示来源，主智能体发起时为空（不占行）
   const originText = createMemo(() => formatOrigin(props.request.origin));
 
   const current = createMemo(() => questions[step()]);

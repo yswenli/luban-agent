@@ -21,6 +21,7 @@ import { LogsPage } from './pages/Logs';
 import { PluginPage } from './pages/plugins/PluginPage';
 import { PluginsOverlay } from './pages/plugins/PluginsOverlay';
 import { SessionListPage } from './pages/SessionList';
+import { SchedulesPage } from './pages/Schedules';
 import { Profile } from './pages/Profile';
 import { bootstrap, bootError, booting, loadBootstrap, markBootSkipped, syncActiveStatuses } from './stores/app';
 import { authError, authStatus, currentUser, loadAuthStatus } from './stores/auth';
@@ -180,6 +181,9 @@ export function App() {
                           </Match>
                           <Match when={view().name === 'agents'}>
                             <AgentsPage />
+                          </Match>
+                          <Match when={view().name === 'schedules'}>
+                            <SchedulesPage />
                           </Match>
                           <Match when={pluginRoute()}>
                             {(target) => (

@@ -10,7 +10,8 @@ export type Route =
   | { name: 'wiki' }
   | { name: 'plugins' }
   | { name: 'plugin'; pluginId: string; entryId: string }
-  | { name: 'agents'; agentId?: string; creating?: boolean };
+  | { name: 'agents'; agentId?: string; creating?: boolean }
+  | { name: 'schedules'; taskId?: string; creating?: 'form' | 'chat' };
 
 /**
  * SAEA.MVC 只按 `/{controller}/{action}` 派发、没有 SPA 回退，
@@ -31,6 +32,15 @@ export function parseHash(hash: string): Route {
   if (agent) return { name: 'agents', agentId: decodeURIComponent(agent[1]) };
 
   if (/^\/agents(?:[/?#]|$)/.test(value)) return { name: 'agents' };
+
+  // 顺序要求：「对话创建」先于「新建」再于「详情」最后列表
+  if (/^\/schedules\/new\/chat(?:[/?#]|$)/.test(value)) return { name: 'schedules', creating: 'chat' };
+  if (/^\/schedules\/new(?:[/?#]|$)/.test(value)) return { name: 'schedules', creating: 'form' };
+
+  const schedule = value.match(/^\/schedules\/t\/([^/?#]+)/);
+  if (schedule) return { name: 'schedules', taskId: decodeURIComponent(schedule[1]) };
+
+  if (/^\/schedules(?:[/?#]|$)/.test(value)) return { name: 'schedules' };
 
   // 旧链接 #/settings/<tab> 仍在收藏夹里：解析成同一个页签，避免 404 回首页
   const legacyProfile = value.match(/^\/settings(?:\/([^/?#]+))?/);
@@ -141,6 +151,30 @@ export function openNewAgent(): void {
   navigate(agentHash({ name: 'agents', creating: true }));
 }
 
+/** 定时任务视图的 hash：浮层关闭与页面跳转共用同一份拼装规则。 */
+export function scheduleHash(route: Route): string {
+  if (route.name !== 'schedules') return '#/schedules';
+  if (route.creating === 'chat') return '#/schedules/new/chat';
+  if (route.creating === 'form') return '#/schedules/new';
+  if (route.taskId) return `#/schedules/t/${encodeURIComponent(route.taskId)}`;
+  return '#/schedules';
+}
+
+/** 打开定时任务页；带 id 时直达详情。 */
+export function openSchedules(taskId?: string): void {
+  navigate(scheduleHash({ name: 'schedules', taskId: taskId ?? undefined }));
+}
+
+/** 打开定时任务表单新建。 */
+export function openNewSchedule(): void {
+  navigate(scheduleHash({ name: 'schedules', creating: 'form' }));
+}
+
+/** 打开定时任务对话创建。 */
+export function openScheduleChat(): void {
+  navigate(scheduleHash({ name: 'schedules', creating: 'chat' }));
+}
+
 const initialView = parseHash(window.location.hash);
 const [lastView, setLastView] = createSignal<Route>(
   initialView.name === 'plugins' ? { name: 'sessions' } : initialView,
@@ -186,6 +220,7 @@ function closeOverlay(): void {
   if (view.name === 'chat') navigate(`#/s/${encodeURIComponent(view.sessionId)}`);
   else if (view.name === 'wiki') navigate('#/wiki');
   else if (view.name === 'agents') navigate(agentHash(view));
+  else if (view.name === 'schedules') navigate(scheduleHash(view));
   else if (view.name === 'logs') navigate('#/logs');
   else if (view.name === 'plugin') navigate(`#/plugin/${encodeURIComponent(view.pluginId)}/${encodeURIComponent(view.entryId)}`);
   else navigate('#/');
