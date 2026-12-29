@@ -100,6 +100,17 @@ public interface IScheduleService
     /// <param name="isActive">判断任务是否正在执行。</param>
     /// <returns>到期任务执行计划。</returns>
     Task<List<SchedulePlanItem>> PlanDueAsync(DateTime now, TimeSpan interval, Func<string, bool> isActive);
+
+    /// <summary>
+    /// 收敛上次进程中断遗留的 <c>Running</c> 执行记录：置为 <c>Failed</c> 并回写任务最近执行状态。
+    /// </summary>
+    /// <param name="error">失败原因（写入记录与日志）。</param>
+    /// <returns>被收敛的记录条数。</returns>
+    /// <remarks>
+    /// 宿主启动、调度循环开始前调用。一次性任务随本次中断置终态（<c>Completed = true, Enabled = false, NextRunAt = null</c>），
+    /// 与「只要触发过即置终态」的约定一致，避免被当作离线补跑重复执行；Cron 任务保持排期不变。
+    /// </remarks>
+    Task<int> RecoverInterruptedRunsAsync(string error);
 }
 
 /// <summary>
@@ -278,6 +289,9 @@ public static class ScheduleMessages
 
     /// <summary>进程离线补跑的摘要前缀。</summary>
     public const string CatchUpPrefix = "进程离线补跑";
+
+    /// <summary>宿主停止/进程中断导致本轮失败的文案（与执行器中 HostShutdown 中断文案一致）。</summary>
+    public const string HostShutdown = "服务已关闭，本轮中断";
 }
 
 /// <summary>定时任务参数校验失败（映射 400）。</summary>
@@ -721,6 +735,43 @@ public sealed class ScheduleService : IScheduleService
     {
         var due = await _tasks.ListDueAsync(now).ConfigureAwait(false);
         return SchedulePlanner.Plan(due, isActive, now, interval, TimeZoneInfo.Local).ToList();
+    }
+
+    /// <inheritdoc />
+    public async Task<int> RecoverInterruptedRunsAsync(string error)
+    {
+        var message = string.IsNullOrWhiteSpace(error) ? ScheduleMessages.HostShutdown : error.Trim();
+        var recovered = 0;
+
+        foreach (var run in await _runs.ListRunningAsync().ConfigureAwait(false))
+        {
+            var now = _now();
+            var elapsed = (now - run.StartedAt).TotalMilliseconds;
+            run.Status = ScheduleRunStatus.Failed;
+            run.EndedAt = now;
+            run.DurationMs = (int)Math.Clamp(elapsed, 0, int.MaxValue);
+            run.Error = message;
+            await _runs.UpdateAsync(run).ConfigureAwait(false);
+
+            var task = await _tasks.GetAsync(run.TaskId).ConfigureAwait(false);
+            if (task is not null && string.Equals(task.LastRunId, run.RunId, StringComparison.Ordinal))
+            {
+                task.LastRunStatus = ScheduleRunStatus.Failed;
+                if (task.TriggerType == ScheduleTriggerTypes.Once)
+                {
+                    // 一次性任务只要启动过即置终态，避免被当作离线补跑重复执行
+                    task.Completed = true;
+                    task.Enabled = false;
+                    task.NextRunAt = null;
+                }
+                task.UpdateTime = now;
+                await _tasks.UpdateAsync(task).ConfigureAwait(false);
+            }
+
+            recovered++;
+        }
+
+        return recovered;
     }
 
     private async Task<DbScheduleTask> GetOwnedAsync(string userId, string taskId)

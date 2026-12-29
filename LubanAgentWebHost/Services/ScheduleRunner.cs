@@ -211,6 +211,9 @@ public sealed class ScheduleRunner(AgentWebRuntime runtime, ILogger? log = null,
         var token = linked.Token;
         try
         {
+            // 启动先收尾上次进程中断遗留的 Running 记录（--stop 为强杀，不走 StopAsync）
+            await RecoverInterruptedAsync(token).ConfigureAwait(false);
+
             // 启动先扫一次：覆盖进程离线期间错过的触发（补跑）
             await ScanOnceAsync(interval, token).ConfigureAwait(false);
 
@@ -228,6 +231,28 @@ public sealed class ScheduleRunner(AgentWebRuntime runtime, ILogger? log = null,
         catch (Exception ex)
         {
             log?.LogWarning(ex, "定时任务调度循环异常退出");
+        }
+    }
+
+    private async Task RecoverInterruptedAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = runtime.CreateRequestScope(runtime.UserId);
+            if (scope.GetService(typeof(IScheduleService)) is not IScheduleService schedule) return;
+            var recovered = await schedule.RecoverInterruptedRunsAsync(ScheduleMessages.HostShutdown).ConfigureAwait(false);
+            if (recovered > 0)
+            {
+                log?.LogWarning("定时任务启动收敛残留执行记录 {Count} 条（上次进程中断）", recovered);
+            }
+        }
+        catch (OperationCanceledException) when (ct.IsCancellationRequested)
+        {
+            // 正常停止
+        }
+        catch (Exception ex)
+        {
+            log?.LogWarning(ex, "定时任务启动收敛残留执行记录失败");
         }
     }
 

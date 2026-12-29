@@ -199,6 +199,112 @@ public class ScheduleServiceUnitTest
         Assert.AreEqual("t1", sessions.ClearedTaskId);
     }
 
+    [TestMethod]
+    public async Task RecoverInterruptedRuns_把残留Running置Failed并回写任务()
+    {
+        var tasks = new FakeTaskRepo();
+        var runs = new FakeRunRepo();
+        tasks.Rows.Add(new DbScheduleTask
+        {
+            TaskId = "t1", UserId = "u1", Name = "x", AgentId = "a1", WorkspaceId = "w1", Prompt = "p",
+            TriggerType = "Cron", Cron = "0 9 * * *", Enabled = true, Completed = false,
+            LastRunId = "r1", LastRunStatus = null, TimeoutMinutes = 30,
+        });
+        runs.Rows.Add(new DbScheduleRun
+        {
+            RunId = "r1", TaskId = "t1", UserId = "u1", TriggerKind = "Scheduled",
+            Status = "Running", StartedAt = new DateTime(2026, 12, 28, 9, 50, 0),
+        });
+        runs.Rows.Add(new DbScheduleRun
+        {
+            RunId = "r0", TaskId = "t1", UserId = "u1", TriggerKind = "Scheduled",
+            Status = "Success", StartedAt = new DateTime(2026, 12, 27, 9, 0, 0),
+            EndedAt = new DateTime(2026, 12, 27, 9, 1, 0), DurationMs = 60000,
+        });
+
+        var svc = Create(tasks, runs);
+        var count = await svc.RecoverInterruptedRunsAsync(ScheduleMessages.HostShutdown);
+
+        Assert.AreEqual(1, count);
+        var run = runs.Rows.Single(r => r.RunId == "r1");
+        Assert.AreEqual("Failed", run.Status);
+        Assert.AreEqual(new DateTime(2026, 12, 28, 10, 0, 0), run.EndedAt);
+        Assert.AreEqual(600000, run.DurationMs);
+        Assert.AreEqual(ScheduleMessages.HostShutdown, run.Error);
+
+        var task = tasks.Rows.Single(t => t.TaskId == "t1");
+        Assert.AreEqual("Failed", task.LastRunStatus);
+        Assert.IsFalse(task.Completed);
+        Assert.IsTrue(task.Enabled);
+
+        // 另一条成功记录不受影响；重复调用无副作用
+        var done = runs.Rows.Single(r => r.RunId == "r0");
+        Assert.AreEqual("Success", done.Status);
+        Assert.IsNull(done.Error);
+        Assert.AreEqual(0, await svc.RecoverInterruptedRunsAsync(ScheduleMessages.HostShutdown));
+    }
+
+    [TestMethod]
+    public async Task RecoverInterruptedRuns_一次性残留Running置终态不再补跑()
+    {
+        var tasks = new FakeTaskRepo();
+        var runs = new FakeRunRepo();
+        tasks.Rows.Add(new DbScheduleTask
+        {
+            TaskId = "t1", UserId = "u1", Name = "x", AgentId = "a1", WorkspaceId = "w1", Prompt = "p",
+            TriggerType = "Once", RunAt = new DateTime(2026, 12, 28, 9, 30, 0),
+            Enabled = true, Completed = false, NextRunAt = new DateTime(2026, 12, 28, 9, 30, 0),
+            LastRunId = "r1", LastRunStatus = null, TimeoutMinutes = 30,
+        });
+        runs.Rows.Add(new DbScheduleRun
+        {
+            RunId = "r1", TaskId = "t1", UserId = "u1", TriggerKind = "Scheduled",
+            Status = "Running", StartedAt = new DateTime(2026, 12, 28, 9, 30, 0),
+        });
+
+        var svc = Create(tasks, runs);
+        Assert.AreEqual(1, await svc.RecoverInterruptedRunsAsync(ScheduleMessages.HostShutdown));
+
+        var task = tasks.Rows.Single(t => t.TaskId == "t1");
+        Assert.IsTrue(task.Completed);
+        Assert.IsFalse(task.Enabled);
+        Assert.IsNull(task.NextRunAt);
+        Assert.AreEqual("Failed", task.LastRunStatus);
+        Assert.IsFalse(ScheduleClock.IsDue(task, new DateTime(2026, 12, 28, 10, 0, 0)));
+    }
+
+    [TestMethod]
+    public async Task RecoverInterruptedRuns_非最近执行不覆盖任务状态()
+    {
+        var tasks = new FakeTaskRepo();
+        var runs = new FakeRunRepo();
+        tasks.Rows.Add(new DbScheduleTask
+        {
+            TaskId = "t1", UserId = "u1", Name = "x", AgentId = "a1", WorkspaceId = "w1", Prompt = "p",
+            TriggerType = "Cron", Cron = "0 9 * * *", Enabled = true, Completed = false,
+            LastRunId = "r2", LastRunStatus = "Success", TimeoutMinutes = 30,
+        });
+        runs.Rows.Add(new DbScheduleRun
+        {
+            RunId = "r1", TaskId = "t1", UserId = "u1", TriggerKind = "Manual",
+            Status = "Running", StartedAt = new DateTime(2026, 12, 28, 8, 0, 0),
+        });
+        runs.Rows.Add(new DbScheduleRun
+        {
+            RunId = "r2", TaskId = "t1", UserId = "u1", TriggerKind = "Scheduled",
+            Status = "Success", StartedAt = new DateTime(2026, 12, 28, 9, 0, 0),
+            EndedAt = new DateTime(2026, 12, 28, 9, 1, 0), DurationMs = 60000,
+        });
+
+        var svc = Create(tasks, runs);
+        Assert.AreEqual(1, await svc.RecoverInterruptedRunsAsync(ScheduleMessages.HostShutdown));
+
+        Assert.AreEqual("Failed", runs.Rows.Single(r => r.RunId == "r1").Status);
+        var task = tasks.Rows.Single(t => t.TaskId == "t1");
+        Assert.AreEqual("Success", task.LastRunStatus);
+        Assert.AreEqual("r2", task.LastRunId);
+    }
+
     // ---------------- 假件 ----------------
 
     private sealed class FakeTaskRepo : IScheduleTaskRepository
@@ -254,6 +360,9 @@ public class ScheduleServiceUnitTest
 
         public Task<bool> HasRunningAsync(string taskId) =>
             Task.FromResult(Rows.Any(r => r.TaskId == taskId && !r.IsDelete && r.Status == "Running"));
+
+        public Task<List<DbScheduleRun>> ListRunningAsync() =>
+            Task.FromResult(Rows.Where(r => !r.IsDelete && r.Status == "Running").ToList());
 
         public Task<bool> InsertAsync(DbScheduleRun run)
         {

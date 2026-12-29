@@ -45,6 +45,10 @@ public interface IScheduleRunRepository
     /// <returns>存在 <c>Running</c> 记录时为 <c>true</c>。</returns>
     Task<bool> HasRunningAsync(string taskId);
 
+    /// <summary>列出全部运行中的执行记录（未软删），供宿主启动时收敛残留的中断轮次。</summary>
+    /// <returns>状态为 <c>Running</c> 的执行记录列表。</returns>
+    Task<List<DbScheduleRun>> ListRunningAsync();
+
     /// <summary>新增执行记录。</summary>
     /// <param name="run">执行记录实体。</param>
     /// <returns>是否写入成功。</returns>

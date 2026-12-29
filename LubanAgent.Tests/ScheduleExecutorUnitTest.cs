@@ -726,6 +726,9 @@ public class ScheduleExecutorUnitTest
         public Task<bool> HasRunningAsync(string taskId) =>
             Task.FromResult(Rows.Any(r => r.TaskId == taskId && !r.IsDelete && r.Status == "Running"));
 
+        public Task<List<DbScheduleRun>> ListRunningAsync() =>
+            Task.FromResult(Rows.Where(r => !r.IsDelete && r.Status == "Running").ToList());
+
         public Task<bool> InsertAsync(DbScheduleRun run)
         {
             Rows.Add(run);

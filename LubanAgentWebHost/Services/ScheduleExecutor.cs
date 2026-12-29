@@ -280,8 +280,11 @@ public sealed class ScheduleExecutor(IScheduleService schedule, ILogger? log = n
 
         // 整轮绝对截止时间：跨自动续跑不重置
         var deadline = _utcNow() + TimeSpan.FromMinutes(Math.Max(1, task.TimeoutMinutes));
+        // 定时任务只跑普通工作区（LlmWiki 已在上方拒绝），配置人设前缀与 Web 聊天同口径
+        var configuredSystem = (scope.GetService(typeof(IOptions<LuBanAgentOptions>)) as IOptions<LuBanAgentOptions>)
+            ?.Value.SystemPrompt;
         var systemPrompt = AgentPromptComposer.Compose(
-            null, null, null, agent.Name, agent.Definition, allowAgent: true);
+            null, null, null, agent.Name, agent.Definition, allowAgent: true, configuredSystem);
 
         long totalTokens = 0;
         var summary = new StringBuilder();
@@ -462,7 +465,7 @@ public sealed class ScheduleExecutor(IScheduleService schedule, ILogger? log = n
     {
         if (action == ScheduleAttemptAction.FinishShutdown)
         {
-            return (InterruptKind.HostShutdown, "服务已关闭，本轮中断", "服务已关闭，本轮中断");
+            return (InterruptKind.HostShutdown, ScheduleMessages.HostShutdown, ScheduleMessages.HostShutdown);
         }
 
         if (action == ScheduleAttemptAction.FinishTimeout)

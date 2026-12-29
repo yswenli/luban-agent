@@ -62,6 +62,12 @@ public class ScheduleRunRepository : AgentRepository<DbScheduleRun>, IScheduleRu
             .AnyAsync();
 
     /// <inheritdoc />
+    public Task<List<DbScheduleRun>> ListRunningAsync()
+        => AsQueryable()
+            .Where(r => r.Status == "Running" && !r.IsDelete)
+            .ToListAsync();
+
+    /// <inheritdoc />
     public new Task<bool> InsertAsync(DbScheduleRun run) => base.InsertAsync(run);
 
     /// <inheritdoc />
