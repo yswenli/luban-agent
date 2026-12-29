@@ -101,6 +101,9 @@ public sealed class AgentWebRuntime : IAsyncDisposable, IScheduleRuntime
     /// <summary>进行中轮次的登记中心。</summary>
     public AgentRunHub Runs { get; }
 
+    /// <summary>定时任务调度器（<see cref="Program"/> 启动时赋值；单测与未启用时为 <c>null</c>）。</summary>
+    public Services.ScheduleRunner? Schedules { get; set; }
+
     /// <summary>
     /// 取该用户的「会话补建」互斥闸门。
     /// </summary>

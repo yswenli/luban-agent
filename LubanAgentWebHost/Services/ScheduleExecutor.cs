@@ -115,7 +115,7 @@ public sealed record ScheduleRunOutcome(string Status, int TotalTokens, string? 
 /// 本类只负责确定会话、启动轮次、收集输出并在整轮真正结束时写终态。
 /// 自动续跑（单回合上限熔断）时同一轮次体可能被多次调用，终态只在最后一次尝试写入。
 /// </remarks>
-public sealed class ScheduleExecutor(ScheduleService schedule, ILogger? log = null, Func<DateTime>? utcNow = null)
+public sealed class ScheduleExecutor(IScheduleService schedule, ILogger? log = null, Func<DateTime>? utcNow = null)
 {
     /// <summary>摘要累计的字符上限，超出后停止写入。</summary>
     private const int MaxSummaryLength = 1000;

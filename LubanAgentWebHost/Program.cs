@@ -102,6 +102,7 @@ public static class Program
         AppDomain.CurrentDomain.ProcessExit += (_, _) => CancelQuietly(shutdown);
 
         AgentWebRuntime? runtime = null;
+        ScheduleRunner? scheduleRunner = null;
         SAEAMvcApplication? application = null;
         try
         {
@@ -306,6 +307,12 @@ public static class Program
             });
             runtime = AgentWebRuntime.Create(host, settings);
 
+            // 定时任务调度：宿主单例，按配置间隔扫描到期任务；「立即执行」经 RunNowLauncher 投递
+            scheduleRunner = new ScheduleRunner(runtime);
+            runtime.Schedules = scheduleRunner;
+            WebScheduleService.RunNowLauncher = (userId, taskId) => scheduleRunner.RunNowAsync(userId, taskId);
+            scheduleRunner.Start();
+
             // 桌宠意图种子向量在启动时预热：第一条指令不必再等模型加载。
             // 设 8 秒上限，模型异常时不拖死启动；超时后预热任务继续在后台跑，
             // 首条指令最多按原逻辑回退普通聊天。
@@ -429,6 +436,19 @@ public static class Program
         {
             // 先撤自述文件，避免客户端在服务停止过程中仍把请求打到本进程
             WebHostDiscovery.Delete(Environment.ProcessId);
+
+            // 先停调度循环并等执行中轮次收尾，再停 HTTP 服务、释放运行时
+            if (scheduleRunner is not null)
+            {
+                try
+                {
+                    await scheduleRunner.StopAsync().ConfigureAwait(false);
+                }
+                catch (Exception ex)
+                {
+                    Console.Error.WriteLine($"[LubanAgent] 停止定时任务失败：{ex.Message}");
+                }
+            }
 
             try
             {
