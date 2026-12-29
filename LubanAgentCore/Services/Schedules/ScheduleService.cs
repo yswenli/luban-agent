@@ -259,6 +259,27 @@ public sealed record ScheduleRunPageData(
     int Failed,
     int AvgDurationMs);
 
+/// <summary>
+/// 定时任务运行期的固定提示文案（调度器与接口层共用）。
+/// </summary>
+public static class ScheduleMessages
+{
+    /// <summary>任务正在执行，不能再次触发。</summary>
+    public const string TaskRunning = "该任务正在执行中";
+
+    /// <summary>一次性任务已完成，如需重跑请编辑改期。</summary>
+    public const string OnceCompletedRerun = "一次性任务已完成，如需重跑请编辑改期";
+
+    /// <summary>复用会话正在使用中，本次跳过。</summary>
+    public const string SessionBusySkipped = "会话正在使用中，本次跳过";
+
+    /// <summary>一次性任务上一次执行尚未结束，本次已跳过。</summary>
+    public const string OnceBusySkipped = "上一次执行尚未结束，本次已跳过";
+
+    /// <summary>进程离线补跑的摘要前缀。</summary>
+    public const string CatchUpPrefix = "进程离线补跑";
+}
+
 /// <summary>定时任务参数校验失败（映射 400）。</summary>
 public sealed class ScheduleValidationException : Exception
 {
@@ -581,7 +602,7 @@ public sealed class ScheduleService : IScheduleService
     {
         var task = await GetOwnedAsync(userId, taskId).ConfigureAwait(false);
         if (task.TriggerType == ScheduleTriggerTypes.Once && task.Completed)
-            throw new ScheduleConflictException("一次性任务已完成，如需重跑请编辑改期");
+            throw new ScheduleConflictException(ScheduleMessages.OnceCompletedRerun);
 
         var now = _now();
         var run = new DbScheduleRun

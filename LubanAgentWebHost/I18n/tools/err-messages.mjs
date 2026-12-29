@@ -328,6 +328,28 @@ export const ERR_MESSAGES = [
   ['err.plugin.exists', '插件 {id} 已存在，请改用「升级」。', 'Plugin {id} already exists; use "Upgrade" instead'],
   ['err.provider.exists', '供应商「{name}」已存在', 'Provider "{name}" already exists'],
 
+  // ── 定时任务 ────────────────────────────────────────────────────────────
+  ['err.schedule.notFound', '定时任务不存在或无权访问', 'Schedule not found or access denied'],
+  ['err.schedule.taskIdRequired', 'taskId 不能为空', 'taskId is required'],
+  ['err.schedule.nameTooLong', '名称不能超过 64 个字符', 'Name cannot exceed 64 characters'],
+  ['err.schedule.promptRequired', '执行指令不能为空', 'The prompt cannot be empty'],
+  ['err.schedule.promptTooLong', '执行指令不能超过 8000 个字符', 'The prompt cannot exceed 8000 characters'],
+  ['err.schedule.agentUnavailable', '关联的智能体不存在或无权访问', 'The linked agent does not exist or access is denied'],
+  ['err.schedule.workspaceNotFound', '工作目录不存在或无权访问', 'The working directory does not exist or access is denied'],
+  ['err.schedule.workspaceLlmWiki', '知识库工作区不能用于定时任务', 'Knowledge base workspaces cannot be used for scheduled tasks'],
+  ['err.schedule.triggerTypeInvalid', '触发类型不合法', 'Invalid trigger type'],
+  ['err.schedule.cronInvalid', 'cron 表达式不合法（需 5 段：分 时 日 月 周）', 'Invalid cron expression (5 fields required: minute hour day month weekday)'],
+  ['err.schedule.runAtFuture', '执行时间必须在将来', 'The run time must be in the future'],
+  ['err.schedule.onceCompletedEnable', '一次性任务已完成，请先编辑改期后再启用', 'This one-time task has completed; edit its run time before enabling it again'],
+  ['err.schedule.onceCompletedRerun', '一次性任务已完成，如需重跑请编辑改期', 'This one-time task has completed; edit its run time to run it again'],
+  ['err.schedule.running', '该任务正在执行中', 'This task is currently running'],
+  ['err.schedule.timeoutRange', '超时时间必须在 1 到 1440 分钟之间', 'The timeout must be between 1 and 1440 minutes'],
+  ['err.schedule.messageTooLong', '消息过长，请精简后再试', 'The message is too long; shorten it and try again'],
+  ['err.schedule.schedulerNotStarted', '定时任务调度器尚未启动', 'The schedule runner has not started'],
+  ['err.schedule.notSelected', '尚未选择模型：请先在设置里选定模型再创建定时任务', 'No model selected; pick one in Settings before creating a scheduled task'],
+  ['err.schedule.parseTimeout', '定时任务解析超时，请稍后重试', 'Schedule parsing timed out; try again later'],
+  ['err.schedule.parseFailed', '定时任务解析失败，请稍后重试', 'Failed to parse the scheduled task; try again later'],
+
   // ── 其它 ────────────────────────────────────────────────────────────────
   ['err.i18n.unsupported', '不支持的语言', 'Unsupported language'],
   ['err.i18n.missing', '缺少该语言的词表', 'The locale catalog is missing for this language'],

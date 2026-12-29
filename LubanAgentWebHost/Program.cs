@@ -291,6 +291,7 @@ public static class Program
                 services.AddScoped<IAgentManagementService, AgentManagementService>();
                 services.AddScoped<IAgentDraftService, AgentDraftService>();
                 services.AddScoped<IAgentDraftModel, WebAgentDraftModel>();
+                services.AddScoped<IScheduleDraftModel, WebScheduleDraftModel>();
 
                 // Git 工具的网络命令（clone/fetch/pull/push）按会话用户注入已保存的 HTTPS 凭据；
                 // 返回 null 时沿用宿主全局 git 配置（credential.helper / 代理 / insteadOf）
