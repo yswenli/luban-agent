@@ -119,10 +119,11 @@ public static class WebSessionResolver
         SemaphoreSlim creationGate,
         CancellationToken ct)
     {
-        var sessions = services.GetRequiredService<ISessionManager>();
+        var sessions = services.GetRequiredService<SessionRepository>();
+        var manager = services.GetRequiredService<ISessionManager>();
 
-        var latest = (await sessions.GetUserSessionsAsync().ConfigureAwait(false))
-            .OrderByDescending(s => s.UpdatedAt ?? s.CreatedAt)
+        var latest = (await sessions.GetUserSessionsAsync(userId, includeScheduled: false).ConfigureAwait(false))
+            .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
             .FirstOrDefault();
 
         if (latest is not null)
@@ -134,8 +135,8 @@ public static class WebSessionResolver
         await creationGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            latest = (await sessions.GetUserSessionsAsync().ConfigureAwait(false))
-                .OrderByDescending(s => s.UpdatedAt ?? s.CreatedAt)
+            latest = (await sessions.GetUserSessionsAsync(userId, includeScheduled: false).ConfigureAwait(false))
+                .OrderByDescending(s => s.UpdateTime ?? s.CreateTime)
                 .FirstOrDefault();
 
             if (latest is not null)
@@ -155,7 +156,7 @@ public static class WebSessionResolver
                 return SessionResolution.Fail(400, "请先创建项目");
             }
 
-            var created = await sessions.CreateSessionAsync(null, workspaceId).ConfigureAwait(false);
+            var created = await manager.CreateSessionAsync(null, workspaceId).ConfigureAwait(false);
             return SessionResolution.Success(created.SessionId, true);
         }
         finally

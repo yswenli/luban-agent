@@ -127,7 +127,7 @@ public static class WebSessionSearchService
             await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
 
             var sessions = await requestScope.GetRequiredService<SessionRepository>()
-                .GetUserSessionsAsync(WebApi.UserId)
+                .GetUserSessionsAsync(WebApi.UserId, includeScheduled: false)
                 .ConfigureAwait(false);
 
             var workspace = (workspaceId ?? string.Empty).Trim();

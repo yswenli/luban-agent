@@ -44,10 +44,10 @@ public static class WebSessionService
     public static Task<ActionResult> ListAsync() => WebApi.RunGuardedAsync(async () =>
     {
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-        var sessions = await scope.GetRequiredService<ISessionManager>()
-            .GetUserSessionsAsync()
+        var sessions = await scope.GetRequiredService<SessionRepository>()
+            .GetUserSessionsAsync(WebApi.UserId, includeScheduled: false)
             .ConfigureAwait(false);
-        return WebApi.OkJson(sessions.ToList());
+        return WebApi.OkJson(sessions.Select(ToSessionInfo).ToList());
     });
 
     /// <summary>把数据库会话投影成浏览器端摘要（列表与分页共用，避免字段漂移）。</summary>
@@ -72,7 +72,7 @@ public static class WebSessionService
     {
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
         var sessions = await scope.GetRequiredService<SessionRepository>()
-            .GetUserSessionsAsync(WebApi.UserId)
+            .GetUserSessionsAsync(WebApi.UserId, includeScheduled: false)
             .ConfigureAwait(false);
 
         var compactionCounts = await scope.GetRequiredService<SessionMessageRepository>()
@@ -113,7 +113,7 @@ public static class WebSessionService
             .ToArray();
 
         var paged = await scope.GetRequiredService<SessionRepository>()
-            .GetUserSessionPageAsync(WebApi.UserId, pageNo, size, wikiIds)
+            .GetUserSessionPageAsync(WebApi.UserId, pageNo, size, wikiIds, includeScheduled: false)
             .ConfigureAwait(false);
 
         var compactionCounts = await scope.GetRequiredService<SessionMessageRepository>()
@@ -135,8 +135,8 @@ public static class WebSessionService
         }
 
         await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-        var sessions = await scope.GetRequiredService<ISessionWorkspaceQuery>()
-            .GetByWorkspaceAsync(workspaceId.Trim(), WebApi.UserId)
+        var sessions = await scope.GetRequiredService<SessionRepository>()
+            .GetByWorkspaceAsync(workspaceId.Trim(), WebApi.UserId, includeScheduled: false)
             .ConfigureAwait(false);
         return WebApi.OkJson(sessions.Select(ToSessionInfo).ToList());
     });
@@ -1430,7 +1430,9 @@ public static class WebSessionService
         CreatedAt = session.CreateTime,
         UpdatedAt = session.UpdateTime,
         MessageCount = session.MessageCount,
-        TotalTokens = session.TotalTokens
+        TotalTokens = session.TotalTokens,
+        TitleTokens = session.TitleTokens,
+        LastInputTokens = session.LastInputTokens
     };
 
     /// <summary>
