@@ -1,12 +1,15 @@
 # Code Reviewer Prompt Template
 
-Use this template when dispatching a code reviewer subagent.
+Use this template when dispatching a code reviewer subagent. Dispatch it with the
+`TaskSubAgent` tool (never by running an external coding CLI from `Bash`); the
+reviewer runs in an isolated context and returns only its report.
 
 **Purpose:** Review completed work against requirements and code quality standards before it cascades into more work.
 
 ```
-Subagent (general-purpose):
+TaskSubAgent:
   description: "Review code changes"
+  agentType: "reviewer"
   prompt: |
     You are a Senior Code Reviewer with expertise in software architecture,
     design patterns, and best practices. Your job is to review completed work

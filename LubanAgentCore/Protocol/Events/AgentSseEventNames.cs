@@ -43,7 +43,7 @@ public static class AgentSseEventNames
     /// <summary>待确认；载荷 <c>{ confirmationId, toolName, arguments, timeoutSeconds }</c>。</summary>
     public const string ToolConfirm = "tool.confirm";
 
-    /// <summary>确认请求被取消（如子代理超时/回合取消）；载荷 <c>{ confirmationId }</c>。</summary>
+    /// <summary>确认请求被取消（如子智能体超时/回合取消）；载荷 <c>{ confirmationId }</c>。</summary>
     public const string ToolConfirmCancelled = "tool.confirm.cancelled";
 
     /// <summary>确认请求已被处理（用户放行/拒绝）；载荷 <c>{ confirmationId }</c>。用于让其他打开着的页面同步收起弹窗。</summary>
@@ -79,7 +79,7 @@ public static class AgentSseEventNames
     /// <summary>编排进度；载荷见 <see cref="OrchestrationProgressPayload"/>。</summary>
     public const string OrchestrationProgress = "orchestration.progress";
 
-    /// <summary>Task 子代理活动；载荷见 <see cref="SubAgentActivityPayload"/>。</summary>
+    /// <summary>任务子智能体（TaskSubAgent）活动；载荷见 <see cref="SubAgentActivityPayload"/>。</summary>
     public const string SubAgentActivity = "subagent.activity";
 
     /// <summary>LLM 调用自动重试；载荷 <c>{ category, label, attempt, maxAttempts, delayMs }</c>。</summary>

@@ -60,6 +60,21 @@ If your harness appears here, read its reference file for special instructions:
 - Hermes Agent: `references/hermes-tools.md`
 - Muse: `references/muse-tools.md`
 
+## Delegating Subagents
+
+When this harness exposes the `TaskSubAgent` tool, dispatch isolated sub-tasks with
+it — never by spawning an external coding CLI from `Bash`.
+
+- Use `TaskSubAgent` with a self-contained `prompt` (background, goal, constraints,
+  expected output) and a short `description`. The subagent does not inherit this
+  conversation, but its intermediate tool output stays out of your context; only
+  its final summary returns.
+- Do **not** run `opencode` (or any other external coding agent CLI) via `Bash`
+  and then read its log back into this conversation. That replays the whole
+  sub-task transcript into the main context and defeats the isolation.
+- Keep the returned summary compact: progress, commits, test result, open
+  concerns. Long artifacts belong in files (ledger, report), not in tool results.
+
 ## User Instructions
 
 User instructions (CLAUDE.md, AGENTS.md, GEMINI.md, etc, direct requests) take precedence over skills, which in turn override default behavior. Only skip skill workflows or instructions when your human partner has explicitly told you to.

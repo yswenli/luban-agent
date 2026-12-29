@@ -86,9 +86,132 @@ public class NormalAgentProfileUnitTest
         }
     }
 
+    [TestMethod]
+    public void BuildFullPrompt_RoutesSubagentsThroughTaskSubAgent()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "luban-normal-subagent-prompt", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var prompt = new ExposedNormalAgentProfile().Build(
+                new WorkspaceDescriptor("w", "W", root, "normal"));
+
+            StringAssert.Contains(prompt, "TaskSubAgent");
+            StringAssert.Contains(prompt, "opencode");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+                // 临时目录清理失败不影响测试结论
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BuildFullPrompt_ConfiguredSystem_IsPrependedBeforeDefaultPersona()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "luban-normal-configured-prompt", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var profile = new ExposedNormalAgentProfile { ConfiguredSystemPrompt = "配置前缀人设" };
+            var prompt = profile.Build(new WorkspaceDescriptor("w", "W", root, "normal"));
+
+            // 精确到拼接样式：前缀 + 空行 + 完整默认人设，保证与框架 PrependConfiguredSystemPrompt 同口径
+            StringAssert.StartsWith(prompt, $"配置前缀人设\n\n{new NormalAgentProfile().SystemPrompt}");
+            StringAssert.Contains(prompt, "## 待办清单（强制）");
+            StringAssert.Contains(prompt, "## 工具使用原则");
+            Assert.IsTrue(prompt.IndexOf("配置前缀人设", StringComparison.Ordinal)
+                < prompt.IndexOf("## 待办清单（强制）", StringComparison.Ordinal));
+            Assert.IsTrue(prompt.IndexOf("配置前缀人设", StringComparison.Ordinal)
+                < prompt.IndexOf("你是一个智能助手，可以帮助用户完成各类任务。", StringComparison.Ordinal),
+                "配置前缀必须在默认人设之前");
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+                // 临时目录清理失败不影响测试结论
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BuildFullPrompt_BlankConfiguredSystem_MatchesDefaultPromptExactly()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "luban-normal-blank-configured-prompt", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var ws = new WorkspaceDescriptor("w", "W", root, "normal");
+            var withBlank = new ExposedNormalAgentProfile { ConfiguredSystemPrompt = "  \n " }.Build(ws);
+            var noConfig = new ExposedNormalAgentProfile().Build(ws);
+
+            // 空白前缀不能多出空行或改变提示词，否则每轮提示词稳定性被破坏
+            Assert.AreEqual(noConfig, withBlank);
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+                // 临时目录清理失败不影响测试结论
+            }
+        }
+    }
+
+    [TestMethod]
+    public void BuildFullPrompt_PerTurnOverride_KeepsOverrideOnly()
+    {
+        var root = Path.Combine(
+            Path.GetTempPath(), "luban-normal-override-prompt", Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var profile = new ExposedNormalAgentProfile { ConfiguredSystemPrompt = "配置前缀人设" };
+            var prompt = profile.Build(new WorkspaceDescriptor("w", "W", root, "normal"),
+                new AgentBuildOverrides { SystemPrompt = "本轮人设" });
+
+            // 本轮人设整体替换基段：前缀与默认人设都不应出现
+            StringAssert.StartsWith(prompt, "本轮人设");
+            Assert.IsFalse(prompt.Contains("配置前缀人设"));
+            Assert.IsFalse(prompt.Contains("## 待办清单（强制）"));
+            Assert.IsFalse(prompt.Contains("## 工具使用原则"));
+        }
+        finally
+        {
+            try
+            {
+                Directory.Delete(root, recursive: true);
+            }
+            catch
+            {
+                // 临时目录清理失败不影响测试结论
+            }
+        }
+    }
+
     private sealed class ExposedNormalAgentProfile : NormalAgentProfile
     {
         public string Build(WorkspaceDescriptor workspace)
             => BuildFullPrompt(workspace, new RuleEngine([]));
+
+        public string Build(WorkspaceDescriptor workspace, AgentBuildOverrides overrides)
+            => BuildFullPrompt(workspace, new RuleEngine([]), overrides);
     }
 }

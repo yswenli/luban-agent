@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2724 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2731 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -554,6 +554,7 @@ export type MessageKey =
   | 'chat.history'
   | 'chat.historyReplayNote'
   | 'chat.imageTooLarge'
+  | 'chat.imageUnsupported'
   | 'chat.imagesAndFiles'
   | 'chat.interruptKind.failed'
   | 'chat.interruptKind.hostShutdown'
@@ -650,6 +651,8 @@ export type MessageKey =
   | 'chat.searchTruncated'
   | 'chat.securityAlertDesc'
   | 'chat.securityAlertTitle'
+  | 'chat.securityNoticeDesc'
+  | 'chat.securityNoticeTitle'
   | 'chat.send'
   | 'chat.sendQueued'
   | 'chat.sending'
@@ -1586,6 +1589,8 @@ export type MessageKey =
   | 'model.effortsNoneSelected'
   | 'model.effortsSection'
   | 'model.empty'
+  | 'model.imageHint'
+  | 'model.imageSection'
   | 'model.modeNone'
   | 'model.modeSome'
   | 'model.modeUnknown'
@@ -1597,6 +1602,8 @@ export type MessageKey =
   | 'model.renamed'
   | 'model.restoreDefault'
   | 'model.restored'
+  | 'model.searchEmpty'
+  | 'model.searchPlaceholder'
   | 'model.selectProvider'
   | 'model.setDefault'
   | 'model.title'

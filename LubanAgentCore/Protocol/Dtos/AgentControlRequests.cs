@@ -75,6 +75,12 @@ public sealed record AgentAnswerRequest
 
     /// <summary>题目元数据快照；用于落库留痕时还原题型与角标，CLI 等客户端可留空。</summary>
     public IReadOnlyList<AgentQuestionMeta> Questions { get; init; } = [];
+
+    /// <summary>
+    /// 发起提问的 AskUserQuestion 工具调用标识（取自 <c>tool.question</c> 帧）。
+    /// 随作答一并落库，历史回放据此把问答留痕卡放回调用位置；客户端拿不到时可留空。
+    /// </summary>
+    public string? CallId { get; init; }
 }
 
 /// <summary>取消指定会话正在进行的回合。</summary>

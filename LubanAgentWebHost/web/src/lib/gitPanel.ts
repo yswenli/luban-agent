@@ -93,6 +93,8 @@ export interface GitCommitEntry {
   refs: string[];
   /** 父提交完整提交号列表（根提交为空数组；合并提交可有多个）。 */
   parents: string[];
+  /** 提交正文（标题之外的多行说明；无正文为空字符串）。 */
+  body: string;
 }
 
 /** 仓库级提交历史分页结果。 */

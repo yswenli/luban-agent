@@ -5,6 +5,7 @@ import { fileReadUrl, MAX_PREVIEW_IMAGE_BYTES } from '../lib/filePreview';
 import { extensionOf, formatBytes } from '../lib/format';
 import { prepareImageForUpload } from '../lib/image';
 import { notify } from '../lib/notify';
+import { attachHistoryQa, carryQaBlocks, findPendingQuestionOwner, insertQaBlock, resolveQuestionOwner } from '../lib/qaBlocks';
 import { DEFAULT_FIRST_FRAME_MS, DEFAULT_IDLE_MS, SseTimeoutError, streamPost } from '../lib/sse';
 import type {
   AttachmentPolicy,
@@ -77,6 +78,19 @@ export type AssistantBlock =
       state: 'running' | 'done' | 'failed';
       /** 主动压缩的工具调用标识（守卫触发的压缩没有工具调用，为空）。 */
       callId?: string;
+    }
+  | {
+      /**
+       * 问答留痕段：吸附在发起提问的 AskUserQuestion 工具块之后，位置即调用处。
+       * 实时作答后就地插入；历史回放由 qa 消息并入所属助手气泡。
+       */
+      kind: 'qa';
+      /** 发起提问的工具调用标识；用于定位吸附点与重连后重新吸附。 */
+      callId?: string;
+      time: string;
+      /** 用户跳过 / 取消作答；true 时 answers 为空，卡片标注「已跳过」。 */
+      cancelled: boolean;
+      questions: QaAnswerItem[];
     };
 
 /** 用户气泡的投递状态：缺省表示已发出，排队/发送中/失败时才带上标记。 */
@@ -122,16 +136,18 @@ export type ChatItem =
       /** 用户跳过 / 取消作答；true 时 answers 为空，卡片标注「已跳过」。 */
       cancelled: boolean;
       questions: QaAnswerItem[];
+      /** 发起提问的工具调用标识（历史 qa 消息落库时记录）；并入助手气泡时据此定位吸附点。 */
+      callId?: string;
     };
 
 export interface ToolConfirmOrigin {
-  /** 编排节点标识；主代理为空。 */
+  /** 编排节点标识；主智能体为空。 */
   nodeId?: string | null;
   /** 节点角色名。 */
   role?: string | null;
   /** 节点描述。 */
   description?: string | null;
-  /** 来源类型：`subagent` 表示 Task 派发的子代理；为空表示编排节点。 */
+  /** 来源类型：`subagent` 表示 TaskSubAgent 派发的子智能体；为空表示编排节点。 */
   kind?: string | null;
 }
 
@@ -141,19 +157,31 @@ export interface ToolConfirmRequest {
   arguments: unknown;
   /** 等待上限（秒）；0 表示永久等待（不超时、无倒计时）。服务端旧版本缺省按 0 处理。 */
   timeoutSeconds: number;
-  /** 确认来源（编排子代理节点）；主代理发起时为空。 */
+  /** 确认来源（编排子智能体节点）；主智能体发起时为空。 */
   origin?: ToolConfirmOrigin | null;
   /** 本确认所属的工具调用标识；用于暂停该次调用的计时。服务端旧版本可能为空。 */
   callId?: string | null;
-  /** 弹框前的安全审查告警；无告警时为空。 */
+  /** 弹框前的安全审查告警（高风险，红色样式）；无告警时为空。 */
   alert?: { reason: string } | null;
+  /** 安全审查判为不确定但给出原因时的中性提示（蓝色样式，不改变按钮语义）；与 alert 互斥。 */
+  notice?: { reason: string } | null;
+}
+
+/** 把帧里的 `{ reason }` 对象（alert / notice 同构）归一化；非对象或 reason 为空白时返回 null。 */
+function normalizeReasonObject(raw: unknown): { reason: string } | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const reason = String((raw as Record<string, unknown>).reason ?? '').trim();
+  return reason ? { reason } : null;
 }
 
 /** 把帧里的 alert 归一化为 `{ reason }`；非对象或 reason 为空白时返回 null。 */
 function normalizeAlert(raw: unknown): { reason: string } | null {
-  if (!raw || typeof raw !== 'object') return null;
-  const reason = String((raw as Record<string, unknown>).reason ?? '').trim();
-  return reason ? { reason } : null;
+  return normalizeReasonObject(raw);
+}
+
+/** 把帧里的 notice 归一化为 `{ reason }`；非对象或 reason 为空白时返回 null。 */
+function normalizeNotice(raw: unknown): { reason: string } | null {
+  return normalizeReasonObject(raw);
 }
 
 /** 单个候选项（对齐框架 UserQuestionOption）。 */
@@ -179,8 +207,10 @@ export interface PendingQuestionRequest {
   timeoutSeconds: number;
   /** 截止时刻（Unix 毫秒）：仅 timeoutSeconds > 0 时存在；永久等待为 undefined。 */
   expiresAt?: number;
-  /** 提问来源（编排子代理节点）；主代理发起时为空。 */
+  /** 提问来源（编排子智能体节点）；主智能体发起时为空。 */
   origin?: ToolConfirmOrigin | null;
+  /** 发起提问的 AskUserQuestion 工具调用标识；作答后据此把留痕卡吸附到调用位置。 */
+  callId?: string | null;
 }
 
 /** 回传给服务端的单题答案。 */
@@ -223,13 +253,13 @@ export interface TodoEntry {
   activeForm?: string;
 }
 
-/** Task 子代理的一条活动（思考 / 正文 / 工具调用 / 工具结果）。 */
+/** 任务子智能体（TaskSubAgent）的一条活动（思考 / 正文 / 工具调用 / 工具结果）。 */
 export interface SubAgentActivityItem {
   kind: 'Thinking' | 'Text' | 'ToolCall' | 'ToolResult';
   content: string;
   /** 工具名；仅工具调用有值。 */
   toolName?: string;
-  /** 子代理内部工具调用标识；用于关联调用与结果。 */
+  /** 子智能体内部工具调用标识；用于关联调用与结果。 */
   activityCallId?: string;
   /** 活动发生时刻（Unix 毫秒）。 */
   at: number;
@@ -352,10 +382,10 @@ function addThinkingDuration(blocks: AssistantBlock[], durationMs: number | null
 const COMPACT_TOOL_NAME = 'CompactContextAsync';
 
 /**
- * 追加一条子代理活动。
+ * 追加一条子智能体活动。
  *
  * 连续的思考 / 正文合并到上一条：内容全量保留，但不会因为逐 token 上报把列表拆成上千条。
- * 工具调用与工具结果逐条独立，顺序即子代理的执行顺序。
+ * 工具调用与工具结果逐条独立，顺序即子智能体的执行顺序。
  */
 function appendSubAgentActivity(
   map: Record<string, SubAgentActivityItem[]>,
@@ -370,26 +400,6 @@ function appendSubAgentActivity(
       ? [...list.slice(0, -1), { ...last, content: last.content + item.content, at: item.at }]
       : [...list, item];
   return { ...map, [callId]: next };
-}
-
-/**
- * 找到当前在等作答的子代理。
- *
- * 提问帧不带工具调用标识，只能从活动流里找「最近一次 AskUserQuestion 调用、且其后没有结果」的那条，
- * 它的归属就是发起提问的 Task 调用；没有则返回 null（不是子代理提问）。
- */
-function findPendingQuestionOwner(map: Record<string, SubAgentActivityItem[]>): string | null {
-  for (const [owner, list] of Object.entries(map)) {
-    for (let i = list.length - 1; i >= 0; i -= 1) {
-      const item = list[i];
-      if (item.kind !== 'ToolCall' || item.toolName !== 'AskUserQuestion' || !item.activityCallId) continue;
-      const answered = list
-        .slice(i + 1)
-        .some((later) => later.kind === 'ToolResult' && later.activityCallId === item.activityCallId);
-      if (!answered) return owner;
-    }
-  }
-  return null;
 }
 
 /**
@@ -652,14 +662,16 @@ function buildQaAnswers(
   });
 }
 
-/** 历史 qa 消息的 segments 结构：{ cancelled, questions }。 */
+/** 历史 qa 消息的 segments 结构：{ cancelled, questions, callId }。 */
 interface QaSegments {
   cancelled?: boolean;
   questions?: QaAnswerItem[];
+  /** 发起提问的工具调用标识；旧记录没有该字段。 */
+  callId?: string | null;
 }
 
 /** 容错解析历史 qa 消息的 segments；解析失败降级为空留痕。 */
-function parseQaSegments(segments: string | null | undefined): { cancelled: boolean; questions: QaAnswerItem[] } {
+function parseQaSegments(segments: string | null | undefined): { cancelled: boolean; questions: QaAnswerItem[]; callId?: string } {
   if (!segments) return { cancelled: false, questions: [] };
   try {
     const raw = JSON.parse(segments) as QaSegments;
@@ -672,68 +684,72 @@ function parseQaSegments(segments: string | null | undefined): { cancelled: bool
         labels: Array.isArray(item.labels) ? item.labels : [],
         freeText: item.freeText ?? null,
       }));
-    return { cancelled: raw.cancelled === true, questions };
+    const callId = typeof raw.callId === 'string' && raw.callId ? raw.callId : undefined;
+    return { cancelled: raw.cancelled === true, questions, callId };
   } catch {
     return { cancelled: false, questions: [] };
   }
 }
 
 function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
-  return messages.map<ChatItem>((message) => {
-    const time = message.createdAt;
-    if (message.role === 'user') {
+  return attachHistoryQa(
+    messages.map<ChatItem>((message) => {
+      const time = message.createdAt;
+      if (message.role === 'user') {
+        return {
+          kind: 'user',
+          id: `msg-${message.id}`,
+          text: message.content ?? '',
+          attachments: parseAttachments(message.attachments),
+          time,
+        };
+      }
+
+      if (message.role === 'assistant') {
+        return {
+          kind: 'assistant',
+          id: `msg-${message.id}`,
+          blocks: historyBlocks(message),
+          streaming: false,
+          history: true,
+          time,
+          tokens: message.tokens ?? undefined,
+          durationMs: message.durationMs ?? undefined,
+          // 中断轮次的部分输出：内容照常回放，但要标明「这一轮没跑完」，不能当成完整回答
+          interrupted: message.status === 'interrupted' || undefined,
+        };
+      }
+
+      if (message.role === 'summary') {
+        // 压缩摘要不入对话正文：只留一条分隔条，摘要内容本身由服务端喂模型；
+        // 文案按界面语言渲染，不用服务端拼好的中文提示
+        return {
+          kind: 'divider',
+          id: `msg-${message.id}`,
+          state: 'done',
+        };
+      }
+
+      if (message.role === 'qa') {
+        const qa = parseQaSegments(message.segments);
+        return {
+          kind: 'qa',
+          id: `msg-${message.id}`,
+          time,
+          cancelled: qa.cancelled,
+          questions: qa.questions,
+          callId: qa.callId,
+        };
+      }
+
       return {
-        kind: 'user',
+        kind: 'notice',
         id: `msg-${message.id}`,
         text: message.content ?? '',
-        attachments: parseAttachments(message.attachments),
-        time,
+        tone: 'info',
       };
-    }
-
-    if (message.role === 'assistant') {
-      return {
-        kind: 'assistant',
-        id: `msg-${message.id}`,
-        blocks: historyBlocks(message),
-        streaming: false,
-        history: true,
-        time,
-        tokens: message.tokens ?? undefined,
-        durationMs: message.durationMs ?? undefined,
-        // 中断轮次的部分输出：内容照常回放，但要标明「这一轮没跑完」，不能当成完整回答
-        interrupted: message.status === 'interrupted' || undefined,
-      };
-    }
-
-    if (message.role === 'summary') {
-      // 压缩摘要不入对话正文：只留一条分隔条，摘要内容本身由服务端喂模型；
-      // 文案按界面语言渲染，不用服务端拼好的中文提示
-      return {
-        kind: 'divider',
-        id: `msg-${message.id}`,
-        state: 'done',
-      };
-    }
-
-    if (message.role === 'qa') {
-      const qa = parseQaSegments(message.segments);
-      return {
-        kind: 'qa',
-        id: `msg-${message.id}`,
-        time,
-        cancelled: qa.cancelled,
-        questions: qa.questions,
-      };
-    }
-
-    return {
-      kind: 'notice',
-      id: `msg-${message.id}`,
-      text: message.content ?? '',
-      tone: 'info',
-    };
-  });
+    }),
+  );
 }
 
 /**
@@ -926,7 +942,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
   const [loadingEarlier, setLoadingEarlier] = createSignal(false);
   const [streaming, setStreaming] = createSignal(false);
   const [runId, setRunId] = createSignal<string | null>(null);
-  // 并行子代理可同时挂起多条确认 / 提问：内部按 id 维护有序队列，
+  // 并行子智能体可同时挂起多条确认 / 提问：内部按 id 维护有序队列，
   // 对外只暴露队列头（confirmation / pendingQuestion），兼容既有弹窗渲染与侧栏状态。
   const [confirmQueue, setConfirmQueue] = createSignal<ToolConfirmRequest[]>([]);
   const [questionQueue, setQuestionQueue] = createSignal<PendingQuestionRequest[]>([]);
@@ -960,6 +976,19 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
 
   function clearConfirmQueue(): void {
     setConfirmQueue([]);
+  }
+
+  /**
+   * 提问归属的工具调用：作答后的留痕卡吸附到它之后。
+   *
+   * 主智能体发起时，提问帧 / 快照给出的 callId 就是时间线上的提问工具块；
+   * 子智能体内部提问时提问工具块在子智能体活动流里，吸附到派发它的任务子智能体行之后；
+   * 旧服务端不带 callId，退回时间线上最近的运行中提问工具块。
+   */
+  function resolveQuestionCallId(assistantId: string, explicit: unknown): string | undefined {
+    const bubble = items().find((item) => item.kind === 'assistant' && item.id === assistantId);
+    const blocks = bubble?.kind === 'assistant' ? bubble.blocks : [];
+    return resolveQuestionOwner(blocks, subAgentActivities(), explicit);
   }
 
   /** 把提问请求入队；同 id 重复帧替换条目，否则追加到队尾。 */
@@ -1075,13 +1104,13 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     todoRevision = revision;
     setTodos(next);
   }
-  /** Task 子代理活动：按派发它的 Task 工具调用标识归组。 */
+  /** 任务子智能体（TaskSubAgent）活动：按派发它的 TaskSubAgent 工具调用标识归组。 */
   const [subAgentActivities, setSubAgentActivities] = createSignal<Record<string, SubAgentActivityItem[]>>({});
 
   /**
-   * 子代理内部工具调用 → 派发它的 Task 调用。
+   * 子智能体内部工具调用 → 派发它的 TaskSubAgent 调用。
    *
-   * 子代理内部的工具没有独立工具卡，确认/提问的等待时长要记到所属 Task 行上；
+   * 子智能体内部的工具没有独立工具卡，确认/提问的等待时长要记到所属任务子智能体行上；
    * 确认帧只带内部调用标识，靠这条映射找回归属。每轮开始与快照恢复时重建。
    */
   const subAgentToolOwner = new Map<string, string>();
@@ -1382,7 +1411,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
   /** 结束等待确认的暂停计时：把本轮暂停时长记入 `pausedMs`。 */
   function resumeTool(callId: string | null | undefined): void {
     if (!callId) return;
-    // 子代理内部工具的等待记在派发它的 Task 行上，这里先把归属换回来
+    // 子智能体内部工具的等待记在派发它的任务子智能体行上，这里先把归属换回来
     const target = subAgentToolOwner.get(callId) ?? callId;
     const now = Date.now();
     markTool(target, (tool) => {
@@ -1552,11 +1581,12 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
           origin: (payload.origin as ToolConfirmOrigin | null | undefined) ?? null,
           callId,
           alert: normalizeAlert(payload.alert),
+          notice: normalizeNotice(payload.notice),
         });
         // 等待人工确认不是执行时间：停表，确认返回成功后再续计
         if (callId) {
           const pausedAt = Date.now();
-          // 子代理内部的工具没有独立卡片：把等待记到派发它的 Task 行上
+          // 子智能体内部的工具没有独立卡片：把等待记到派发它的任务子智能体行上
           markTool(subAgentToolOwner.get(callId) ?? callId, (tool) => {
             tool.pausedAt = pausedAt;
           });
@@ -1566,7 +1596,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       }
 
       case 'tool.confirm.cancelled': {
-        // 子代理超时/回合取消后服务端主动撤回授权请求：关闭对应弹窗并恢复计时
+        // 子智能体超时/回合取消后服务端主动撤回授权请求：关闭对应弹窗并恢复计时
         const cancelledId = String(payload.confirmationId ?? '');
         const cancelled = confirmQueue().find((x) => cancelledId.length === 0 || x.confirmationId === cancelledId);
         if (cancelled) {
@@ -1602,9 +1632,13 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
           // 帧里没有 expiresAt（提问时刻即现在），按超时换算出同一口径的截止时间；永久等待不给
           expiresAt: timeoutSeconds > 0 ? Date.now() + timeoutSeconds * 1000 : undefined,
           origin: (payload.origin as ToolConfirmOrigin | null | undefined) ?? null,
+          callId: resolveQuestionCallId(assistantId, payload.callId),
         });
-        // 子代理在等作答：同样不计入它的执行时长（找不到归属就不动）
-        const askedBy = findPendingQuestionOwner(subAgentActivities());
+        // 子智能体在等作答：同样不计入它的执行时长（按帧里的内部调用标识精确找归属，找不到就不动）
+        const askedBy = findPendingQuestionOwner(
+          subAgentActivities(),
+          typeof payload.callId === 'string' && payload.callId ? payload.callId : undefined,
+        );
         if (askedBy) {
           const pausedAt = Date.now();
           markTool(askedBy, (tool) => {
@@ -1666,7 +1700,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         setSubAgentActivities((map) => appendSubAgentActivity(map, callId, item));
         if (item.activityCallId) {
           if (item.kind === 'ToolCall') {
-            // 内部工具 → 所属子代理：确认/提问到达时据此把等待时间记到 Task 行上
+            // 内部工具 → 所属子智能体：确认/提问到达时据此把等待时间记到任务子智能体行上
             subAgentToolOwner.set(item.activityCallId, callId);
           } else if (item.kind === 'ToolResult') {
             // 工具收尾即等待结束：确认/提问的暂停在这里续计（没有暂停时是空操作）
@@ -1784,7 +1818,10 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
       // 找不到再按轮次身份匹配，避免误替换另一轮的气泡。
       const target = list.find((item) => item.kind === 'assistant' && item.id === assistantId);
       const existing = target ?? findAssistantForRun(list, snapshotRunId, snapshotStartedAtMs);
-      const next = !existing ? [...list, bubble] : list.map((item) => (item === existing ? bubble : item));
+      // 段落按快照重建后，断线前已作答的留痕卡要放回各自的提问工具块之后
+      const rebuilt =
+        existing?.kind === 'assistant' ? { ...bubble, blocks: carryQaBlocks(bubble.blocks, existing.blocks) } : bubble;
+      const next = !existing ? [...list, rebuilt] : list.map((item) => (item === existing ? rebuilt : item));
       // 运行中刷新时本轮用户消息还没落库：用快照里的提问把用户气泡补回来
       return insertSnapshotPrompt(next, assistantId, payload.userPrompt, snapshotStartedAtMs);
     });
@@ -1793,7 +1830,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     // 待办快照随 run.snapshot 下发（todos / todoRevision / todoUpdatedAt），不再从段落反解
     applyTodoSnapshot(payload);
 
-    // 子代理活动同样按快照恢复：刷新后仍在跑的子代理要能看到已有明细
+    // 子智能体活动同样按快照恢复：刷新后仍在跑的子智能体要能看到已有明细
     const restoredActivities: Record<string, SubAgentActivityItem[]> = {};
     // 归属映射同样从头重建：快照是服务端真值，旧的内部调用标识可能已失效
     subAgentToolOwner.clear();
@@ -1855,11 +1892,12 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
           origin: (pendingConfirm.origin as ToolConfirmOrigin | null | undefined) ?? null,
           callId,
           alert: normalizeAlert(pendingConfirm.alert),
+          notice: normalizeNotice(pendingConfirm.notice),
         });
         // 刷新后仍在等确认：该次调用同样停表（已过去的等待时长无法回溯，只能从此处续算）
         if (callId) {
           const pausedAt = Date.now();
-          // 子代理内部的确认没有独立卡片：记到派发它的 Task 行上
+          // 子智能体内部的确认没有独立卡片：记到派发它的任务子智能体行上
           markTool(subAgentToolOwner.get(callId) ?? callId, (tool) => {
             tool.pausedAt = pausedAt;
           });
@@ -1873,12 +1911,17 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     if (questionRaw !== undefined) {
       const questionList = Array.isArray(questionRaw) ? questionRaw : questionRaw ? [questionRaw] : [];
       const restoredQuestions: PendingQuestionRequest[] = [];
+      // 原始提问的工具调用标识（子智能体内部调用的标识）：用于按活动流找等在作答的子智能体
+      const restoredQuestionCallIds: (string | undefined)[] = [];
       for (const raw of questionList) {
         const pendingQuestion = raw as Record<string, unknown>;
         const timeoutSeconds = Number(pendingQuestion.timeoutSeconds ?? 0);
         const parsedExpiresAt = Date.parse(String(pendingQuestion.expiresAt ?? ''));
         const questions = parseQuestions(pendingQuestion.questionsJson);
         if (questions.length === 0) continue;
+        restoredQuestionCallIds.push(
+          typeof pendingQuestion.callId === 'string' && pendingQuestion.callId ? pendingQuestion.callId : undefined,
+        );
         restoredQuestions.push({
           questionId: String(pendingQuestion.questionId ?? ''),
           questions,
@@ -1891,13 +1934,14 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
                 : Date.now() + timeoutSeconds * 1000
               : undefined,
           origin: (pendingQuestion.origin as ToolConfirmOrigin | null | undefined) ?? null,
+          callId: resolveQuestionCallId(assistantId, pendingQuestion.callId),
         });
       }
       setQuestionSubmitting(false);
       setQuestionQueue(restoredQuestions);
-      // 子代理在等作答：同样从它的执行时长里扣掉等待（按活动流找归属；仅匹配第一条）
+      // 子智能体在等作答：同样从它的执行时长里扣掉等待（按活动流找归属；仅匹配第一条）
       if (restoredQuestions.length > 0) {
-        const askedBy = findPendingQuestionOwner(restoredActivities);
+        const askedBy = findPendingQuestionOwner(restoredActivities, restoredQuestionCallIds[0]);
         if (askedBy) {
           const pausedAt = Date.now();
           markTool(askedBy, (tool) => {
@@ -2613,7 +2657,10 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     setQuestionSubmitting(false);
   }
 
-  /** 作答 / 取消收尾后，把问题与答案作为留痕卡片追加到对话流（乐观记录，刷新后由历史消息还原）。 */
+  /**
+   * 作答 / 取消收尾后，把问题与答案作为留痕卡片写进对话流（乐观记录，刷新后由历史消息还原）。
+   * 卡片吸附到发起提问的工具块之后，即调用位置；找不到锚点才退回列表末尾的顶层卡片。
+   */
   function appendQaItem(
     cancelled: boolean,
     request: PendingQuestionRequest,
@@ -2621,12 +2668,25 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
     messageId?: number | string,
   ): void {
     const questions = buildQaAnswers(request, answers);
+    const time = new Date().toISOString();
+    const live = activeAssistantId
+      ? items().find((item) => item.kind === 'assistant' && item.id === activeAssistantId)
+      : undefined;
+    if (live?.kind === 'assistant' && request.callId) {
+      const blocks = [...live.blocks];
+      if (insertQaBlock(blocks, { kind: 'qa', callId: request.callId, time, cancelled, questions })) {
+        updateAssistant(live.id, (item) => {
+          item.blocks = blocks;
+        });
+        return;
+      }
+    }
     setItems((list) => [
       ...list,
       {
         kind: 'qa',
         id: messageId != null ? `msg-${messageId}` : `qa-${request.questionId}`,
-        time: new Date().toISOString(),
+        time,
         cancelled,
         questions,
       },
@@ -2645,6 +2705,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         questionId: request.questionId,
         answers,
         questions: questionMetaList(request),
+        callId: request.callId ?? null,
       });
       removeQuestion(request.questionId);
       appendQaItem(false, request, answers, result?.qaMessageId);
@@ -2674,6 +2735,7 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         questionId: request.questionId,
         cancelled: true,
         questions: questionMetaList(request),
+        callId: request.callId ?? null,
       });
       removeQuestion(request.questionId);
       appendQaItem(true, request, null, result?.qaMessageId);

@@ -10,9 +10,9 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/9/16
-*描述：子代理节点详情视图（整屏模态）。展示某个编排节点内部的思考、正文、
+*描述：子智能体节点详情视图（整屏模态）。展示某个编排节点内部的思考、正文、
 *
-*工具调用与工具结果时间轴，让子代理执行过程像主对话一样可读（参考 opencode 的
+*工具调用与工具结果时间轴，让子智能体执行过程像主对话一样可读（参考 opencode 的
 *subagent 详情）。支持 ←/→ 切换同批节点、↑/↓/PgUp/PgDn/Home/End 滚动、Esc 返回。
 *节点仍在运行时按 250ms 轮询活动快照增量刷新（不依赖 Block 的变更通知）。
 *
@@ -25,7 +25,7 @@ using Color = Terminal.Gui.Drawing.Color;
 namespace LubanAgentCli.App.Views;
 
 /// <summary>
-/// 子代理节点详情视图。整屏模态覆盖主界面，头部显示节点序号/描述/状态，
+/// 子智能体节点详情视图。整屏模态覆盖主界面，头部显示节点序号/描述/状态，
 /// 正文为该节点内部活动的自绘时间轴，底部为操作提示。
 /// </summary>
 internal sealed class NodeDetailView : Dialogs.BaseDialog
@@ -40,12 +40,12 @@ internal sealed class NodeDetailView : Dialogs.BaseDialog
     private volatile bool _closed;
 
     /// <summary>
-    /// 初始化子代理节点详情视图。
+    /// 初始化子智能体节点详情视图。
     /// </summary>
     /// <param name="nodes">同批节点快照（按文档顺序），←/→ 在本列表内切换。</param>
     /// <param name="index">初始展示的节点下标。</param>
     public NodeDetailView(IReadOnlyList<OrchestrationNodeBlock> nodes, int index)
-        : base("子代理详情")
+        : base("子智能体详情")
     {
         ArgumentNullException.ThrowIfNull(nodes);
         if (nodes.Count == 0) throw new ArgumentException("节点列表不能为空", nameof(nodes));
@@ -324,7 +324,7 @@ internal sealed class NodeDetailView : Dialogs.BaseDialog
             if (_lines.Count == 0)
             {
                 SetAttribute(TuiTheme.Attr(BlockColors.System, TextStyle.Italic));
-                AddStr(1, 0, "（子代理暂未产生任何活动）");
+                AddStr(1, 0, "（子智能体暂未产生任何活动）");
                 return true;
             }
 

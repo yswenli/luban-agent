@@ -65,16 +65,34 @@ Each agent gets:
 
 ### 3. Dispatch in Parallel
 
-Issue all three subagent dispatches in the same response — they run in parallel:
+Issue all three `TaskSubAgent` dispatches in the same response — they run in parallel. Each gets a self-contained `prompt` (the subagent does not inherit your session) and a short `description`:
 
-```text
-Subagent (general-purpose): "Fix agent-tool-abort.test.ts failures"
-Subagent (general-purpose): "Fix batch-completion-behavior.test.ts failures"
-Subagent (general-purpose): "Fix tool-approval-race-conditions.test.ts failures"
+```
+TaskSubAgent:
+  description: "Fix agent-tool-abort.test.ts failures"
+  agentType: "general-purpose"
+  prompt: |
+    Fix the failing tests in src/agents/agent-tool-abort.test.ts.
+    <paste the error output, test names, and constraints here>
+
+TaskSubAgent:
+  description: "Fix batch-completion-behavior.test.ts failures"
+  agentType: "general-purpose"
+  prompt: |
+    Fix the failing tests in src/agents/batch-completion-behavior.test.ts.
+    <paste the error output, test names, and constraints here>
+
+TaskSubAgent:
+  description: "Fix tool-approval-race-conditions.test.ts failures"
+  agentType: "general-purpose"
+  prompt: |
+    Fix the failing tests in src/agents/tool-approval-race-conditions.test.ts.
+    <paste the error output, test names, and constraints here>
+
 # All three run concurrently.
 ```
 
-Multiple dispatch calls in one response = parallel execution. One per response = sequential.
+Multiple `TaskSubAgent` calls in one response = parallel execution. One per response = sequential. Never run an external coding CLI (e.g. `opencode`) from `Bash` to fake a subagent — that replays its transcript into your context instead of isolating it.
 
 ### 4. Review and Integrate
 

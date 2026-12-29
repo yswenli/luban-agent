@@ -64,7 +64,7 @@ public sealed record AgentRunSnapshot
     /// <summary>编排进度文案。</summary>
     public List<string> Progress { get; init; } = [];
 
-    /// <summary>Task 子代理活动（按发生顺序追加，已合并连续同类的文本增量）。</summary>
+    /// <summary>任务子智能体（TaskSubAgent）活动（按发生顺序追加，已合并连续同类的文本增量）。</summary>
     public List<AgentRunSubAgentActivitySnapshot> SubAgentActivities { get; init; } = [];
 
     /// <summary>已加入的附件数。</summary>
@@ -77,7 +77,7 @@ public sealed record AgentRunSnapshot
     public List<AgentRunNoticeSnapshot> Notices { get; init; } = [];
 
     /// <summary>
-    /// 等待中的工具确认（按发生顺序）；并行子代理可同时挂起多条。无则为空列表。
+    /// 等待中的工具确认（按发生顺序）；并行子智能体可同时挂起多条。无则为空列表。
     /// </summary>
     public List<AgentRunConfirmationSnapshot> PendingConfirmations { get; init; } = [];
 
@@ -167,10 +167,10 @@ public sealed record AgentRunNoticeSnapshot
     public string Data { get; init; } = "";
 }
 
-/// <summary>Task 子代理活动快照：按派发的工具调用归组，重连后据此恢复子任务面板。</summary>
+/// <summary>任务子智能体（TaskSubAgent）活动快照：按派发的工具调用归组，重连后据此恢复子任务面板。</summary>
 public sealed record AgentRunSubAgentActivitySnapshot
 {
-    /// <summary>派发该子代理的 Task 工具调用标识。</summary>
+    /// <summary>派发该子智能体的 TaskSubAgent 工具调用标识。</summary>
     public string CallId { get; init; } = "";
 
     /// <summary>活动类型，取值见 <c>NodeActivityKind</c>。</summary>
@@ -182,7 +182,7 @@ public sealed record AgentRunSubAgentActivitySnapshot
     /// <summary>工具名；仅工具调用有值。</summary>
     public string? ToolName { get; init; }
 
-    /// <summary>子代理内部工具调用标识；用于关联调用与结果。</summary>
+    /// <summary>子智能体内部工具调用标识；用于关联调用与结果。</summary>
     public string? ActivityCallId { get; init; }
 
     /// <summary>活动发生时刻（Unix 毫秒）。</summary>
@@ -233,7 +233,7 @@ public sealed record AgentRunConfirmationSnapshot
     /// <summary>原始超时秒数；0 表示永久等待。</summary>
     public int TimeoutSeconds { get; init; }
 
-    /// <summary>确认来源（编排子代理节点）；主代理发起的确认为 <c>null</c>。</summary>
+    /// <summary>确认来源（编排子智能体节点）；主智能体发起的确认为 <c>null</c>。</summary>
     public ToolConfirmationOrigin? Origin { get; init; }
 
     /// <summary>本确认所属的工具调用标识；无法关联时为 <c>null</c>（旧客户端可忽略）。</summary>
@@ -241,6 +241,9 @@ public sealed record AgentRunConfirmationSnapshot
 
     /// <summary>弹框前的安全审查告警；无告警时为 <c>null</c>。</summary>
     public ToolSecurityAlert? Alert { get; init; }
+
+    /// <summary>安全审查判为不确定但给出原因时的中性提示；无提示时为 <c>null</c>（与 <see cref="Alert"/> 互斥）。</summary>
+    public ToolSecurityNotice? Notice { get; init; }
 
     /// <summary>过期时刻；前端据剩余时间倒数；<c>null</c> 表示无超时（永久等待）。</summary>
     public DateTimeOffset? ExpiresAt { get; init; }
@@ -262,8 +265,11 @@ public sealed record AgentRunQuestionSnapshot
     /// <summary>原始超时秒数；0 表示永久等待。</summary>
     public int TimeoutSeconds { get; init; }
 
-    /// <summary>提问来源（编排子代理节点）；主代理发起的提问为 <c>null</c>。</summary>
+    /// <summary>提问来源（编排子智能体节点）；主智能体发起的提问为 <c>null</c>。</summary>
     public ToolConfirmationOrigin? Origin { get; init; }
+
+    /// <summary>发起提问的 AskUserQuestion 工具调用标识；无法关联时为 <c>null</c>（旧客户端可忽略）。</summary>
+    public string? CallId { get; init; }
 
     /// <summary>过期时刻；前端据剩余时间倒数；<c>null</c> 表示无超时（永久等待）。</summary>
     public DateTimeOffset? ExpiresAt { get; init; }

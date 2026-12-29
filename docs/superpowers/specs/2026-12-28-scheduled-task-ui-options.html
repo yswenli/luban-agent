@@ -1,0 +1,1419 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>定时任务 · 方案对比与 UI 稿</title>
+<style>
+/* ── 令牌：与 LubanAgentWebHost/web/src/styles.css 对齐（浅色 / 深色） ─── */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eef0f4;
+  --surface-side: #fbfbfb;
+  --border: #e5e7eb;
+  --border-strong: #d5d9e0;
+  --text: #17191d;
+  --text-dim: #5f6670;
+  --text-faint: #9aa1ab;
+  --green: #00ff3e;
+  --green-deep: #22512a;
+  --green-deep-hover: #1a3f21;
+  --green-soft: #e9f2ea;
+  --green-fill: var(--green-deep);
+  --green-fill-hover: var(--green-deep-hover);
+  --green-border: #b3cbb7;
+  --accent: var(--green-deep);
+  --accent-soft: var(--green-soft);
+  --accent-fill: var(--green-fill);
+  --accent-fill-hover: var(--green-fill-hover);
+  --on-accent: #ffffff;
+  --ok: #067647;
+  --ok-soft: #ecfdf3;
+  --ok-border: #bfe6cf;
+  --danger: #d92d20;
+  --danger-soft: #fef3f2;
+  --danger-border: #f2c8c4;
+  --warn: #b54708;
+  --warn-soft: #fffaeb;
+  --warn-border: #f5e0b8;
+  --info: #175cd3;
+  --info-soft: #eff8ff;
+  --info-border: #b2ddff;
+  --overlay: rgba(16, 20, 28, 0.42);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 10px 30px rgba(16, 24, 40, 0.07);
+  --shadow-dialog: 0 24px 64px rgba(16, 24, 40, 0.22);
+  --font: 'Microsoft YaHei', 'NSimSun', '新宋体', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Cascadia Code', monospace;
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #16181c;
+  --surface: #1c1f24;
+  --surface-2: #21252b;
+  --surface-3: #272c33;
+  --surface-side: #1a1d22;
+  --border: #31363f;
+  --border-strong: #3f4652;
+  --text: #e7e9ec;
+  --text-dim: #a2a8b3;
+  --text-faint: #727a86;
+  --green-deep: #7fbf8f;
+  --green-deep-hover: #93d3a3;
+  --green-soft: #1e3325;
+  --green-fill: #2f6b3c;
+  --green-fill-hover: #367a45;
+  --green-border: #3a5a41;
+  --ok: #56d364;
+  --ok-soft: #14251a;
+  --ok-border: #2a5138;
+  --danger: #ff7b72;
+  --danger-soft: #2d1a1a;
+  --danger-border: #6b2b2b;
+  --warn: #f0b429;
+  --warn-soft: #2a2113;
+  --warn-border: #5c4a1f;
+  --info: #84b4ff;
+  --info-soft: rgba(96, 165, 250, 0.13);
+  --info-border: rgba(96, 165, 250, 0.38);
+  --overlay: rgba(0, 0, 0, 0.62);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.45);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; }
+button { cursor: pointer; }
+.page { max-width: 1320px; margin: 0 auto; padding: 26px 22px 70px; }
+
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+h1 { margin: 0 0 4px; font-size: 21px; letter-spacing: 0.2px; }
+.lead { margin: 0; max-width: 880px; color: var(--text-dim); font-size: 13px; }
+.lead b { color: var(--text); }
+code, .mono { font-family: var(--mono); font-size: 11.5px; background: var(--surface-3); padding: 1px 5px; border-radius: 4px; color: var(--text-dim); }
+.theme-btn {
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  border-radius: 8px; padding: 7px 13px; font-size: 12.5px; white-space: nowrap;
+}
+.theme-btn:hover { border-color: var(--accent); }
+
+/* ── 方案切换标签 ─────────────────────────────────────────────────────── */
+.tabs {
+  display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow-sm); flex-wrap: wrap;
+}
+.tab {
+  border: 0; background: transparent; font-size: 12.5px; color: var(--text-dim);
+  padding: 6px 14px; border-radius: 8px; white-space: nowrap;
+}
+.tab:hover { color: var(--text); background: var(--surface-2); }
+.tab.active { background: var(--accent-fill); color: #fff; font-weight: 600; }
+.view { display: none; }
+.view.on { display: block; }
+
+/* ── 浏览器窗口壳 ─────────────────────────────────────────────────────── */
+.win { border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; background: var(--bg); box-shadow: var(--shadow); }
+.win-bar { height: 36px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; padding: 0 14px; }
+.win-bar .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); display: block; }
+.win-url {
+  margin-left: 10px; flex: 1 1 auto; max-width: 420px; height: 23px; padding: 0 10px;
+  display: flex; align-items: center; border-radius: 6px; background: var(--surface-2);
+  border: 1px solid var(--border); color: var(--text-faint); font: 11px var(--mono);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.app-frame { height: 720px; display: flex; flex-direction: column; background: var(--surface); }
+.opt-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+
+/* 顶栏：会话入口 + 已打开会话标签（还原真实 .app-topbar） */
+.app-topbar {
+  flex: 0 0 auto; height: 40px; display: flex; align-items: center; gap: 6px;
+  padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.logo {
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--accent-fill); color: var(--on-accent); font-size: 12px; font-weight: 700;
+}
+.top-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; margin-left: 4px; }
+.top-tab {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 999px; color: var(--text-dim);
+  font-size: 11.5px; white-space: nowrap;
+}
+.top-tab.on { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
+.top-avatar {
+  margin-left: auto; flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-3); color: var(--text-dim);
+  font-size: 10.5px; font-weight: 600;
+}
+
+/* ── 页内三栏（复刻 .home-body / .home-side / .home-main） ────────────── */
+.home-body { flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; }
+.home-side {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  background: var(--surface-side); padding: 16px 10px 14px; overflow-y: auto;
+}
+.proj-side { flex: 0 0 178px; border-right: 1px solid var(--border); }
+.task-side { flex: 0 0 268px; background: var(--surface); border-right: 1px solid var(--border); padding: 16px 10px 14px; overflow: hidden; }
+.v-b .task-side { flex: 0 0 312px; padding: 16px 12px 14px; }
+.home-main {
+  flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  padding: 0 20px 0 16px; container-type: inline-size;
+}
+.v-b .home-main { padding: 0 24px 0 18px; }
+
+.side-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 0 2px 8px 4px; }
+.side-head-mark { color: var(--accent); flex: 0 0 auto; display: inline-flex; }
+.section-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: var(--text-faint); text-transform: uppercase; }
+.side-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  border-radius: var(--radius-sm); border: 0; background: none; padding: 0; color: var(--text-dim);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+.side-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.side-item {
+  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px;
+  border-radius: var(--radius-sm); color: var(--text-dim); cursor: pointer;
+}
+.side-item:hover { background: var(--surface-2); color: var(--text); }
+.side-item.selected { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.ws-badge {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+  color: #fff; font-size: 11px; font-weight: 600; line-height: 1;
+}
+.side-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-count { flex: 0 0 auto; color: var(--text-faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.side-links { flex: 0 0 auto; margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 2px; }
+.side-link {
+  display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px;
+  border-radius: var(--radius-sm); border: 0; background: none; color: var(--text-dim);
+  font-size: 13px; text-align: left; transition: background 0.13s ease, color 0.13s ease;
+}
+.side-link:hover { background: var(--surface-2); color: var(--text); }
+.side-link.current { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.side-link .ic { flex: 0 0 auto; }
+
+/* ── 列表栏：新建 + 搜索 + 列表 ───────────────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-size: 13px; font-weight: 500;
+  transition: background 0.15s ease, border-color 0.15s ease;
+}
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover { background: var(--accent-fill-hover); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-dim); }
+.btn.ghost:hover { background: var(--surface-2); color: var(--text); }
+.btn.danger { background: var(--danger); border-color: transparent; color: #fff; }
+.btn.sm { height: 30px; padding: 0 10px; font-size: 12.5px; }
+.tasks-new { width: calc(100% - 10px); margin: 0 2px 8px 8px; justify-content: center; height: 36px; flex: 0 0 auto; }
+.v-b .tasks-new { margin: 0 0 8px; width: 100%; }
+.side-search {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 32px;
+  margin: 0 2px 8px 8px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--text-faint);
+  transition: border-color 0.13s ease, background 0.13s ease;
+}
+.v-b .side-search { margin: 0 0 8px; }
+.side-search:focus-within { border-color: var(--border-strong); background: var(--surface); }
+.side-search input {
+  flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
+  color: var(--text); font-size: 12.5px;
+}
+.side-search input::placeholder { color: var(--text-faint); }
+.side-search .ic { flex: 0 0 auto; }
+
+.task-tree {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 2px; padding: 2px 0;
+  scrollbar-width: thin;
+}
+.side-hint { padding: 4px 8px; font-size: 12.5px; line-height: 1.5; }
+.faint { color: var(--text-faint); }
+
+.task-row {
+  position: relative; display: flex; align-items: center; gap: 8px; padding: 6px 4px 6px 7px;
+  border-radius: var(--radius-sm); color: var(--text-dim); cursor: pointer; user-select: none;
+  transition: background 0.13s ease, color 0.13s ease;
+}
+.task-row:hover { background: var(--surface-2); color: var(--text); }
+.task-row.selected { background: var(--surface-3); color: var(--text); }
+.task-badge {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.task-badge.off { background: var(--surface-3); color: var(--text-faint); }
+.task-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.task-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-sub {
+  display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.task-del { flex: 0 0 auto; width: 26px; height: 26px; opacity: 0; transition: opacity 0.13s ease, background 0.13s ease, color 0.13s ease; }
+.task-row:hover .task-del, .task-row.selected .task-del { opacity: 1; }
+.task-del:hover { background: var(--danger-soft); color: var(--danger); }
+.v-b .task-del, .v-c .task-del { opacity: 1; color: var(--text-faint); }
+.v-b .task-row:hover .task-del, .v-b .task-row.selected .task-del,
+.v-c .task-row:hover .task-del, .v-c .task-row.selected .task-del { color: var(--text-dim); }
+
+.dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: var(--text-faint); }
+.dot.ok { background: var(--ok); }
+.dot.fail { background: var(--danger); }
+.dot.run { background: var(--info); }
+.dot.off { background: var(--text-faint); }
+
+.switch {
+  position: relative; flex: 0 0 auto; width: 34px; height: 19px; padding: 0; border: 0;
+  border-radius: 999px; background: var(--border-strong); transition: background 0.15s ease;
+}
+.switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s ease;
+}
+.switch.on { background: var(--accent-fill); }
+.switch.on::after { left: 17px; }
+
+/* ── 右栏：上 详情 / 下 执行情况 ──────────────────────────────────────── */
+.task-detail-top { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 16px 0 10px; }
+.task-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.big-badge {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.task-title { flex: 1 1 220px; min-width: 0; }
+.task-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; font-weight: 600; }
+.task-title-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.task-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 3px; color: var(--text-faint); font-size: 12px; }
+.task-meta b { color: var(--text-dim); font-weight: 600; }
+.task-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 500; line-height: 19px; border: 1px solid transparent; white-space: nowrap;
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); }
+.pill.fail { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+.pill.off { background: var(--surface-3); color: var(--text-dim); }
+.pill.run { background: var(--info-soft); color: var(--info); border-color: var(--info-border); }
+.pill.skip { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+
+.cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 14px; }
+.v-b .cards.three { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.card { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.card.wide { grid-column: 1 / -1; }
+.card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11.5px; font-weight: 600; color: var(--text-faint); letter-spacing: 0.03em; }
+.card-body { font-size: 12.5px; color: var(--text-dim); line-height: 1.65; }
+.kv { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.kv b { color: var(--text); font-weight: 600; }
+.prompt { white-space: pre-wrap; word-break: break-word; color: var(--text-dim); max-height: 56px; overflow: hidden; }
+
+.runs-panel {
+  flex: 1 1 260px; min-height: 180px; display: flex; flex-direction: column;
+  border-top: 1px solid var(--border); padding-top: 10px;
+}
+.runs-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 8px; }
+.runs-head h3 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.run-stats { margin-left: auto; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.stat {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); font-size: 11px; color: var(--text-dim);
+}
+.stat b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+.runs-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 4px;
+  padding-right: 2px;
+}
+.run-row {
+  display: flex; align-items: center; gap: 9px; min-height: 36px; padding: 5px 8px;
+  border: 1px solid var(--border); border-radius: 9px; background: var(--surface);
+}
+.run-row:hover { background: var(--surface-2); }
+.run-at { flex: 0 0 98px; font-size: 12px; color: var(--text-dim); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.run-dur { flex: 0 0 44px; font-size: 11.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.run-tok { flex: 0 0 70px; font-size: 11.5px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+.run-msg { flex: 1 1 auto; min-width: 0; font-size: 12px; color: var(--text-dim); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.run-msg.err { color: var(--danger); }
+.run-link { border: 0; background: none; padding: 2px 3px; font-size: 11.5px; color: var(--accent); white-space: nowrap; }
+.run-link:hover { text-decoration: underline; }
+
+/* 方案 B：执行表格 + 筛选 */
+.run-filters { display: inline-flex; gap: 2px; padding: 2px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface-2); }
+.run-filter { border: 0; background: transparent; padding: 2px 8px; border-radius: 6px; font-size: 11px; color: var(--text-dim); }
+.run-filter:hover { color: var(--text); }
+.run-filter.on { background: var(--surface); color: var(--text); font-weight: 600; box-shadow: var(--shadow-sm); }
+.v-b .run-row, .run-table-head {
+  display: grid; grid-template-columns: 102px 62px 48px 64px minmax(0, 1fr) 78px; align-items: center; gap: 8px;
+}
+.run-table-head { padding: 0 9px 2px; font-size: 11px; color: var(--text-faint); }
+.run-table-head span:last-child { text-align: right; }
+.v-b .run-row { padding: 6px 8px; }
+.v-b .run-at, .v-b .run-dur, .v-b .run-tok { flex: none; }
+.v-b .run-msg { flex: none; }
+.v-b .run-link { justify-self: end; }
+.v-b .run-row .pill { justify-self: start; }
+
+/* 方案 C：执行时间线 */
+.timeline { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 2px 2px 14px; }
+.timeline::before { content: ''; position: absolute; left: 5px; top: 5px; bottom: 8px; width: 1px; background: var(--border); }
+.tl-item { position: relative; padding: 0 0 9px 8px; }
+.tl-item::before {
+  content: ''; position: absolute; left: -12px; top: 11px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-faint); box-shadow: 0 0 0 2px var(--surface);
+}
+.tl-item.ok::before { background: var(--ok); }
+.tl-item.fail::before { background: var(--danger); }
+.tl-item.run::before { background: var(--info); }
+.tl-card { border: 1px solid var(--border); border-radius: 9px; padding: 6px 9px; background: var(--surface); cursor: pointer; }
+.tl-card:hover { background: var(--surface-2); }
+.tl-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); }
+.tl-line b { color: var(--text); font-weight: 600; }
+.tl-line .tl-at { margin-left: auto; color: var(--text-faint); font-size: 11.5px; }
+.tl-detail { display: none; margin-top: 5px; padding-top: 5px; border-top: 1px dashed var(--border); font-size: 11.5px; color: var(--text-faint); line-height: 1.6; }
+.tl-item.open .tl-detail { display: block; }
+
+.runs-empty {
+  flex: 1 1 auto; display: grid; place-items: center; min-height: 80px; padding: 12px;
+  border: 1px dashed var(--border); border-radius: 10px; color: var(--text-faint); font-size: 12px; text-align: center;
+}
+
+.empty { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px 20px; text-align: center; color: var(--text-dim); }
+.empty-badge { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.empty h2 { margin: 0; font-size: 15px; color: var(--text); }
+.empty p { margin: 0; max-width: 360px; font-size: 12.5px; color: var(--text-faint); }
+
+/* ── 方案说明条 ───────────────────────────────────────────────────────── */
+.caption { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-start; margin-top: 10px; font-size: 12px; color: var(--text-dim); }
+.caption .tag {
+  flex: 0 0 auto; padding: 1px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-strong);
+  font-size: 11px; color: var(--text-dim);
+}
+.caption .tag.rec { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+.caption ul { margin: 0; padding-left: 16px; line-height: 1.7; }
+
+/* ── 弹窗 ─────────────────────────────────────────────────────────────── */
+.overlay { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; padding: 20px; background: var(--overlay); }
+.overlay.open { display: flex; }
+.dialog {
+  width: 100%; max-width: 560px; max-height: calc(100vh - 48px); display: flex; flex-direction: column;
+  border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-dialog); overflow: hidden;
+}
+.dialog-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 10px; }
+.dialog-title { font-size: 15.5px; font-weight: 650; }
+.dialog-sub { margin-top: 2px; font-size: 12.5px; color: var(--text-dim); }
+.dialog-body { padding: 4px 20px 6px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 18px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field-label { font-size: 12.5px; color: var(--text-dim); }
+.field-hint { font-size: 11.5px; color: var(--text-faint); }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.text-input, .dialog select, .dialog textarea {
+  width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font-size: 13px; outline: none;
+}
+.dialog textarea { height: auto; min-height: 78px; padding: 8px 10px; resize: vertical; line-height: 1.6; }
+.text-input:focus, .dialog select:focus, .dialog textarea:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.check-row { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-dim); }
+.check-row input { accent-color: var(--accent-fill); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 26px; z-index: 60; transform: translate(-50%, 14px);
+  padding: 8px 16px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface);
+  color: var(--text); font-size: 12.5px; box-shadow: var(--shadow-dialog);
+  opacity: 0; pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ── 对比与落地说明页 ─────────────────────────────────────────────────── */
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--shadow-sm); }
+.panel h2 { margin: 0 0 4px; font-size: 15px; }
+.panel .desc { margin: 0 0 12px; font-size: 12.5px; color: var(--text-dim); }
+.tbl-wrap { overflow-x: auto; }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl th, .tbl td { text-align: left; vertical-align: top; padding: 9px 11px; border-bottom: 1px solid var(--border); }
+.tbl th { font-size: 11.5px; font-weight: 600; color: var(--text-faint); background: var(--surface-2); white-space: nowrap; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl td b { color: var(--text); }
+.tbl .col-rec { background: var(--accent-soft); }
+.tbl th.col-rec { color: var(--accent); }
+.badge-rec { display: inline-block; margin-left: 5px; padding: 0 7px; border-radius: 999px; background: var(--accent-fill); color: var(--on-accent); font-size: 10.5px; font-weight: 600; line-height: 17px; }
+.points { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text-dim); line-height: 1.8; }
+.points b { color: var(--text); }
+.points code { margin: 0 1px; }
+pre.code {
+  margin: 10px 0 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); color: var(--text-dim); font: 11.5px/1.65 var(--mono);
+}
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.decisions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.decisions li { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; color: var(--text-dim); line-height: 1.65; }
+.decisions .num {
+  flex: 0 0 auto; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface-3); color: var(--text-dim); font-size: 11px; font-weight: 600;
+}
+.decisions b { color: var(--text); }
+
+.ic { display: inline-block; vertical-align: middle; flex: 0 0 auto; }
+@media (max-width: 1000px) {
+  .two-col { grid-template-columns: 1fr; }
+  .app-frame { height: 780px; }
+}
+@media (max-width: 760px) {
+  .page { padding: 18px 12px 50px; }
+  .app-frame { height: 900px; }
+  .home-body { flex-direction: column; }
+  .proj-side { display: none; }
+  .task-side, .v-b .task-side { flex: 0 0 auto; max-height: 230px; border-right: 0; border-bottom: 1px solid var(--border); overflow-y: auto; }
+  .v-b .cards.three { grid-template-columns: 1fr; }
+  .cards { grid-template-columns: 1fr; }
+  .field-row { grid-template-columns: 1fr; }
+  .top-tabs .top-tab:not(.on) { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>定时任务 · 方案对比与 UI 稿</h1>
+      <p class="lead">
+        在左侧底部入口「智能体」与「知识库」之间增加带闹钟图标的 <b>定时任务</b>。点击进入后为「任务列表栏 + 右栏」结构：
+        顶部新建、下方搜索、再下方任务列表（每行带删除图标）；右栏 <b>上部显示任务详情</b>，<b>下部显示执行情况</b>。
+        下方三套方案均可交互：点击列表切换任务、点垃圾桶删除、点「新建 / 编辑」改配置、点「立即执行」模拟一次运行。
+      </p>
+    </div>
+    <button class="theme-btn" id="themeBtn" type="button">切换浅色</button>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-view="a" type="button">方案 A · 保留项目栏 + 上下分区（推荐）</button>
+    <button class="tab" data-view="b" type="button">方案 B · 整页二栏 + 执行表格</button>
+    <button class="tab" data-view="c" type="button">方案 C · 上下分区 + 执行时间线</button>
+    <button class="tab" data-view="cmp" type="button">方案对比与落地要点</button>
+  </div>
+
+  <!-- 方案 A -->
+  <section class="view on" id="view-a">
+    <div class="win">
+      <div class="win-bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <span class="win-url">dev-agent.tejingc.cn/#/schedules</span>
+      </div>
+      <div class="app-frame"><div class="opt-host" data-variant="a"></div></div>
+    </div>
+    <div class="caption">
+      <span class="tag rec">推荐</span>
+      <ul>
+        <li>整体与「智能体」页完全同构：保留项目栏，追加任务列表栏，右栏上详情 / 下执行情况固定分区，复用现有 <code>.home-body / .home-side / .home-main</code> 与 <code>lib/agentPanel.ts</code> 的宽度管理。</li>
+        <li>列表每行：闹钟徽标 + 任务名 + 调度规则·关联智能体；删除图标 hover / 选中显形，避免列表过于嘈杂。</li>
+        <li>右栏上下分区用弹性布局：上部详情按内容高度（过长自行滚动），下部执行情况占满剩余空间并独立滚动；每条记录从左到右为状态、时间、耗时、Token、结果摘要、会话入口。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 方案 B -->
+  <section class="view" id="view-b">
+    <div class="win">
+      <div class="win-bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <span class="win-url">dev-agent.tejingc.cn/#/schedules</span>
+      </div>
+      <div class="app-frame"><div class="opt-host" data-variant="b"></div></div>
+    </div>
+    <div class="caption">
+      <span class="tag">信息密度更高</span>
+      <ul>
+        <li>参考知识库页「自有左栏」：整页二栏，不显示项目栏；任务列表加宽到 312px，删除图标常显，适合任务数量多、需要快速扫一眼的场景。</li>
+        <li>右栏上详情用三张并排小卡；右栏下执行情况改为对齐的表格，并带「全部 / 成功 / 失败」筛选。</li>
+        <li>代价：进入后丢失项目树上下文，且要新写一套列表栏宽度状态（不能复用 <code>agentPanel</code> 的三栏上限算法）。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 方案 C -->
+  <section class="view" id="view-c">
+    <div class="win">
+      <div class="win-bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <span class="win-url">dev-agent.tejingc.cn/#/schedules</span>
+      </div>
+      <div class="app-frame"><div class="opt-host" data-variant="c"></div></div>
+    </div>
+    <div class="caption">
+      <span class="tag">偏运维排障</span>
+      <ul>
+        <li>与 A 同为三栏，但列表行直接带启停开关（不用进详情就能停掉跑飞的任务），删除图标常显。</li>
+        <li>右栏执行情况用时间线呈现，点击单条可展开当次输出摘要与耗时、Token；适合排查「昨天那次为什么失败」。</li>
+        <li>与请求的「执行情况」描述一致，视觉更轻；但多条记录同时展开时纵向占用更大。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 对比与落地 -->
+  <section class="view" id="view-cmp">
+    <div class="panel">
+      <h2>三套方案对比</h2>
+      <p class="desc">三套方案共用同一份数据模型、接口与新建 / 编辑弹窗，差异只在页面信息架构与右侧底部呈现。</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr>
+              <th>维度</th>
+              <th class="col-rec">方案 A（推荐）</th>
+              <th>方案 B</th>
+              <th>方案 C</th>
+            </tr>
+          </thead>
+          <tbody>
+            <tr><td><b>整体形态</b></td><td class="col-rec">保留项目栏 + 任务列表栏 + 右栏（与「智能体」页同构的三栏）</td><td>整页二栏：替换项目栏，宽列表 + 右栏</td><td>同 A 三栏</td></tr>
+            <tr><td><b>列表每行</b></td><td class="col-rec">闹钟徽标 + 名称 + 调度·智能体；删除图标 hover / 选中显形</td><td>同上 + 删除图标常显，列表更宽</td><td>同上 + 启停开关 + 删除图标常显</td></tr>
+            <tr><td><b>右栏上 · 详情</b></td><td class="col-rec">头部 + 3 张信息卡（触发规则 / 执行策略 / 执行指令）</td><td>头部 + 3 小卡并排 + 指令通栏</td><td>同 A，信息卡更紧凑</td></tr>
+            <tr><td><b>右栏下 · 执行情况</b></td><td class="col-rec">统计胶囊 + 列表（占满右栏下方剩余空间，独立滚动）</td><td>统计胶囊 + 表格 + 状态筛选</td><td>统计胶囊 + 时间线，点开看单次输出</td></tr>
+            <tr><td><b>代码复用</b></td><td class="col-rec">直接照 <code>Agents.tsx</code> 三栏骨架与 <code>ProjectSidebar</code>，新建 <code>lib/schedulePanel.ts</code></td><td>参考 <code>LlmWiki.tsx</code> 自有左栏，需新写宽度状态</td><td>同 A，另加时间线样式</td></tr>
+            <tr><td><b>适用场景</b></td><td class="col-rec">与现有信息架构最一致，改动面最小；任务数量中等</td><td>任务较多，想一屏多列几条</td><td>常看执行失败原因、需要一键停用</td></tr>
+            <tr><td><b>主要风险</b></td><td class="col-rec">右栏下固定高度较小时，长错误信息需点会话查看</td><td>失去项目栏上下文，宽度上限要另算</td><td>时间线展开后下方更拥挤</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>方案 A 落地要点（对照现有代码）</h2>
+      <p class="desc">以下均基于当前工作区代码核对；页面形态遵循「智能体管理页保留项目栏」的现状，而不是早期设计稿里的整页二栏。</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead>
+            <tr><th>区域</th><th>现状锚点</th><th>本次改动</th></tr>
+          </thead>
+          <tbody>
+            <tr>
+              <td><b>入口位置</b></td>
+              <td><code>web/src/components/ProjectSidebar.tsx:618</code> <code>.side-links</code>：智能体(619-627) → 知识库(628-631) → 插件(632-635)</td>
+              <td>在「知识库」按钮之前插入「定时任务」：<code>Icon name="alarm"</code>、<code>openSchedules()</code>，<code>route().name === 'schedules'</code> 时加 <code>current</code> 高亮。</td>
+            </tr>
+            <tr>
+              <td><b>闹钟图标</b></td>
+              <td><code>web/src/components/Icons.tsx:522</code> <code>Icon</code> 按 <code>paths</code> 注册表取形状</td>
+              <td>在 <code>paths</code> 新增 <code>alarm</code>（双铃 + 表盘 + 指针，1.7 描边），与「知识库 landmark」同一体量（16px）。</td>
+            </tr>
+            <tr>
+              <td><b>路由</b></td>
+              <td><code>web/src/lib/router.ts:5-13</code> Route 联合类型；<code>parseHash</code> 在 20-59；<code>openWiki</code> 在 109</td>
+              <td>新增 <code>{ name: 'schedules'; taskId?: string; creating?: boolean }</code>，hash 形如 <code>#/schedules</code>、<code>#/schedules/new</code>、<code>#/schedules/t/&lt;id&gt;</code>；新增 <code>openSchedules / openNewSchedule</code>。<code>new</code> 分支要先于 <code>t/</code> 判断。</td>
+            </tr>
+            <tr>
+              <td><b>页面挂载</b></td>
+              <td><code>web/src/App.tsx:173-194</code> 视图 Switch；<code>web/src/lib/documentTitle.ts:26</code></td>
+              <td>Switch 增加 <code>Match when={view().name === 'schedules'}</code> 渲染 <code>&lt;SchedulesPage /&gt;</code>；标签页标题增加对应分支。</td>
+            </tr>
+            <tr>
+              <td><b>页面骨架</b></td>
+              <td><code>web/src/pages/Agents.tsx:540</code> <code>.home-body.agents-page</code>：ProjectSidebar → SideResizer → <code>.home-side.agents-side</code> → SideResizer → <code>.home-main</code>；宽度状态在 <code>web/src/lib/agentPanel.ts</code></td>
+              <td>新建 <code>pages/Schedules.tsx</code> + <code>pages/schedules/{TaskDetail,TaskEditor,RunHistory}.tsx</code>；新建 <code>lib/schedulePanel.ts</code>（照 <code>agentPanel.ts</code>，独立 localStorage 键 <code>luban.web.schedulePanelWidth / Collapsed</code>）。<code>styles.css</code> 复用 <code>.home-body / .home-side / .side-head / .side-search / .agents-new / .agents-row</code> 词汇，新增 <code>.schedules-page</code> 段。</td>
+            </tr>
+            <tr>
+              <td><b>选择与详情</b></td>
+              <td><code>Agents.tsx:219-225</code> 选中态来自路由；列表 <code>agents-row</code> 样式在 <code>styles.css:11343</code></td>
+              <td>选中态同样走路由 <code>taskId</code>（可深链）；右栏详情独立拉取；任务列表写操作后静默刷新列表。</td>
+            </tr>
+            <tr>
+              <td><b>多语言</b></td>
+              <td><code>I18n/locales/zh-CN.json</code> 为源，其余 13 个语言包 + <code>web/src/i18n/keys.generated.ts</code>（由 <code>I18n/tools/gen-keys.mjs</code> 生成）</td>
+              <td>新增 <code>sidebar.schedule</code> 与 <code>schedule.*</code>（标题、占位、状态、表单、确认弹窗等），14 个 locale 同步后再生成 key 类型。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>后端与任务运行（需要一并定下的设计）</h2>
+      <p class="desc">UI 稿对应的数据来源与执行通路；这里只给方案，尚未写实现。</p>
+      <div class="two-col">
+        <div>
+          <h3 style="margin:0 0 8px;font-size:13px;color:var(--text-dim)">数据表（沿用 SQLite + CodeFirst 幂等建表）</h3>
+          <pre class="code">ai_schedule_task
+  TaskId / UserId / Name / AgentId / WorkspaceId
+  Prompt(执行指令) / Cron(5 段) / Timezone / Enabled
+  OverlapPolicy(跳过) / TimeoutMinutes / ToolPolicy(自动拒绝)
+  NextRunAt / LastRunAt / LastRunStatus / LastRunId
+
+ai_schedule_run
+  RunId / TaskId / UserId / SessionId / TriggerKind(计划|手动)
+  Status(运行中|成功|失败|跳过) / StartedAt / EndedAt
+  DurationMs / TotalTokens / Summary / Error
+
+ai_session.ScheduleTaskId (可空)
+  ← 调度创建的会话打标，普通会话列表过滤，只在任务执行情况里可见</pre>
+          <p class="points" style="margin-top:8px">
+            建表进 <code>LubanAgentCore/Infrastructure/DatabaseInitializer.cs</code> 的 <code>Initialize()</code>（现有 <code>EnsureAgentTables</code> 在 81 / 601 行，形状照抄即可，大库跳过 CodeFirst 时仍会补建）。
+          </p>
+        </div>
+        <div>
+          <h3 style="margin:0 0 8px;font-size:13px;color:var(--text-dim)">调度与执行</h3>
+          <ul class="points">
+            <li><b>调度器</b>：宿主进程内单例 <code>ScheduleRunner</code>，<code>PeriodicTimer</code> 每 30 秒扫一次到期任务，用 <code>Cronos</code> 计算下次触发。框架 <code>LuBan.Service.csproj:32</code> 已引 Cronos 0.13.0，但产品工程未引用，需在 WebHost/Core 显式加包。</li>
+            <li><b>启动与停止</b>：在 <code>Program.cs:306</code> 创建 <code>runtime</code> 之后启动，CancellationToken 接 <code>AgentWebRuntime.ShutdownToken</code>（<code>AgentWebRuntime.cs:99</code>）。</li>
+            <li><b>执行</b>：复用 <code>WebAgentManagementService.StartSessionAsync</code>（<code>:376</code>）的建会话步骤（<code>ISessionManager.CreateSessionAsync</code> + <code>SetAgentIdAsync</code>），再按 <code>SessionGateway.SendAsync</code>（<code>:85</code>）的 <code>IAgentHost.RunStreamingAsync</code> 无界面消费到终态，写 <code>ai_schedule_run</code>。</li>
+            <li><b>并发与补跑</b>：同一任务上一次仍是「运行中」则本次写「跳过」；进程离线错过的窗口合并为一次补跑，不逐次追补；单进程 + SQLite 假设下不做分布式锁。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3 style="margin:14px 0 8px;font-size:13px;color:var(--text-dim)">接口（沿用现有 GET 查询 / POST <code>{ payload }</code> 风格）</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>接口</th><th>方法</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>/schedule/list</code></td><td>GET</td><td>当前用户的定时任务列表（含启用状态、下次执行、最近状态、执行次数）</td></tr>
+            <tr><td><code>/schedule/detail?taskId=</code></td><td>GET</td><td>任务详情（完整指令、cron、时区、策略）</td></tr>
+            <tr><td><code>/schedule/save</code></td><td>POST</td><td>新建 / 更新任务，校验 cron 与关联智能体归属</td></tr>
+            <tr><td><code>/schedule/delete</code></td><td>POST</td><td>软删除任务（执行记录一并隐藏，已创建会话保留）</td></tr>
+            <tr><td><code>/schedule/toggle</code></td><td>POST</td><td>启用 / 停用，重算 <code>NextRunAt</code></td></tr>
+            <tr><td><code>/schedule/runNow</code></td><td>POST</td><td>立即执行一次（期间按钮禁用；执行中再点返回冲突提示）</td></tr>
+            <tr><td><code>/schedule/runs?taskId=&amp;filter=</code></td><td>GET</td><td>执行记录分页，返回状态、耗时、Token、摘要、会话 ID</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>动工前需要你确认的 4 个决策点</h2>
+      <p class="desc">确认后再进入设计文档与实施计划；当前未改动任何源码。</p>
+      <ul class="decisions">
+        <li><span class="num">1</span><span><b>采用哪套 UI 方案？</b>建议方案 A（与智能体页同构、改动面最小）；若更看重一屏多条或排障体验，可选 B / C，或 A 的骨架 + C 的列表开关 / 时间线组合。</span></li>
+        <li><span class="num">2</span><span><b>调度产生的会话怎么处理？</b>建议给 <code>ai_session</code> 加 <code>ScheduleTaskId</code> 打标并在普通会话列表过滤，只在任务「执行情况」里点进会话；另一选是直接混入普通会话列表（实现最省，但每天会多出大量会话）。</span></li>
+        <li><span class="num">3</span><span><b>无人值守时的工具确认策略？</b>建议默认「自动拒绝需确认的工具调用」（只读类可放行），避免任务卡在等待授权；另一选是给每个任务配置白名单或 <code>BypassPermissions</code>（风险较高）。</span></li>
+        <li><span class="num">4</span><span><b>进程离线错过的触发窗口？</b>建议启动时合并补跑一次；另一选是直接跳过并记一条「已跳过」。</span></li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── 图标（路径风格对齐 Icons.tsx：24 viewBox / 1.7 描边 / round） ──────
+  const ICONS = {
+    alarm: '<circle cx="12" cy="13" r="7.2"/><path d="M12 9.2v4l2.4 1.5"/><path d="M4.9 3.2 2.6 5.6M19.1 3.2l2.3 2.4"/><path d="M6.6 18.7 4.3 21M17.4 18.7l2.3 2.3"/>',
+    trash: '<path d="M4 7h16"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7"/><path d="M10 11v5M14 11v5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+    play: '<path d="M8 5.5v13l10.5-6.5Z"/>',
+    pencil: '<path d="M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16v4Z"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    panel: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>',
+    landmark: '<path d="M2.9 9.6 10.7 3.9a2.1 2.1 0 0 1 2.6 0l7.8 5.7"/><circle cx="12" cy="6.9" r="1.25"/><path d="M2.4 10h19.2"/><path d="M4.6 12v6.4M8.3 12v6.4M12 12v6.4M15.7 12v6.4M19.4 12v6.4"/><path d="M4.9 19h14.2"/><path d="M3.2 21.3h17.6"/>',
+    plug: '<path d="M9 3v6M15 3v6"/><path d="M6 9h12v2.5A5.5 5.5 0 0 1 12.5 17h-1A5.5 5.5 0 0 1 6 11.5Z"/><path d="M12 17v4"/>',
+    agents: '<path d="M11.2 3.4C10 2.2 8 2.1 6.7 3.1 4.9 2.8 3.1 3.9 2.9 5.8 1.9 6.7 1.7 8.2 2.5 9.4 1.8 10.6 2.1 12.2 3.2 13 3.1 14.7 4.3 16.2 6 16.4 6.7 18.2 8.5 19.3 10.4 18.9H11.2Z" fill="currentColor" stroke="none"/><path d="M12.4 8.2h2.2a3.1 3.1 0 0 0 3.1-3.1"/><circle cx="18.2" cy="4.4" r="1.35" fill="currentColor" stroke="none"/><path d="M12.4 12h4.6"/><circle cx="19.4" cy="12" r="1.65" fill="currentColor" stroke="none"/><path d="M12.4 15.8h2.2a3.1 3.1 0 0 1 3.1 3.1"/><circle cx="18.2" cy="19.6" r="1.35" fill="currentColor" stroke="none"/>',
+    projects: '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2.5h8a2 2 0 0 1 2 2V18a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+    more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'
+  };
+  function ic(name, size) {
+    const s = size || 15;
+    return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // ── 示例数据 ───────────────────────────────────────────────────────────
+  const SCHEDULES = [
+    { label: '每天 09:00', cron: '0 9 * * *', next: '明天 09:00' },
+    { label: '每天 18:00', cron: '0 18 * * *', next: '今天 18:00' },
+    { label: '每周一 08:30', cron: '30 8 * * 1', next: '下周一 08:30' },
+    { label: '每 6 小时', cron: '0 */6 * * *', next: '今天 18:00' },
+    { label: '工作日 08:45', cron: '45 8 * * 1-5', next: '明天 08:45' }
+  ];
+  const AGENTS = ['发布巡检', '代码审查员', '周报生成', '需求拆解', '日志分析'];
+  const WORKSPACES = ['lubanagent工作目录', '企微信达COE', '北白科研项目管理', '再鼎凯捷乐白求恩沐光'];
+  const PROJECTS = [
+    { name: '再鼎凯捷乐白求恩沐光', n: 11, hue: 150 },
+    { name: '企微信达COE', n: 2, hue: 215 },
+    { name: '北白科研项目管理', n: 1, hue: 265 },
+    { name: 'lubanagent工作目录', n: 26, hue: 95, selected: true },
+    { name: '金服版', n: 2, hue: 190 },
+    { name: '图片项目', n: 8, hue: 320 },
+    { name: 'SAEA', n: 2, hue: 245 }
+  ];
+
+  let tasks = [
+    {
+      id: 't1', name: '每日代码巡检', agent: '发布巡检', workspace: 'lubanagent工作目录',
+      schedule: '每天 09:00', cron: '0 9 * * *', tz: 'Asia/Shanghai', enabled: true, next: '明天 09:00',
+      policy: '跳过重叠 · 超时 30 分钟 · 工具确认自动拒绝',
+      prompt: '检查今日新增提交的代码变更，汇总潜在缺陷、风险点与优化建议，生成巡检报告并写入 docs/巡检记录.md。'
+    },
+    {
+      id: 't2', name: '周报草稿生成', agent: '周报生成', workspace: 'lubanagent工作目录',
+      schedule: '每周一 08:30', cron: '30 8 * * 1', tz: 'Asia/Shanghai', enabled: true, next: '下周一 08:30',
+      policy: '跳过重叠 · 超时 20 分钟 · 工具确认自动拒绝',
+      prompt: '汇总上周各项目的会话、提交与待办完成情况，生成周报草稿，写入 docs/周报/本周.md。'
+    },
+    {
+      id: 't3', name: '依赖漏洞扫描', agent: '代码审查员', workspace: 'lubanagent工作目录',
+      schedule: '每 6 小时', cron: '0 */6 * * *', tz: 'Asia/Shanghai', enabled: true, next: '今天 18:00',
+      policy: '跳过重叠 · 超时 30 分钟 · 只读工具放行，其余自动拒绝',
+      prompt: '扫描各项目依赖清单中的已知漏洞，按严重级别汇总修复建议，必要时创建待办。'
+    },
+    {
+      id: 't4', name: '日志异常汇总', agent: '日志分析', workspace: '企微信达COE',
+      schedule: '每天 18:00', cron: '0 18 * * *', tz: 'Asia/Shanghai', enabled: false, next: '',
+      policy: '跳过重叠 · 超时 15 分钟 · 工具确认自动拒绝',
+      prompt: '读取今日宿主错误日志，归类异常类型并输出摘要，连续出现 3 次以上的错误单独标注。'
+    },
+    {
+      id: 't5', name: '需求池晨间梳理', agent: '需求拆解', workspace: '北白科研项目管理',
+      schedule: '工作日 08:45', cron: '45 8 * * 1-5', tz: 'Asia/Shanghai', enabled: true, next: '明天 08:45',
+      policy: '跳过重叠 · 超时 20 分钟 · 工具确认自动拒绝',
+      prompt: '梳理需求池中昨日新增与变更的需求，标注优先级冲突与待澄清项。'
+    }
+  ];
+
+  const runs = {
+    t1: [
+      { id: 't1-r1', at: '今天 09:00', status: 'ok', durMs: 42000, tokens: 18200, session: 's-8f3a2c', msg: '巡检完成：3 个文件存在边界风险' },
+      { id: 't1-r2', at: '昨天 09:00', status: 'ok', durMs: 38000, tokens: 17600, session: 's-7c41de', msg: '巡检完成：未发现高风险问题' },
+      { id: 't1-r3', at: '12-26 09:00', status: 'fail', durMs: 72000, tokens: 0, session: '', msg: '模型供应商超时，重试 2 次后仍失败' },
+      { id: 't1-r4', at: '12-25 09:00', status: 'ok', durMs: 41000, tokens: 17900, session: 's-6a2f0b', msg: '巡检完成：1 个文件建议补充空值判断' }
+    ],
+    t2: [
+      { id: 't2-r1', at: '今天 08:30', status: 'ok', durMs: 51000, tokens: 21400, session: 's-9b12aa', msg: '已生成周报草稿（约 1.2k 字）' },
+      { id: 't2-r2', at: '12-21 08:30', status: 'ok', durMs: 48000, tokens: 20200, session: 's-8c01fe', msg: '已生成周报草稿' },
+      { id: 't2-r3', at: '12-14 08:30', status: 'ok', durMs: 46000, tokens: 19800, session: 's-7a33cd', msg: '已生成周报草稿' }
+    ],
+    t3: [
+      { id: 't3-r1', at: '今天 12:00', status: 'fail', durMs: 18000, tokens: 0, session: '', msg: '工作目录不存在或无权限读取' },
+      { id: 't3-r2', at: '今天 06:00', status: 'ok', durMs: 64000, tokens: 24300, session: 's-5e8b41', msg: '发现 2 个中危依赖，已生成修复建议' },
+      { id: 't3-r3', at: '今天 00:00', status: 'ok', durMs: 61000, tokens: 23100, session: 's-5d11a7', msg: '未发现新增高危漏洞' }
+    ],
+    t4: [
+      { id: 't4-r1', at: '12-26 18:00', status: 'ok', durMs: 27000, tokens: 9800, session: 's-4f20aa', msg: '汇总 14 条异常，其中 2 类重复出现' },
+      { id: 't4-r2', at: '12-25 18:00', status: 'skip', durMs: null, tokens: 0, session: '', msg: '上一次执行尚未结束，本次已跳过' }
+    ],
+    t5: []
+  };
+
+  const state = {
+    view: 'a',
+    selected: { a: 't1', b: 't1', c: 't1' },
+    query: { a: '', b: '', c: '' },
+    filter: { a: 'all', b: 'all', c: 'all' },
+    openRun: { 't1-r1': true }
+  };
+
+  // ── 纯展示辅助 ─────────────────────────────────────────────────────────
+  function fmtDur(ms) {
+    if (ms == null) return '—';
+    const s = Math.round(ms / 1000);
+    return s >= 60 ? Math.floor(s / 60) + 'm' + String(s % 60).padStart(2, '0') + 's' : s + 's';
+  }
+  function fmtTokens(n) {
+    if (!n) return '—';
+    return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+  }
+  function runPill(status) {
+    if (status === 'ok') return '<span class="pill ok">成功</span>';
+    if (status === 'fail') return '<span class="pill fail">失败</span>';
+    if (status === 'run') return '<span class="pill run">运行中</span>';
+    return '<span class="pill skip">已跳过</span>';
+  }
+  function card(title, body, wide) {
+    return '<div class="card' + (wide ? ' wide' : '') + '"><div class="card-head">' + title + '</div><div class="card-body">' + body + '</div></div>';
+  }
+
+  // ── 顶栏 / 左栏片段 ────────────────────────────────────────────────────
+  function topbar() {
+    return '<div class="app-topbar">' +
+      '<span class="logo">L</span>' +
+      '<div class="top-tabs">' +
+        '<span class="top-tab on">' + ic('agents', 13) + '会话超单回合 token 上限根因分析与方案</span>' +
+        '<span class="top-tab">排查会话未派子智能体的根因与方案</span>' +
+      '</div>' +
+      '<span class="top-avatar">ys</span>' +
+    '</div>';
+  }
+
+  function projectSide() {
+    const rows = PROJECTS.map(function (p) {
+      return '<div class="side-item' + (p.selected ? ' selected' : '') + '" title="' + esc(p.name) + '">' +
+        '<span class="ws-badge" style="background:hsl(' + p.hue + ' 48% 44%)">' + esc(p.name.charAt(0)) + '</span>' +
+        '<span class="side-name">' + esc(p.name) + '</span>' +
+        '<span class="side-count">' + p.n + '</span>' +
+      '</div>';
+    }).join('');
+    return '<aside class="home-side proj-side">' +
+      '<div class="side-head">' +
+        '<span class="side-head-mark">' + ic('projects', 15) + '</span>' +
+        '<span class="section-label">项目</span>' +
+        '<div class="side-actions">' + ic('more', 15) + '</div>' +
+      '</div>' +
+      '<div class="side-list">' + rows + '</div>' +
+      '<div class="side-links">' +
+        '<button class="side-link" type="button" title="智能体">' + ic('agents', 16) + '<span>智能体</span></button>' +
+        '<button class="side-link current" type="button" title="定时任务">' + ic('alarm', 16) + '<span>定时任务</span></button>' +
+        '<button class="side-link" type="button" title="知识库">' + ic('landmark', 16) + '<span>知识库</span></button>' +
+        '<button class="side-link" type="button" title="插件">' + ic('plug', 16) + '<span>插件</span></button>' +
+      '</div>' +
+    '</aside>';
+  }
+
+  // ── 任务列表 ───────────────────────────────────────────────────────────
+  function filteredTasks(v) {
+    const q = state.query[v].trim().toLowerCase();
+    if (!q) return tasks.slice();
+    return tasks.filter(function (t) {
+      return [t.name, t.agent, t.schedule, t.workspace].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function taskRows(v) {
+    const list = filteredTasks(v);
+    if (!list.length) {
+      return '<span class="side-hint faint">' + (state.query[v].trim() ? '没有匹配的定时任务' : '还没有定时任务，点右上角新建。') + '</span>';
+    }
+    return list.map(function (t) {
+      const listRuns = runs[t.id] || [];
+      const last = listRuns[0];
+      const dotCls = !t.enabled ? 'off' : last && last.status === 'fail' ? 'fail' : last && last.status === 'run' ? 'run' : 'ok';
+      const switchHtml = v === 'c'
+        ? '<button class="switch ' + (t.enabled ? 'on' : '') + '" type="button" data-toggle="' + esc(t.id) + '" title="' + (t.enabled ? '停用' : '启用') + '" aria-label="' + (t.enabled ? '停用' : '启用') + '"></button>'
+        : '';
+      return '<div class="task-row' + (state.selected[v] === t.id ? ' selected' : '') + '" role="button" tabindex="0" data-task="' + esc(t.id) + '">' +
+        '<span class="task-badge' + (t.enabled ? '' : ' off') + '">' + ic('alarm', 15) + '</span>' +
+        '<span class="task-main">' +
+          '<span class="task-name">' + esc(t.name) + '</span>' +
+          '<span class="task-sub"><span class="dot ' + dotCls + '"></span>' + esc(t.schedule) + ' · ' + esc(t.agent) + '</span>' +
+        '</span>' +
+        switchHtml +
+        '<button class="icon-btn task-del" type="button" data-del="' + esc(t.id) + '" title="删除定时任务" aria-label="删除定时任务">' + ic('trash', 15) + '</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  function listColumn(v) {
+    const q = state.query[v];
+    return '<aside class="home-side task-side' + (v === 'c' ? ' always' : '') + '">' +
+      '<div class="side-head">' +
+        '<button class="icon-btn" type="button" title="收起列表" aria-label="收起列表">' + ic('panel', 16) + '</button>' +
+        '<span class="section-label">定时任务</span>' +
+      '</div>' +
+      '<button class="btn primary tasks-new" type="button" data-new>' + ic('plus', 15) + '新建定时任务</button>' +
+      '<div class="side-search">' + ic('search', 15) +
+        '<input type="search" data-search placeholder="搜索定时任务" aria-label="搜索定时任务" value="' + esc(q) + '" />' +
+      '</div>' +
+      '<div class="task-tree">' + taskRows(v) + '</div>' +
+    '</aside>';
+  }
+
+  // ── 右栏上：任务详情 ───────────────────────────────────────────────────
+  function detailTop(v, t) {
+    const last = (runs[t.id] || [])[0];
+    let statePill;
+    if (!t.enabled) statePill = '<span class="pill off">已停用</span>';
+    else if (last && last.status === 'fail') statePill = '<span class="pill warn">已启用 · 上次失败</span>';
+    else statePill = '<span class="pill ok">已启用</span>';
+
+    const meta = '<div class="task-meta">' +
+      '<span>关联智能体 <b>' + esc(t.agent) + '</b></span><span>·</span>' +
+      '<span>工作目录 ' + esc(t.workspace) + '</span><span>·</span>' +
+      '<span>' + (t.enabled ? '下次执行 ' + esc(t.next || '—') : '已暂停，不再触发') + '</span>' +
+    '</div>';
+
+    const cards = [];
+    cards.push(card('触发规则', '<div class="kv"><b>' + esc(t.schedule) + '</b><code>' + esc(t.cron) + '</code></div>' +
+      '<div class="kv" style="margin-top:4px">时区 ' + esc(t.tz) + ' · 错过窗口顺延合并一次</div>'));
+    if (v === 'b') {
+      cards.push(card('关联智能体', '<div class="kv"><b>' + esc(t.agent) + '</b></div>' +
+        '<div class="kv" style="margin-top:4px">工作目录 ' + esc(t.workspace) + '</div>'));
+    }
+    cards.push(card('执行策略', '<div class="kv">' + esc(t.policy) + '</div>'));
+    cards.push(card('执行指令', '<div class="prompt">' + esc(t.prompt) + '</div>', true));
+
+    return '<div class="task-detail-top">' +
+      '<div class="task-head">' +
+        '<span class="big-badge">' + ic('alarm', 20) + '</span>' +
+        '<div class="task-title">' +
+          '<div class="task-title-row"><span class="name">' + esc(t.name) + '</span>' + statePill + '</div>' +
+          meta +
+        '</div>' +
+        '<div class="task-actions">' +
+          '<button class="btn primary sm" type="button" data-run="' + esc(t.id) + '">' + ic('play', 13) + '立即执行</button>' +
+          '<button class="btn sm" type="button" data-edit="' + esc(t.id) + '">' + ic('pencil', 13) + '编辑</button>' +
+          '<button class="switch ' + (t.enabled ? 'on' : '') + '" type="button" data-toggle="' + esc(t.id) + '" title="' + (t.enabled ? '停用' : '启用') + '" aria-label="' + (t.enabled ? '停用' : '启用') + '"></button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="cards' + (v === 'b' ? ' three' : '') + '">' + cards.join('') + '</div>' +
+    '</div>';
+  }
+
+  // ── 右栏下：执行情况 ───────────────────────────────────────────────────
+  function statsHtml(list) {
+    const done = list.filter(function (r) { return r.status === 'ok' || r.status === 'fail'; });
+    const ok = list.filter(function (r) { return r.status === 'ok'; }).length;
+    const fail = list.filter(function (r) { return r.status === 'fail'; }).length;
+    const avg = done.length ? Math.round(done.reduce(function (a, r) { return a + (r.durMs || 0); }, 0) / done.length) : 0;
+    return '<div class="run-stats">' +
+      '<span class="stat">共 <b>' + list.length + '</b> 次</span>' +
+      '<span class="stat">成功 <b>' + ok + '</b></span>' +
+      '<span class="stat">失败 <b>' + fail + '</b></span>' +
+      '<span class="stat">平均 <b>' + (done.length ? fmtDur(avg) : '—') + '</b></span>' +
+    '</div>';
+  }
+
+  function runsPanel(v, t) {
+    const all = runs[t.id] || [];
+    const f = state.filter[v] || 'all';
+    const list = f === 'all' ? all : all.filter(function (r) {
+      if (f === 'ok') return r.status === 'ok';
+      return r.status === 'fail';
+    });
+
+    let filters = '';
+    if (v === 'b') {
+      const chip = function (key, label) {
+        return '<button class="run-filter' + (f === key ? ' on' : '') + '" type="button" data-rfilter="' + key + '">' + label + '</button>';
+      };
+      filters = '<div class="run-filters">' + chip('all', '全部') + chip('ok', '成功') + chip('fail', '失败') + '</div>';
+    }
+
+    let body;
+    if (!list.length) {
+      body = '<div class="runs-empty">' + (all.length ? '当前筛选条件下没有执行记录' : '还没有执行记录，点右上角「立即执行」试跑一次。') + '</div>';
+    } else if (v === 'b') {
+      const head = '<div class="run-table-head"><span>执行时间</span><span>状态</span><span>耗时</span><span>Token</span><span>结果摘要</span><span>会话</span></div>';
+      const rows = list.map(function (r) {
+        return '<div class="run-row">' +
+          '<span class="run-at">' + esc(r.at) + '</span>' +
+          runPill(r.status) +
+          '<span class="run-dur">' + (r.status === 'run' ? '—' : fmtDur(r.durMs)) + '</span>' +
+          '<span class="run-tok">' + (r.status === 'run' ? '—' : fmtTokens(r.tokens)) + '</span>' +
+          '<span class="run-msg' + (r.status === 'fail' ? ' err' : '') + '" title="' + esc(r.msg) + '">' + esc(r.msg) + '</span>' +
+          (r.session ? '<button class="run-link" type="button">查看会话 →</button>' : '<span></span>') +
+        '</div>';
+      }).join('');
+      body = '<div class="runs-scroll">' + head + rows + '</div>';
+    } else if (v === 'c') {
+      const items = list.map(function (r) {
+        const open = state.openRun[r.id] ? ' open' : '';
+        return '<div class="tl-item ' + r.status + open + '" data-runitem="' + esc(r.id) + '">' +
+          '<div class="tl-card">' +
+            '<div class="tl-line">' +
+              runPill(r.status) +
+              '<b>' + (r.status === 'run' ? '运行中' : fmtDur(r.durMs)) + '</b>' +
+              '<span>' + (r.status === 'run' ? '—' : fmtTokens(r.tokens) + ' tok') + '</span>' +
+              '<span class="tl-at">' + esc(r.at) + '</span>' +
+            '</div>' +
+            '<div class="tl-detail">' + esc(r.msg) +
+              (r.session ? '<br />会话 <span class="mono">' + esc(r.session) + '</span> · <button class="run-link" type="button">打开会话 →</button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+      body = '<div class="timeline">' + items + '</div>';
+    } else {
+      const rows = list.map(function (r) {
+        return '<div class="run-row">' +
+          runPill(r.status) +
+          '<span class="run-at">' + esc(r.at) + '</span>' +
+          '<span class="run-dur">' + (r.status === 'run' ? '—' : fmtDur(r.durMs)) + '</span>' +
+          '<span class="run-tok">' + (r.status === 'run' ? '—' : fmtTokens(r.tokens) + ' tok') + '</span>' +
+          '<span class="run-msg' + (r.status === 'fail' ? ' err' : '') + '" title="' + esc(r.msg) + '">' + esc(r.msg) + '</span>' +
+          (r.session ? '<button class="run-link" type="button">查看会话 →</button>' : '') +
+        '</div>';
+      }).join('');
+      body = '<div class="runs-scroll">' + rows + '</div>';
+    }
+
+    return '<div class="runs-panel">' +
+      '<div class="runs-head"><h3>执行情况</h3>' + filters + statsHtml(all) + '</div>' +
+      body +
+    '</div>';
+  }
+
+  function emptyMain() {
+    const hasAny = tasks.length > 0;
+    return '<div class="home-main">' +
+      '<div class="empty">' +
+        '<span class="empty-badge">' + ic('alarm', 26) + '</span>' +
+        '<h2>' + (hasAny ? '没有匹配的定时任务' : '还没有定时任务') + '</h2>' +
+        '<p>按计划自动运行关联的智能体，右栏上方查看任务配置、下方查看每次执行情况。</p>' +
+        '<button class="btn primary" type="button" data-new>' + ic('plus', 15) + '新建定时任务</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function mainColumn(v, t) {
+    if (!t) return emptyMain();
+    return '<div class="home-main">' + detailTop(v, t) + runsPanel(v, t) + '</div>';
+  }
+
+  // ── 渲染 ───────────────────────────────────────────────────────────────
+  function bodyHtml(v) {
+    const list = filteredTasks(v);
+    if (list.length && !list.some(function (x) { return x.id === state.selected[v]; })) {
+      state.selected[v] = list[0].id;
+    }
+    const t = tasks.find(function (x) { return x.id === state.selected[v]; });
+    const parts = listColumn(v) + mainColumn(v, t);
+    if (v === 'b') return topbar() + '<div class="home-body v-b">' + parts + '</div>';
+    return topbar() + '<div class="home-body v-' + v + '">' + projectSide() + parts + '</div>';
+  }
+
+  function render(v) {
+    if (v !== 'a' && v !== 'b' && v !== 'c') return;
+    const host = document.querySelector('#view-' + v + ' .opt-host');
+    if (!host) return;
+    host.innerHTML = bodyHtml(v);
+  }
+  function renderAll() { ['a', 'b', 'c'].forEach(render); }
+
+  // ── Toast ──────────────────────────────────────────────────────────────
+  let toastTimer = null;
+  function showToast(text) {
+    const el = document.getElementById('toast');
+    el.textContent = text;
+    el.classList.add('show');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+
+  // ── 操作：启停 / 删除 / 立即执行 ───────────────────────────────────────
+  function toggleTask(id) {
+    const t = tasks.find(function (x) { return x.id === id; });
+    if (!t) return;
+    t.enabled = !t.enabled;
+    if (t.enabled && !t.next) {
+      const preset = SCHEDULES.find(function (s) { return s.label === t.schedule; });
+      t.next = preset ? preset.next : '明天 09:00';
+    }
+    showToast(t.enabled ? '已启用「' + t.name + '」' : '已停用「' + t.name + '」');
+    render(state.view);
+  }
+
+  function runNow(id) {
+    const t = tasks.find(function (x) { return x.id === id; });
+    if (!t) return;
+    const list = runs[id] || (runs[id] = []);
+    if (list.some(function (r) { return r.status === 'run'; })) {
+      showToast('该任务正在执行中');
+      return;
+    }
+    const run = { id: id + '-r' + Date.now(), at: '刚刚', status: 'run', durMs: null, tokens: 0, session: '', msg: '正在执行…' };
+    list.unshift(run);
+    showToast('已开始执行「' + t.name + '」');
+    render(state.view);
+    window.setTimeout(function () {
+      run.status = 'ok';
+      run.durMs = 31000 + Math.floor(Math.random() * 14000);
+      run.tokens = 11000 + Math.floor(Math.random() * 6000);
+      run.session = 's-' + Math.random().toString(16).slice(2, 8);
+      run.msg = '执行完成：已输出本次执行结果';
+      render(state.view);
+      showToast('「' + t.name + '」执行完成');
+    }, 1800);
+  }
+
+  // ── 弹窗：新建 / 编辑 / 删除确认 ───────────────────────────────────────
+  let modalState = null;
+  const overlay = document.getElementById('overlay');
+
+  function openEditor(task) {
+    const draft = task
+      ? JSON.parse(JSON.stringify(task))
+      : {
+          name: '', agent: AGENTS[0], workspace: WORKSPACES[0],
+          schedule: SCHEDULES[0].label, cron: SCHEDULES[0].cron, tz: 'Asia/Shanghai',
+          prompt: '', enabled: true
+        };
+    modalState = { mode: task ? 'edit' : 'new', task: task || null, draft: draft };
+    renderModal();
+  }
+
+  function openDelete(task) {
+    modalState = { mode: 'delete', task: task };
+    renderModal();
+  }
+
+  function closeModal() {
+    modalState = null;
+    overlay.classList.remove('open');
+    overlay.innerHTML = '';
+  }
+
+  function options(list, value) {
+    return list.map(function (x) {
+      return '<option' + (x === value ? ' selected' : '') + '>' + esc(x) + '</option>';
+    }).join('');
+  }
+
+  function renderModal() {
+    if (!modalState) { closeModal(); return; }
+    const st = modalState;
+    if (st.mode === 'delete') {
+      overlay.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" style="max-width:440px">' +
+        '<div class="dialog-head"><div><div class="dialog-title">删除定时任务</div></div><div style="flex:1"></div>' +
+          '<button class="icon-btn" type="button" data-modal-close aria-label="关闭">' + ic('close', 16) + '</button></div>' +
+        '<div class="dialog-body"><p style="margin:0;font-size:13px;color:var(--text-dim);line-height:1.7">确定删除「' + esc(st.task.name) + '」？该任务的执行记录会一并隐藏，已创建的会话不受影响。</p></div>' +
+        '<div class="dialog-foot">' +
+          '<button class="btn ghost" type="button" data-modal-close>取消</button>' +
+          '<button class="btn danger" type="button" data-confirm-delete>删除</button>' +
+        '</div>' +
+      '</div>';
+      overlay.classList.add('open');
+      return;
+    }
+
+    const t = st.draft;
+    const schedOptions = SCHEDULES.map(function (s) {
+      const sel = s.label === t.schedule ? ' selected' : '';
+      return '<option value="' + esc(s.cron) + '" data-label="' + esc(s.label) + '"' + sel + '>' + esc(s.label) + '（' + esc(s.cron) + '）</option>';
+    }).join('');
+    const agentSel = AGENTS.indexOf(t.agent) < 0 ? options(AGENTS.concat([t.agent]), t.agent) : options(AGENTS, t.agent);
+    const wsSel = WORKSPACES.indexOf(t.workspace) < 0 ? options(WORKSPACES.concat([t.workspace]), t.workspace) : options(WORKSPACES, t.workspace);
+
+    overlay.innerHTML = '<div class="dialog" role="dialog" aria-modal="true">' +
+      '<div class="dialog-head">' +
+        '<div><div class="dialog-title">' + (st.mode === 'new' ? '新建定时任务' : '编辑定时任务') + '</div>' +
+        '<div class="dialog-sub">按计划自动运行关联的智能体</div></div>' +
+        '<div style="flex:1"></div>' +
+        '<button class="icon-btn" type="button" data-modal-close aria-label="关闭">' + ic('close', 16) + '</button>' +
+      '</div>' +
+      '<form id="taskForm" autocomplete="off">' +
+        '<div class="dialog-body">' +
+          '<div class="field"><label class="field-label">名称</label>' +
+            '<input class="text-input" name="name" required placeholder="例如：每日代码巡检" value="' + esc(t.name) + '" /></div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label class="field-label">关联智能体</label><select name="agent">' + agentSel + '</select></div>' +
+            '<div class="field"><label class="field-label">工作目录</label><select name="workspace">' + wsSel + '</select></div>' +
+          '</div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label class="field-label">触发规则</label><select name="scheduleCron" data-sched>' + schedOptions + '</select></div>' +
+            '<div class="field"><label class="field-label">时区</label><select name="tz">' + options(['Asia/Shanghai', 'UTC'], t.tz) + '</select></div>' +
+          '</div>' +
+          '<div class="field"><label class="field-label">执行指令</label>' +
+            '<textarea name="prompt" placeholder="智能体每次执行时收到的指令…">' + esc(t.prompt) + '</textarea></div>' +
+          '<div class="field-hint">cron 表达式：<code id="cronPreview">' + esc(t.cron) + '</code> · 同一任务上一次未结束时本次自动跳过</div>' +
+          '<label class="check-row"><input type="checkbox" name="enabled"' + (t.enabled ? ' checked' : '') + ' /> 保存后立即启用</label>' +
+        '</div>' +
+        '<div class="dialog-foot">' +
+          '<button class="btn ghost" type="button" data-modal-close>取消</button>' +
+          '<button class="btn primary" type="submit">' + (st.mode === 'new' ? '创建任务' : '保存修改') + '</button>' +
+        '</div>' +
+      '</form>' +
+    '</div>';
+    overlay.classList.add('open');
+  }
+
+  overlay.addEventListener('click', function (e) {
+    if (e.target === overlay) { closeModal(); return; }
+    if (e.target.closest('[data-modal-close]')) { closeModal(); return; }
+    if (e.target.closest('[data-confirm-delete]')) {
+      const task = modalState && modalState.task;
+      if (!task) return;
+      tasks = tasks.filter(function (x) { return x.id !== task.id; });
+      delete runs[task.id];
+      ['a', 'b', 'c'].forEach(function (v) {
+        if (state.selected[v] === task.id) state.selected[v] = tasks[0] ? tasks[0].id : '';
+      });
+      closeModal();
+      render(state.view);
+      showToast('已删除「' + task.name + '」');
+    }
+  });
+
+  overlay.addEventListener('change', function (e) {
+    const sel = e.target.closest('[data-sched]');
+    if (!sel) return;
+    const preview = document.getElementById('cronPreview');
+    if (preview) preview.textContent = sel.value;
+  });
+
+  overlay.addEventListener('submit', function (e) {
+    if (!e.target.matches('#taskForm') || !modalState) return;
+    e.preventDefault();
+    const form = e.target;
+    const fd = new FormData(form);
+    const name = String(fd.get('name') || '').trim();
+    if (!name) return;
+    const schedSel = form.querySelector('[name="scheduleCron"]');
+    const opt = schedSel.selectedOptions[0];
+    const cron = schedSel.value;
+    const label = opt ? opt.dataset.label : '每天 09:00';
+    const enabled = form.querySelector('[name="enabled"]').checked;
+    const preset = SCHEDULES.find(function (s) { return s.label === label; });
+    const next = enabled ? (preset ? preset.next : '明天 09:00') : '';
+
+    let id;
+    if (modalState.mode === 'new') {
+      id = 't' + Date.now();
+      tasks.unshift({
+        id: id, name: name, agent: String(fd.get('agent')), workspace: String(fd.get('workspace')),
+        schedule: label, cron: cron, tz: String(fd.get('tz')), enabled: enabled, next: next,
+        policy: '跳过重叠 · 超时 30 分钟 · 工具确认自动拒绝',
+        prompt: String(fd.get('prompt') || '').trim()
+      });
+      runs[id] = [];
+      showToast('已创建定时任务「' + name + '」');
+    } else {
+      const target = modalState.task;
+      id = target.id;
+      target.name = name;
+      target.agent = String(fd.get('agent'));
+      target.workspace = String(fd.get('workspace'));
+      target.schedule = label;
+      target.cron = cron;
+      target.tz = String(fd.get('tz'));
+      target.enabled = enabled;
+      target.next = next;
+      target.prompt = String(fd.get('prompt') || '').trim();
+      showToast('已保存「' + name + '」');
+    }
+    const v = (state.view === 'a' || state.view === 'b' || state.view === 'c') ? state.view : 'a';
+    state.selected[v] = id;
+    closeModal();
+    render(v);
+  });
+
+  // ── 各方案视图事件委托 ─────────────────────────────────────────────────
+  ['a', 'b', 'c'].forEach(function (v) {
+    const host = document.querySelector('#view-' + v + ' .opt-host');
+    if (!host) return;
+
+    host.addEventListener('click', function (e) {
+      const target = e.target;
+
+      const del = target.closest('[data-del]');
+      if (del) {
+        e.stopPropagation();
+        const task = tasks.find(function (x) { return x.id === del.dataset.del; });
+        if (task) openDelete(task);
+        return;
+      }
+      const tog = target.closest('[data-toggle]');
+      if (tog) {
+        e.stopPropagation();
+        toggleTask(tog.dataset.toggle);
+        return;
+      }
+      if (target.closest('[data-new]')) { openEditor(null); return; }
+      const edit = target.closest('[data-edit]');
+      if (edit) {
+        const task = tasks.find(function (x) { return x.id === edit.dataset.edit; });
+        if (task) openEditor(task);
+        return;
+      }
+      const run = target.closest('[data-run]');
+      if (run) { runNow(run.dataset.run); return; }
+      const rf = target.closest('[data-rfilter]');
+      if (rf) {
+        state.filter[v] = rf.dataset.rfilter;
+        render(v);
+        return;
+      }
+      const tl = target.closest('[data-runitem]');
+      if (tl && target.closest('.tl-card')) {
+        state.openRun[tl.dataset.runitem] = !state.openRun[tl.dataset.runitem];
+        render(v);
+        return;
+      }
+      const row = target.closest('[data-task]');
+      if (row) {
+        state.selected[v] = row.dataset.task;
+        render(v);
+      }
+    });
+
+    host.addEventListener('input', function (e) {
+      const input = e.target.closest('[data-search]');
+      if (!input) return;
+      state.query[v] = input.value;
+      const tree = host.querySelector('.task-tree');
+      if (tree) tree.innerHTML = taskRows(v);
+      // 搜索命中变化后若选中项被过滤掉，同步右侧详情（保留输入焦点）
+      const list = filteredTasks(v);
+      if (list.length && !list.some(function (x) { return x.id === state.selected[v]; })) {
+        state.selected[v] = list[0].id;
+        const main = host.querySelector('.home-main');
+        const t = tasks.find(function (x) { return x.id === state.selected[v]; });
+        if (main && t) main.outerHTML = mainColumn(v, t);
+        const tree2 = host.querySelector('.task-tree');
+        if (tree2) tree2.innerHTML = taskRows(v);
+      }
+    });
+
+    host.addEventListener('keydown', function (e) {
+      const input = e.target.closest('[data-search]');
+      if (input && e.key === 'Escape') {
+        state.query[v] = '';
+        render(v);
+        const nextInput = host.querySelector('[data-search]');
+        if (nextInput) nextInput.focus();
+        return;
+      }
+      const row = e.target.closest('[data-task]');
+      if (row && (e.key === 'Enter' || e.key === ' ')) {
+        if (e.target !== row) return;
+        e.preventDefault();
+        state.selected[v] = row.dataset.task;
+        render(v);
+      }
+    });
+  });
+
+  // ── 标签切换 / 主题 ────────────────────────────────────────────────────
+  function showView(view) {
+    const known = document.getElementById('view-' + view);
+    if (!known) return;
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
+    document.querySelectorAll('.view').forEach(function (sec) { sec.classList.toggle('on', sec.id === 'view-' + view); });
+    state.view = view;
+  }
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      showView(btn.dataset.view);
+    });
+  });
+  // 支持 #a / #b / #c / #cmp 直达某个标签，便于分享与截图
+  function applyHash() {
+    const key = window.location.hash.replace(/^#/, '');
+    if (key) showView(key);
+  }
+  window.addEventListener('hashchange', applyHash);
+  applyHash();
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', function () {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';
+    themeBtn.textContent = light ? '切换浅色' : '切换深色';
+  });
+
+  renderAll();
+})();
+</script>
+</body>
+</html>

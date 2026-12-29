@@ -10,25 +10,25 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/2
-*描述：Task 子代理活动（subagent.activity）的传输载荷
+*描述：任务子智能体（TaskSubAgent）活动（subagent.activity）的传输载荷
 *
 *****************************************************************************/
 
 namespace LubanAgentCore.Protocol.Events;
 
 /// <summary>
-/// Task 子代理活动的传输载荷。
+/// 任务子智能体（TaskSubAgent）活动的传输载荷。
 /// </summary>
 /// <remarks>
-/// 子代理在 Task 工具调用内部执行，活动不经过对话流；宿主订阅
+/// 子智能体在 TaskSubAgent 工具调用内部执行，活动不经过对话流；宿主订阅
 /// <c>ISubAgentActivitySink</c> 后按本载荷逐条推给客户端。
-/// <see cref="CallId"/> 是派发该子代理的 Task 工具调用标识，界面据此把活动挂到对应行上；
-/// <see cref="ActivityCallId"/> 则是子代理自己发起的工具调用标识。
+/// <see cref="CallId"/> 是派发该子智能体的 TaskSubAgent 工具调用标识，界面据此把活动挂到对应行上；
+/// <see cref="ActivityCallId"/> 则是子智能体自己发起的工具调用标识。
 /// 类型用字符串而不是枚举数值：与快照字段同一口径，前端无需维护枚举映射。
 /// </remarks>
 public sealed record SubAgentActivityPayload
 {
-    /// <summary>派发该子代理的 Task 工具调用标识。</summary>
+    /// <summary>派发该子智能体的 TaskSubAgent 工具调用标识。</summary>
     public required string CallId { get; init; }
 
     /// <summary>活动类型：<c>Thinking</c> / <c>Text</c> / <c>ToolCall</c> / <c>ToolResult</c>。</summary>
@@ -40,7 +40,7 @@ public sealed record SubAgentActivityPayload
     /// <summary>工具名；仅工具调用有值。</summary>
     public string? ToolName { get; init; }
 
-    /// <summary>子代理内部工具调用标识；用于关联调用与结果。</summary>
+    /// <summary>子智能体内部工具调用标识；用于关联调用与结果。</summary>
     public string? ActivityCallId { get; init; }
 
     /// <summary>活动发生时刻（Unix 毫秒）。</summary>

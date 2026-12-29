@@ -321,6 +321,14 @@ public static class AgentConfigJson
             }
         }
 
+        // 预算/压缩/会话等数值项：类型不对会在绑定配置时抛异常导致宿主起不来，
+        // 越界则会被运行期静默钳制（用户以为生效了其实没生效），保存期统一拦住。
+        var rangeError = ValidateNumericSections(root);
+        if (rangeError is not null) return rangeError;
+
+        var optionError = ValidateEnumOptions(root);
+        if (optionError is not null) return optionError;
+
         // DefaultModel 可省略；给定时必须是 provider:model 且能在 Models 中找到
         var defaultModel = ReadString(root["DefaultModel"])?.Trim();
         if (string.IsNullOrEmpty(defaultModel)) return null;
@@ -340,6 +348,265 @@ public static class AgentConfigJson
 
         return null;
     }
+
+    /// <summary>
+    /// TokenBudget 节的数值项范围表：下界与运行期钳制口径一致
+    /// （如 <c>ToolResultMaxTokens</c> 运行期取 <c>Math.Max(200, …)</c>、<c>ToolResultKeepRecent</c> 取 <c>Math.Max(1, …)</c>），
+    /// 上界取 <see cref="int"/> 上限，避免保存一个绑定即溢出或会被静默钳制的值。
+    /// </summary>
+    private static readonly (string Key, long Min, long Max)[] TokenBudgetRanges =
+    [
+        ("DefaultContextTier", 0, int.MaxValue),
+        ("ToolResultMaxTokens", 200, int.MaxValue),
+        ("ToolResultSpillThresholdTokens", 0, int.MaxValue),
+        ("ToolResultSpillHeadChars", 0, int.MaxValue),
+        ("ToolResultSpillTailChars", 0, int.MaxValue),
+        ("ToolResultCurrentTurnMaxTokens", 0, int.MaxValue),
+        ("ToolResultCurrentTurnPercent", 0, 100),
+        ("ToolResultCurrentTurnMinTokens", 0, int.MaxValue),
+        ("ToolResultCurrentTurnCeilingTokens", 0, int.MaxValue),
+        ("ToolResultCurrentTurnTargetPercent", 1, 100),
+        ("ToolResultHeadChars", 0, int.MaxValue),
+        ("ToolResultTailChars", 0, int.MaxValue),
+        ("ToolResultTriggerTokens", 0, int.MaxValue),
+        ("ToolResultTriggerPercent", 0, 100),
+        ("ToolResultClearAtLeastTokens", 0, int.MaxValue),
+        ("ToolResultUnknownBudgetWindowTokens", 0, int.MaxValue),
+        ("ToolResultTrimMinReleasePercent", 0, 100),
+        ("ToolResultKeepRecent", 1, int.MaxValue),
+        ("ToolResultKeepCurrentTurn", 0, int.MaxValue),
+        ("ToolResultKeepSmallTokens", 0, int.MaxValue),
+        ("ToolArgumentKeepChars", 0, int.MaxValue),
+        ("ToolArgumentMinSaveTokens", 0, int.MaxValue),
+        ("AutoNameMaxChars", 1, int.MaxValue),
+        ("RunMaxRequests", 1, int.MaxValue),
+        ("RunMaxInputTokens", 1, int.MaxValue),
+        ("RunSoftThresholdPercent", 1, 100),
+        ("RunMaxAutoContinues", 0, 100),
+        ("RunMaxTotalInputTokens", 1, int.MaxValue),
+        ("RunHardLimitMultiplier", 1, int.MaxValue),
+    ];
+
+    /// <summary>
+    /// TokenBudget 节的布尔开关键：绑定器只认 true/false（大小写不敏感），其余文本会让宿主启动失败。
+    /// 与 <c>TokenBudgetOptions</c> 的布尔属性一一对应，新增布尔项必须同步补进本表。
+    /// </summary>
+    private static readonly string[] TokenBudgetBoolKeys =
+    [
+        "Enabled",
+        "AuditEnabled",
+        "RecallRelocationEnabled",
+        "ToolResultBudgetEnabled",
+        "ToolResultSpillEnabled",
+        "ReadDedupEnabled",
+        "ToolArgumentBudgetEnabled",
+        "AutoNameAfterFirstToken",
+        "RunLimitEnabled",
+        "RunSoftBudgetEnabled",
+        "RunAutoContinueEnabled",
+        "RunSoftCheckpointEnabled",
+        "RunHardLimitEnabled",
+        "GrepGuardEnabled",
+        "ToolResultTrimOldestFirst",
+    ];
+
+    /// <summary>其他配置节的数值项范围表（会话 / 压缩 / 重试 / 编排）。</summary>
+    private static readonly (string Section, string Key, long Min, long Max)[] OtherNumericRanges =
+    [
+        ("Session", "IdleUnloadMinutes", 0, int.MaxValue),
+        ("Session", "CompactTargetMessages", 1, int.MaxValue),
+        ("Session", "CompactThreshold", 1, int.MaxValue),
+        ("Compaction", "BufferPercent", 1, 90),
+        ("Compaction", "MinBufferTokens", 0, int.MaxValue),
+        ("Compaction", "KeepTokens", 0, int.MaxValue),
+        ("Compaction", "KeepMessages", 1, int.MaxValue),
+        ("Compaction", "SummarizePercent", 10, 100),
+        ("Compaction", "SummarizeMaxTokens", 0, int.MaxValue),
+        ("ApiRetry", "MaxAttempts", 1, 100),
+        ("ApiRetry", "BaseDelayMs", 0, int.MaxValue),
+        ("ApiRetry", "MaxDelayMs", 0, int.MaxValue),
+        ("Orchestration", "MaxNodes", 1, 10_000),
+        ("Orchestration", "MaxParallelism", 0, 10_000),
+        // 0 = 禁用重规划（只执行一次）/ 不限节点超时 / 不限反思超时；负值在运行期等价于 0（无实际语义），统一不接受
+        ("Orchestration", "MaxReplanAttempts", 0, int.MaxValue),
+        ("Orchestration", "DefaultNodeTimeoutSeconds", 0, int.MaxValue),
+        ("Orchestration", "ReflectionTimeoutSeconds", 0, int.MaxValue),
+    ];
+
+    /// <summary>可发出的思考强度枚举名（与 <c>SessionGenerationSettings</c> 的 Sendable 集合一致）。</summary>
+    private static readonly string[] EffortNames = ["None", "Low", "Medium", "High", "ExtraHigh"];
+
+    /// <summary>工具组预设名（与 <c>ToolPresets</c> 一致）。</summary>
+    private static readonly string[] ToolPresetNames = ["full", "balanced", "coding", "office", "minimal"];
+
+    /// <summary>
+    /// 校验数值项：接受 JSON 数字或数字字符串（配置系统投影出的值一律是字符串），缺省/null 跳过；
+    /// 类型不对或越界时返回中文原因。
+    /// </summary>
+    private static string? ValidateNumericSections(JsonObject root)
+    {
+        var topError = ValidateInt(root["MaxToolLoopIterations"], "MaxToolLoopIterations", 1, int.MaxValue);
+        if (topError is not null) return topError;
+
+        if (root["TokenBudget"] is { } budgetNode)
+        {
+            if (budgetNode is not JsonObject budget) return "TokenBudget 必须是 JSON 对象";
+
+            foreach (var (key, min, max) in TokenBudgetRanges)
+            {
+                var error = ValidateInt(budget[key], $"TokenBudget.{key}", min, max);
+                if (error is not null) return error;
+            }
+
+            foreach (var key in TokenBudgetBoolKeys)
+            {
+                var error = ValidateBool(budget[key], $"TokenBudget.{key}");
+                if (error is not null) return error;
+            }
+        }
+
+        foreach (var (section, key, min, max) in OtherNumericRanges)
+        {
+            if (root[section] is not { } node) continue;
+            if (node is not JsonObject obj) return $"{section} 必须是 JSON 对象";
+
+            var error = ValidateInt(obj[key], $"{section}.{key}", min, max);
+            if (error is not null) return error;
+        }
+
+        if (root["ApiRetry"] is JsonObject retry)
+        {
+            var error = ValidateDouble(retry["BackoffFactor"], "ApiRetry.BackoffFactor", 1, 60);
+            if (error is not null) return error;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    /// 校验枚举选项（思考强度、工具预设）：空白视为跟随/缺省，其余必须是已知取值。
+    /// </summary>
+    private static string? ValidateEnumOptions(JsonObject root)
+    {
+        if (root["TokenBudget"] is JsonObject budget)
+        {
+            var effort = ReadOptionText(budget["DefaultReasoningEffort"], "TokenBudget.DefaultReasoningEffort", out var effortError);
+            if (effortError is not null) return effortError;
+            if (!string.IsNullOrEmpty(effort) && !EffortNames.Contains(effort, StringComparer.OrdinalIgnoreCase))
+            {
+                return $"TokenBudget.DefaultReasoningEffort '{effort}' 不是可用的思考强度" +
+                       $"（可选：留空、{string.Join(" / ", EffortNames)}）";
+            }
+
+            var preset = ReadOptionText(budget["ToolPreset"], "TokenBudget.ToolPreset", out var presetError);
+            if (presetError is not null) return presetError;
+            if (!string.IsNullOrEmpty(preset) && !ToolPresetNames.Contains(preset, StringComparer.OrdinalIgnoreCase))
+            {
+                return $"TokenBudget.ToolPreset '{preset}' 不是可用的工具预设（可选：{string.Join(" / ", ToolPresetNames)}）";
+            }
+        }
+
+        if (root["Orchestration"] is JsonObject orchestration)
+        {
+            var planner = ReadOptionText(
+                orchestration["PlannerReasoningEffort"], "Orchestration.PlannerReasoningEffort", out var plannerError);
+            if (plannerError is not null) return plannerError;
+            if (!string.IsNullOrEmpty(planner) && !EffortNames.Contains(planner, StringComparer.OrdinalIgnoreCase))
+            {
+                return $"Orchestration.PlannerReasoningEffort '{planner}' 不是可用的思考强度" +
+                       $"（可选：留空、{string.Join(" / ", EffortNames)}）";
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>读取枚举/选项文本；缺失或 null 返回 null，非字符串返回错误原因。</summary>
+    private static string? ReadOptionText(JsonNode? node, string path, out string? error)
+    {
+        error = null;
+        if (node is null) return null;
+
+        if (node is JsonValue value && value.TryGetValue<string>(out var text)) return text.Trim();
+
+        error = $"{path} 必须是字符串";
+        return null;
+    }
+
+    /// <summary>校验整数值：支持 JSON 数字（含整数值的浮点）与数字字符串。</summary>
+    private static string? ValidateInt(JsonNode? node, string path, long min, long max)
+    {
+        if (node is null) return null;
+        if (node is not JsonValue value) return $"{path} 必须是整数";
+
+        if (value.TryGetValue<long>(out var integer))
+        {
+            return integer < min || integer > max ? OutOfRange(path, integer, min, max) : null;
+        }
+
+        if (value.TryGetValue<double>(out var real))
+        {
+            if (!double.IsFinite(real) || Math.Truncate(real) != real) return $"{path} 必须是整数（当前 {real}）";
+            return real < min || real > max ? OutOfRange(path, real, min, max) : null;
+        }
+
+        if (value.TryGetValue<string>(out var text))
+        {
+            var trimmed = text.Trim();
+            if (trimmed.Length == 0) return $"{path} 必须是整数（当前为空）";
+            if (!long.TryParse(trimmed, NumberStyles.Integer, CultureInfo.InvariantCulture, out var parsed))
+                return $"{path} 必须是整数（当前 '{text}'）";
+            return parsed < min || parsed > max ? OutOfRange(path, parsed, min, max) : null;
+        }
+
+        return $"{path} 必须是整数";
+    }
+
+    /// <summary>校验浮点值：支持 JSON 数字与数字字符串。</summary>
+    private static string? ValidateDouble(JsonNode? node, string path, double min, double max)
+    {
+        if (node is null) return null;
+        if (node is not JsonValue value) return $"{path} 必须是数字";
+
+        double parsed;
+        if (value.TryGetValue<double>(out var real))
+        {
+            parsed = real;
+        }
+        else if (value.TryGetValue<string>(out var text))
+        {
+            if (!double.TryParse(text.Trim(), NumberStyles.Float, CultureInfo.InvariantCulture, out parsed))
+                return $"{path} 必须是数字（当前 '{text}'）";
+        }
+        else
+        {
+            return $"{path} 必须是数字";
+        }
+
+        if (!double.IsFinite(parsed)) return $"{path} 必须是有限数字";
+        return parsed < min || parsed > max ? OutOfRange(path, parsed, min, max) : null;
+    }
+
+    /// <summary>校验布尔值：接受 JSON 布尔或 "true"/"false" 字符串（配置系统绑定口径）。</summary>
+    private static string? ValidateBool(JsonNode? node, string path)
+    {
+        if (node is null) return null;
+        if (node is not JsonValue value) return $"{path} 必须是布尔值（true/false）";
+
+        if (value.TryGetValue<bool>(out _)) return null;
+
+        if (value.TryGetValue<string>(out var text)
+            && bool.TryParse(text.Trim(), out _))
+        {
+            return null;
+        }
+
+        return $"{path} 必须是布尔值（true/false，当前 {node.ToJsonString()}）";
+    }
+
+    /// <summary>越界原因文本。</summary>
+    private static string OutOfRange(string path, double value, double min, double max)
+        => $"{path} 超出允许范围（应在 {min}..{max} 之间，当前 {value}）";
 
     /// <summary>
     /// 读取 JSON 节点的字符串值；节点缺失、为 null 或不是字符串时返回 null。

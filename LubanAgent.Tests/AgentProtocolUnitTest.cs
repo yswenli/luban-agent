@@ -212,6 +212,20 @@ public class AgentProtocolUnitTest
         Assert.IsNotNull(question);
         Assert.AreEqual("q-2", question.QuestionId);
         Assert.AreEqual(0, question.Questions.Count);
+        Assert.IsNull(question.CallId, "旧服务端不带 callId 时为 null");
+    }
+
+    [TestMethod]
+    public void 提问帧还原发起提问的工具调用标识()
+    {
+        var frame = AgentSseFrame.Create(
+            AgentSseEventNames.ToolQuestion,
+            new { questionId = "q-3", callId = "call-ask-1", timeoutSeconds = 0 });
+
+        Assert.IsTrue(AgentEventTranslator.TryTranslate(frame, out var evt));
+        var question = evt as UserQuestionRequestedEvent;
+        Assert.IsNotNull(question);
+        Assert.AreEqual("call-ask-1", question.CallId);
     }
 
     [TestMethod]
@@ -221,6 +235,7 @@ public class AgentProtocolUnitTest
         {
             SessionId = "s1",
             QuestionId = "q-1",
+            CallId = "call-ask-1",
             Answers =
             [
                 new AgentQuestionAnswer
@@ -238,6 +253,7 @@ public class AgentProtocolUnitTest
         Assert.IsNotNull(restored);
         Assert.AreEqual("s1", restored.SessionId);
         Assert.AreEqual("q-1", restored.QuestionId);
+        Assert.AreEqual("call-ask-1", restored.CallId);
         Assert.IsFalse(restored.Cancelled);
         Assert.AreEqual(1, restored.Answers.Count);
         Assert.AreEqual("PostgreSQL", restored.Answers[0].Labels[0]);
@@ -488,7 +504,7 @@ public class AgentProtocolUnitTest
         var original = new OrchestrationProgressEvent(
             LuBan.AIAgent.Orchestration.Models.ProgressEventType.NodeActivity,
             "node-1",
-            "子代理正在执行",
+            "子智能体正在执行",
             1.5,
             null,
             new LuBan.AIAgent.Orchestration.Models.NodeActivityItem
@@ -510,7 +526,7 @@ public class AgentProtocolUnitTest
         var restored = payload.ToEvent();
         Assert.AreEqual(original.EventType, restored.EventType);
         Assert.AreEqual("node-1", restored.NodeId);
-        Assert.AreEqual("子代理正在执行", restored.Message);
+        Assert.AreEqual("子智能体正在执行", restored.Message);
         Assert.AreEqual(1.5, restored.ElapsedSeconds);
         Assert.IsNotNull(restored.Activity);
         Assert.AreEqual(original.Activity!.Kind, restored.Activity!.Kind);

@@ -552,6 +552,9 @@ export function WorkspaceGitLogDialog(props: WorkspaceGitLogDialogProps): JSX.El
                     <div class="ws-git-log-meta">
                       {current().author} · {formatAbsoluteTime(current().date)}
                     </div>
+                    <Show when={current().body?.trim()}>
+                      <div class="ws-git-log-body">{current().body}</div>
+                    </Show>
                     <ErrorBlock
                       when={!!filesError()}
                       message={t('workspaceGit.logFilesFailed', { message: filesError() ?? '' })}

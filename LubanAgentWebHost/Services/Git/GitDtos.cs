@@ -183,6 +183,7 @@ public sealed record GitFileRequest(string? WorkspaceId, string? Repo, string? P
 /// <param name="Subject">提交标题。</param>
 /// <param name="Refs">指向该提交的分支 / 标签引用（<code>%D</code>，已去 <code>HEAD -&gt;</code> 前缀）。</param>
 /// <param name="Parents">父提交完整提交号列表（根提交为空；合并提交可有多个）。</param>
+/// <param name="Body">提交正文（标题之外的多行说明；旧接口 / 无正文时为 null）。</param>
 public sealed record GitCommitDto(
     string Hash,
     string ShortHash,
@@ -190,7 +191,8 @@ public sealed record GitCommitDto(
     string Date,
     string Subject,
     IReadOnlyList<string>? Refs = null,
-    IReadOnlyList<string>? Parents = null);
+    IReadOnlyList<string>? Parents = null,
+    string? Body = null);
 
 /// <summary>
 /// 仓库级提交历史分页结果。

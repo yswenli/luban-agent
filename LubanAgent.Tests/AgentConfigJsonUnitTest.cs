@@ -151,4 +151,113 @@ public sealed class AgentConfigJsonUnitTest
         """;
         Assert.IsNull(AgentConfigJson.Validate(json));
     }
+
+    [TestMethod]
+    public void Validate_AcceptsNumericValuesAsNumberOrString()
+    {
+        // 配置系统投影 / 前端档位写入的值可能是数字也可能是字符串，两种都要认
+        var json = """
+        {"TokenBudget":{"ToolResultKeepCurrentTurn":8,"ToolResultKeepRecent":"3","ToolResultSpillThresholdTokens":"4000","RunLimitEnabled":"False","DefaultContextTier":"300000","DefaultReasoningEffort":"medium","ToolPreset":"coding"}}
+        """;
+        Assert.IsNull(AgentConfigJson.Validate(json));
+    }
+
+    [TestMethod]
+    public void Validate_RejectsOutOfRangeNumericValue()
+    {
+        var error = AgentConfigJson.Validate("""{"TokenBudget":{"ToolResultKeepRecent":"0"}}""");
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error, "ToolResultKeepRecent");
+        StringAssert.Contains(error, "1..");
+
+        var percentError = AgentConfigJson.Validate("""{"TokenBudget":{"RunSoftThresholdPercent":120}}""");
+        Assert.IsNotNull(percentError);
+        StringAssert.Contains(percentError, "RunSoftThresholdPercent");
+
+        var tooSmall = AgentConfigJson.Validate("""{"TokenBudget":{"ToolResultMaxTokens":100}}""");
+        Assert.IsNotNull(tooSmall);
+        StringAssert.Contains(tooSmall, "ToolResultMaxTokens");
+    }
+
+    [TestMethod]
+    public void Validate_RejectsNonNumericValueAndNonBooleanFlag()
+    {
+        var error = AgentConfigJson.Validate("""{"TokenBudget":{"ToolResultMaxTokens":"很多"}}""");
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error, "ToolResultMaxTokens");
+        StringAssert.Contains(error, "整数");
+
+        var boolError = AgentConfigJson.Validate("""{"TokenBudget":{"ToolResultSpillEnabled":"maybe"}}""");
+        Assert.IsNotNull(boolError);
+        StringAssert.Contains(boolError, "ToolResultSpillEnabled");
+        StringAssert.Contains(boolError, "布尔");
+
+        var typeError = AgentConfigJson.Validate("""{"TokenBudget":{"RunMaxRequests":[]}}""");
+        Assert.IsNotNull(typeError);
+        StringAssert.Contains(typeError, "RunMaxRequests");
+    }
+
+    [TestMethod]
+    public void Validate_RejectsUnknownEnumOptions()
+    {
+        var preset = AgentConfigJson.Validate("""{"TokenBudget":{"ToolPreset":"lite"}}""");
+        Assert.IsNotNull(preset);
+        StringAssert.Contains(preset, "ToolPreset");
+
+        var effort = AgentConfigJson.Validate("""{"TokenBudget":{"DefaultReasoningEffort":"turbo"}}""");
+        Assert.IsNotNull(effort);
+        StringAssert.Contains(effort, "DefaultReasoningEffort");
+
+        var planner = AgentConfigJson.Validate("""{"Orchestration":{"PlannerReasoningEffort":"turbo"}}""");
+        Assert.IsNotNull(planner);
+        StringAssert.Contains(planner, "PlannerReasoningEffort");
+
+        // 留空表示跟随模型/缺省，必须放行
+        Assert.IsNull(AgentConfigJson.Validate("""{"TokenBudget":{"DefaultReasoningEffort":""},"Orchestration":{"PlannerReasoningEffort":null}}"""));
+    }
+
+    [TestMethod]
+    public void Validate_RejectsOutOfRangeCompactionPercent()
+    {
+        var error = AgentConfigJson.Validate("""{"Compaction":{"BufferPercent":95}}""");
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error, "Compaction.BufferPercent");
+
+        var summarize = AgentConfigJson.Validate("""{"Compaction":{"SummarizePercent":5}}""");
+        Assert.IsNotNull(summarize);
+        StringAssert.Contains(summarize, "Compaction.SummarizePercent");
+
+        var ok = AgentConfigJson.Validate("""{"MaxToolLoopIterations":"5000","Compaction":{"BufferPercent":"15","SummarizePercent":80,"KeepMessages":20}}""");
+        Assert.IsNull(ok);
+    }
+
+    [TestMethod]
+    public void Validate_RejectsNonBooleanTrimOldestFirst()
+    {
+        // ToolResultTrimOldestFirst 是 TokenBudget 节唯一的裁剪方向布尔键，漏校验会让绑定器在启动时抛异常
+        var error = AgentConfigJson.Validate("""{"TokenBudget":{"ToolResultTrimOldestFirst":"maybe"}}""");
+        Assert.IsNotNull(error);
+        StringAssert.Contains(error, "ToolResultTrimOldestFirst");
+        StringAssert.Contains(error, "布尔");
+
+        Assert.IsNull(AgentConfigJson.Validate("""{"TokenBudget":{"ToolResultTrimOldestFirst":"False"}}"""));
+    }
+
+    [TestMethod]
+    public void Validate_OrchestrationNumericFields_RejectsNonNumericAndNegative()
+    {
+        foreach (var key in new[] { "MaxReplanAttempts", "DefaultNodeTimeoutSeconds", "ReflectionTimeoutSeconds" })
+        {
+            var nonNumeric = AgentConfigJson.Validate($"{{\"Orchestration\":{{\"{key}\":\"abc\"}}}}");
+            Assert.IsNotNull(nonNumeric, $"{key} 非数字必须被拦住");
+            StringAssert.Contains(nonNumeric, $"Orchestration.{key}");
+
+            var negative = AgentConfigJson.Validate($"{{\"Orchestration\":{{\"{key}\":-1}}}}");
+            Assert.IsNotNull(negative, $"{key} 负值必须被拦住（0 才是禁用/不限语义）");
+            StringAssert.Contains(negative, $"Orchestration.{key}");
+        }
+
+        // 0 与正整数均合法（当前库内 DefaultNodeTimeoutSeconds=300、MaxReplanAttempts 缺省回退 3）
+        Assert.IsNull(AgentConfigJson.Validate("""{"Orchestration":{"MaxReplanAttempts":0,"DefaultNodeTimeoutSeconds":"300","ReflectionTimeoutSeconds":60}}"""));
+    }
 }

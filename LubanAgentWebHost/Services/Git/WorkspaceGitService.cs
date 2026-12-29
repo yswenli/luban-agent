@@ -1172,7 +1172,7 @@ public static class WorkspaceGitService
             }
 
             var commits = GitLogParser.Parse(log.StdOut)
-                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject, entry.Refs, entry.Parents))
+                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject, entry.Refs, entry.Parents, entry.Body))
                 .ToList();
             return WebApi.OkJson(commits);
         }
@@ -1229,7 +1229,7 @@ public static class WorkspaceGitService
                 $"--max-count={safeLimit}",
             };
             logArgs.AddRange(filterArgs);
-            logArgs.Add("--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P%x1e");
+            logArgs.Add("--pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s%x1f%D%x1f%P%x1f%b%x1e");
             var log = await Runner.RunAsync(repoRoot, logArgs, GitTimeout).ConfigureAwait(false);
             if (log.ExitCode != 0)
             {
@@ -1243,7 +1243,7 @@ public static class WorkspaceGitService
             }
 
             var commits = GitLogParser.Parse(log.StdOut)
-                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject, entry.Refs, entry.Parents))
+                .Select(entry => new GitCommitDto(entry.Hash, entry.ShortHash, entry.Author, entry.Date, entry.Subject, entry.Refs, entry.Parents, entry.Body))
                 .ToList();
             return WebApi.OkJson(new GitCommitLogPageDto(commits, total));
         }
@@ -1543,8 +1543,8 @@ public static class WorkspaceGitService
     }
 
     /// <summary>
-    /// 拼生成提交信息用的 diff 摘要：<c>--stat</c> + 明细（均限 paths），未跟踪文件逐个走
-    /// <c>--no-index</c>（0/1 都算成功）；总量超 32KB 截断并标注。
+    /// 拼生成提交信息用的 diff 摘要：<c>git diff HEAD</c> 的 <c>--stat</c> + 明细（同时覆盖已暂存与未暂存改动，
+    /// 均限 paths），未跟踪文件不在 diff 视野内，逐个走 <c>--no-index</c>（0/1 都算成功）；总量超 32KB 截断并标注。
     /// </summary>
     private static async Task<string> BuildDiffSummaryAsync(
         string repoRoot,
@@ -1554,14 +1554,15 @@ public static class WorkspaceGitService
         var builder = new StringBuilder();
         var pathArgs = paths as string[] ?? paths.ToArray();
 
-        // 单次调用，路径参数整批展开；非 0 直接忽略该段
-        var stat = await Runner.RunAsync(repoRoot, new[] { "diff", "--stat", "--" }.Concat(pathArgs).ToArray(), GitTimeout).ConfigureAwait(false);
+        // 单次调用，路径参数整批展开；非 0 直接忽略该段。
+        // 用 HEAD 而非默认索引比较：git diff 只含工作区↔索引，会漏掉已 git add 的暂存改动。
+        var stat = await Runner.RunAsync(repoRoot, new[] { "diff", "--stat", "HEAD", "--" }.Concat(pathArgs).ToArray(), GitTimeout).ConfigureAwait(false);
         if (stat.ExitCode == 0)
         {
             AppendSection(builder, stat.StdOut);
         }
 
-        var detail = await Runner.RunAsync(repoRoot, new[] { "diff", "--" }.Concat(pathArgs).ToArray(), GitTimeout).ConfigureAwait(false);
+        var detail = await Runner.RunAsync(repoRoot, new[] { "diff", "HEAD", "--" }.Concat(pathArgs).ToArray(), GitTimeout).ConfigureAwait(false);
         if (detail.ExitCode == 0)
         {
             AppendSection(builder, detail.StdOut);

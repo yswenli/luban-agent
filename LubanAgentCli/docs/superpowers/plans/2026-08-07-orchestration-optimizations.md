@@ -778,7 +778,7 @@ public class ModelRoutingTests
         using var sp = BuildFactoryServices(router);
         var factory = sp.GetRequiredService<LuBanAgentFactory>();
 
-        var agent = await factory.CreateSubAgentAsync("kimi:k2", null, "你是子代理");
+        var agent = await factory.CreateSubAgentAsync("kimi:k2", null, "你是子智能体");
 
         Assert.IsNotNull(agent);
         Assert.IsTrue(router.RequestedModels.Contains("kimi:k2"));
@@ -791,7 +791,7 @@ public class ModelRoutingTests
         using var sp = BuildFactoryServices(router);
         var factory = sp.GetRequiredService<LuBanAgentFactory>();
 
-        var agent = await factory.CreateSubAgentAsync(null, null, "你是子代理");
+        var agent = await factory.CreateSubAgentAsync(null, null, "你是子智能体");
 
         Assert.IsNotNull(agent);
         Assert.AreEqual(0, router.RequestedModels.Count);
@@ -804,7 +804,7 @@ public class ModelRoutingTests
         using var sp = BuildFactoryServices(router);
         var factory = sp.GetRequiredService<LuBanAgentFactory>();
 
-        var agent = await factory.CreateSubAgentAsync("missing:model", null, "你是子代理");
+        var agent = await factory.CreateSubAgentAsync("missing:model", null, "你是子智能体");
 
         Assert.IsNotNull(agent);
     }

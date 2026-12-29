@@ -567,6 +567,8 @@ export async function selectModel(providerId: string, modelId: string): Promise<
       modelId,
     });
     setSelection(data ?? { providerId, modelId });
+    // 草稿会话按 bootstrap 的当前模型能力判定，换默认模型后需同步拉回新模型的能力字段
+    await refreshProviders();
     showToast(t('app.toast.defaultModelSet'), 'success');
   } catch (error) {
     showToast((error as Error).message, 'error');
@@ -651,16 +653,29 @@ export async function saveSessionGeneration(
 }
 
 /**
- * 刷新全局供应商清单与当前模型选择（供应商保存 / 删除后调用）。
+ * 刷新全局供应商清单与当前模型选择（供应商保存 / 删除、模型能力档案保存后调用）。
  *
  * 不走 `loadBootstrap()`：它会置 `booting=true`，整页闪回启动页并卸载设置弹层；
- * 这里只回写 bootstrap 里的 providers / selection，顶栏模型名与模型下拉随之更新。
+ * 这里回写 bootstrap 里的 providers / selection 以及当前选中模型的能力字段
+ * （思考档位、上下文档位与窗口、是否支持图片输入），顶栏模型名、模型下拉与图片入口随之更新。
  */
 export async function refreshProviders(): Promise<void> {
   try {
     const data = await get<Bootstrap>('/system/bootstrap');
     setBootstrap((current) =>
-      current ? { ...current, providers: data.providers ?? [], selection: data.selection ?? null } : current,
+      current
+        ? {
+            ...current,
+            providers: data.providers ?? [],
+            selection: data.selection ?? null,
+            // 这些字段在 bootstrap 里就是「当前选中模型」的能力：与 selection 一起回写，
+            // 否则改完能力档案后草稿会话仍按旧能力判断（如是否接受图片）。
+            reasoningEfforts: data.reasoningEfforts ?? current.reasoningEfforts,
+            contextTiers: data.contextTiers ?? current.contextTiers,
+            contextWindow: data.contextWindow ?? current.contextWindow,
+            supportsImage: data.supportsImage ?? null,
+          }
+        : current,
     );
     setSelection(data.selection ?? null);
   } catch (error) {

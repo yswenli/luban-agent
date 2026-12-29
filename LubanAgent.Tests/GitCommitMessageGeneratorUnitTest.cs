@@ -31,7 +31,7 @@ public class GitCommitMessageGeneratorUnitTest
     [TestMethod]
     public async Task GenerateAsync_ReturnsMessageAndUsage()
     {
-        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "\"feat: 测试\"\n解释"))
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "\"feat: 测试\""))
         {
             Usage = new UsageDetails
             {
@@ -101,6 +101,71 @@ public class GitCommitMessageGeneratorUnitTest
         Assert.AreEqual(40, result.Usage.TotalTokens);
         Assert.IsNull(result.Usage.Provider);
         Assert.AreEqual("gpt-5", result.Usage.ModelName);
+    }
+
+    /// <summary>
+    /// 多主题输出应保留完整多行正文（概括标题 + 空行 + bullet），不能再被“只取首行”丢弃。
+    /// </summary>
+    [TestMethod]
+    public async Task GenerateAsync_MultiLine_PreservesBody()
+    {
+        var output = "feat: 推理配置增强与工具安全审查\n\n"
+            + "- feat(config): 支持推理强度与上下文文档配置\n"
+            + "- feat(security): 加强工具安全审查与校验\n"
+            + "- test: 补充 modelSearch、qaBlocks 用例";
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, output));
+        var generator = CreateGenerator("deepseek:deepseek-chat", new StubChatClient(response));
+
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual(output, result.Message);
+    }
+
+    /// <summary>模型包裹的代码块围栏与误加的“提交信息：”前缀应被剥掉，正文行保留。</summary>
+    [TestMethod]
+    public async Task GenerateAsync_StripsCodeFenceAndLeadingLabel()
+    {
+        var output = "```text\n提交信息：feat: 测试\n- 细节一\n```";
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, output));
+        var generator = CreateGenerator("gpt-5", new StubChatClient(response));
+
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
+
+        Assert.IsNotNull(result);
+        Assert.AreEqual("feat: 测试\n- 细节一", result.Message);
+    }
+
+    /// <summary>首行标题超限时只截断标题行，多行正文原样保留。</summary>
+    [TestMethod]
+    public async Task GenerateAsync_LongSubject_TruncatesFirstLineOnly()
+    {
+        var output = "feat: " + new string('标', 120) + "\n\n- 正文要点";
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, output));
+        var generator = CreateGenerator("gpt-5", new StubChatClient(response));
+
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
+
+        Assert.IsNotNull(result);
+        var lines = result.Message!.Split('\n');
+        Assert.IsTrue(lines[0].Length <= 101, $"首行长度 {lines[0].Length} 超出预期");
+        Assert.AreEqual("- 正文要点", lines[^1]);
+    }
+
+    /// <summary>整体超长时按行边界截断并追加提示，不抛异常、不无限增长。</summary>
+    [TestMethod]
+    public async Task GenerateAsync_LongMessage_TruncatesAtLineBoundary()
+    {
+        var body = string.Join("\n", Enumerable.Range(1, 80)
+            .Select(i => $"- 主题{i}：{new string('细', 60)}"));
+        var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "feat: 多主题\n\n" + body));
+        var generator = CreateGenerator("deepseek:deepseek-chat", new StubChatClient(response));
+
+        var result = await generator.GenerateAsync("diff", CancellationToken.None);
+
+        Assert.IsNotNull(result);
+        StringAssert.EndsWith(result.Message!, "已截断)");
+        Assert.IsTrue(result.Message!.Length <= 4000 + 32, $"总长度 {result.Message.Length} 超出预期");
     }
 
     /// <summary>

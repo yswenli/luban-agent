@@ -13,7 +13,7 @@
 *描述：模型能力档案单测
 *
 *      锁死三件事：内置表的键是纯模型 id（不带供应商前缀）、档位可发、窗口为正；
-*      上下文档位派生规则（300K 步长、末档取窗口、窗口未知即无档位）；
+*      上下文档位派生规则（180K / 300K / 600K / 1M 预设、末档取窗口、窗口未知即无档位）；
 *      用户登记优先于内置表，删除登记即恢复内置；内置档案对任意供应商的同名模型生效。
 *
 *****************************************************************************/
@@ -101,22 +101,25 @@ public class ModelProfileUnitTest
     [TestMethod]
     public void ContextTiers_DeriveByPresetsAndKeepActualWindowAtTail()
     {
-        CollectionAssert.AreEqual(new[] { 128_000 }, ContextTiers.FromWindow(128_000).ToArray(), "窗口低于 300K 只有一个档位");
-        CollectionAssert.AreEqual(new[] { 300_000 }, ContextTiers.FromWindow(300_000).ToArray(), "正好 300K 只有一档");
+        CollectionAssert.AreEqual(new[] { 128_000 }, ContextTiers.FromWindow(128_000).ToArray(), "窗口低于 180K 只有一个档位");
         CollectionAssert.AreEqual(
-            new[] { 300_000, 400_000 },
+            new[] { 180_000, 300_000 },
+            ContextTiers.FromWindow(300_000).ToArray(),
+            "正好 300K 时保留 180K 与窗口末档");
+        CollectionAssert.AreEqual(
+            new[] { 180_000, 300_000, 400_000 },
             ContextTiers.FromWindow(400_000).ToArray(),
-            "不足 600K 时只保留 300K 与窗口末档");
+            "不足 600K 时保留 180K / 300K 与窗口末档");
         CollectionAssert.AreEqual(
-            new[] { 300_000, 600_000 },
+            new[] { 180_000, 300_000, 600_000 },
             ContextTiers.FromWindow(600_000).ToArray(),
             "正好 600K 时末档与预设合并");
         CollectionAssert.AreEqual(
-            new[] { 300_000, 600_000, 1_048_576 },
+            new[] { 180_000, 300_000, 600_000, 1_048_576 },
             ContextTiers.FromWindow(1_048_576).ToArray(),
-            "1M 窗口取 300K / 600K / 1M，末档即模型窗口");
+            "1M 窗口取 180K / 300K / 600K / 1M，末档即模型窗口");
         CollectionAssert.AreEqual(
-            new[] { 300_000, 600_000, 1_048_576, 2_000_000 },
+            new[] { 180_000, 300_000, 600_000, 1_048_576, 2_000_000 },
             ContextTiers.FromWindow(2_000_000).ToArray(),
             "超过 1M 的窗口追加实际窗口作为末档");
 
@@ -129,9 +132,10 @@ public class ModelProfileUnitTest
     {
         Assert.AreEqual(1_048_576, ContextTiers.DefaultTier(1_048_576), "默认不提前压缩：末档即窗口本身");
         Assert.AreEqual(400_000, ContextTiers.DefaultTier(400_000), "窗口不足整档时默认取末档");
-        Assert.AreEqual(128_000, ContextTiers.DefaultTier(128_000), "窗口小于 300K 时默认档即窗口");
+        Assert.AreEqual(128_000, ContextTiers.DefaultTier(128_000), "窗口小于 180K 时默认档即窗口");
         Assert.IsNull(ContextTiers.DefaultTier(null));
 
+        Assert.AreEqual(180_000, ContextTiers.Normalize(1_048_576, 180_000), "新增 180K 预设档位原样返回");
         Assert.AreEqual(600_000, ContextTiers.Normalize(1_048_576, 600_000), "预设档位原样返回");
         Assert.IsNull(ContextTiers.Normalize(1_048_576, 900_000), "900K 已不在预设档位内");
         Assert.IsNull(ContextTiers.Normalize(262_144, 300_000), "超窗档位必须被判非法");
@@ -175,6 +179,8 @@ public class ModelProfileUnitTest
             "deepseek-v4-1-flash-261017",
             "deepseek-v4-1-flash-260910",
             "deepseek-v4-1-flash-economy-261017",
+            "deepseek-v4.1-flash-1214",
+            "token-hub-internal:deepseek-v4.1-flash-1214",
             "doubao:deepseek-v4.1-flash",
             "DOUBAO:DeepSeek-V4.1-Flash"
         };

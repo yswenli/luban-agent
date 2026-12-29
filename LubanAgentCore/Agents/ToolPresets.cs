@@ -25,23 +25,23 @@ namespace LubanAgentCore.Agents;
 /// <remarks>
 /// 排除制而不是白名单：白名单一旦与框架实际组名不一致（例如改名为 <c>connector</c>），
 /// 对应能力会无声消失；排除制拼错只意味着少省一点，不会丢能力。
-/// MCP / 连接器 / Skill 管理组在所有预设里都保留，用户需要随时自助开关能力。
+/// MCP / 连接器 / Skill 管理与任务子智能体组在所有预设里都保留，用户需要随时自助开关能力或派发隔离子任务。
 /// </remarks>
 public static class ToolPresets
 {
     /// <summary>全部工具组（框架默认，不做任何裁剪）。</summary>
     public const string Full = "full";
 
-    /// <summary>日常默认：只去掉编排组（与子代理能力重叠、单次调用成本最高）。</summary>
+    /// <summary>日常默认：只去掉编排组（与子智能体能力重叠、单次调用成本最高）。</summary>
     public const string Balanced = "balanced";
 
     /// <summary>本地代码工作区：再去掉浏览器与语义检索。</summary>
     public const string Coding = "coding";
 
-    /// <summary>文档/表格/网页调研：去掉 Git 与子代理。</summary>
+    /// <summary>文档/表格/网页调研：去掉 Git。</summary>
     public const string Office = "office";
 
-    /// <summary>极省模式：只留读写、脚本、Web、Skill、待办、交互与会话管理。</summary>
+    /// <summary>极省模式：只留读写、脚本、Web、Skill、待办、交互、会话管理与任务子智能体。</summary>
     public const string Minimal = "minimal";
 
     private static readonly string[] NoExclusions = [];
@@ -58,12 +58,12 @@ public static class ToolPresets
 
     private static readonly string[] OfficeExcluded =
     [
-        "orchestration", "git", "task"
+        "orchestration", "git"
     ];
 
     private static readonly string[] MinimalExcluded =
     [
-        "orchestration", "git", "task", "browser", "retrieval",
+        "orchestration", "git", "browser", "retrieval",
         "context", "log", "localmemory", "mcpmanage", "connectormanage", "skillmanage"
     ];
 

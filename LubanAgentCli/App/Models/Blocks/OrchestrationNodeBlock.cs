@@ -32,7 +32,7 @@ namespace LubanAgentCli.App.Models.Blocks;
 ///   <item>失败：<c>✗ 节点描述 · 失败原因</c>（红色）。</item>
 ///   <item>跳过：<c>− 节点描述 · 已跳过（前驱失败）</c>（灰色）。</item>
 /// </list>
-/// 不可折叠；点击该行进入节点详情（整屏模态），查看子代理的思考、工具调用与结果。
+/// 不可折叠；点击该行进入节点详情（整屏模态），查看子智能体的思考、工具调用与结果。
 /// </summary>
 public sealed class OrchestrationNodeBlock : Block
 {
@@ -137,7 +137,7 @@ public sealed class OrchestrationNodeBlock : Block
             color = BlockColors.ToolCall;
         }
 
-        // 追加可点击提示，让用户知道该行能打开子代理详情（仿 opencode 的 subagent 展开）
+        // 追加可点击提示，让用户知道该行能打开子智能体详情（仿 opencode 的 subagent 展开）
         var hint = HasActivities ? "  [点击查看详情]" : "";
         var truncated = TextMeasure.TruncateByColumns(text + hint, width);
         lines.Add(RenderLine.Single(truncated, color));

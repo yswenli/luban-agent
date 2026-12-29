@@ -136,7 +136,7 @@ public sealed class AgentRunHandle
     private StringBuilder? _segmentTextBuilder;
     private int _segmentTextIndex = -1;
 
-    /// <summary>正在追加的子代理活动文本缓冲；口径同 <see cref="_segmentTextBuilder"/>。</summary>
+    /// <summary>正在追加的子智能体活动文本缓冲；口径同 <see cref="_segmentTextBuilder"/>。</summary>
     private StringBuilder? _subAgentActivityBuilder;
     private int _subAgentActivityIndex = -1;
 
@@ -164,7 +164,7 @@ public sealed class AgentRunHandle
 
     // 正文/思考不再单独用 StringBuilder 累积：_segments 已经是权威时间线，
     // 流式阶段再存一份等于把整轮文本翻倍。读取快照/中断落库时按需从 _segments 派生。
-    // 并行子代理可同时挂起多条确认 / 提问：按标识维护有序队列，而不是单字段覆盖。
+    // 并行子智能体可同时挂起多条确认 / 提问：按标识维护有序队列，而不是单字段覆盖。
     // 入队按帧顺序追加；同标识重复帧替换条目；cancelled / denied / 作答收尾按标识出队。
     private readonly List<AgentRunConfirmationSnapshot> _pendingConfirmations = new();
     private readonly List<AgentRunQuestionSnapshot> _pendingQuestions = new();
@@ -280,7 +280,7 @@ public sealed class AgentRunHandle
     /// <summary>本次自动续跑注入的用户输入；非续跑时为 null。</summary>
     public string? AutoContinuePrompt { get; private set; }
 
-    /// <summary>本轮累计计量（主代理与子代理的模型请求都并入）；中断收尾据此补写真实用量。</summary>
+    /// <summary>本轮累计计量（主智能体与子智能体的模型请求都并入）；中断收尾据此补写真实用量。</summary>
     public Infrastructure.TurnMetrics RunMetrics { get; } = new();
 
     /// <summary>单回合上限熔断原因；未触发时为 null。</summary>
@@ -623,7 +623,7 @@ public sealed class AgentRunHandle
     /// </summary>
     /// <returns>用量明细；没有发过请求或供应商未返回 usage 时为 null。</returns>
     /// <remarks>
-    /// 优先用轮次级累计（<see cref="RunMetrics"/>）：它覆盖主代理与子代理的全部 turn 作用域，
+    /// 优先用轮次级累计（<see cref="RunMetrics"/>）：它覆盖主智能体与子智能体的全部 turn 作用域，
     /// 且不依赖宿主是否把用量上报到框架侧的采集器。两者都拿不到用量时返回 null，
     /// 由调用方保持旧行为（不写入伪造的 0 用量）。
     /// </remarks>
@@ -810,7 +810,7 @@ public sealed class AgentRunHandle
     /// <returns>确实停止了一个在本轮登记的工具调用时返回 <c>true</c>。</returns>
     /// <remarks>
     /// 先按本轮的运行中工具卡校验归属，再按「会话 + callId」命中登记表：
-    /// 登记表键带会话前缀，跨会话的停止请求在这一层被挡住；会话内并发的父/子代理若拿到相同
+    /// 登记表键带会话前缀，跨会话的停止请求在这一层被挡住；会话内并发的父/子智能体若拿到相同
     /// callId 仍可能互相顶替（残余风险，取决于模型端点是否按请求复用序号型标识）。
     /// </remarks>
     public bool CancelTool(string callId)
@@ -1066,12 +1066,12 @@ public sealed class AgentRunHandle
             AttachmentsAdded = _attachmentsAdded,
             AttachmentsSkipped = _attachmentsSkipped,
             Notices = [.. _notices],
-            // 已过期的确认同样不再下发：子代理超时按拒绝收尾，但它的工具收尾帧不回到父轮次，
+            // 已过期的确认同样不再下发：子智能体超时按拒绝收尾，但它的工具收尾帧不回到父轮次，
             // 只靠清理会留下残留，刷新后仍会弹出已经失效的框（点下去只会拿到 404）；
             // ExpiresAt 为 null（永久等待）时不过滤
             PendingConfirmations = [.. _pendingConfirmations.Where(c =>
                 c.ExpiresAt is null || c.ExpiresAt > DateTimeOffset.UtcNow)],
-            // 已过期的提问不再下发：子代理提问的工具收尾帧不回到父轮次，
+            // 已过期的提问不再下发：子智能体提问的工具收尾帧不回到父轮次，
             // 只靠工具收尾清理会留下残留，刷新后仍会弹回；ExpiresAt 为 null（永久等待）时不过滤
             PendingQuestions = [.. _pendingQuestions.Where(q =>
                 q.ExpiresAt is null || q.ExpiresAt > DateTimeOffset.UtcNow)],
@@ -1238,6 +1238,7 @@ public sealed class AgentRunHandle
                         Origin = ReadOrigin(frame.Data),
                         CallId = ReadString(frame.Data, "callId"),
                         Alert = ReadAlert(frame.Data),
+                        Notice = ReadNotice(frame.Data),
                         ExpiresAt = timeout > 0 ? DateTimeOffset.UtcNow.AddSeconds(timeout) : null
                     };
                     ReplaceOrAdd(_pendingConfirmations, c => c.ConfirmationId, confirmation);
@@ -1279,20 +1280,27 @@ public sealed class AgentRunHandle
                 {
                     var timeout = ReadInt(frame.Data, "timeoutSeconds") ?? 0;
                     var questionId = ReadString(frame.Data, "questionId") ?? "";
+                    // 帧里带 callId 时直接采用（新服务端）；旧帧没有该字段，退回时间线上的运行中提问工具块
+                    var callId = ReadString(frame.Data, "callId");
+                    if (string.IsNullOrWhiteSpace(callId))
+                    {
+                        callId = _segments
+                            .LastOrDefault(x => x.Tool is { Status: "running" }
+                                && string.Equals(x.Tool.Name, AskUserQuestionToolName, StringComparison.Ordinal))
+                            ?.Tool?.CallId;
+                    }
+                    callId = string.IsNullOrWhiteSpace(callId) ? null : callId;
                     var question = new AgentRunQuestionSnapshot
                     {
                         QuestionId = questionId,
                         QuestionsJson = ReadRaw(frame.Data, "questions"),
                         TimeoutSeconds = timeout,
                         Origin = ReadOrigin(frame.Data),
+                        CallId = callId,
                         ExpiresAt = timeout > 0 ? DateTimeOffset.UtcNow.AddSeconds(timeout) : null
                     };
                     ReplaceOrAdd(_pendingQuestions, q => q.QuestionId, question);
                     // 记下发起提问的调用：只在该调用收尾时作废，避免并行编排里别的工具完成误清
-                    var callId = _segments
-                        .LastOrDefault(x => x.Tool is { Status: "running" }
-                            && string.Equals(x.Tool.Name, AskUserQuestionToolName, StringComparison.Ordinal))
-                        ?.Tool?.CallId;
                     if (callId is not null)
                     {
                         _pendingQuestionCallIds[questionId] = callId;
@@ -1356,11 +1364,11 @@ public sealed class AgentRunHandle
     }
 
     /// <summary>
-    /// 累积一条子代理活动。
+    /// 累积一条子智能体活动。
     /// </summary>
     /// <remarks>
     /// 连续的思考 / 正文增量并入上一条：内容全量保留，但避免逐 token 的条目把快照撑大。
-    /// 工具调用与工具结果逐条独立，顺序即子代理的执行顺序。
+    /// 工具调用与工具结果逐条独立，顺序即子智能体的执行顺序。
     /// </remarks>
     /// <param name="data">活动帧载荷 JSON。</param>
     private void AppendSubAgentActivity(string data)
@@ -1461,7 +1469,7 @@ public sealed class AgentRunHandle
         _segmentTextIndex = -1;
     }
 
-    /// <summary>把正在追加的子代理活动文本物化回快照列表；幂等。</summary>
+    /// <summary>把正在追加的子智能体活动文本物化回快照列表；幂等。</summary>
     private void CloseActiveSubAgentActivity()
     {
         var builder = _subAgentActivityBuilder;
@@ -1549,7 +1557,7 @@ public sealed class AgentRunHandle
         return builder.ToString();
     }
 
-    /// <summary>构建子代理活动快照：活动缓冲在副本上物化，不改动权威数据。</summary>
+    /// <summary>构建子智能体活动快照：活动缓冲在副本上物化，不改动权威数据。</summary>
     private List<AgentRunSubAgentActivitySnapshot> BuildSubAgentActivitiesSnapshot()
     {
         var list = new List<AgentRunSubAgentActivitySnapshot>(_subAgentActivities);
@@ -1665,7 +1673,7 @@ public sealed class AgentRunHandle
 
     /// <summary>
     /// 作废当前待回答提问。用户作答/取消成功后由宿主直接调用：
-    /// 子代理提问不在父轮次的工具卡里，无法靠工具收尾帧匹配 callId 来清理。
+    /// 子智能体提问不在父轮次的工具卡里，无法靠工具收尾帧匹配 callId 来清理。
     /// </summary>
     /// <param name="questionId">提问标识；为空时不比对，清掉当前项。</param>
     /// <returns>确有待回答提问被清掉返回 true。</returns>
@@ -1859,6 +1867,21 @@ public sealed class AgentRunHandle
 
         var reason = ReadString(alert, "reason");
         return string.IsNullOrWhiteSpace(reason) ? null : new ToolSecurityAlert(reason.Trim());
+    }
+
+    /// <summary>读取安全审查中性提示对象（<c>notice: { reason }</c>）；缺失、类型不符或空白返回 <c>null</c>。</summary>
+    private static ToolSecurityNotice? ReadNotice(string data)
+    {
+        using var doc = JsonDocument.Parse(data);
+        if (doc.RootElement.ValueKind != JsonValueKind.Object
+            || !doc.RootElement.TryGetProperty("notice", out var notice)
+            || notice.ValueKind != JsonValueKind.Object)
+        {
+            return null;
+        }
+
+        var reason = ReadString(notice, "reason");
+        return string.IsNullOrWhiteSpace(reason) ? null : new ToolSecurityNotice(reason.Trim());
     }
 
     private static int? ReadInt(string data, string name)

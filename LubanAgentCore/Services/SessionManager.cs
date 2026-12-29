@@ -292,7 +292,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             // 行已被删除（用户清空历史等）：退回普通插入，至少不让本轮提问彻底丢失
         }
 
-        // 峰值/裁剪来自轮次级累计（含子代理），只有带用量的助手消息才有意义
+        // 峰值/裁剪来自轮次级累计（含子智能体），只有带用量的助手消息才有意义
         var runMetrics = usage is null ? null : Infrastructure.TokenBudgetScope.RunMetrics;
 
         var message = new DbSessionMessage
@@ -602,10 +602,10 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
             _ => (int)value
         };
 
-    /// <summary>子代理用量明细的 JSON 序列化选项（camelCase，与 Web 端解析一致）。</summary>
+    /// <summary>子智能体用量明细的 JSON 序列化选项（camelCase，与 Web 端解析一致）。</summary>
     private static readonly JsonSerializerOptions SubAgentUsageJsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>把子代理用量明细序列化为 JSON 列内容；无明细时返回 null。</summary>
+    /// <summary>把子智能体用量明细序列化为 JSON 列内容；无明细时返回 null。</summary>
     private static string? SerializeSubAgents(IReadOnlyList<SubAgentUsageDetails>? subAgents)
         => subAgents is { Count: > 0 }
             ? JsonSerializer.Serialize(subAgents, SubAgentUsageJsonOptions)

@@ -263,7 +263,7 @@ public class TurnMetricsUnitTest
     }
 
     [TestMethod]
-    public void 子代理用量应并入本轮合计且不改最近输入()
+    public void 子智能体用量应并入本轮合计且不改最近输入()
     {
         var metrics = new TurnMetrics();
         metrics.BeginTurn();
@@ -271,9 +271,9 @@ public class TurnMetricsUnitTest
         var version = metrics.TurnVersion;
 
         metrics.RecordSubAgentUsage(version, "run-1", new SubAgentUsageDetails(
-            "call-1", "子代理任务", 400, 300, 5, 40, 440, 3));
+            "call-1", "子智能体任务", 400, 300, 5, 40, 440, 3));
 
-        // 合计与请求数并入本轮；当前上下文仍取主代理最近一次请求的输入
+        // 合计与请求数并入本轮；当前上下文仍取主智能体最近一次请求的输入
         Assert.AreEqual(500L, metrics.InputTokens);
         Assert.AreEqual(300L, metrics.CachedInputTokens);
         Assert.AreEqual(5L, metrics.ReasoningTokens);
@@ -286,16 +286,16 @@ public class TurnMetricsUnitTest
     }
 
     [TestMethod]
-    public void 子代理同一运行重复上报应按增量合并()
+    public void 子智能体同一运行重复上报应按增量合并()
     {
         var metrics = new TurnMetrics();
         metrics.BeginTurn();
         var version = metrics.TurnVersion;
 
         metrics.RecordSubAgentUsage(version, "run-1", new SubAgentUsageDetails(
-            "call-1", "子代理任务", 100, 0, 0, 10, 110, 1));
+            "call-1", "子智能体任务", 100, 0, 0, 10, 110, 1));
         metrics.RecordSubAgentUsage(version, "run-1", new SubAgentUsageDetails(
-            "call-1", "子代理任务", 250, 0, 0, 30, 280, 2));
+            "call-1", "子智能体任务", 250, 0, 0, 30, 280, 2));
 
         Assert.AreEqual(250L, metrics.InputTokens);
         Assert.AreEqual(280L, metrics.TotalTokens);
@@ -305,7 +305,7 @@ public class TurnMetricsUnitTest
     }
 
     [TestMethod]
-    public void 上一回合子代理迟到上报应被丢弃()
+    public void 上一回合子智能体迟到上报应被丢弃()
     {
         var metrics = new TurnMetrics();
         metrics.BeginTurn();

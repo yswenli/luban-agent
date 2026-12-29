@@ -81,6 +81,41 @@ public sealed class GrepGuardInterceptorUnitTest
     }
 
     [TestMethod]
+    public async Task 收敛_框架提示词示例均放行_无文件过滤时点路径仍拒绝()
+    {
+        // 与框架三处提示词示例口径对齐：AgentProfileBase / SubAgentFactory / TaskToolGroup 的写法都必须能跑通
+        var root = NewTempDir();
+        try
+        {
+            var interceptor = new GrepGuardToolInterceptor(new TokenBudgetOptions(), new FakeSessionContext(root));
+
+            var allowed = new (string? Root, string? FilePattern)[]
+            {
+                ("src", "*.cs"),                                  // Grep(rootPath="src", filePattern="*.cs", ...)
+                (root, "*.cs"),                                   // Grep(rootPath="<工作区根>", filePattern="*.cs", ...)
+                (null, "*.cs"),                                   // Grep(filePattern="*.cs", ...)
+            };
+            foreach (var (rootPath, filePattern) in allowed)
+            {
+                Assert.IsNull(
+                    await interceptor.TryInterceptAsync(
+                        GrepContext("ok-" + Guid.NewGuid().ToString("N"), "openid", rootPath: rootPath, filePattern: filePattern),
+                        CancellationToken.None),
+                    $"框架示例 rootPath={rootPath ?? "null"} filePattern={filePattern} 必须放行");
+            }
+
+            // 只给工作区根（无 filePattern）等于全库检索：与 "." 同口径拒绝
+            Assert.IsNotNull(await interceptor.TryInterceptAsync(
+                GrepContext("root-only", "openid", rootPath: root), CancellationToken.None),
+                "只给工作区根且无 filePattern 应视为未收敛");
+        }
+        finally
+        {
+            TryDelete(root);
+        }
+    }
+
+    [TestMethod]
     public async Task 去重_同回合同条件且文件未变更时短路()
     {
         var dir = NewTempDir();

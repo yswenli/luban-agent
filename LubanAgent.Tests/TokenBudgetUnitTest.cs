@@ -304,6 +304,37 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 软阈值收口_不受常规熔断开关门控()
+    {
+        // 放宽上限（关常规熔断）不该连带关掉「到软阈值就换干净上下文续跑」这条保护：
+        // 否则关掉 RunLimitEnabled 后软阈值静默失效，只剩 3 倍硬兜底在拦。
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = true,
+            RunHardLimitMultiplier = 10,
+            RunMaxRequests = 10,
+            RunMaxInputTokens = int.MaxValue,
+            RunSoftThresholdPercent = 70,
+            RunAutoContinueEnabled = true,
+            RunSoftCheckpointEnabled = true
+        };
+        string? reason = null;
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, new LubanAgentCore.Infrastructure.TurnMetrics(), r => reason = r);
+        var client = new TurnMetricsChatClient(new CapturingChatClient(), true, options);
+
+        for (var i = 0; i < 7; i++)
+        {
+            await client.GetResponseAsync(new List<ChatMessage> { new(ChatRole.User, $"第 {i + 1} 问") });
+            if (i < 6) Assert.IsNull(reason, "未达软阈值不得收口");
+        }
+
+        Assert.IsNotNull(reason, "关闭常规熔断后软阈值收口仍应生效");
+        StringAssert.Contains(reason, "软阈值");
+    }
+
+    [TestMethod]
     public async Task 单回合上限_同实例重置后重新具备熔断能力()
     {
         // 自动续跑复用同一份轮次计量实例：Reset 后代次自增，熔断标志必须重新归零。
@@ -644,6 +675,7 @@ public class TokenBudgetUnitTest
     {
         var office = ToolPresets.Resolve("office")!;
         CollectionAssert.DoesNotContain(office, "git");
+        CollectionAssert.Contains(office, "task", "任务子智能体在所有预设保留");
         CollectionAssert.Contains(office, "filesystem");
         CollectionAssert.Contains(office, "mcpmanage");
         CollectionAssert.Contains(office, "connectormanage");
@@ -656,11 +688,12 @@ public class TokenBudgetUnitTest
         var minimal = ToolPresets.Resolve("minimal")!;
         Assert.IsTrue(minimal.Length > 0, "空数组会禁用全部工具");
         CollectionAssert.Contains(minimal, "filesystem");
+        CollectionAssert.Contains(minimal, "task", "任务子智能体在所有预设保留");
         CollectionAssert.DoesNotContain(minimal, "git");
         CollectionAssert.DoesNotContain(minimal, "mcpmanage");
 
         // 全部组都被排除时退化为不裁剪，绝不能返回空数组
-        Assert.IsNull(ToolPresets.Resolve("minimal", ["git", "mcpmanage", "orchestration", "task"]));
+        Assert.IsNull(ToolPresets.Resolve("minimal", ["git", "mcpmanage", "orchestration"]));
     }
 
     // ---------------- 审计 ----------------
@@ -1763,7 +1796,8 @@ public class TokenBudgetUnitTest
     {
         const int window1M = 1_048_576;
 
-        // 1M 窗口：300K 是合法档位，直接采用
+        // 1M 窗口：180K / 300K 都是合法档位，直接采用
+        Assert.AreEqual(180_000, ContextTiers.Normalize(window1M, 180_000));
         Assert.AreEqual(300_000, ContextTiers.Normalize(window1M, 300_000));
         // 600K 是预设档位，仍然合法
         Assert.AreEqual(600_000, ContextTiers.Normalize(window1M, 600_000));

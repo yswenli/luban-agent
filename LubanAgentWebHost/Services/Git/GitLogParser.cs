@@ -20,9 +20,10 @@ namespace LubanAgentWebHost.Services.Git;
 /// <param name="ShortHash">短提交号。</param>
 /// <param name="Author">作者名。</param>
 /// <param name="Date">作者时间（ISO 8601）。</param>
-/// <param name="Subject">提交标题。</param>
+/// <param name="Subject">提交标题（<c>%s</c>）。</param>
 /// <param name="Refs">指向该提交的引用列表（无则空）。</param>
 /// <param name="Parents">父提交完整提交号列表（无则空）。</param>
+/// <param name="Body">提交正文（<c>%b</c>，标题之外的多行说明；旧格式无该字段时为空串）。</param>
 public sealed record GitLogEntry(
     string Hash,
     string ShortHash,
@@ -30,11 +31,12 @@ public sealed record GitLogEntry(
     string Date,
     string Subject,
     IReadOnlyList<string> Refs,
-    IReadOnlyList<string> Parents);
+    IReadOnlyList<string> Parents,
+    string Body);
 
 /// <summary>
-/// 解析 <c>git log --pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s[%x1f%D%x1f%P]%x1e</c> 输出。
-/// 字段数 5（旧单文件历史）或 7（仓库级，含 refs/parents）均可解析。
+/// 解析 <c>git log --pretty=format:%H%x1f%h%x1f%an%x1f%aI%x1f%s[%x1f%D%x1f%P[%x1f%b]]%x1e</c> 输出。
+/// 字段数 5（旧单文件历史）、7（仓库级，含 refs/parents）或 8（仓库级，末尾追加 body）均可解析。
 /// </summary>
 public static class GitLogParser
 {
@@ -66,6 +68,8 @@ public static class GitLogParser
 
             var refs = ParseRefs(fields.Length > 5 ? fields[5] : string.Empty);
             var parents = ParseParents(fields.Length > 6 ? fields[6] : string.Empty);
+            // body 固定在最后一个字段（%b 自身可含换行，但不会含 US 分隔符）；旧格式无此字段
+            var body = fields.Length > 7 ? fields[7].Trim('\r', '\n') : string.Empty;
             entries.Add(new GitLogEntry(
                 fields[0].Trim(),
                 fields[1].Trim(),
@@ -73,7 +77,8 @@ public static class GitLogParser
                 fields[3].Trim(),
                 fields[4],
                 refs,
-                parents));
+                parents,
+                body));
         }
 
         return entries;

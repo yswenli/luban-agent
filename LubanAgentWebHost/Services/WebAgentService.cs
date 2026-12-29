@@ -466,7 +466,7 @@ public static class WebAgentService
 
                 // Task 子智能体活动：同样在工具调用内部执行；按派发它的工具调用标识归组，
                 // 逐条转成 subagent.activity 帧，前端据此在子任务行里展开明细。
-                // 同样订阅单例总线：不能取按作用域创建的对象，Task 工具是在会话运行时作用域里解析出口的，
+                // 同样订阅单例总线：不能取按作用域创建的对象，TaskSubAgent 是在会话运行时作用域里解析出口的，
                 // 两端作用域不同，各取一份就永远收不到
                 var subAgentSink = handle.Host.Services.GetService<HostSubAgentActivitySink>();
                 void OnSubAgentActivity(string callId, NodeActivityItem activity) => handle.Publish(
@@ -505,13 +505,17 @@ public static class WebAgentService
                     : null;
 
                 // Agent 只对普通工作区生效：知识库人设带检索硬约束，注入角色块会把它顶掉
+                // 配置人设（agent.config.SystemPrompt）只拼进普通工作区的默认人设前缀，不顶掉 Profile 规则
+                var configuredSystem = handle.Host.Services
+                    .GetService<IOptions<LuBanAgentOptions>>()?.Value.SystemPrompt;
                 var systemPrompt = AgentPromptComposer.Compose(
                     workspace.ReadOnly ? null : input.System,
                     petSection,
                     todoDirective,
                     agent?.Name,
                     agent?.Definition,
-                    allowAgent: !workspace.ReadOnly && workspace.Type == WorkspaceTypes.Normal);
+                    allowAgent: !workspace.ReadOnly && workspace.Type == WorkspaceTypes.Normal,
+                    configuredSystem);
 
                 // 脚本工具（Bash/RunPython/RunLua）弹确认框前先做安全审查（配置与超时由统一辅助执行器按用途解析）：
                 // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框；
@@ -856,7 +860,7 @@ public static class WebAgentService
         {
             // 确认已收尾：立即从轮次快照里摘掉并广播关闭帧。框架只在取消/拒绝时出队，
             // 用户放行后没有对应帧——不补这一步，刷新回来的页面还会把处理过的确认再弹一次，
-            // 点下去只剩 404（子代理确认没有父级工具卡，也靠这里清）
+            // 点下去只剩 404（子智能体确认没有父级工具卡，也靠这里清）
             WebApi.Runtime.Runs.Find(WebApi.UserId, input.SessionId.Trim())
                 ?.ResolvePendingConfirmation(input.ConfirmationId.Trim());
         }
@@ -943,10 +947,14 @@ public static class WebAgentService
 
     private static readonly JsonSerializerOptions QaRecordJsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>把已收尾的提问与作答写入会话历史，作为 qa 留痕消息；失败不影响作答主链路。返回落库消息（失败为 null）。</summary>
-    private static async Task<LuBan.AIAgent.Sessions.SessionMessage?> PersistQaRecordAsync(IServiceProvider scope, AgentAnswerRequest input)
+    /// <summary>
+    /// 组装 qa 留痕消息的 segments：<c>{ cancelled, questions, callId }</c>（前端按 camelCase 还原），
+    /// 同时返回题目数（正文摘要「已作答 N 题」与留痕必须同一口径）。
+    /// <c>callId</c> 是发起提问的工具调用标识：整轮助手消息在轮次结束才落库，qa 消息在历史顺序上排在它之前，
+    /// 前端靠它把留痕卡精确放回该工具调用的位置；拿不到时为 null。
+    /// </summary>
+    internal static (string Segments, int QuestionCount) BuildQaSegments(AgentAnswerRequest input)
     {
-        var manager = scope.GetRequiredService<LuBan.AIAgent.Sessions.ISessionManager>();
         var answers = input.Answers ?? [];
 
         IReadOnlyList<QaQuestionRecord> questions;
@@ -977,8 +985,19 @@ public static class WebAgentService
                 NormalizeQaFreeText(a.FreeText))).ToList();
         }
 
-        var segments = JsonSerializer.Serialize(new { cancelled = input.Cancelled, questions }, QaRecordJsonOptions);
-        var content = input.Cancelled ? "已跳过作答" : $"已作答 {questions.Count} 题";
+        var callId = input.CallId?.Trim();
+        var segments = JsonSerializer.Serialize(
+            new { cancelled = input.Cancelled, questions, callId = string.IsNullOrEmpty(callId) ? null : callId },
+            QaRecordJsonOptions);
+        return (segments, questions.Count);
+    }
+
+    /// <summary>把已收尾的提问与作答写入会话历史，作为 qa 留痕消息；失败不影响作答主链路。返回落库消息（失败为 null）。</summary>
+    private static async Task<LuBan.AIAgent.Sessions.SessionMessage?> PersistQaRecordAsync(IServiceProvider scope, AgentAnswerRequest input)
+    {
+        var manager = scope.GetRequiredService<LuBan.AIAgent.Sessions.ISessionManager>();
+        var (segments, questionCount) = BuildQaSegments(input);
+        var content = input.Cancelled ? "已跳过作答" : $"已作答 {questionCount} 题";
         return await manager.AddMessageAsync(
             input.SessionId.Trim(),
             "qa",
@@ -1519,7 +1538,7 @@ public static class WebAgentService
     /// <remarks>
     /// 活动类型取枚举名而不是数值：与快照字段同一口径，前端无需维护枚举映射。
     /// </remarks>
-    /// <param name="callId">派发该子智能体的 Task 调用标识。</param>
+    /// <param name="callId">派发该子智能体的 TaskSubAgent 调用标识。</param>
     /// <param name="activity">活动条目。</param>
     /// <returns>传输载荷。</returns>
     private static SubAgentActivityPayload ToSubAgentActivityPayload(string callId, NodeActivityItem activity) => new()

@@ -41,7 +41,7 @@ public sealed class QuestionBlock : Block
     /// <summary>创建提问块。</summary>
     /// <param name="questions">问题列表（1～4 个）。</param>
     /// <param name="onResolve">整组答完/取消后的回调。</param>
-    /// <param name="origin">提问来源（编排子代理节点）；主代理为 null。</param>
+    /// <param name="origin">提问来源（编排子智能体节点）；主智能体为 null。</param>
     public QuestionBlock(
         IReadOnlyList<UserQuestion> questions,
         Action<UserQuestionResult> onResolve,

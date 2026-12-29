@@ -147,7 +147,7 @@ public sealed class TurnMetricsChatClient : IChatClient
                 usage.ReasoningTokenCount);
         }
 
-        // 轮次级累计：主代理与子代理的每个 turn 作用域都并入同一轮次，
+        // 轮次级累计：主智能体与子智能体的每个 turn 作用域都并入同一轮次，
         // 供中断收尾补写用量；与外层工具结果预算写入的裁剪统计一并累计。
         var run = TokenBudgetScope.RunMetrics;
         if (run is not null && !ReferenceEquals(run, metrics))
@@ -221,14 +221,20 @@ public sealed class TurnMetricsChatClient : IChatClient
     /// <remarks>
     /// 长跑回合的成本按步数近似平方增长（每步都要重发全部历史），一轮几百次请求会把预算吃光，
     /// 且模型在超长回合里更容易跑偏。收口后由轮次入口落一张结论卡，下一轮从同一工作区继续。
-    /// 常规熔断（<see cref="Configuration.TokenBudgetOptions.RunLimitEnabled"/>）关闭后，
-    /// 极端硬兜底（<see cref="Configuration.TokenBudgetOptions.RunHardLimitEnabled"/>）仍独立生效。
+    /// 三条判定彼此独立，任何一条开启都会生效：常规熔断（<see cref="Configuration.TokenBudgetOptions.RunLimitEnabled"/>）、
+    /// 极端硬兜底（<see cref="Configuration.TokenBudgetOptions.RunHardLimitEnabled"/>），
+    /// 以及软阈值提前收口（<see cref="Configuration.TokenBudgetOptions.RunSoftCheckpointEnabled"/>）。
+    /// 软阈值收口<b>不受</b>常规熔断开关门控：放宽上限（关常熔断）不该连带关掉「到软阈值就换干净上下文续跑」这条保护。
     /// </remarks>
     private void CheckRunLimit(TurnMetrics metrics)
     {
         var options = _options;
         if (options is null) return;
-        if (!options.RunLimitEnabled && !options.RunHardLimitEnabled) return;
+
+        var softCheckpoint = options.RunSoftCheckpointEnabled
+                             && options.RunAutoContinueEnabled
+                             && TokenBudgetScope.RunLimitBreaker is not null;
+        if (!options.RunLimitEnabled && !options.RunHardLimitEnabled && !softCheckpoint) return;
         if (Interlocked.Exchange(ref _limitBreached, 1) == 1) return;
 
         var maxRequests = Math.Max(1, options.RunMaxRequests);
@@ -254,10 +260,7 @@ public sealed class TurnMetricsChatClient : IChatClient
         {
             reason = $"本轮累计输入已达 {metrics.InputTokens / 10_000} 万 token（极端兜底上限 {hardInputTokens / 10_000} 万）";
         }
-        else if (options.RunLimitEnabled
-                 && options.RunAutoContinueEnabled
-                 && options.RunSoftCheckpointEnabled
-                 && TokenBudgetScope.RunLimitBreaker is not null)
+        else if (softCheckpoint)
         {
             // 软阈值提前收口：不等撞上硬上限，直接用新一轮的干净上下文续跑，
             // 避免在超大上下文里继续按步重发（每步成本随上下文线性放大）。

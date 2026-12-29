@@ -23,7 +23,7 @@ namespace LubanAgentCore.Services;
 /// </summary>
 /// <remarks>
 /// <para>
-/// 子智能体活动在 Task 工具调用内部产生，不经对话流，只能靠外部出口转成 SSE 帧。
+/// 子智能体活动在 TaskSubAgent 工具调用内部产生，不经对话流，只能靠外部出口转成 SSE 帧。
 /// 总线本身<b>不</b>实现 <c>ISubAgentActivitySink</c>：框架是在<b>会话运行时作用域</b>里构建 Agent 并解析该接口的，
 /// 而宿主的订阅方在<b>每轮对话作用域</b>里；若把一个按作用域创建的对象直接当作订阅目标，
 /// 发布方与订阅方会各拿一份互不相通的实例，活动被静默丢弃（弹窗里只剩「已派发，等待首个动作…」）。
@@ -44,7 +44,7 @@ public sealed class HostSubAgentActivitySink
     /// 按会话订阅子智能体活动；返回的句柄释放即退订（可重复释放）。
     /// </summary>
     /// <param name="sessionId">会话标识。</param>
-    /// <param name="handler">处理方：参数为发起该子智能体的 Task 工具调用标识与活动条目。</param>
+    /// <param name="handler">处理方：参数为发起该子智能体的 TaskSubAgent 工具调用标识与活动条目。</param>
     /// <returns>退订句柄。</returns>
     public IDisposable Subscribe(string sessionId, Action<string, NodeActivityItem> handler)
     {
@@ -63,7 +63,7 @@ public sealed class HostSubAgentActivitySink
     /// 投递一条活动给指定会话的订阅方。
     /// </summary>
     /// <param name="sessionId">会话标识；为空表示无法归属，直接丢弃并告警。</param>
-    /// <param name="callId">发起该子智能体的 Task 工具调用标识。</param>
+    /// <param name="callId">发起该子智能体的 TaskSubAgent 工具调用标识。</param>
     /// <param name="activity">活动条目。</param>
     internal void Publish(string? sessionId, string callId, NodeActivityItem activity)
     {

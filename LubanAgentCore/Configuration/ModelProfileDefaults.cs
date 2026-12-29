@@ -84,6 +84,7 @@ public static class ModelProfileDefaults
                 // medium 与 xhigh 均被归一为 high，故不收 Medium / ExtraHigh，max 不可发
                 ["deepseek-v4.1-flash"] = Profile(Window1M, ["Low", "High"]),
                 ["deepseek-v4.1-flash-1017"] = Profile(Window1M, ["Low", "High"]),
+                ["deepseek-v4.1-flash-1214"] = Profile(Window1M, ["Low", "High"]),
                 ["deepseek-v4-1-flash-261017"] = Profile(Window1M, ["Low", "High"]),
                 ["deepseek-v4-1-flash-260910"] = Profile(Window1M, ["Low", "High"]),
                 ["deepseek-v4-1-flash-economy-261017"] = Profile(Window1M, ["Low", "High"]),

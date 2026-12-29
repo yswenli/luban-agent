@@ -99,7 +99,8 @@ public class AuxiliaryInvokerUnitTest
         Assert.IsNotNull(client.LastOptions);
         Assert.AreEqual(ReasoningEffort.None, client.LastOptions!.Reasoning?.Effort);
         Assert.AreEqual(0f, client.LastOptions.Temperature);
-        Assert.AreEqual(200, client.LastOptions.MaxOutputTokens);
+        // 安全审查默认输出上限 512：reasoning 模型的思考 token 也占输出预算，200 易截断 JSON
+        Assert.AreEqual(512, client.LastOptions.MaxOutputTokens);
 
         // 用量归一化 + 落库
         Assert.IsNotNull(result.Usage);

@@ -39,7 +39,7 @@ public class ToolConcurrencyGateUnitTest
     [TestMethod]
     public void 串行策略_非文件工具保持并发()
     {
-        foreach (var name in new[] { "Task", "TodoWrite", "WebFetch", "Skill", "AskUserQuestion", "MemorySave" })
+        foreach (var name in new[] { "TaskSubAgent", "TodoWrite", "WebFetch", "Skill", "AskUserQuestion", "MemorySave" })
         {
             Assert.IsFalse(ToolConcurrencyPolicy.RequiresSerialization(name), name);
         }

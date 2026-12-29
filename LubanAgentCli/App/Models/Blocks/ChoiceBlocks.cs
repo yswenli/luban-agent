@@ -27,7 +27,7 @@ public static class ChoiceBlocks
     /// <param name="tool">工具名称。</param>
     /// <param name="args">工具参数。</param>
     /// <param name="onResolve">用户选择后的回调。</param>
-    /// <param name="origin">确认来源（编排子代理节点）；主代理为 null，不显示副标题。</param>
+    /// <param name="origin">确认来源（编排子智能体节点）；主智能体为 null，不显示副标题。</param>
     /// <returns>内联选择块实例。</returns>
     public static InlineChoiceBlock Confirm(
         string tool,

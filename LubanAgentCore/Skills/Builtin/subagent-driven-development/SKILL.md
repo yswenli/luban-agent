@@ -11,6 +11,14 @@ Execute plan by dispatching a fresh implementer subagent per task, a task review
 
 **Core principle:** Fresh subagent per task + task review (spec + quality) + broad final review = high quality, fast iteration
 
+**Dispatch mechanism:** in this harness an implementer, task reviewer, or re-reviewer
+subagent is dispatched with the `TaskSubAgent` tool — never by running `opencode`
+(or another external coding CLI) from `Bash` and reading its log back into the main
+session. `TaskSubAgent` runs the subagent in an isolated context and returns only its
+final summary, so the per-task transcript never inflates the controller's context.
+Do not poll a `Bash`-spawned subagent, and do not cat its output files into this
+conversation; keep only short status lines and ledger/report paths here.
+
 **Narration:** between tool calls, narrate at most one short line — the
 ledger and the tool results carry the record.
 

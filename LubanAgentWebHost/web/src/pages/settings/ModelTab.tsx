@@ -1,12 +1,14 @@
-import { createEffect, createSignal, For, on, Show } from 'solid-js';
+import { createEffect, createMemo, createSignal, For, on, Show } from 'solid-js';
 
 import { Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
+import { consumeModelProfileRequest } from '../../lib/modelProfileRequest';
+import { filterModels } from '../../lib/modelSearch';
 import { profileViewUserId } from '../../lib/profileView';
 import { resetAgent, settingsApi } from '../../lib/settings';
 import type { ModelItem, ModelProfile, ProviderListItem } from '../../lib/types';
 import { WINDOW_PRESETS } from '../../lib/modelWindow';
-import { reloadSessionGenerations, selectModel, showToast } from '../../stores/app';
+import { refreshProviders, reloadSessionGenerations, selectModel, showToast } from '../../stores/app';
 import { currentUser } from '../../stores/auth';
 import { FormActions, SettingsPane, TextField } from './Shared';
 import { t, type MessageKey } from '../../i18n';
@@ -33,6 +35,10 @@ export function ModelTab() {
   const [providers, setProviders] = createSignal<ProviderListItem[]>([]);
   const [active, setActive] = createSignal<string | null>(null);
   const [models, setModels] = createSignal<ModelItem[]>([]);
+  /** 列表搜索关键词：即时筛选当前供应商的模型。 */
+  const [modelQuery, setModelQuery] = createSignal('');
+  /** 过滤后的模型行；空查询返回原列表。 */
+  const filteredModels = createMemo(() => filterModels(models(), modelQuery()));
   const [newModel, setNewModel] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   // 拉供应商 + 拉模型链路上有两次往返（含远端清单），首屏与切供应商都需要加载态
@@ -54,6 +60,8 @@ export function ModelTab() {
   const [profileWindow, setProfileWindow] = createSignal('');
   /** 窗口编辑态：跟随内置 / 命中预设 / 自定义数值（自定义时才显示数字框）。 */
   const [profileWindowMode, setProfileWindowMode] = createSignal<'follow' | 'preset' | 'custom'>('follow');
+  /** 是否允许在聊天时向该模型发送图片附件：`true` / 未知（null）均显示勾选。 */
+  const [profileImage, setProfileImage] = createSignal(true);
   const [profileBusy, setProfileBusy] = createSignal(false);
 
   const providerLabel = (name: string) => providers().find((item) => item.name === name)?.displayName ?? name;
@@ -94,8 +102,9 @@ export function ModelTab() {
     try {
       const list = await settingsApi.listProviders(owner());
       setProviders(list);
-      // 已经选中的供应商优先：首次加载期间的异步回填不能把用户刚点的供应商覆盖掉。
-      const preferred = active() ?? keep ?? null;
+      // 跨页请求指定的供应商优先（keep），其次才是已选中的供应商：
+      // 首次加载期间的异步回填不能把用户刚点的供应商覆盖掉，也不能把齿轮请求的供应商盖掉。
+      const preferred = keep ?? active() ?? null;
       const next =
         preferred && list.some((item) => item.name === preferred) ? preferred : (list[0]?.name ?? null);
       setActive(next);
@@ -117,8 +126,25 @@ export function ModelTab() {
     setProviders([]);
     setActive(null);
     setModels([]);
+    setModelQuery('');
     setNewModel('');
     setProfileTarget(null);
+  };
+
+  /** 重载列表后消费对话页模型菜单齿轮留下的「打开模型能力」请求（一次性）。 */
+  const reloadAndOpenRequested = async () => {
+    const requested = consumeModelProfileRequest();
+    await reload(requested?.providerId ?? null);
+    if (!requested) return;
+    // 请求的供应商不在当前用户清单里（reload 回落到了别的供应商）：忽略请求，避免对错供应商写档案
+    if (active() !== requested.providerId) return;
+    const target =
+      models().find((item) => item.modelId === requested.modelId) ?? {
+        modelId: requested.modelId,
+        isCustom: false,
+        isSelected: false,
+      };
+    await openProfile(target);
   };
 
   // 管理员切换第二栏用户时按新视角重载；未选用户则清空并等选择
@@ -128,11 +154,12 @@ export function ModelTab() {
         resetView();
         return;
       }
-      void reload(null);
+      void reloadAndOpenRequested();
     }),
   );
 
   const select = async (providerId: string) => {
+    setModelQuery('');
     setActive(providerId);
     try {
       await loadModels(providerId);
@@ -243,6 +270,8 @@ export function ModelTab() {
     const efforts = info.reasoningEfforts;
     setProfileMode(efforts == null ? 'unknown' : efforts.length === 0 ? 'none' : 'some');
     setProfileEfforts([...(efforts ?? [])]);
+    // null（未知，未登记）与 true 都显示勾选；只有明确登记为 false 才不勾
+    setProfileImage(info.supportsImage !== false);
 
     const windowText = info.contextWindow != null ? String(info.contextWindow) : '';
     const builtin = info.builtinContextWindow ?? null;
@@ -270,6 +299,7 @@ export function ModelTab() {
     setProfileEfforts([]);
     setProfileWindow('');
     setProfileWindowMode('follow');
+    setProfileImage(true);
     setProfileBusy(true);
     try {
       const info = await settingsApi.getModelProfile(providerId, model.modelId, owner());
@@ -344,6 +374,11 @@ export function ModelTab() {
       }
     }
 
+    // 只有用户真的改了「图片输入」才提交布尔值；没动就省略，保留后端的「未知（乐观放行）+ 自动探测」。
+    // 恢复内置默认走 reset（由后端一并清除图片登记），不传 supportsImage。
+    const initialImage = profile()?.supportsImage !== false;
+    const changedImage = !reset && profileImage() !== initialImage;
+
     setProfileBusy(true);
     try {
       const info = await settingsApi.saveModelProfile({
@@ -351,6 +386,7 @@ export function ModelTab() {
         modelId: target.modelId,
         reasoningEfforts: reset ? undefined : effortsForSave(),
         contextWindow: reset ? undefined : window,
+        supportsImage: changedImage ? profileImage() : undefined,
         reset,
       }, owner());
       applyProfile(info);
@@ -358,6 +394,8 @@ export function ModelTab() {
       await resetAgent();
       // 对话页缓存的档位/窗口不会随重置自动刷新，重拉一次避免仍显示旧值
       await reloadSessionGenerations();
+      // 草稿会话按 bootstrap 的当前模型能力判定图片输入：代管他人时不动自己的 bootstrap
+      if (!viewingOther()) await refreshProviders();
       showToast(reset ? t('model.restored') : t('model.profileSaved'), 'success');
     } catch (error) {
       showToast((error as Error).message, 'error');
@@ -379,6 +417,7 @@ export function ModelTab() {
         </div>
       }
     >
+    <div class="model-page">
     <SettingsPane
       title={t('model.title')}
       items={providers().map((item) => item.name)}
@@ -398,6 +437,7 @@ export function ModelTab() {
           <span class="field-label">{providerLabel(active()!)}</span>
           <span class="spacer" />
           <button class="btn ghost" onClick={() => void refresh()} disabled={busy()}>
+            <Icon name="refresh" size={14} />
             {t('common.refresh')}
           </button>
         </div>
@@ -407,41 +447,73 @@ export function ModelTab() {
         </div>
 
         <Show when={models().length > 0} fallback={<div class="settings-list-empty">{t('model.noModels')}</div>}>
+          <div class="model-toolbar">
+            <div class="model-search">
+              <Icon name="search" size={14} />
+              <input
+                type="search"
+                value={modelQuery()}
+                placeholder={t('model.searchPlaceholder')}
+                aria-label={t('model.searchPlaceholder')}
+                autocomplete="off"
+                spellcheck={false}
+                onInput={(event) => setModelQuery(event.currentTarget.value)}
+              />
+              <Show when={modelQuery()}>
+                <button
+                  class="icon-btn model-search-clear"
+                  title={t('sessionList.searchClear')}
+                  onClick={() => setModelQuery('')}
+                >
+                  <Icon name="close" size={13} />
+                </button>
+              </Show>
+            </div>
+          </div>
           <div class="model-list">
-            <For each={models()}>
-              {(model) => (
-                <div class="model-row" classList={{ current: model.isSelected }}>
-                  <span class="model-row-name">{model.modelId}</span>
-                  <Show when={model.isCustom}>
-                    <span class="tag">{t('model.custom')}</span>
-                  </Show>
-                  <span class="spacer" />
-                  <button class="btn ghost" onClick={() => void openProfile(model)} disabled={busy() || profileBusy()}>
-                    {t('model.capability')}
-                  </button>
-                  <Show
-                    when={!model.isSelected}
-                    fallback={<span class="tag current">{t('model.defaultForNew')}</span>}
-                  >
-                    <button class="btn ghost" onClick={() => void setCurrent(model.modelId)} disabled={busy()}>
-                      {t('model.setDefault')}
+            <Show
+              when={filteredModels().length > 0}
+              fallback={<div class="settings-list-empty">{t('model.searchEmpty')}</div>}
+            >
+              <For each={filteredModels()}>
+                {(model) => (
+                  <div class="model-row" classList={{ current: model.isSelected }}>
+                    <span class="model-row-name">{model.modelId}</span>
+                    <Show when={model.isCustom}>
+                      <span class="tag">{t('model.custom')}</span>
+                    </Show>
+                    <span class="spacer" />
+                    <button class="btn ghost" onClick={() => void openProfile(model)} disabled={busy() || profileBusy()}>
+                      <Icon name="settings" size={14} />
+                      {t('model.capability')}
                     </button>
-                  </Show>
-                  <Show when={model.isCustom}>
-                    <button class="btn ghost" onClick={() => void rename(model)} disabled={busy()}>
-                      {t('common.rename')}
-                    </button>
-                    <button class="btn ghost" onClick={() => void remove(model)} disabled={busy()}>
-                      {t('common.delete')}
-                    </button>
-                  </Show>
-                </div>
-              )}
-            </For>
+                    <Show
+                      when={!model.isSelected}
+                      fallback={<span class="tag current">{t('model.defaultForNew')}</span>}
+                    >
+                      <button class="btn ghost" onClick={() => void setCurrent(model.modelId)} disabled={busy()}>
+                        <Icon name="check" size={14} />
+                        {t('model.setDefault')}
+                      </button>
+                    </Show>
+                    <Show when={model.isCustom}>
+                      <button class="btn ghost" onClick={() => void rename(model)} disabled={busy()}>
+                        <Icon name="pencil" size={14} />
+                        {t('common.rename')}
+                      </button>
+                      <button class="btn ghost" onClick={() => void remove(model)} disabled={busy()}>
+                        <Icon name="trash" size={14} />
+                        {t('common.delete')}
+                      </button>
+                    </Show>
+                  </div>
+                )}
+              </For>
+            </Show>
           </div>
         </Show>
 
-        <div class="field-grid" style={{ 'margin-top': '16px' }}>
+        <div class="field-grid model-add-block">
           <TextField
             label={t('model.addCustom')}
             value={newModel()}
@@ -467,7 +539,7 @@ export function ModelTab() {
               <>
                 <button
                   class="btn ghost"
-                  disabled={profileBusy() || !profile()?.hasOverride}
+                  disabled={profileBusy() || (!profile()?.hasOverride && profile()?.supportsImage == null)}
                   onClick={() => void saveProfile(true)}
                 >
                   {t('model.restoreDefault')}
@@ -537,6 +609,17 @@ export function ModelTab() {
                 </Show>
               </div>
               <div class="field">
+                <div class="section-label">{t('model.imageSection')}</div>
+                <label class="check-field model-image-check">
+                  <input
+                    type="checkbox"
+                    checked={profileImage()}
+                    onChange={(event) => setProfileImage(event.currentTarget.checked)}
+                  />
+                  <span>{t('model.imageHint')}</span>
+                </label>
+              </div>
+              <div class="field">
                 <div class="section-label">{t('model.windowSection')}</div>
                 <select
                   class="text-input"
@@ -570,6 +653,7 @@ export function ModelTab() {
         )}
       </Show>
     </SettingsPane>
+    </div>
     </Show>
   );
 }

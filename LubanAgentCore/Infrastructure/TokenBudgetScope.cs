@@ -67,7 +67,7 @@ public static class TokenBudgetScope
     public static TurnMetrics? TurnMetrics => CurrentTurnMetrics.Value;
 
     /// <summary>
-    /// 当前「一轮对话」的累计计量：跨内层 turn 作用域（主代理与子代理）累加，
+    /// 当前「一轮对话」的累计计量：跨内层 turn 作用域（主智能体与子智能体）累加，
     /// 由轮次入口创建，供中断收尾时补写真实用量；不在轮次内时为 null。
     /// </summary>
     public static TurnMetrics? RunMetrics => CurrentRunMetrics.Value;
@@ -148,7 +148,7 @@ public static class TokenBudgetScope
             // 每个作用域独立计量：轮次入口（AgentRunHub）只负责会话归属，
             // 真正的模型调用都发生在 AutoNameAgentHost 的 turn 作用域内，避免并发轮次串账。
             CurrentTurnMetrics.Value = new TurnMetrics();
-            // 轮次级计量跨内层作用域继承：子代理各自新建 turn 计量，但都并入同一轮次累计，
+            // 轮次级计量跨内层作用域继承：子智能体各自新建 turn 计量，但都并入同一轮次累计，
             // 中断收尾时据此补写真实用量（否则断流回合的消耗完全不可见）。
             CurrentRunMetrics.Value = runMetrics ?? _previousRunMetrics;
             CurrentRunLimitBreaker.Value = runLimitBreaker ?? _previousRunLimitBreaker;

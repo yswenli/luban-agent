@@ -624,6 +624,19 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
       trackedEntries(status()!).length === 0 &&
       status()!.conflicts.length === 0;
 
+    // 提交框随内容自适应增高（CSS max-height 兜底滚动）；生成填入 / 提交清空等编程式变更也要重算
+    let messageInput: HTMLTextAreaElement | undefined;
+    const autoGrowMessageInput = (): void => {
+      const el = messageInput;
+      if (!el) return;
+      el.style.height = 'auto';
+      el.style.height = `${el.scrollHeight}px`;
+    };
+    createEffect(() => {
+      messageOf(repo().root);
+      autoGrowMessageInput();
+    });
+
     return (
       <section class="ws-git-repo">
         <div class="ws-git-repo-head">
@@ -774,11 +787,18 @@ export function WorkspaceGitPanel(props: WorkspaceGitPanelProps): JSX.Element {
         <div class="ws-git-commit">
           <div class="ws-git-commit-input-wrap">
             <textarea
+              ref={(el) => {
+                messageInput = el;
+                autoGrowMessageInput();
+              }}
               class="ws-git-commit-input"
               rows={2}
               placeholder={t('workspaceGit.commitMessagePlaceholder')}
               value={messageOf(repo().root)}
-              onInput={(event) => setMessage(repo().root, event.currentTarget.value)}
+              onInput={(event) => {
+                setMessage(repo().root, event.currentTarget.value);
+                autoGrowMessageInput();
+              }}
             />
             <button
               class="icon-btn ws-git-commit-generate"

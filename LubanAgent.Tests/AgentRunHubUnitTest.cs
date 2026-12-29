@@ -536,7 +536,7 @@ public class AgentRunHubUnitTest
             Assert.AreEqual("q-1", pending.QuestionId);
             Assert.AreEqual(120, pending.TimeoutSeconds);
             StringAssert.Contains(pending.QuestionsJson, "选哪个数据库？");
-            Assert.IsNull(pending.Origin, "主代理提问不带来源");
+            Assert.IsNull(pending.Origin, "主智能体提问不带来源");
             // 过期时刻由服务端算好下发，前端按剩余时间倒数
             Assert.IsTrue(pending.ExpiresAt > DateTimeOffset.UtcNow.AddSeconds(100));
 
@@ -550,6 +550,58 @@ public class AgentRunHubUnitTest
             var after = handle.Subscribe(null);
             Assert.IsNotNull(after);
             Assert.IsNull(ReadSnapshot(after).PendingQuestion);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 提问帧带callId时快照按帧取值_缺省退回运行中提问工具()
+    {
+        var hub = NewHub();
+        try
+        {
+            var handle = await hub.StartAsync("u", "s1", HangAsync);
+            // 新服务端：帧里显式带 callId，快照原样保留
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestion, new
+            {
+                questionId = "q-frame",
+                callId = "call-from-frame",
+                timeoutSeconds = 60,
+                questions = new object[]
+                {
+                    new { question = "选哪个？", options = new object[] { new { label = "A" }, new { label = "B" } } }
+                }
+            }));
+
+            var withCallId = ReadSnapshot(handle.Subscribe(null)!).PendingQuestion;
+            Assert.IsNotNull(withCallId);
+            Assert.AreEqual("q-frame", withCallId.QuestionId);
+            Assert.AreEqual("call-from-frame", withCallId.CallId);
+
+            // 旧服务端：帧里没有 callId，沿用时间线上最近一次运行中的提问工具调用
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+            {
+                callId = "call-timeline",
+                name = "AskUserQuestion",
+                arguments = "{}"
+            }));
+            handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolQuestion, new
+            {
+                questionId = "q-legacy",
+                timeoutSeconds = 60,
+                questions = new object[]
+                {
+                    new { question = "再选？", options = new object[] { new { label = "A" }, new { label = "B" } } }
+                }
+            }));
+
+            var snapshot = ReadSnapshot(handle.Subscribe(null)!);
+            var legacy = snapshot.PendingQuestions.FirstOrDefault(q => q.QuestionId == "q-legacy");
+            Assert.IsNotNull(legacy);
+            Assert.AreEqual("call-timeline", legacy.CallId);
         }
         finally
         {
@@ -707,9 +759,9 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
-    public async Task 子代理提问作答后清空快照待答提问()
+    public async Task 子智能体提问作答后清空快照待答提问()
     {
-        // 编排子代理发起的提问不在父轮次工具卡里，tool.completed 永远匹配不到 callId；
+        // 编排子智能体发起的提问不在父轮次工具卡里，tool.completed 永远匹配不到 callId；
         // 作答收尾必须由宿主显式清理，否则同一轮内刷新会把已答过的问题弹回来
         var hub = NewHub();
         try
@@ -839,7 +891,7 @@ public class AgentRunHubUnitTest
         try
         {
             var handle = await hub.StartAsync("u", "s1", HangAsync);
-            // 子代理超时按拒绝收尾，但它的工具收尾帧不回到父轮次：不按截止时刻过滤，
+            // 子智能体超时按拒绝收尾，但它的工具收尾帧不回到父轮次：不按截止时刻过滤，
             // 刷新回来的页面还会弹出已经失效的框（点下去只会拿到 404）
             handle.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolConfirm, new
             {
@@ -959,7 +1011,7 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
-    public async Task 子代理活动进入快照并合并连续文本()
+    public async Task 子智能体活动进入快照并合并连续文本()
     {
         var hub = NewHub();
         try
@@ -989,7 +1041,7 @@ public class AgentRunHubUnitTest
                 at = 1002L
             }));
 
-            // 重连/刷新后仍在跑的子代理要能看到已有活动：快照必须带上，且连续思考合并成一条
+            // 重连/刷新后仍在跑的子智能体要能看到已有活动：快照必须带上，且连续思考合并成一条
             var attach = handle.Subscribe(null);
             Assert.IsNotNull(attach);
             var snapshot = ReadSnapshot(attach);
@@ -1738,7 +1790,7 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
-    public async Task 并行子代理多条确认与提问进入快照队列()
+    public async Task 并行子智能体多条确认与提问进入快照队列()
     {
         var hub = NewHub();
         try

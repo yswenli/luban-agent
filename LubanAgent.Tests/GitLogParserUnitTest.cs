@@ -48,6 +48,22 @@ public class GitLogParserUnitTest
         Assert.AreEqual(1, entries.Count);
         CollectionAssert.AreEqual(new[] { "develop", "origin/main" }, entries[0].Refs.ToArray());
         CollectionAssert.AreEqual(new[] { "parent1", "parent2" }, entries[0].Parents.ToArray());
+        Assert.AreEqual(string.Empty, entries[0].Body);
+    }
+
+    [TestMethod]
+    public void Parse_EightFields_ParsesBodyWithNewlines()
+    {
+        var body = "feat: 标题\n\n- 要点一\n- 要点二";
+        var output = "abc123\u001fabc\u001fAlice\u001f2026-12-10T10:00:00+08:00\u001ffeat: 标题"
+                   + "\u001fHEAD -> develop\u001fparent1\u001f" + body + "\u001e";
+
+        var entries = GitLogParser.Parse(output);
+
+        Assert.AreEqual(1, entries.Count);
+        CollectionAssert.AreEqual(new[] { "develop" }, entries[0].Refs.ToArray());
+        CollectionAssert.AreEqual(new[] { "parent1" }, entries[0].Parents.ToArray());
+        Assert.AreEqual(body, entries[0].Body);
     }
 
     [TestMethod]

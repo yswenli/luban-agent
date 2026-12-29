@@ -34,6 +34,7 @@ public static class AgentPromptComposer
     /// <param name="agentName">Agent 名称，用于角色块标题。</param>
     /// <param name="agentDefinition">Agent 行为定义，空白时视为没有 Agent。</param>
     /// <param name="allowAgent">当前工作区是否允许套用 Agent，false 时完全忽略 Agent 参数。</param>
+    /// <param name="configuredSystem">配置人设前缀（<c>LuBanAgent:SystemPrompt</c>）；null 或空白视为未配置。</param>
     /// <returns>拼装后的系统提示词；什么都追加不了时返回 null，沿用 Profile 默认人设。</returns>
     public static string? Compose(
         string? userSystem,
@@ -41,7 +42,8 @@ public static class AgentPromptComposer
         string? todoDirective,
         string? agentName,
         string? agentDefinition,
-        bool allowAgent)
+        bool allowAgent,
+        string? configuredSystem = null)
     {
         var hasBase = !string.IsNullOrWhiteSpace(userSystem);
         var hasAgent = allowAgent && !string.IsNullOrWhiteSpace(agentDefinition);
@@ -57,13 +59,17 @@ public static class AgentPromptComposer
 
         // 需要追加时用 Normal 默认人设打底：null 表示「不覆盖 Profile 默认人设」，
         // 有内容要追加时只能显式取默认人设再拼，否则框架会拿空串当人设。
+        // 配置前缀须与框架 PrependConfiguredSystemPrompt 的口径一致，否则有追加段时会被绕过。
         if (hasBase)
         {
             parts.Add(userSystem!);
         }
         else
         {
-            parts.Add(new NormalAgentProfile().SystemPrompt);
+            var basePrompt = new NormalAgentProfile().SystemPrompt;
+            parts.Add(string.IsNullOrWhiteSpace(configuredSystem)
+                ? basePrompt
+                : $"{configuredSystem}\n\n{basePrompt}");
         }
 
         if (hasAgent)

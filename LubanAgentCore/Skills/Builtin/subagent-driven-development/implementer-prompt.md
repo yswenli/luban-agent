@@ -1,12 +1,15 @@
 # Implementer Subagent Prompt Template
 
-Use this template when dispatching an implementer subagent.
+Use this template when dispatching an implementer subagent. Dispatch it with the
+`TaskSubAgent` tool (never by running `opencode` from `Bash`); the subagent runs in
+an isolated context and returns only its final report summary.
 
 ```
-Subagent (general-purpose):
+TaskSubAgent:
   description: "Implement Task N: [task name]"
-  model: [MODEL — REQUIRED: choose per SKILL.md Model Selection; an omitted
-         model silently inherits the session's most expensive one]
+  agentType: "implementer"
+  modelName: [MODEL — REQUIRED: choose per SKILL.md Model Selection; an omitted
+             model silently inherits the session's most expensive one]
   prompt: |
     You are implementing Task N: [task name]
 

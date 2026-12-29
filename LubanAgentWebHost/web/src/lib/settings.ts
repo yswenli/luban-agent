@@ -94,7 +94,7 @@ export const settingsApi = {
       modelId: string;
       reasoningEfforts?: string[] | null;
       contextWindow?: number | null;
-      /** `null` / 省略 = 清除图片登记（回到未知）；布尔值 = 登记该能力。 */
+      /** `null` / 省略 = 不修改现有登记；布尔值 = 登记该能力；清除登记走 `reset: true`。 */
       supportsImage?: boolean | null;
       reset?: boolean;
     },

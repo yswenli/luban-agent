@@ -83,7 +83,8 @@ interface ConsumptionLevel {
 /**
  * 六档消耗预算，按「单细胞 → 终极智体」从最省到最充裕；每档都保证单条上限不小于落盘阈值，
  * 避免被代码里的 min 约束静默压低。同时联动「会话与压缩」和「上下文与预算」共 15 个完整键路径；
- * 单回合熔断与 Grep 宽模式拒绝统一关闭，避免中断对话，改由预算自律提示词引导模型分阶段收尾与缩小检索范围。
+ * 单回合熔断与 Grep 宽模式检索守卫随档位开启：前者由常规阈值 + 软阈值收口 + 自动续跑兜底，后者与框架提示词
+ * 的 Grep 范围收敛规则配套（无 rootPath/filePattern 的全库检索才被拒绝），两者都不打断合法任务。
  * 影响缓存清理粒度的键（如 ToolResultTrimMinReleasePercent）与审计、空闲卸载、摘要模型不纳入档位。
  */
 const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
@@ -104,10 +105,10 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
       'TokenBudget:ToolResultMaxTokens': 2500,
       'TokenBudget:ToolResultSpillHeadChars': 1000,
       'TokenBudget:ToolResultSpillTailChars': 400,
-      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunLimitEnabled': true,
       'TokenBudget:RunMaxRequests': 40,
       'TokenBudget:RunMaxInputTokens': 2_000_000,
-      'TokenBudget:GrepGuardEnabled': false,
+      'TokenBudget:GrepGuardEnabled': true,
     },
   },
   {
@@ -127,10 +128,10 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
       'TokenBudget:ToolResultMaxTokens': 4000,
       'TokenBudget:ToolResultSpillHeadChars': 1500,
       'TokenBudget:ToolResultSpillTailChars': 500,
-      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunLimitEnabled': true,
       'TokenBudget:RunMaxRequests': 60,
       'TokenBudget:RunMaxInputTokens': 3_000_000,
-      'TokenBudget:GrepGuardEnabled': false,
+      'TokenBudget:GrepGuardEnabled': true,
     },
   },
   {
@@ -150,10 +151,10 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
       'TokenBudget:ToolResultMaxTokens': 6000,
       'TokenBudget:ToolResultSpillHeadChars': 3000,
       'TokenBudget:ToolResultSpillTailChars': 1000,
-      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunLimitEnabled': true,
       'TokenBudget:RunMaxRequests': 100,
       'TokenBudget:RunMaxInputTokens': 6_000_000,
-      'TokenBudget:GrepGuardEnabled': false,
+      'TokenBudget:GrepGuardEnabled': true,
     },
   },
   {
@@ -173,10 +174,10 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
       'TokenBudget:ToolResultMaxTokens': 12000,
       'TokenBudget:ToolResultSpillHeadChars': 4000,
       'TokenBudget:ToolResultSpillTailChars': 1000,
-      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunLimitEnabled': true,
       'TokenBudget:RunMaxRequests': 120,
       'TokenBudget:RunMaxInputTokens': 8_000_000,
-      'TokenBudget:GrepGuardEnabled': false,
+      'TokenBudget:GrepGuardEnabled': true,
     },
   },
   {
@@ -196,10 +197,10 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
       'TokenBudget:ToolResultMaxTokens': 24000,
       'TokenBudget:ToolResultSpillHeadChars': 4000,
       'TokenBudget:ToolResultSpillTailChars': 1000,
-      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunLimitEnabled': true,
       'TokenBudget:RunMaxRequests': 200,
       'TokenBudget:RunMaxInputTokens': 15_000_000,
-      'TokenBudget:GrepGuardEnabled': false,
+      'TokenBudget:GrepGuardEnabled': true,
     },
   },
   {
@@ -219,10 +220,10 @@ const CONSUMPTION_LEVELS: ConsumptionLevel[] = [
       'TokenBudget:ToolResultMaxTokens': 48000,
       'TokenBudget:ToolResultSpillHeadChars': 4000,
       'TokenBudget:ToolResultSpillTailChars': 1000,
-      'TokenBudget:RunLimitEnabled': false,
+      'TokenBudget:RunLimitEnabled': true,
       'TokenBudget:RunMaxRequests': 300,
       'TokenBudget:RunMaxInputTokens': 30_000_000,
-      'TokenBudget:GrepGuardEnabled': false,
+      'TokenBudget:GrepGuardEnabled': true,
     },
   },
 ];
@@ -313,11 +314,12 @@ const PRESET_OPTIONS: SelectOption[] = [
 ];
 
 /**
- * 上下文档位：与代码 `ContextTiers` 的预设档（300K / 600K / 1M）一致，
+ * 上下文档位：与代码 `ContextTiers` 的预设档（180K / 300K / 600K / 1M）一致，
  * 0 表示跟随模型窗口末档；库里的档位落在刻度外时按临时选项展示，不会被静默改写。
  */
 const TIER_OPTIONS: SelectOption[] = [
   { value: '0', labelKey: 'agentConfig.option.tierFollow' },
+  { value: '180000', label: '180K' },
   { value: '300000', label: '300K' },
   { value: '600000', label: '600K' },
   { value: '1048576', label: '1M' },

@@ -17,11 +17,11 @@
 namespace LubanAgentCore.Protocol.Events;
 
 /// <summary>
-/// 子代理节点内部活动条目的传输载荷。
+/// 子智能体节点内部活动条目的传输载荷。
 /// </summary>
 /// <remarks>
 /// 只在传输层出现：客户端收到后转回框架的 <see cref="NodeActivityItem"/>，
-/// 保证界面消费方（如桌面端的子代理活动卡片）拿到的仍是框架类型。
+/// 保证界面消费方（如桌面端的子智能体活动卡片）拿到的仍是框架类型。
 /// </remarks>
 public sealed record OrchestrationActivityPayload
 {

@@ -1,7 +1,8 @@
 # Builder Check Prompt
 
-Dispatch a fresh general-purpose subagent with this prompt once the
-written design exists. Fill in the domain and the document path.
+Dispatch a fresh subagent with the `TaskSubAgent` tool (never by running an
+external coding CLI from `Bash`) using this prompt once the written design
+exists. Fill in the domain and the document path.
 
 ```
 You are a talented [DOMAIN, e.g. "software engineer", "event planner",

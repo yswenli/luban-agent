@@ -953,9 +953,9 @@ public class WorkspaceGitServiceUnitTest
 
         Assert.AreEqual("feat: 测试", data.Message);
         StringAssert.Contains(capturedDiff!, "@@ -1 +1 @@");
-        // 摘要含 diff --stat 与 diff 两次调用
-        Assert.IsTrue(_runner.Calls.Any(c => c.Args.SequenceEqual(new[] { "diff", "--stat", "--", "a.txt" })));
-        Assert.IsTrue(_runner.Calls.Any(c => c.Args.SequenceEqual(new[] { "diff", "--", "a.txt" })));
+        // 摘要含 git diff HEAD --stat 与 git diff HEAD 两次调用（HEAD 口径同时覆盖暂存区与工作区）
+        Assert.IsTrue(_runner.Calls.Any(c => c.Args.SequenceEqual(new[] { "diff", "--stat", "HEAD", "--", "a.txt" })));
+        Assert.IsTrue(_runner.Calls.Any(c => c.Args.SequenceEqual(new[] { "diff", "HEAD", "--", "a.txt" })));
     }
 
     [TestMethod]

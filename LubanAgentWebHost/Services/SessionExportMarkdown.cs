@@ -394,7 +394,8 @@ public static class SessionExportMarkdown
         }
     }
 
-    /// <summary>解析 qa 留痕 segments：结构为 <c>{ cancelled, questions:[{question,header,kind,labels,freeText}] }</c>。</summary>
+    /// <summary>解析 qa 留痕 segments：结构为 <c>{ cancelled, questions:[{question,header,kind,labels,freeText}], callId? }</c>。
+    /// <c>callId</c> 是发起提问的工具调用标识，只供前端把留痕卡吸附到调用位置，导出不读取。</summary>
     private static bool TryParseQa(string? raw, out bool cancelled, out IReadOnlyList<JsonElement> questions)
     {
         cancelled = false;

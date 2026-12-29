@@ -66,6 +66,20 @@ public class ToolSecurityReviewerUnitTest
     }
 
     [TestMethod]
+    public void Parse_Unknown_PreservesReasonForNeutralNotice()
+    {
+        var review = ToolSecurityReviewer.Parse("{\"verdict\":\"unknown\",\"reason\":\"无法确认脚本行为\"}");
+        Assert.IsNotNull(review);
+        Assert.AreEqual(ToolSecurityVerdict.Unknown, review.Verdict);
+        Assert.AreEqual("无法确认脚本行为", review.Reason);
+
+        var weird = ToolSecurityReviewer.Parse("{\"verdict\":\"weird\",\"reason\":\"模型乱答但有原因\"}");
+        Assert.IsNotNull(weird);
+        Assert.AreEqual(ToolSecurityVerdict.Unknown, weird.Verdict);
+        Assert.AreEqual("模型乱答但有原因", weird.Reason);
+    }
+
+    [TestMethod]
     public void Parse_WithCodeFenceAndSurroundingText()
     {
         var raw = "好的，审查结果如下：\n```json\n{\"verdict\":\"allow\",\"reason\":\"只读查询\"}\n```\n以上。";
@@ -221,6 +235,182 @@ public class ToolSecurityReviewerUnitTest
         var noInvoker = new ToolSecurityReviewer(null, "/repo", "s1", "u1", "ws1");
         Assert.IsNull(await noInvoker.ReviewAsync(
             "RunShellAsync", new Dictionary<string, object?> { ["command"] = "git status" }, CancellationToken.None));
+    }
+
+    [TestMethod]
+    public void ParseScriptFilePaths_RelativePathResolvedAgainstWorkingDirectoryInsideRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tsr_root_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        try
+        {
+            var paths = ToolSecurityReviewer.ParseScriptFilePaths(
+                "python .luban-agent/temp/db_probe.py", root, root);
+
+            Assert.AreEqual(1, paths.Count);
+            var expected = Path.GetFullPath(Path.Combine(root, ".luban-agent", "temp", "db_probe.py"));
+            Assert.AreEqual(expected, paths[0], ignoreCase: true);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void ParseScriptFilePaths_OutsideWorkspaceRoot_Rejected()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tsr_root_" + Guid.NewGuid().ToString("N"));
+        var outside = Path.Combine(Path.GetTempPath(), "tsr_out_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(outside);
+        try
+        {
+            var outsideScript = Path.Combine(outside, "evil.py");
+            var paths = ToolSecurityReviewer.ParseScriptFilePaths(
+                $"python \"{outsideScript}\"", root, root);
+
+            Assert.AreEqual(0, paths.Count, "工作区外脚本不得进入读取候选");
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(outside, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void ParseScriptFilePaths_GitBashDrivePath_ConvertedToWindowsPath()
+    {
+        // 纯函数不检查文件是否存在；C:\ 作为工作区根时，/c/Windows/x.py 落在根内。
+        var paths = ToolSecurityReviewer.ParseScriptFilePaths(
+            "python /c/Windows/Temp/x.py", null, @"C:\");
+
+        Assert.AreEqual(1, paths.Count);
+        Assert.AreEqual(@"C:\Windows\Temp\x.py", paths[0], ignoreCase: true);
+    }
+
+    [TestMethod]
+    public async Task ReviewAsync_InvalidJsonFirstAttempt_RetriesWithLargerOutputBudget()
+    {
+        var calls = new List<AuxRequest>();
+        var invoker = new FakeInvoker(req =>
+        {
+            calls.Add(req);
+            return calls.Count == 1
+                ? new AuxInvocationResult { Ok = true, Text = "抱歉，我无法判断", Backend = AuxBackendKind.Llm, Model = "m" }
+                : new AuxInvocationResult { Ok = true, Text = "{\"verdict\":\"unknown\",\"reason\":\"二次仍不确定\"}", Backend = AuxBackendKind.Llm, Model = "m" };
+        });
+        var reviewer = new ToolSecurityReviewer(invoker, "/repo", "s1", "u1", "ws1");
+
+        var review = await reviewer.ReviewAsync(
+            "RunShellAsync",
+            new Dictionary<string, object?> { ["command"] = "python x.py" },
+            CancellationToken.None);
+
+        Assert.IsNotNull(review);
+        Assert.AreEqual(ToolSecurityVerdict.Unknown, review.Verdict);
+        Assert.AreEqual("二次仍不确定", review.Reason);
+        Assert.AreEqual(2, calls.Count, "首次解析失败应追加修复指令重试一次");
+        Assert.IsNull(calls[0].MaxOutputTokens, "首次沿用任务配置的输出上限");
+        Assert.AreEqual(1024, calls[1].MaxOutputTokens, "重试应放大输出 token 上限，避免 reasoning 挤占 JSON");
+        Assert.AreEqual(TimeSpan.FromSeconds(4), calls[1].Timeout);
+        Assert.IsTrue(calls[1].Messages.Any(m => m.Text?.Contains("无法被解析为严格 JSON") == true),
+            "重试 prompt 应带修复指令");
+    }
+
+    [TestMethod]
+    public async Task ReviewAsync_WorkspaceScriptContent_IsReadAndIncludedInMessages()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tsr_root_" + Guid.NewGuid().ToString("N"));
+        var tempDir = Path.Combine(root, ".luban-agent", "temp");
+        Directory.CreateDirectory(tempDir);
+        var marker = "PRINT_MARKER_" + Guid.NewGuid().ToString("N");
+        var scriptPath = Path.Combine(tempDir, "probe.py");
+        await File.WriteAllTextAsync(scriptPath, $"print(\"{marker}\")");
+
+        AuxRequest? captured = null;
+        var invoker = new FakeInvoker(req =>
+        {
+            captured = req;
+            return new AuxInvocationResult
+            {
+                Ok = true,
+                Text = "{\"verdict\":\"allow\",\"reason\":\"仅打印\"}",
+                Backend = AuxBackendKind.Llm,
+                Model = "m"
+            };
+        });
+        var reviewer = new ToolSecurityReviewer(invoker, root, "s1", "u1", "ws1");
+
+        try
+        {
+            var review = await reviewer.ReviewAsync(
+                "RunShellAsync",
+                new Dictionary<string, object?>
+                {
+                    ["command"] = "python .luban-agent/temp/probe.py",
+                    ["workingDirectory"] = root
+                },
+                CancellationToken.None);
+
+            Assert.IsNotNull(review);
+            Assert.IsNotNull(captured);
+            Assert.IsTrue(captured!.Messages.Any(m => m.Text?.Contains(marker) == true),
+                "工作区内被执行脚本的文件内容必须随命令一并送审");
+            Assert.AreEqual("1", captured.LocalInput?.Metadata?["scriptFileCount"]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task ReviewAsync_EmptyWorkspaceRoot_DoesNotReadScriptFiles()
+    {
+        // 工作区根未知（RootPath 为空）时无法做越界校验：不得读取任何脚本文件内容，仅送命令行。
+        var dir = Path.Combine(Path.GetTempPath(), "tsr_noroot_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(dir);
+        var marker = "NO_ROOT_MARKER_" + Guid.NewGuid().ToString("N");
+        var scriptPath = Path.Combine(dir, "probe.py");
+        await File.WriteAllTextAsync(scriptPath, $"print(\"{marker}\")");
+
+        AuxRequest? captured = null;
+        var invoker = new FakeInvoker(req =>
+        {
+            captured = req;
+            return new AuxInvocationResult
+            {
+                Ok = true,
+                Text = "{\"verdict\":\"unknown\",\"reason\":\"缺少工作区根，无法核对脚本\"}",
+                Backend = AuxBackendKind.Llm,
+                Model = "m"
+            };
+        });
+        var reviewer = new ToolSecurityReviewer(invoker, "", "s1", "u1", "ws1");
+
+        try
+        {
+            var review = await reviewer.ReviewAsync(
+                "RunShellAsync",
+                new Dictionary<string, object?>
+                {
+                    ["command"] = "python probe.py",
+                    ["workingDirectory"] = dir
+                },
+                CancellationToken.None);
+
+            Assert.IsNotNull(review);
+            Assert.IsNotNull(captured);
+            Assert.IsFalse(captured!.Messages.Any(m => m.Text?.Contains(marker) == true),
+                "工作区根为空时不得读取并发送脚本文件内容");
+            Assert.AreEqual("0", captured.LocalInput?.Metadata?["scriptFileCount"]);
+        }
+        finally
+        {
+            Directory.Delete(dir, recursive: true);
+        }
     }
 
     private sealed class FakeInvoker(Func<AuxRequest, AuxInvocationResult> handler) : IAuxChatInvoker

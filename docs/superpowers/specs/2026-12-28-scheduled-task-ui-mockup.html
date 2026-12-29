@@ -1,0 +1,1889 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>定时任务 · 方案 C 调整版界面稿</title>
+<style>
+/* ── 令牌：与 LubanAgentWebHost/web/src/styles.css 对齐（浅色 / 深色） ─── */
+:root {
+  --bg: #f3f4f6;
+  --surface: #ffffff;
+  --surface-2: #f7f8fa;
+  --surface-3: #eef0f4;
+  --surface-side: #fbfbfb;
+  --border: #e5e7eb;
+  --border-strong: #d5d9e0;
+  --text: #17191d;
+  --text-dim: #5f6670;
+  --text-faint: #9aa1ab;
+  --green: #00ff3e;
+  --green-deep: #22512a;
+  --green-deep-hover: #1a3f21;
+  --green-soft: #e9f2ea;
+  --green-fill: var(--green-deep);
+  --green-fill-hover: var(--green-deep-hover);
+  --green-border: #b3cbb7;
+  --accent: var(--green-deep);
+  --accent-soft: var(--green-soft);
+  --accent-fill: var(--green-fill);
+  --accent-fill-hover: var(--green-fill-hover);
+  --on-accent: #ffffff;
+  --ok: #067647;
+  --ok-soft: #ecfdf3;
+  --ok-border: #bfe6cf;
+  --danger: #d92d20;
+  --danger-soft: #fef3f2;
+  --danger-border: #f2c8c4;
+  --warn: #b54708;
+  --warn-soft: #fffaeb;
+  --warn-border: #f5e0b8;
+  --info: #175cd3;
+  --info-soft: #eff8ff;
+  --info-border: #b2ddff;
+  --overlay: rgba(16, 20, 28, 0.42);
+  --radius-sm: 8px;
+  --radius: 12px;
+  --radius-lg: 18px;
+  --shadow-sm: 0 1px 2px rgba(16, 24, 40, 0.05);
+  --shadow: 0 1px 3px rgba(16, 24, 40, 0.06), 0 10px 30px rgba(16, 24, 40, 0.07);
+  --shadow-dialog: 0 24px 64px rgba(16, 24, 40, 0.22);
+  --font: 'Microsoft YaHei', 'NSimSun', '新宋体', sans-serif;
+  --mono: ui-monospace, SFMono-Regular, 'SF Mono', Menlo, Consolas, 'Cascadia Code', monospace;
+}
+html[data-theme='dark'] {
+  color-scheme: dark;
+  --bg: #16181c;
+  --surface: #1c1f24;
+  --surface-2: #21252b;
+  --surface-3: #272c33;
+  --surface-side: #1a1d22;
+  --border: #31363f;
+  --border-strong: #3f4652;
+  --text: #e7e9ec;
+  --text-dim: #a2a8b3;
+  --text-faint: #727a86;
+  --green-deep: #7fbf8f;
+  --green-deep-hover: #93d3a3;
+  --green-soft: #1e3325;
+  --green-fill: #2f6b3c;
+  --green-fill-hover: #367a45;
+  --green-border: #3a5a41;
+  --ok: #56d364;
+  --ok-soft: #14251a;
+  --ok-border: #2a5138;
+  --danger: #ff7b72;
+  --danger-soft: #2d1a1a;
+  --danger-border: #6b2b2b;
+  --warn: #f0b429;
+  --warn-soft: #2a2113;
+  --warn-border: #5c4a1f;
+  --info: #84b4ff;
+  --info-soft: rgba(96, 165, 250, 0.13);
+  --info-border: rgba(96, 165, 250, 0.38);
+  --overlay: rgba(0, 0, 0, 0.62);
+  --shadow-sm: 0 1px 2px rgba(0, 0, 0, 0.5);
+  --shadow: 0 1px 3px rgba(0, 0, 0, 0.5), 0 10px 30px rgba(0, 0, 0, 0.45);
+  --shadow-dialog: 0 24px 64px rgba(0, 0, 0, 0.6);
+}
+
+* { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font: 13px/1.55 var(--font);
+  -webkit-font-smoothing: antialiased;
+}
+button, input, select, textarea { font-family: inherit; }
+button { cursor: pointer; }
+.page { max-width: 1320px; margin: 0 auto; padding: 26px 22px 70px; }
+
+.page-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 14px; }
+h1 { margin: 0 0 4px; font-size: 21px; letter-spacing: 0.2px; }
+.lead { margin: 0; max-width: 880px; color: var(--text-dim); font-size: 13px; }
+.lead b { color: var(--text); }
+code, .mono { font-family: var(--mono); font-size: 11.5px; background: var(--surface-3); padding: 1px 5px; border-radius: 4px; color: var(--text-dim); }
+.theme-btn {
+  border: 1px solid var(--border-strong); background: var(--surface); color: var(--text);
+  border-radius: 8px; padding: 7px 13px; font-size: 12.5px; white-space: nowrap;
+}
+.theme-btn:hover { border-color: var(--accent); }
+
+.tabs {
+  display: inline-flex; gap: 2px; padding: 3px; margin-bottom: 14px;
+  background: var(--surface); border: 1px solid var(--border); border-radius: 10px;
+  box-shadow: var(--shadow-sm); flex-wrap: wrap;
+}
+.tab {
+  border: 0; background: transparent; font-size: 12.5px; color: var(--text-dim);
+  padding: 6px 14px; border-radius: 8px; white-space: nowrap;
+}
+.tab:hover { color: var(--text); background: var(--surface-2); }
+.tab.active { background: var(--accent-fill); color: #fff; font-weight: 600; }
+.view { display: none; }
+.view.on { display: block; }
+
+/* ── 浏览器窗口壳 ─────────────────────────────────────────────────────── */
+.win { border: 1px solid var(--border-strong); border-radius: 14px; overflow: hidden; background: var(--bg); box-shadow: var(--shadow); }
+.win-bar { height: 36px; background: var(--surface); border-bottom: 1px solid var(--border); display: flex; align-items: center; gap: 6px; padding: 0 14px; }
+.win-bar .dot { width: 9px; height: 9px; border-radius: 50%; background: var(--border-strong); display: block; }
+.win-url {
+  margin-left: 10px; flex: 1 1 auto; max-width: 420px; height: 23px; padding: 0 10px;
+  display: flex; align-items: center; border-radius: 6px; background: var(--surface-2);
+  border: 1px solid var(--border); color: var(--text-faint); font: 11px var(--mono);
+  overflow: hidden; white-space: nowrap; text-overflow: ellipsis;
+}
+.app-frame { height: 740px; display: flex; flex-direction: column; background: var(--surface); }
+.opt-host { flex: 1 1 auto; min-height: 0; display: flex; flex-direction: column; }
+
+/* 顶栏：会话入口 + 已打开会话标签（还原真实 .app-topbar） */
+.app-topbar {
+  flex: 0 0 auto; height: 40px; display: flex; align-items: center; gap: 6px;
+  padding: 0 12px; border-bottom: 1px solid var(--border); background: var(--surface);
+}
+.logo {
+  flex: 0 0 auto; width: 24px; height: 24px; border-radius: 7px; display: grid; place-items: center;
+  background: var(--accent-fill); color: var(--on-accent); font-size: 12px; font-weight: 700;
+}
+.top-tabs { display: flex; align-items: center; gap: 4px; min-width: 0; overflow: hidden; margin-left: 4px; }
+.top-tab {
+  flex: 0 0 auto; display: inline-flex; align-items: center; gap: 5px; height: 26px; padding: 0 10px;
+  border: 1px solid var(--border); border-radius: 999px; color: var(--text-dim);
+  font-size: 11.5px; white-space: nowrap;
+}
+.top-tab.on { background: var(--surface-2); border-color: var(--border-strong); color: var(--text); }
+.top-avatar {
+  margin-left: auto; flex: 0 0 auto; width: 24px; height: 24px; border-radius: 50%;
+  display: grid; place-items: center; background: var(--surface-3); color: var(--text-dim);
+  font-size: 10.5px; font-weight: 600;
+}
+
+/* ── 页内三栏（复刻 .home-body / .home-side / .home-main） ────────────── */
+.home-body { flex: 1 1 auto; min-height: 0; display: flex; align-items: stretch; }
+.home-side {
+  min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  background: var(--surface-side); padding: 16px 10px 14px; overflow-y: auto;
+}
+.proj-side { flex: 0 0 178px; border-right: 1px solid var(--border); }
+.task-side { flex: 0 0 300px; background: var(--surface); border-right: 1px solid var(--border); padding: 16px 10px 14px; overflow: hidden; }
+.home-main {
+  flex: 1 1 auto; min-width: 0; min-height: 0; display: flex; flex-direction: column;
+  padding: 0 20px 0 16px; container-type: inline-size;
+}
+
+.side-head { flex: 0 0 auto; display: flex; align-items: center; gap: 6px; padding: 0 2px 8px 4px; }
+.side-head-mark { color: var(--accent); flex: 0 0 auto; display: inline-flex; }
+.section-label { font-size: 12px; font-weight: 600; letter-spacing: 0.04em; color: var(--text-faint); text-transform: uppercase; }
+.side-actions { margin-left: auto; display: flex; align-items: center; gap: 2px; }
+.icon-btn {
+  display: inline-flex; align-items: center; justify-content: center; width: 28px; height: 28px;
+  border-radius: var(--radius-sm); border: 0; background: none; padding: 0; color: var(--text-dim);
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.icon-btn:hover { background: var(--surface-3); color: var(--text); }
+.side-list { flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 2px; }
+.side-item {
+  display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px;
+  border-radius: var(--radius-sm); color: var(--text-dim); cursor: pointer;
+}
+.side-item:hover { background: var(--surface-2); color: var(--text); }
+.side-item.selected { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.ws-badge {
+  flex: 0 0 auto; width: 20px; height: 20px; border-radius: 6px; display: grid; place-items: center;
+  color: #fff; font-size: 11px; font-weight: 600; line-height: 1;
+}
+.side-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.side-count { flex: 0 0 auto; color: var(--text-faint); font-size: 10.5px; font-variant-numeric: tabular-nums; }
+.side-links { flex: 0 0 auto; margin-top: auto; padding-top: 14px; display: flex; flex-direction: column; gap: 2px; }
+.side-link {
+  display: flex; align-items: center; gap: 9px; height: 34px; padding: 0 8px;
+  border-radius: var(--radius-sm); border: 0; background: none; color: var(--text-dim);
+  font-size: 13px; text-align: left; transition: background 0.13s ease, color 0.13s ease;
+}
+.side-link:hover { background: var(--surface-2); color: var(--text); }
+.side-link.current { background: var(--surface-3); color: var(--text); font-weight: 600; }
+.side-link .ic { flex: 0 0 auto; }
+
+/* ── 列表栏：新建 / 对话创建 + 搜索 + 列表 ─────────────────────────────── */
+.btn {
+  display: inline-flex; align-items: center; gap: 6px; height: 34px; padding: 0 14px;
+  border-radius: var(--radius-sm); border: 1px solid var(--border-strong);
+  background: var(--surface); color: var(--text); font-size: 13px; font-weight: 500;
+  transition: background 0.15s ease, border-color 0.15s ease; white-space: nowrap;
+}
+.btn:hover { background: var(--surface-2); }
+.btn.primary { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+.btn.primary:hover { background: var(--accent-fill-hover); }
+.btn.ghost { border-color: transparent; background: transparent; color: var(--text-dim); }
+.btn.ghost:hover { background: var(--surface-2); color: var(--text); }
+.btn.danger { background: var(--danger); border-color: transparent; color: #fff; }
+.btn.sm { height: 30px; padding: 0 10px; font-size: 12.5px; }
+.btn:disabled { opacity: 0.5; cursor: not-allowed; }
+
+.new-row { flex: 0 0 auto; display: flex; gap: 6px; margin: 0 2px 8px 8px; }
+.new-row .tasks-new { flex: 1 1 auto; min-width: 0; height: 36px; padding: 0 8px; justify-content: center; }
+.new-row .btn-draft { flex: 0 0 auto; height: 36px; padding: 0 10px; font-size: 12.5px; gap: 5px; }
+
+.side-search {
+  flex: 0 0 auto; display: flex; align-items: center; gap: 6px; height: 32px;
+  margin: 0 2px 8px 8px; padding: 0 8px; border: 1px solid transparent; border-radius: var(--radius-sm);
+  background: var(--surface-2); color: var(--text-faint);
+  transition: border-color 0.13s ease, background 0.13s ease;
+}
+.side-search:focus-within { border-color: var(--border-strong); background: var(--surface); }
+.side-search input {
+  flex: 1 1 auto; min-width: 0; height: 100%; border: 0; outline: 0; background: transparent;
+  color: var(--text); font-size: 12.5px;
+}
+.side-search input::placeholder { color: var(--text-faint); }
+.side-search .ic { flex: 0 0 auto; }
+
+.task-tree {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; overscroll-behavior: contain;
+  display: flex; flex-direction: column; gap: 2px; padding: 2px 0;
+  scrollbar-width: thin;
+}
+.side-hint { padding: 4px 8px; font-size: 12.5px; line-height: 1.5; }
+.faint { color: var(--text-faint); }
+
+.task-row {
+  position: relative; display: flex; align-items: center; gap: 7px; padding: 6px 4px 6px 7px;
+  border-radius: var(--radius-sm); color: var(--text-dim); cursor: pointer; user-select: none;
+  transition: background 0.13s ease, color 0.13s ease;
+}
+.task-row:hover { background: var(--surface-2); color: var(--text); }
+.task-row.selected { background: var(--surface-3); color: var(--text); }
+.task-badge {
+  flex: 0 0 auto; width: 28px; height: 28px; border-radius: 8px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.task-badge.off { background: var(--surface-3); color: var(--text-faint); }
+.task-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; gap: 1px; }
+.task-name { font-size: 13px; font-weight: 600; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.task-sub {
+  display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-faint);
+  overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
+}
+.task-del { flex: 0 0 auto; width: 26px; height: 26px; color: var(--text-faint); }
+.task-del:hover { background: var(--danger-soft); color: var(--danger); }
+
+.dot { flex: 0 0 auto; width: 6px; height: 6px; border-radius: 50%; display: inline-block; background: var(--text-faint); }
+.dot.ok { background: var(--ok); }
+.dot.fail { background: var(--danger); }
+.dot.run { background: var(--info); }
+.dot.off { background: var(--text-faint); }
+
+.switch {
+  position: relative; flex: 0 0 auto; width: 34px; height: 19px; padding: 0; border: 0;
+  border-radius: 999px; background: var(--border-strong); transition: background 0.15s ease;
+}
+.switch::after {
+  content: ''; position: absolute; top: 2px; left: 2px; width: 15px; height: 15px; border-radius: 50%;
+  background: #fff; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2); transition: left 0.15s ease;
+}
+.switch.on { background: var(--accent-fill); }
+.switch.on::after { left: 17px; }
+
+.done-chip {
+  flex: 0 0 auto; height: 20px; line-height: 18px; padding: 0 7px; border-radius: 999px;
+  border: 1px solid var(--border); color: var(--text-faint); font-size: 10.5px; white-space: nowrap;
+}
+
+/* ── 右栏：上 详情 / 下 执行情况（方案 C 骨架） ─────────────────────────── */
+.task-detail-top { flex: 0 1 auto; min-height: 0; overflow-y: auto; padding: 16px 0 10px; }
+.task-head { display: flex; align-items: flex-start; gap: 10px; flex-wrap: wrap; }
+.big-badge {
+  flex: 0 0 auto; width: 38px; height: 38px; border-radius: 11px; display: grid; place-items: center;
+  background: var(--accent-soft); color: var(--accent);
+}
+.big-badge.spark { background: var(--info-soft); color: var(--info); }
+.task-title { flex: 1 1 220px; min-width: 0; }
+.task-title-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-size: 16px; font-weight: 600; }
+.task-title-row .name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+.task-meta { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 3px; color: var(--text-faint); font-size: 12px; }
+.task-meta b { color: var(--text-dim); font-weight: 600; }
+.task-actions { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-wrap: wrap; }
+
+.pill {
+  display: inline-flex; align-items: center; gap: 5px; padding: 1px 9px; border-radius: 999px;
+  font-size: 11px; font-weight: 500; line-height: 19px; border: 1px solid transparent; white-space: nowrap;
+}
+.pill.ok { background: var(--ok-soft); color: var(--ok); border-color: var(--ok-border); }
+.pill.fail { background: var(--danger-soft); color: var(--danger); border-color: var(--danger-border); }
+.pill.warn { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+.pill.off { background: var(--surface-3); color: var(--text-dim); }
+.pill.run { background: var(--info-soft); color: var(--info); border-color: var(--info-border); }
+.pill.skip { background: var(--warn-soft); color: var(--warn); border-color: var(--warn-border); }
+.pill.once { background: var(--info-soft); color: var(--info); border-color: var(--info-border); }
+.pill.cron { background: var(--accent-soft); color: var(--accent); border-color: var(--border); }
+
+.cards { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px; margin-top: 14px; }
+.card { min-width: 0; padding: 10px 12px; border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface); }
+.card.wide { grid-column: 1 / -1; }
+.card-head { display: flex; align-items: center; gap: 6px; margin-bottom: 5px; font-size: 11.5px; font-weight: 600; color: var(--text-faint); letter-spacing: 0.03em; }
+.card-body { font-size: 12.5px; color: var(--text-dim); line-height: 1.65; }
+.kv { display: flex; align-items: baseline; gap: 6px; flex-wrap: wrap; }
+.kv b { color: var(--text); font-weight: 600; }
+.kv.sub { margin-top: 4px; font-size: 11.5px; color: var(--text-faint); }
+.prompt { white-space: pre-wrap; word-break: break-word; color: var(--text-dim); max-height: 56px; overflow: hidden; }
+
+.runs-panel {
+  flex: 1 1 260px; min-height: 180px; display: flex; flex-direction: column;
+  border-top: 1px solid var(--border); padding-top: 10px;
+}
+.runs-head { flex: 0 0 auto; display: flex; align-items: center; gap: 8px; flex-wrap: wrap; padding-bottom: 8px; }
+.runs-head h3 { margin: 0; font-size: 12.5px; font-weight: 600; color: var(--text); }
+.run-stats { margin-left: auto; display: flex; align-items: center; gap: 5px; flex-wrap: wrap; }
+.stat {
+  display: inline-flex; align-items: center; gap: 4px; padding: 1px 8px; border-radius: 999px;
+  background: var(--surface-2); border: 1px solid var(--border); font-size: 11px; color: var(--text-dim);
+}
+.stat b { color: var(--text); font-weight: 600; font-variant-numeric: tabular-nums; }
+
+/* 方案 C：执行时间线 */
+.timeline { position: relative; flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 2px 2px 2px 14px; }
+.timeline::before { content: ''; position: absolute; left: 5px; top: 5px; bottom: 8px; width: 1px; background: var(--border); }
+.tl-item { position: relative; padding: 0 0 9px 8px; }
+.tl-item::before {
+  content: ''; position: absolute; left: -12px; top: 11px; width: 7px; height: 7px; border-radius: 50%;
+  background: var(--text-faint); box-shadow: 0 0 0 2px var(--surface);
+}
+.tl-item.ok::before { background: var(--ok); }
+.tl-item.fail::before { background: var(--danger); }
+.tl-item.run::before { background: var(--info); }
+.tl-card { border: 1px solid var(--border); border-radius: 9px; padding: 6px 9px; background: var(--surface); cursor: pointer; }
+.tl-card:hover { background: var(--surface-2); }
+.tl-line { display: flex; align-items: center; gap: 7px; flex-wrap: wrap; font-size: 12px; color: var(--text-dim); }
+.tl-line b { color: var(--text); font-weight: 600; }
+.tl-line .tl-at { margin-left: auto; color: var(--text-faint); font-size: 11.5px; }
+.tl-kind { padding: 0 6px; border-radius: 999px; border: 1px solid var(--border); font-size: 10.5px; color: var(--text-faint); line-height: 17px; }
+.tl-detail { display: none; margin-top: 5px; padding-top: 5px; border-top: 1px dashed var(--border); font-size: 11.5px; color: var(--text-faint); line-height: 1.6; }
+.tl-item.open .tl-detail { display: block; }
+.run-link { border: 0; background: none; padding: 2px 3px; font-size: 11.5px; color: var(--accent); white-space: nowrap; }
+.run-link:hover { text-decoration: underline; }
+
+.runs-empty {
+  flex: 1 1 auto; display: grid; place-items: center; min-height: 80px; padding: 12px;
+  border: 1px dashed var(--border); border-radius: 10px; color: var(--text-faint); font-size: 12px; text-align: center;
+}
+
+.empty { flex: 1 1 auto; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 12px; padding: 40px 20px; text-align: center; color: var(--text-dim); }
+.empty-badge { width: 54px; height: 54px; border-radius: 16px; display: grid; place-items: center; background: var(--accent-soft); color: var(--accent); }
+.empty h2 { margin: 0; font-size: 15px; color: var(--text); }
+.empty p { margin: 0; max-width: 380px; font-size: 12.5px; color: var(--text-faint); }
+.empty-actions { display: flex; gap: 8px; flex-wrap: wrap; justify-content: center; }
+
+/* ── 对话创建草稿视图（复刻智能体页 AgentDraftView 形态） ─────────────── */
+.draft-main { padding: 0 20px 0 16px; }
+.draft-top {
+  flex: 0 0 auto; display: flex; align-items: flex-start; gap: 10px;
+  padding: 16px 0 10px; border-bottom: 1px solid var(--border);
+}
+.draft-scroll {
+  flex: 1 1 auto; min-height: 0; overflow-y: auto; display: flex; flex-direction: column; gap: 12px;
+  padding: 12px 2px 12px 0;
+}
+.draft-msg { display: flex; flex-direction: column; align-items: flex-start; gap: 4px; }
+.draft-msg.user { align-items: flex-end; }
+.draft-who { padding: 0 4px; font-size: 11px; color: var(--text-faint); }
+.draft-bubble {
+  max-width: 82%; padding: 9px 12px; border: 1px solid var(--border); border-radius: var(--radius);
+  background: var(--surface-2); color: var(--text-dim); font-size: 13px; line-height: 1.65;
+  white-space: pre-wrap; word-break: break-word;
+}
+.draft-msg.user .draft-bubble { border-color: var(--border-strong); background: var(--accent-soft); color: var(--text); }
+.draft-bubble.thinking { display: inline-flex; align-items: center; gap: 8px; }
+.spinner {
+  width: 14px; height: 14px; border-radius: 50%; display: inline-block;
+  border: 2px solid var(--border-strong); border-top-color: var(--accent); animation: spin 0.8s linear infinite;
+}
+@keyframes spin { to { transform: rotate(360deg); } }
+
+.draft-card {
+  display: flex; flex-direction: column; gap: 12px; padding: 12px 14px;
+  border: 1px solid var(--border); border-radius: var(--radius); background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+.draft-card-head { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--text-dim); }
+.draft-card-head .section-label { color: var(--text-dim); }
+.draft-card-head .tag { margin-left: auto; }
+.tag {
+  display: inline-flex; align-items: center; padding: 1px 9px; border-radius: 999px;
+  background: var(--surface-3); color: var(--text-dim); font-size: 11px; line-height: 18px; white-space: nowrap;
+}
+.trigger-summary {
+  min-height: 34px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding: 5px 10px;
+  border: 1px dashed var(--border-strong); border-radius: var(--radius-sm); background: var(--surface-2);
+  font-size: 12.5px; color: var(--text-dim);
+}
+.trigger-summary b { color: var(--text); }
+.draft-card-foot { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; padding-top: 10px; border-top: 1px solid var(--border); }
+.spacer { flex: 1 1 auto; }
+
+.draft-composer { flex: 0 0 auto; padding: 8px 4px 14px 0; }
+.composer {
+  display: flex; flex-direction: column; gap: 4px; padding: 8px 10px 6px;
+  border: 1px solid var(--border-strong); border-radius: var(--radius); background: var(--surface);
+  transition: border-color 0.15s ease, box-shadow 0.15s ease;
+}
+.composer:focus-within { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+.draft-input {
+  width: 100%; min-height: 64px; max-height: 150px; border: 0; outline: 0; resize: none;
+  background: transparent; color: var(--text); font: 13px/1.65 var(--font);
+}
+.composer-bar { display: flex; align-items: center; gap: 6px; }
+.composer-plus {
+  width: 26px; height: 26px; border-radius: 50%; border: 1px solid var(--border); background: var(--surface-2);
+  color: var(--text-dim); font-size: 17px; line-height: 1; display: inline-flex; align-items: center; justify-content: center;
+}
+.composer-plus:hover { background: var(--surface-3); color: var(--text); }
+.send-btn {
+  width: 28px; height: 28px; border-radius: 50%; border: 0; display: inline-flex; align-items: center; justify-content: center;
+  background: var(--accent-fill); color: #fff;
+}
+.send-btn:hover { background: var(--accent-fill-hover); }
+.send-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+
+/* ── 方案说明条 ───────────────────────────────────────────────────────── */
+.caption { display: flex; flex-wrap: wrap; gap: 8px 14px; align-items: flex-start; margin-top: 10px; font-size: 12px; color: var(--text-dim); }
+.caption .tag { flex: 0 0 auto; padding: 1px 9px; border-radius: 999px; background: var(--surface); border: 1px solid var(--border-strong); font-size: 11px; color: var(--text-dim); }
+.caption .tag.rec { background: var(--accent-fill); border-color: transparent; color: var(--on-accent); font-weight: 600; }
+.caption ul { margin: 0; padding-left: 16px; line-height: 1.7; }
+
+/* ── 弹窗 ─────────────────────────────────────────────────────────────── */
+.overlay { position: fixed; inset: 0; z-index: 50; display: none; align-items: center; justify-content: center; padding: 20px; background: var(--overlay); }
+.overlay.open { display: flex; }
+.dialog {
+  width: 100%; max-width: 580px; max-height: calc(100vh - 48px); display: flex; flex-direction: column;
+  border-radius: var(--radius-lg); background: var(--surface); box-shadow: var(--shadow-dialog); overflow: hidden;
+}
+.dialog-head { display: flex; align-items: flex-start; gap: 12px; padding: 18px 20px 10px; }
+.dialog-title { font-size: 15.5px; font-weight: 650; }
+.dialog-sub { margin-top: 2px; font-size: 12.5px; color: var(--text-dim); }
+.dialog-body { padding: 4px 20px 6px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+.dialog-foot { display: flex; justify-content: flex-end; gap: 8px; padding: 14px 20px 18px; }
+.field { display: flex; flex-direction: column; gap: 5px; min-width: 0; }
+.field-label { font-size: 12.5px; color: var(--text-dim); }
+.field-hint { font-size: 11.5px; color: var(--text-faint); line-height: 1.6; }
+.field-hint b { color: var(--text-dim); font-weight: 600; }
+.field-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.text-input, .dialog select, .dialog textarea, .draft-card .text-input, .draft-card select, .draft-card textarea {
+  width: 100%; height: 34px; padding: 0 10px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font-size: 13px; outline: none;
+}
+.dialog textarea, .draft-card textarea { height: auto; min-height: 70px; padding: 8px 10px; resize: vertical; line-height: 1.6; }
+.draft-card textarea { min-height: 56px; font-size: 12.5px; }
+.text-input:focus, .dialog select:focus, .dialog textarea:focus,
+.draft-card .text-input:focus, .draft-card select:focus, .draft-card textarea:focus {
+  border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft);
+}
+.check-row { display: flex; align-items: center; gap: 7px; font-size: 12.5px; color: var(--text-dim); }
+.check-row input { accent-color: var(--accent-fill); }
+.mono-input { font-family: var(--mono); font-size: 12px; }
+
+/* 触发规则一行三控件：类型 + 参数（Cron：预设 + 表达式 / 一次：日期 + 时间） */
+.trigger-grid { display: grid; grid-template-columns: 1.18fr 1fr 1fr; gap: 8px; align-items: center; }
+.trigger-grid > * { min-width: 0; width: 100%; }
+.dialog input[type='date'], .dialog input[type='time'] {
+  height: 34px; padding: 0 8px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+  background: var(--surface); color: var(--text); font-size: 12.5px; outline: none; font-family: inherit;
+}
+.dialog input[type='date']:focus, .dialog input[type='time']:focus { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-soft); }
+
+.toast {
+  position: fixed; left: 50%; bottom: 26px; z-index: 60; transform: translate(-50%, 14px);
+  padding: 8px 16px; border-radius: 999px; border: 1px solid var(--border-strong); background: var(--surface);
+  color: var(--text); font-size: 12.5px; box-shadow: var(--shadow-dialog);
+  opacity: 0; pointer-events: none; transition: opacity 0.18s ease, transform 0.18s ease;
+}
+.toast.show { opacity: 1; transform: translate(-50%, 0); }
+
+/* ── 说明页 ───────────────────────────────────────────────────────────── */
+.panel { background: var(--surface); border: 1px solid var(--border); border-radius: var(--radius); padding: 16px 18px; margin-bottom: 14px; box-shadow: var(--shadow-sm); }
+.panel h2 { margin: 0 0 4px; font-size: 15px; }
+.panel .desc { margin: 0 0 12px; font-size: 12.5px; color: var(--text-dim); }
+.panel h3 { margin: 14px 0 8px; font-size: 13px; color: var(--text-dim); }
+.tbl-wrap { overflow-x: auto; }
+table.tbl { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+.tbl th, .tbl td { text-align: left; vertical-align: top; padding: 9px 11px; border-bottom: 1px solid var(--border); }
+.tbl th { font-size: 11.5px; font-weight: 600; color: var(--text-faint); background: var(--surface-2); white-space: nowrap; }
+.tbl tr:last-child td { border-bottom: 0; }
+.tbl td b { color: var(--text); }
+.points { margin: 0; padding-left: 18px; font-size: 12.5px; color: var(--text-dim); line-height: 1.8; }
+.points b { color: var(--text); }
+.points code { margin: 0 1px; }
+pre.code {
+  margin: 8px 0 0; padding: 10px 12px; overflow-x: auto; border: 1px solid var(--border); border-radius: 10px;
+  background: var(--surface-2); color: var(--text-dim); font: 11.5px/1.65 var(--mono);
+}
+.two-col { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 14px; }
+.decisions { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 9px; }
+.decisions li { display: flex; gap: 9px; align-items: flex-start; font-size: 12.5px; color: var(--text-dim); line-height: 1.65; }
+.decisions .num {
+  flex: 0 0 auto; width: 20px; height: 20px; margin-top: 1px; border-radius: 50%; display: grid; place-items: center;
+  background: var(--surface-3); color: var(--text-dim); font-size: 11px; font-weight: 600;
+}
+.decisions b { color: var(--text); }
+
+.ic { display: inline-block; vertical-align: middle; flex: 0 0 auto; }
+@media (max-width: 1000px) {
+  .two-col { grid-template-columns: 1fr; }
+  .app-frame { height: 800px; }
+}
+@media (max-width: 760px) {
+  .page { padding: 18px 12px 50px; }
+  .app-frame { height: 920px; }
+  .home-body { flex-direction: column; }
+  .proj-side { display: none; }
+  .task-side { flex: 0 0 auto; max-height: 230px; border-right: 0; border-bottom: 1px solid var(--border); overflow-y: auto; }
+  .cards { grid-template-columns: 1fr; }
+  .field-row, .trigger-grid { grid-template-columns: 1fr; }
+  .top-tabs .top-tab:not(.on) { display: none; }
+}
+</style>
+</head>
+<body>
+<div class="page">
+  <header class="page-head">
+    <div>
+      <h1>定时任务 · 界面稿（方案 C 调整版）</h1>
+      <p class="lead">
+        在左侧底部入口「智能体」与「知识库」之间增加带闹钟图标的 <b>定时任务</b>。本稿以方案 C 为底（保留项目栏三栏、列表行内启停开关、
+        右栏下执行时间线），并按新要求调整：<b>移除时区</b>（统一按 LubanAgentWebHost 所在服务器时区）、
+        <b>触发规则两类</b>（Cron 表达式周期触发 / 指定日期时间只运行一次）、<b>支持对话创建</b>（模板输入框 + AI 解析回填配置卡）、
+        <b>每次任务新建会话</b>（表单与对话配置卡均可选，默认开启）。
+        全部可交互：点列表切换任务、行内开关启停、垃圾桶删除、新建 / 编辑改配置、立即执行试跑、「对话创建」走完整草稿流程。
+      </p>
+    </div>
+    <button class="theme-btn" id="themeBtn" type="button">切换浅色</button>
+  </header>
+
+  <div class="tabs" role="tablist">
+    <button class="tab active" data-view="design" type="button">界面稿（方案 C 调整版）</button>
+    <button class="tab" data-view="cmp" type="button">调整说明与落地要点</button>
+  </div>
+
+  <!-- 界面稿 -->
+  <section class="view on" id="view-design">
+    <div class="win">
+      <div class="win-bar">
+        <span class="dot"></span><span class="dot"></span><span class="dot"></span>
+        <span class="win-url">dev-agent.tejingc.cn/#/schedules</span>
+      </div>
+      <div class="app-frame"><div class="opt-host"></div></div>
+    </div>
+    <div class="caption">
+      <span class="tag rec">方案 C 调整版</span>
+      <ul>
+        <li>列表每行：闹钟徽标 + 名称 + 状态点·计划·智能体 + 行内启停开关 + 常显删除图标；一次性且已执行的任务用「已完成」标签替代开关。</li>
+        <li>右栏上详情：头部（名称 / 状态 / 关联智能体 / 工作目录 / 下次执行 / 立即执行·编辑·开关）+ 触发规则（Cron 或指定时间，不再有时区选择，只标注「服务器时区」）、执行策略（含会话方式：每次新建会话 / 复用最近会话）、执行指令三张卡。</li>
+        <li>右栏下执行情况：统计胶囊 + 时间线，点单条展开摘要、耗时、Token 与会话入口。</li>
+        <li>新建：列表栏「新建定时任务」打开表单弹窗（触发规则一行三控件：类型 + 预设/Cron 或 日期 + 时间，无时区；新增「每次任务新建会话」选项，默认开启）；旁边「对话创建」进入右栏草稿视图。</li>
+      </ul>
+    </div>
+  </section>
+
+  <!-- 说明与落地 -->
+  <section class="view" id="view-cmp">
+    <div class="panel">
+      <h2>相对方案 C 的调整点</h2>
+      <p class="desc">结论先行：入口 / 三栏骨架 / 时间线 / 行内开关与常显删除图标保持方案 C 不变，只改「触发规则」「时区」「创建入口」三处，并新增「每次任务新建会话」选项。</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>调整项</th><th>调整后</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>移除时区</b></td>
+              <td>表单与详情均不再出现时区下拉，也没有 <code>Timezone</code> 字段。</td>
+              <td>统一按 <b>LubanAgentWebHost 所在服务器时区</b>解释与计算：后端取 <code>TimeZoneInfo.Local</code>；前端只展示只读提示「按服务器时区（UTC+8）」，偏移由浏览器按当前时区推算，仅作提示不落库。</td>
+            </tr>
+            <tr>
+              <td><b>触发规则两类</b></td>
+              <td><code>Cron</code>：预设下拉 + 5 段表达式输入框（仍可手改）；<code>Once</code>：日期 + 时间，到点执行一次后自动停用并标记「已完成」。</td>
+              <td>弹窗里一行三控件：类型下拉 + 两个参数控件（参考给定样式）。详情卡「触发规则」按类型分别展示 <code>code</code> 表达式或日期时间 +「仅一次」标签。</td>
+            </tr>
+            <tr>
+              <td><b>对话创建</b></td>
+              <td>列表栏「新建定时任务」右侧新增「对话创建」按钮；右栏切换为草稿视图：消息流 + 可修改配置卡 + 底部输入坞。</td>
+              <td>输入框预填模板「我想要创建一个自动化任务。/ 任务内容是：/ 执行时间是：」，左下角「+」追加「补充说明：」；AI 解析后回填配置卡（名称 / 智能体 / 工作目录 / 触发规则摘要 / 执行指令），点「创建任务」落库并选中新任务。</td>
+            </tr>
+            <tr>
+              <td><b>一次性任务</b></td>
+              <td>列表用「已完成」标签替代开关，详情状态为「已完成」，不再有立即执行。</td>
+              <td>一次性任务执行后自动 <code>Enabled=false</code>、<code>Completed=true</code>；编辑改到将来时间可重新排期（保存后恢复待执行）。</td>
+            </tr>
+            <tr>
+              <td><b>每次任务新建会话</b></td>
+              <td>表单新增勾选项，默认开启；对话配置卡同样带该勾选项。</td>
+              <td>开启时每次执行（计划 / 手动 / 补跑）新建一个会话；关闭时沿用该任务上一次的会话（执行指令追加到同一会话继续对话）。字段 <code>NewSessionEachRun</code>，详情「执行策略」卡展示会话方式。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>会话方式与运行口径（已确认）</h2>
+      <p class="desc">对应表单「每次任务新建会话」与 3 条运行期规则，后续设计文档按此落。</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>项</th><th>确认口径</th><th>说明</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>每次任务新建会话</b></td>
+              <td>默认开启；可关闭改为「复用最近会话」。</td>
+              <td>开启：每次执行新建 <code>ai_session</code>（带 <code>ScheduleTaskId</code> 打标）并写 <code>ai_schedule_run.SessionId</code>；关闭：取该任务最近一次执行的 <code>SessionId</code> 继续发送，找不到则新建。详情「执行策略」卡展示当前方式。</td>
+            </tr>
+            <tr>
+              <td><b>① 调度会话归属</b></td>
+              <td>按建议：<code>ai_session.ScheduleTaskId</code> 打标 + 普通会话列表过滤。</td>
+              <td>调度产生的会话不在普通会话列表出现，只在任务的「执行情况」时间线里点「打开会话」进入；已有普通会话复用且被调度打标时同样会从普通列表隐藏。</td>
+            </tr>
+            <tr>
+              <td><b>② 无人值守工具确认</b></td>
+              <td>全放行：<code>BypassPermissions</code>。</td>
+              <td>定时任务执行时直接使用 <code>ToolPermissionMode.BypassPermissions</code>（不弹确认、不等待授权）。详情「执行策略」卡与表单提示改为「工具确认：全放行」。</td>
+            </tr>
+            <tr>
+              <td><b>③ 离线错过窗口</b></td>
+              <td>一次性任务若 <code>RunAt</code> 已过且未执行，启动后补跑一次并记录。</td>
+              <td>Cron 任务同样按「启动时合并补跑一次」；补跑记录 <code>TriggerKind=补跑</code>，明细 <code>Summary/Error</code> 注明「进程离线补跑」。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>交互流程</h2>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>场景</th><th>入口</th><th>关键行为</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>表单创建</b></td>
+              <td>列表栏「新建定时任务」（或空态按钮）→ <code>#/schedules/new</code> 弹窗</td>
+              <td>名称、关联智能体、工作目录；触发规则选类型后只显示对应控件；执行指令；「每次任务新建会话」「保存后立即启用」。校验：名称必填；Cron 必须 5 段；Once 时间必须在将来；指令必填。</td>
+            </tr>
+            <tr>
+              <td><b>对话创建</b></td>
+              <td>列表栏「对话创建」→ 右栏草稿视图（<code>#/schedules/new/chat</code>）</td>
+              <td>预填模板 → 用户补全任务内容与执行时间 → 发送 → AI 回复并按内容解析：含明确日期/今天明天后天 → Once；含「每小时 / 每天 / 每周X / 工作日 / 每月X日」或空 → Cron。回填配置卡可改，再「创建任务」。</td>
+            </tr>
+            <tr>
+              <td><b>编辑</b></td>
+              <td>详情头部「编辑」→ 同一弹窗（回填当前值）</td>
+              <td>同表单校验；保存后重算下次执行；一次性任务改期后清除「已完成」。</td>
+            </tr>
+            <tr>
+              <td><b>启停 / 删除</b></td>
+              <td>列表行内开关、详情开关；列表行删除图标</td>
+              <td>启停重算 <code>NextRunAt</code>；删除弹确认，执行记录一并隐藏，已创建会话保留。</td>
+            </tr>
+            <tr>
+              <td><b>立即执行</b></td>
+              <td>详情头部「立即执行」</td>
+              <td>先在时间线插入「运行中」，执行中按钮禁用 / 再点提示；终态写回成功 / 失败，一次性任务完成后自动停用并标记已完成。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>落地要点（对照现有代码）</h2>
+      <p class="desc">以下锚点均基于当前工作区代码；落地时先按 superpowers 流程写设计文档与实施计划，并跑 <code>LubanAgent.Tests</code>。</p>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>区域</th><th>现状锚点</th><th>本次改动</th></tr></thead>
+          <tbody>
+            <tr>
+              <td><b>入口位置</b></td>
+              <td><code>web/src/components/ProjectSidebar.tsx:618</code> <code>.side-links</code>：智能体(619-627) → 知识库(628-631) → 插件(632-635)</td>
+              <td>在「知识库」按钮之前插入「定时任务」：<code>Icon name="alarm"</code>、<code>openSchedules()</code>，<code>route().name === 'schedules'</code> 时加 <code>current</code> 高亮。</td>
+            </tr>
+            <tr>
+              <td><b>图标</b></td>
+              <td><code>web/src/components/Icons.tsx:522</code> <code>Icon</code> 按 <code>paths</code> 注册表取形状；无 <code>alarm</code></td>
+              <td>新增 <code>alarm</code>（双铃 + 表盘 + 指针，1.7 描边）；对话创建沿用已有 <code>sparkles</code>（:344）与 <code>arrow-up</code>（:33）。</td>
+            </tr>
+            <tr>
+              <td><b>路由</b></td>
+              <td><code>web/src/lib/router.ts:5-13</code> Route 联合类型；<code>parseHash</code> 在 20-59；<code>openWiki</code> 在 109</td>
+              <td>新增 <code>{ name: 'schedules'; taskId?: string; creating?: 'form' | 'chat' }</code>；hash：<code>#/schedules</code>、<code>#/schedules/new</code>、<code>#/schedules/new/chat</code>、<code>#/schedules/t/&lt;id&gt;</code>。匹配顺序：<code>new/chat</code> → <code>new</code> → <code>t/</code> → 列表。</td>
+            </tr>
+            <tr>
+              <td><b>页面挂载</b></td>
+              <td><code>web/src/App.tsx:173-194</code> 视图 Switch；<code>web/src/lib/documentTitle.ts:26</code></td>
+              <td>Switch 增加 <code>Match when={view().name === 'schedules'}</code> 渲染 <code>&lt;SchedulesPage /&gt;</code>；标签页标题增加分支。</td>
+            </tr>
+            <tr>
+              <td><b>页面骨架</b></td>
+              <td><code>web/src/pages/Agents.tsx:540</code> <code>.home-body.agents-page</code>；宽度状态在 <code>web/src/lib/agentPanel.ts</code></td>
+              <td>新建 <code>pages/Schedules.tsx</code> + <code>pages/schedules/{TaskDetail,TaskEditor,RunHistory,ScheduleDraftView}.tsx</code>；新建 <code>lib/schedulePanel.ts</code>（照 <code>agentPanel.ts</code>，独立 localStorage 键 <code>luban.web.schedulePanelWidth / Collapsed</code>）；样式复用 <code>.home-body / .home-side / .side-head / .side-search / .agents-new</code> 词汇，新增 <code>.schedules-page</code> 段。</td>
+            </tr>
+            <tr>
+              <td><b>对话草稿视图</b></td>
+              <td><code>web/src/pages/agents/AgentDraftView.tsx:189-362</code>（消息流 + 配置卡 + <code>.agents-composer</code>）；样式在 <code>styles.css:12030-12108</code></td>
+              <td>照其结构写 <code>ScheduleDraftView.tsx</code>：复用 <code>.agents-msg / .agents-bubble / .agents-composer</code> 词汇或新增 <code>.sched-draft-*</code>；输入坞沿用 <code>ComposerEditor</code>（或普通 textarea，预填模板即可）；配置卡复用表单样式 <code>.field / .text-input</code>。</td>
+            </tr>
+            <tr>
+              <td><b>选择与详情</b></td>
+              <td><code>Agents.tsx:219-225</code> 选中态来自路由；任务列表 <code>agents-row</code> 样式在 <code>styles.css:11343</code></td>
+              <td>选中态同样走路由 <code>taskId</code>（可深链）；右栏详情独立拉取；写操作后静默刷新列表。</td>
+            </tr>
+            <tr>
+              <td><b>多语言</b></td>
+              <td><code>I18n/locales/zh-CN.json</code> 为源，其余 13 个语言包 + <code>web/src/i18n/keys.generated.ts</code>（由 <code>I18n/tools/gen-keys.mjs</code> 生成）</td>
+              <td>新增 <code>sidebar.schedules</code> 与 <code>schedule.*</code>（触发类型、预设、表单校验、草稿、状态、确认弹窗等），14 个 locale 同步后再生成 key 类型。</td>
+            </tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>后端与任务运行</h2>
+      <p class="desc">与界面一一对应的数据与通路；尚未写实现。</p>
+      <div class="two-col">
+        <div>
+          <h3>数据表（SQLite + CodeFirst 幂等建表）</h3>
+          <pre class="code">ai_schedule_task
+  TaskId / UserId / Name / AgentId / WorkspaceId / Prompt
+  TriggerType(Cron|Once)
+  Cron(可空，5 段) / RunAt(可空，服务器本地时间)
+  Enabled / Completed / NewSessionEachRun(默认 true)
+  OverlapPolicy(跳过) / TimeoutMinutes / ToolPolicy(BypassPermissions 全放行)
+  NextRunAt / LastRunAt / LastRunStatus / LastRunId
+
+ai_schedule_run
+  RunId / TaskId / UserId / SessionId / TriggerKind(计划|手动|补跑)
+  Status(运行中|成功|失败|跳过) / StartedAt / EndedAt
+  DurationMs / TotalTokens / Summary / Error
+
+ai_session.ScheduleTaskId (可空)</pre>
+          <p class="points" style="margin-top:8px">
+            不设 <code>Timezone</code> 列：所有时间按服务器本地时间存取，计算时统一用
+            <code>TimeZoneInfo.Local</code>。建表进 <code>LubanAgentCore/Infrastructure/DatabaseInitializer.cs</code> 的 <code>Initialize()</code>
+            （现有 <code>EnsureAgentTables</code> 在 81 / 601 行，照抄即可）。
+          </p>
+        </div>
+        <div>
+          <h3>调度与执行</h3>
+          <ul class="points">
+            <li><b>调度器</b>：宿主进程内单例 <code>ScheduleRunner</code>，<code>PeriodicTimer</code> 每 30 秒扫一次到期任务。Cron 用 <code>Cronos</code>：<code>CronExpression.Parse(cron).GetNextOccurrence(DateTime.Now, TimeZoneInfo.Local)</code>；Once 直接比较 <code>RunAt</code>。框架 <code>LuBan.Service.csproj:32</code> 已引 Cronos 0.13.0，产品工程需显式加包。</li>
+            <li><b>一次性任务</b>：触发后写执行记录，终态置 <code>Completed=true</code>、<code>Enabled=false</code>、不再计算下次执行；若 <code>RunAt</code> 已过仍未执行，启动时按下方补跑口径处理。</li>
+            <li><b>启动与停止</b>：在 <code>Program.cs:306</code> 创建 <code>runtime</code> 之后启动，CancellationToken 接 <code>AgentWebRuntime.ShutdownToken</code>（<code>AgentWebRuntime.cs:99</code>）。</li>
+            <li><b>执行</b>：复用 <code>WebAgentManagementService.StartSessionAsync</code>（<code>:376</code>）建会话 + <code>SessionGateway.SendAsync</code>（<code>:85</code>）的 <code>IAgentHost.RunStreamingAsync</code> 无界面消费到终态，写 <code>ai_schedule_run</code>。<b>工具确认全放行</b>：<code>AgentRunRequest.PermissionMode = ToolPermissionMode.BypassPermissions</code>。</li>
+            <li><b>会话方式</b>：<code>NewSessionEachRun=true</code> 每次新建会话（<code>SessionRepository.SetAgentIdAsync</code> 之后补写 <code>ai_session.ScheduleTaskId</code>）；<code>false</code> 复用该任务最近一次执行的会话继续发送，无可用会话时新建。普通会话列表按 <code>ScheduleTaskId IS NULL</code> 过滤。</li>
+            <li><b>并发与补跑</b>：同一任务上次仍「运行中」则写「跳过」；进程离线错过的窗口合并为一次补跑；一次性任务 <code>RunAt</code> 已过且未执行，启动后补跑一次并记 <code>TriggerKind=补跑</code>。</li>
+          </ul>
+        </div>
+      </div>
+
+      <h3>接口（沿用现有 GET 查询 / POST <code>{ payload }</code> 风格）</h3>
+      <div class="tbl-wrap">
+        <table class="tbl">
+          <thead><tr><th>接口</th><th>方法</th><th>用途</th></tr></thead>
+          <tbody>
+            <tr><td><code>/schedule/list</code></td><td>GET</td><td>当前用户的定时任务列表（启用状态、触发类型与摘要、下次执行、最近状态）</td></tr>
+            <tr><td><code>/schedule/detail?taskId=</code></td><td>GET</td><td>任务详情（完整指令、Cron / RunAt、策略、下次执行）</td></tr>
+            <tr><td><code>/schedule/save</code></td><td>POST</td><td>新建 / 更新任务，按 <code>TriggerType</code> 校验 Cron 或 RunAt（须在将来）</td></tr>
+            <tr><td><code>/schedule/parse</code></td><td>POST</td><td>对话创建解析：提交消息文本，返回 <code>{ reply, draft }</code>（无状态，不落草稿表；模型调用方式参考 <code>WebAgentDraftService</code> 的 <code>/agent/chatDraft</code>）</td></tr>
+            <tr><td><code>/schedule/delete</code></td><td>POST</td><td>软删除任务（执行记录一并隐藏，已创建会话保留）</td></tr>
+            <tr><td><code>/schedule/toggle</code></td><td>POST</td><td>启用 / 停用，重算 <code>NextRunAt</code>；已完成的一次性任务拒绝启用</td></tr>
+            <tr><td><code>/schedule/runNow</code></td><td>POST</td><td>立即执行一次（执行中再点返回冲突提示）</td></tr>
+            <tr><td><code>/schedule/runs?taskId=</code></td><td>GET</td><td>执行记录（时间线），返回状态、耗时、Token、摘要、会话 ID、触发方式</td></tr>
+          </tbody>
+        </table>
+      </div>
+    </div>
+
+    <div class="panel">
+      <h2>已确认的决策（可进入设计文档）</h2>
+      <p class="desc">UI、触发规则、会话方式与运行口径均已定稿；下一步按 superpowers 流程写设计文档与实施计划，再 TDD 落码。</p>
+      <ul class="decisions">
+        <li><span class="num">1</span><span><b>调度会话归属</b>：给 <code>ai_session</code> 加 <code>ScheduleTaskId</code> 打标并在普通会话列表过滤，只在任务「执行情况」里点进会话。<b>（已确认）</b></span></li>
+        <li><span class="num">2</span><span><b>无人值守工具确认</b>：全放行（<code>BypassPermissions</code>），不弹确认、不等待授权。<b>（已确认）</b></span></li>
+        <li><span class="num">3</span><span><b>离线错过的触发窗口</b>：Cron 启动时合并补跑一次；一次性任务 <code>RunAt</code> 已过且未执行时启动后补跑一次并记录。<b>（已确认）</b></span></li>
+        <li><span class="num">4</span><span><b>每次任务新建会话</b>：表单与对话配置卡新增该选项，默认开启；关闭时复用该任务最近一次会话。<b>（已确认）</b></span></li>
+      </ul>
+    </div>
+  </section>
+</div>
+
+<div class="overlay" id="overlay"></div>
+<div class="toast" id="toast"></div>
+
+<script>
+(function () {
+  'use strict';
+
+  // ── 图标（路径风格对齐 Icons.tsx：24 viewBox / 1.7 描边 / round） ──────
+  const ICONS = {
+    alarm: '<circle cx="12" cy="13" r="7.2"/><path d="M12 9.2v4l2.4 1.5"/><path d="M4.9 3.2 2.6 5.6M19.1 3.2l2.3 2.4"/><path d="M6.6 18.7 4.3 21M17.4 18.7l2.3 2.3"/>',
+    trash: '<path d="M4 7h16"/><path d="M9 7V5a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/><path d="M6 7v12a2 2 0 0 0 2 2h8a2 2 0 0 0 2-2V7"/><path d="M10 11v5M14 11v5"/>',
+    plus: '<path d="M12 5v14M5 12h14"/>',
+    search: '<circle cx="11" cy="11" r="7"/><path d="m20 20-3.6-3.6"/>',
+    play: '<path d="M8 5.5v13l10.5-6.5Z"/>',
+    pencil: '<path d="M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16v4Z"/>',
+    close: '<path d="M18 6 6 18M6 6l12 12"/>',
+    panel: '<rect x="3" y="5" width="18" height="14" rx="2"/><path d="M9 5v14"/>',
+    'arrow-left': '<path d="M19 12H5m0 0 6-6m-6 6 6 6"/>',
+    'arrow-up': '<path d="M12 19V5m0 0-6 6m6-6 6 6"/>',
+    sparkles: '<path d="M9.937 15.5A2 2 0 0 0 8.5 14.063l-6.135-1.582a.5.5 0 0 1 0-.962L8.5 9.936A2 2 0 0 0 9.937 8.5l1.582-6.135a.5.5 0 0 1 .963 0L14.063 8.5A2 2 0 0 0 15.5 9.937l6.135 1.581a.5.5 0 0 1 0 .964L15.5 14.063a2 2 0 0 0-1.437 1.437l-1.582 6.135a.5.5 0 0 1-.963 0z"/><path d="M20 3v4M22 5h-4"/><path d="M4 17v2M5 18H3"/>',
+    landmark: '<path d="M2.9 9.6 10.7 3.9a2.1 2.1 0 0 1 2.6 0l7.8 5.7"/><circle cx="12" cy="6.9" r="1.25"/><path d="M2.4 10h19.2"/><path d="M4.6 12v6.4M8.3 12v6.4M12 12v6.4M15.7 12v6.4M19.4 12v6.4"/><path d="M4.9 19h14.2"/><path d="M3.2 21.3h17.6"/>',
+    plug: '<path d="M9 3v6M15 3v6"/><path d="M6 9h12v2.5A5.5 5.5 0 0 1 12.5 17h-1A5.5 5.5 0 0 1 6 11.5Z"/><path d="M12 17v4"/>',
+    agents: '<path d="M11.2 3.4C10 2.2 8 2.1 6.7 3.1 4.9 2.8 3.1 3.9 2.9 5.8 1.9 6.7 1.7 8.2 2.5 9.4 1.8 10.6 2.1 12.2 3.2 13 3.1 14.7 4.3 16.2 6 16.4 6.7 18.2 8.5 19.3 10.4 18.9H11.2Z" fill="currentColor" stroke="none"/><path d="M12.4 8.2h2.2a3.1 3.1 0 0 0 3.1-3.1"/><circle cx="18.2" cy="4.4" r="1.35" fill="currentColor" stroke="none"/><path d="M12.4 12h4.6"/><circle cx="19.4" cy="12" r="1.65" fill="currentColor" stroke="none"/><path d="M12.4 15.8h2.2a3.1 3.1 0 0 1 3.1 3.1"/><circle cx="18.2" cy="19.6" r="1.35" fill="currentColor" stroke="none"/>',
+    projects: '<rect x="3" y="4" width="7" height="7" rx="1.5"/><rect x="14" y="4" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+    more: '<circle cx="5" cy="12" r="1.4"/><circle cx="12" cy="12" r="1.4"/><circle cx="19" cy="12" r="1.4"/>'
+  };
+  function ic(name, size) {
+    const s = size || 15;
+    return '<svg class="ic" width="' + s + '" height="' + s + '" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + (ICONS[name] || '') + '</svg>';
+  }
+  function esc(v) {
+    return String(v == null ? '' : v).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+  function pad2(n) { return String(n).padStart(2, '0'); }
+  function todayYmd(offsetDays) {
+    const d = new Date();
+    d.setDate(d.getDate() + (offsetDays || 0));
+    return d.getFullYear() + '-' + pad2(d.getMonth() + 1) + '-' + pad2(d.getDate());
+  }
+  function shortDate(ymd) { return String(ymd || '').slice(5); }
+
+  // 服务器时区提示：只是把浏览器当前偏移拿来展示，真实计算以后端 TimeZoneInfo.Local 为准
+  const TZ_LABEL = (function () {
+    const off = -new Date().getTimezoneOffset();
+    const sign = off >= 0 ? '+' : '-';
+    const abs = Math.abs(off);
+    const h = Math.floor(abs / 60);
+    const m = abs % 60;
+    return 'UTC' + sign + h + (m ? ':' + pad2(m) : '');
+  })();
+
+  // ── 示例数据 ───────────────────────────────────────────────────────────
+  const CRON_PRESETS = [
+    { label: '每天 09:00', cron: '0 9 * * *', next: '明天 09:00' },
+    { label: '每天 18:00', cron: '0 18 * * *', next: '今天 18:00' },
+    { label: '每周一 08:30', cron: '30 8 * * 1', next: '下周一 08:30' },
+    { label: '每 6 小时', cron: '0 */6 * * *', next: '今天 18:00' },
+    { label: '工作日 08:45', cron: '45 8 * * 1-5', next: '明天 08:45' }
+  ];
+  const AGENTS = ['发布巡检', '代码审查员', '周报生成', '需求拆解', '日志分析'];
+  const WORKSPACES = ['lubanagent工作目录', '企微信达COE', '北白科研项目管理', '再鼎凯捷乐白求恩沐光'];
+  const PROJECTS = [
+    { name: '再鼎凯捷乐白求恩沐光', n: 11, hue: 150 },
+    { name: '企微信达COE', n: 2, hue: 215 },
+    { name: '北白科研项目管理', n: 1, hue: 265 },
+    { name: 'lubanagent工作目录', n: 26, hue: 95, selected: true },
+    { name: '金服版', n: 2, hue: 190 },
+    { name: '图片项目', n: 8, hue: 320 },
+    { name: 'SAEA', n: 2, hue: 245 }
+  ];
+  const DRAFT_TEMPLATE = '我想要创建一个自动化任务。\n任务内容是：\n执行时间是：';
+
+  let tasks = [
+    {
+      id: 't1', name: '每日代码巡检', agent: '发布巡检', workspace: 'lubanagent工作目录',
+      type: 'cron', cron: '0 9 * * *', date: '', time: '', enabled: true, completed: false, next: '明天 09:00',
+      policy: '跳过重叠 · 超时 30 分钟 · 工具确认全放行 · 每次新建会话', newSession: true,
+      prompt: '检查今日新增提交的代码变更，汇总潜在缺陷、风险点与优化建议，生成巡检报告并写入 docs/巡检记录.md。'
+    },
+    {
+      id: 't2', name: '周报草稿生成', agent: '周报生成', workspace: 'lubanagent工作目录',
+      type: 'cron', cron: '30 8 * * 1', date: '', time: '', enabled: true, completed: false, next: '下周一 08:30',
+      policy: '跳过重叠 · 超时 20 分钟 · 工具确认全放行 · 复用最近会话', newSession: false,
+      prompt: '汇总上周各项目的会话、提交与待办完成情况，生成周报草稿，写入 docs/周报/本周.md。'
+    },
+    {
+      id: 't3', name: '依赖漏洞扫描', agent: '代码审查员', workspace: 'lubanagent工作目录',
+      type: 'cron', cron: '0 */6 * * *', date: '', time: '', enabled: true, completed: false, next: '今天 18:00',
+      policy: '跳过重叠 · 超时 30 分钟 · 工具确认全放行 · 每次新建会话', newSession: true,
+      prompt: '扫描各项目依赖清单中的已知漏洞，按严重级别汇总修复建议，必要时创建待办。'
+    },
+    {
+      id: 't4', name: '发布前回归提醒', agent: '发布巡检', workspace: '企微信达COE',
+      type: 'once', cron: '', date: '2026-12-31', time: '09:00', enabled: true, completed: false, next: '12-31 09:00（仅一次）',
+      policy: '跳过重叠 · 超时 30 分钟 · 工具确认全放行 · 每次新建会话', newSession: true,
+      prompt: '提醒并核对发布前回归清单：确认主干构建通过、关键用例执行完成、变更说明已更新。'
+    },
+    {
+      id: 't5', name: '年度报告归档', agent: '周报生成', workspace: 'lubanagent工作目录',
+      type: 'once', cron: '', date: '2026-12-20', time: '10:00', enabled: false, completed: true, next: '',
+      policy: '跳过重叠 · 超时 20 分钟 · 工具确认全放行 · 复用最近会话', newSession: false,
+      prompt: '汇总本年度各项目会话与文档，生成年度报告并归档到 docs/年度报告-2026.md。'
+    }
+  ];
+
+  const runs = {
+    t1: [
+      { id: 't1-r1', at: '今天 09:00', status: 'ok', durMs: 42000, tokens: 18200, session: 's-8f3a2c', kind: '计划', msg: '巡检完成：3 个文件存在边界风险' },
+      { id: 't1-r2', at: '昨天 09:00', status: 'ok', durMs: 38000, tokens: 17600, session: 's-7c41de', kind: '计划', msg: '巡检完成：未发现高风险问题' },
+      { id: 't1-r3', at: '12-26 09:00', status: 'fail', durMs: 72000, tokens: 0, session: '', kind: '计划', msg: '模型供应商超时，重试 2 次后仍失败' }
+    ],
+    t2: [
+      { id: 't2-r1', at: '今天 08:30', status: 'ok', durMs: 51000, tokens: 21400, session: 's-9b12aa', kind: '计划', msg: '已生成周报草稿（约 1.2k 字）' },
+      { id: 't2-r2', at: '12-21 08:30', status: 'ok', durMs: 48000, tokens: 20200, session: 's-8c01fe', kind: '计划', msg: '已生成周报草稿' }
+    ],
+    t3: [
+      { id: 't3-r1', at: '今天 12:00', status: 'fail', durMs: 18000, tokens: 0, session: '', kind: '计划', msg: '工作目录不存在或无权限读取' },
+      { id: 't3-r2', at: '今天 06:00', status: 'ok', durMs: 64000, tokens: 24300, session: 's-5e8b41', kind: '计划', msg: '发现 2 个中危依赖，已生成修复建议' }
+    ],
+    t4: [],
+    t5: [
+      { id: 't5-r1', at: '12-20 10:00', status: 'ok', durMs: 33000, tokens: 13200, session: 's-4f20aa', kind: '计划', msg: '年度报告已归档到 docs/年度报告-2026.md' }
+    ]
+  };
+
+  const state = {
+    view: 'design',
+    selected: 't1',
+    query: '',
+    openRun: { 't1-r1': true },
+    draft: null
+  };
+
+  // ── 纯展示辅助 ─────────────────────────────────────────────────────────
+  function fmtDur(ms) {
+    if (ms == null) return '—';
+    const s = Math.round(ms / 1000);
+    return s >= 60 ? Math.floor(s / 60) + 'm' + String(s % 60).padStart(2, '0') + 's' : s + 's';
+  }
+  function fmtTokens(n) {
+    if (!n) return '—';
+    return n >= 1000 ? (n / 1000).toFixed(1) + 'k' : String(n);
+  }
+  function runPill(status) {
+    if (status === 'ok') return '<span class="pill ok">成功</span>';
+    if (status === 'fail') return '<span class="pill fail">失败</span>';
+    if (status === 'run') return '<span class="pill run">运行中</span>';
+    return '<span class="pill skip">已跳过</span>';
+  }
+  function presetByCron(cron) {
+    return CRON_PRESETS.find(function (p) { return p.cron === cron; }) || null;
+  }
+  function cronLabel(cron) {
+    const p = presetByCron(cron);
+    return p ? p.label : '自定义周期';
+  }
+  function onceLabel(t) { return t.date + ' ' + t.time; }
+  function computeNext(t) {
+    if (t.completed) return '';
+    if (t.type === 'once') return shortDate(t.date) + ' ' + t.time + '（仅一次）';
+    const p = presetByCron(t.cron);
+    return p ? p.next : '按 cron 计划';
+  }
+  function triggerSummaryHtml(c) {
+    if (c.type === 'once') {
+      return '<span class="pill once">仅一次</span><b>' + esc(c.date + ' ' + c.time) + '</b>';
+    }
+    return '<span class="pill cron">周期</span><b>' + esc(cronLabel(c.cron)) + '</b><code>' + esc(c.cron) + '</code>';
+  }
+  function card(title, body, wide) {
+    return '<div class="card' + (wide ? ' wide' : '') + '"><div class="card-head">' + title + '</div><div class="card-body">' + body + '</div></div>';
+  }
+  function options(list, value) {
+    return list.map(function (x) {
+      return '<option' + (x === value ? ' selected' : '') + '>' + esc(x) + '</option>';
+    }).join('');
+  }
+
+  // ── 顶栏 / 项目栏 ──────────────────────────────────────────────────────
+  function topbar() {
+    return '<div class="app-topbar">' +
+      '<span class="logo">L</span>' +
+      '<div class="top-tabs">' +
+        '<span class="top-tab on">' + ic('agents', 13) + '会话超单回合 token 上限根因分析与方案</span>' +
+        '<span class="top-tab">排查会话未派子智能体的根因与方案</span>' +
+      '</div>' +
+      '<span class="top-avatar">ys</span>' +
+    '</div>';
+  }
+
+  function projectSide() {
+    const rows = PROJECTS.map(function (p) {
+      return '<div class="side-item' + (p.selected ? ' selected' : '') + '" title="' + esc(p.name) + '">' +
+        '<span class="ws-badge" style="background:hsl(' + p.hue + ' 48% 44%)">' + esc(p.name.charAt(0)) + '</span>' +
+        '<span class="side-name">' + esc(p.name) + '</span>' +
+        '<span class="side-count">' + p.n + '</span>' +
+      '</div>';
+    }).join('');
+    return '<aside class="home-side proj-side">' +
+      '<div class="side-head">' +
+        '<span class="side-head-mark">' + ic('projects', 15) + '</span>' +
+        '<span class="section-label">项目</span>' +
+        '<div class="side-actions">' + ic('more', 15) + '</div>' +
+      '</div>' +
+      '<div class="side-list">' + rows + '</div>' +
+      '<div class="side-links">' +
+        '<button class="side-link" type="button" title="智能体">' + ic('agents', 16) + '<span>智能体</span></button>' +
+        '<button class="side-link current" type="button" title="定时任务">' + ic('alarm', 16) + '<span>定时任务</span></button>' +
+        '<button class="side-link" type="button" title="知识库">' + ic('landmark', 16) + '<span>知识库</span></button>' +
+        '<button class="side-link" type="button" title="插件">' + ic('plug', 16) + '<span>插件</span></button>' +
+      '</div>' +
+    '</aside>';
+  }
+
+  // ── 任务列表（方案 C：行内开关 + 常显删除） ────────────────────────────
+  function filteredTasks() {
+    const q = state.query.trim().toLowerCase();
+    if (!q) return tasks.slice();
+    return tasks.filter(function (t) {
+      const sched = t.type === 'once' ? ('仅一次 ' + t.date + ' ' + t.time) : (cronLabel(t.cron) + ' ' + t.cron);
+      return [t.name, t.agent, sched, t.workspace].join(' ').toLowerCase().indexOf(q) >= 0;
+    });
+  }
+
+  function taskRows() {
+    const list = filteredTasks();
+    if (!list.length) {
+      return '<span class="side-hint faint">' + (state.query.trim() ? '没有匹配的定时任务' : '还没有定时任务，点上方新建。') + '</span>';
+    }
+    return list.map(function (t) {
+      const listRuns = runs[t.id] || [];
+      const last = listRuns[0];
+      const dotCls = t.completed ? 'ok' : !t.enabled ? 'off' : last && last.status === 'fail' ? 'fail' : last && last.status === 'run' ? 'run' : 'ok';
+      const sub = t.type === 'once' ? (shortDate(t.date) + ' ' + t.time + ' · 仅一次') : cronLabel(t.cron);
+      const right = t.completed
+        ? '<span class="done-chip">已完成</span>'
+        : '<button class="switch ' + (t.enabled ? 'on' : '') + '" type="button" data-toggle="' + esc(t.id) + '" title="' + (t.enabled ? '停用' : '启用') + '" aria-label="' + (t.enabled ? '停用' : '启用') + '"></button>';
+      return '<div class="task-row' + (state.selected === t.id ? ' selected' : '') + '" role="button" tabindex="0" data-task="' + esc(t.id) + '">' +
+        '<span class="task-badge' + (t.enabled && !t.completed ? '' : ' off') + '">' + ic('alarm', 15) + '</span>' +
+        '<span class="task-main">' +
+          '<span class="task-name">' + esc(t.name) + '</span>' +
+          '<span class="task-sub"><span class="dot ' + dotCls + '"></span>' + esc(sub) + ' · ' + esc(t.agent) + '</span>' +
+        '</span>' +
+        right +
+        '<button class="icon-btn task-del" type="button" data-del="' + esc(t.id) + '" title="删除定时任务" aria-label="删除定时任务">' + ic('trash', 15) + '</button>' +
+      '</div>';
+    }).join('');
+  }
+
+  function listColumn() {
+    return '<aside class="home-side task-side">' +
+      '<div class="side-head">' +
+        '<button class="icon-btn" type="button" title="收起列表" aria-label="收起列表">' + ic('panel', 16) + '</button>' +
+        '<span class="section-label">定时任务</span>' +
+      '</div>' +
+      '<div class="new-row">' +
+        '<button class="btn primary tasks-new" type="button" data-new>' + ic('plus', 15) + '新建定时任务</button>' +
+        '<button class="btn btn-draft" type="button" data-draft-start title="用对话描述任务，由 AI 整理配置">' + ic('sparkles', 15) + '对话创建</button>' +
+      '</div>' +
+      '<div class="side-search">' + ic('search', 15) +
+        '<input type="search" data-search placeholder="搜索定时任务" aria-label="搜索定时任务" value="' + esc(state.query) + '" />' +
+      '</div>' +
+      '<div class="task-tree">' + taskRows() + '</div>' +
+    '</aside>';
+  }
+
+  // ── 右栏上：任务详情 ───────────────────────────────────────────────────
+  function statePill(t, last) {
+    if (t.completed) return '<span class="pill ok">已完成</span>';
+    if (!t.enabled) return '<span class="pill off">已停用</span>';
+    if (last && last.status === 'fail') return '<span class="pill warn">已启用 · 上次失败</span>';
+    return '<span class="pill ok">已启用</span>';
+  }
+
+  function detailTop(t) {
+    const last = (runs[t.id] || [])[0];
+    const nextText = t.completed ? '已完成，不再触发' : (t.enabled ? '下次执行 ' + esc(t.next || '—') : '已暂停，不再触发');
+
+    const meta = '<div class="task-meta">' +
+      '<span>关联智能体 <b>' + esc(t.agent) + '</b></span><span>·</span>' +
+      '<span>工作目录 ' + esc(t.workspace) + '</span><span>·</span>' +
+      '<span>' + nextText + '</span>' +
+    '</div>';
+
+    const trig = t.type === 'once'
+      ? '<div class="kv"><b>' + esc(onceLabel(t)) + '</b><span class="pill once">仅一次</span></div>' +
+        '<div class="kv sub">按服务器时区（' + TZ_LABEL + '）· 执行一次后自动停用</div>'
+      : '<div class="kv"><b>' + esc(cronLabel(t.cron)) + '</b><code>' + esc(t.cron) + '</code></div>' +
+        '<div class="kv sub">按服务器时区（' + TZ_LABEL + '）· 错过窗口合并补跑一次</div>';
+
+    const cards = [];
+    cards.push(card('触发规则', trig));
+    cards.push(card('执行策略', '<div class="kv">' + esc(t.policy) + '</div>'));
+    cards.push(card('执行指令', '<div class="prompt">' + esc(t.prompt) + '</div>', true));
+
+    const actions = t.completed
+      ? '<button class="btn sm" type="button" data-edit="' + esc(t.id) + '">' + ic('pencil', 13) + '编辑</button>'
+      : '<button class="btn primary sm" type="button" data-run="' + esc(t.id) + '">' + ic('play', 13) + '立即执行</button>' +
+        '<button class="btn sm" type="button" data-edit="' + esc(t.id) + '">' + ic('pencil', 13) + '编辑</button>' +
+        '<button class="switch ' + (t.enabled ? 'on' : '') + '" type="button" data-toggle="' + esc(t.id) + '" title="' + (t.enabled ? '停用' : '启用') + '" aria-label="' + (t.enabled ? '停用' : '启用') + '"></button>';
+
+    return '<div class="task-detail-top">' +
+      '<div class="task-head">' +
+        '<span class="big-badge' + (t.enabled && !t.completed ? '' : ' off') + '">' + ic('alarm', 20) + '</span>' +
+        '<div class="task-title">' +
+          '<div class="task-title-row"><span class="name">' + esc(t.name) + '</span>' + statePill(t, last) + '</div>' +
+          meta +
+        '</div>' +
+        '<div class="task-actions">' + actions + '</div>' +
+      '</div>' +
+      '<div class="cards">' + cards.join('') + '</div>' +
+    '</div>';
+  }
+
+  // ── 右栏下：执行情况（方案 C 时间线） ──────────────────────────────────
+  function statsHtml(list) {
+    const done = list.filter(function (r) { return r.status === 'ok' || r.status === 'fail'; });
+    const ok = list.filter(function (r) { return r.status === 'ok'; }).length;
+    const fail = list.filter(function (r) { return r.status === 'fail'; }).length;
+    const avg = done.length ? Math.round(done.reduce(function (a, r) { return a + (r.durMs || 0); }, 0) / done.length) : 0;
+    return '<div class="run-stats">' +
+      '<span class="stat">共 <b>' + list.length + '</b> 次</span>' +
+      '<span class="stat">成功 <b>' + ok + '</b></span>' +
+      '<span class="stat">失败 <b>' + fail + '</b></span>' +
+      '<span class="stat">平均 <b>' + (done.length ? fmtDur(avg) : '—') + '</b></span>' +
+    '</div>';
+  }
+
+  function runsPanel(t) {
+    const list = runs[t.id] || [];
+    let body;
+    if (!list.length) {
+      body = '<div class="runs-empty">' + (t.completed ? '一次性任务已完成，之后不再触发。' : '还没有执行记录，点上方「立即执行」试跑一次。') + '</div>';
+    } else {
+      const items = list.map(function (r) {
+        const open = state.openRun[r.id] ? ' open' : '';
+        return '<div class="tl-item ' + r.status + open + '" data-runitem="' + esc(r.id) + '">' +
+          '<div class="tl-card">' +
+            '<div class="tl-line">' +
+              runPill(r.status) +
+              (r.kind === '手动' ? '<span class="tl-kind">手动</span>' : '') +
+              '<b>' + (r.status === 'run' ? '执行中' : fmtDur(r.durMs)) + '</b>' +
+              '<span>' + (r.status === 'run' ? '—' : fmtTokens(r.tokens) + ' tok') + '</span>' +
+              '<span class="tl-at">' + esc(r.at) + '</span>' +
+            '</div>' +
+            '<div class="tl-detail">' + esc(r.msg) +
+              (r.session ? '<br />会话 <span class="mono">' + esc(r.session) + '</span> · <button class="run-link" type="button">打开会话 →</button>' : '') +
+            '</div>' +
+          '</div>' +
+        '</div>';
+      }).join('');
+      body = '<div class="timeline">' + items + '</div>';
+    }
+
+    return '<div class="runs-panel">' +
+      '<div class="runs-head"><h3>执行情况</h3>' + statsHtml(list) + '</div>' +
+      body +
+    '</div>';
+  }
+
+  function emptyMain() {
+    const hasAny = tasks.length > 0;
+    return '<div class="home-main">' +
+      '<div class="empty">' +
+        '<span class="empty-badge">' + ic('alarm', 26) + '</span>' +
+        '<h2>' + (hasAny ? '没有匹配的定时任务' : '还没有定时任务') + '</h2>' +
+        '<p>按计划自动运行关联的智能体，右栏上方查看任务配置、下方查看每次执行情况；也可以直接用一句话描述，让 AI 帮你创建。</p>' +
+        '<div class="empty-actions">' +
+          '<button class="btn primary" type="button" data-new>' + ic('plus', 15) + '新建定时任务</button>' +
+          '<button class="btn" type="button" data-draft-start>' + ic('sparkles', 15) + '对话创建</button>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function mainColumn(t) {
+    if (!t) return emptyMain();
+    return '<div class="home-main">' + detailTop(t) + runsPanel(t) + '</div>';
+  }
+
+  // ── 右栏：对话创建草稿视图 ─────────────────────────────────────────────
+  function draftCard(c) {
+    return '<div class="draft-card">' +
+      '<div class="draft-card-head">' + ic('sparkles', 15) +
+        '<span class="section-label">任务配置（可修改）</span><span class="tag">AI 已解析</span></div>' +
+      '<div class="field-row">' +
+        '<div class="field"><label class="field-label">名称</label>' +
+          '<input class="text-input" data-card="name" value="' + esc(c.name) + '" /></div>' +
+        '<div class="field"><label class="field-label">关联智能体</label>' +
+          '<select data-card="agent">' + options(AGENTS.indexOf(c.agent) >= 0 ? AGENTS : AGENTS.concat([c.agent]), c.agent) + '</select></div>' +
+      '</div>' +
+      '<div class="field-row">' +
+        '<div class="field"><label class="field-label">工作目录</label>' +
+          '<select data-card="workspace">' + options(WORKSPACES.indexOf(c.workspace) >= 0 ? WORKSPACES : WORKSPACES.concat([c.workspace]), c.workspace) + '</select></div>' +
+        '<div class="field"><label class="field-label">触发规则</label>' +
+          '<div class="trigger-summary">' + triggerSummaryHtml(c) + '</div></div>' +
+      '</div>' +
+      '<div class="field"><label class="field-label">执行指令</label>' +
+        '<textarea data-card="prompt" rows="2">' + esc(c.prompt) + '</textarea></div>' +
+      '<label class="check-row"><input type="checkbox" data-card-check="newSession"' + (c.newSession !== false ? ' checked' : '') + ' /> 每次任务新建会话（关闭则复用上一次的会话）</label>' +
+      '<div class="draft-card-foot">' +
+        '<span class="field-hint">触发规则可在创建后点「编辑」修改</span>' +
+        '<div class="spacer"></div>' +
+        '<button class="btn primary" type="button" data-draft-create>' + ic('plus', 15) + '创建任务</button>' +
+      '</div>' +
+    '</div>';
+  }
+
+  function draftMain() {
+    const d = state.draft;
+    const msgs = d.messages.map(function (m) {
+      return '<div class="draft-msg' + (m.role === 'user' ? ' user' : '') + '">' +
+        '<span class="draft-who">' + (m.role === 'user' ? '我' : 'AI') + '</span>' +
+        '<div class="draft-bubble">' + esc(m.text) + '</div>' +
+      '</div>';
+    }).join('');
+    const intro = d.messages.length ? '' :
+      '<div class="draft-msg"><span class="draft-who">AI</span>' +
+        '<div class="draft-bubble">把任务内容和执行时间直接写进输入框就行，例如「每个工作日 08:45 汇总昨日提交的代码变更」或「2026-12-31 09:00 提醒发布前回归清单」。我会整理成配置，你可以先改再创建。</div>' +
+      '</div>';
+    const thinking = d.thinking
+      ? '<div class="draft-msg"><span class="draft-who">AI</span><div class="draft-bubble thinking"><span class="spinner" aria-hidden="true"></span>正在整理任务配置…</div></div>'
+      : '';
+    const cardHtml = d.card ? draftCard(d.card) : '';
+
+    return '<div class="home-main draft-main">' +
+      '<div class="draft-top">' +
+        '<span class="big-badge spark">' + ic('sparkles', 20) + '</span>' +
+        '<div class="task-title">' +
+          '<div class="task-title-row"><span class="name">对话创建定时任务</span></div>' +
+          '<div class="task-meta">说明任务内容和执行时间，AI 整理成配置后可再手动修改</div>' +
+        '</div>' +
+        '<div class="task-actions">' +
+          '<button class="btn ghost sm" type="button" data-draft-cancel>' + ic('arrow-left', 13) + '返回列表</button>' +
+        '</div>' +
+      '</div>' +
+      '<div class="draft-scroll" id="draftScroll">' + intro + msgs + thinking + cardHtml + '</div>' +
+      '<div class="draft-composer">' +
+        '<div class="composer">' +
+          '<textarea id="draftInput" class="draft-input" rows="3" placeholder="描述你想定时执行的任务…" aria-label="任务描述">' + esc(d.input) + '</textarea>' +
+          '<div class="composer-bar">' +
+            '<button class="composer-plus" type="button" data-draft-plus title="补充说明" aria-label="补充说明">+</button>' +
+            '<div class="spacer"></div>' +
+            '<button class="send-btn" type="button" data-draft-send title="发送" aria-label="发送"' + (d.thinking ? ' disabled' : '') + '>' + ic('arrow-up', 15) + '</button>' +
+          '</div>' +
+        '</div>' +
+      '</div>' +
+    '</div>';
+  }
+
+  // ── 渲染 ───────────────────────────────────────────────────────────────
+  function bodyHtml() {
+    const list = filteredTasks();
+    if (!state.draft && list.length && !list.some(function (x) { return x.id === state.selected; })) {
+      state.selected = list[0].id;
+    }
+    const t = tasks.find(function (x) { return x.id === state.selected; });
+    const right = state.draft ? draftMain() : mainColumn(t);
+    return topbar() + '<div class="home-body v-c">' + projectSide() + listColumn() + right + '</div>';
+  }
+
+  function render() {
+    const host = document.querySelector('#view-design .opt-host');
+    if (host) host.innerHTML = bodyHtml();
+  }
+
+  // ── Toast ──────────────────────────────────────────────────────────────
+  let toastTimer = null;
+  function showToast(text) {
+    const el = document.getElementById('toast');
+    el.textContent = text;
+    el.classList.add('show');
+    if (toastTimer) window.clearTimeout(toastTimer);
+    toastTimer = window.setTimeout(function () { el.classList.remove('show'); }, 2200);
+  }
+
+  // ── 操作：启停 / 删除 / 立即执行 ───────────────────────────────────────
+  function toggleTask(id) {
+    const t = tasks.find(function (x) { return x.id === id; });
+    if (!t || t.completed) return;
+    t.enabled = !t.enabled;
+    if (t.enabled) t.next = computeNext(t);
+    showToast(t.enabled ? '已启用「' + t.name + '」' : '已停用「' + t.name + '」');
+    render();
+  }
+
+  function runNow(id) {
+    const t = tasks.find(function (x) { return x.id === id; });
+    if (!t) return;
+    if (t.completed) { showToast('一次性任务已完成，不再执行'); return; }
+    const list = runs[id] || (runs[id] = []);
+    if (list.some(function (r) { return r.status === 'run'; })) {
+      showToast('该任务正在执行中');
+      return;
+    }
+    const run = { id: id + '-r' + Date.now(), at: '刚刚', status: 'run', durMs: null, tokens: 0, session: '', kind: '手动', msg: '正在执行…' };
+    list.unshift(run);
+    if (state.openRun[run.id] === undefined) state.openRun[run.id] = true;
+    showToast('已开始执行「' + t.name + '」');
+    render();
+    window.setTimeout(function () {
+      run.status = 'ok';
+      run.durMs = 31000 + Math.floor(Math.random() * 14000);
+      run.tokens = 11000 + Math.floor(Math.random() * 6000);
+      run.session = 's-' + Math.random().toString(16).slice(2, 8);
+      run.msg = '执行完成：已输出本次执行结果';
+      if (t.type === 'once') {
+        t.completed = true;
+        t.enabled = false;
+        t.next = '';
+        showToast('「' + t.name + '」执行完成，一次性任务已自动停用');
+      } else {
+        showToast('「' + t.name + '」执行完成');
+      }
+      render();
+    }, 1800);
+  }
+
+  // ── 对话创建：模板解析（示例逻辑，真实产品由后端 LLM 完成） ────────────
+  function parseTimeText(raw) {
+    const s = String(raw || '').trim();
+    if (!s) return { type: 'cron', cron: '0 9 * * *' };
+
+    // 明确日期 或 今天/明天/后天 → 一次性
+    let date = '';
+    const dm = s.match(/(\d{4})[-/年.](\d{1,2})[-/月.](\d{1,2})/);
+    if (dm) date = dm[1] + '-' + pad2(dm[2]) + '-' + pad2(dm[3]);
+    if (!date) {
+      const rel = s.match(/今天|明天|后天/);
+      if (rel) date = todayYmd(rel[0] === '今天' ? 0 : rel[0] === '明天' ? 1 : 2);
+    }
+    if (date) {
+      let hh = 9, mm = 0;
+      const hm = s.match(/(\d{1,2})[:：点](\d{1,2})?/);
+      if (hm) { hh = parseInt(hm[1], 10); mm = hm[2] ? parseInt(hm[2], 10) : 0; }
+      if (hh > 23) hh = 9;
+      if (mm > 59) mm = 0;
+      return { type: 'once', date: date, time: pad2(hh) + ':' + pad2(mm) };
+    }
+
+    // 周期 → Cron
+    const everyHour = s.match(/每\s*(\d+)\s*(?:个)?小时/);
+    if (everyHour) {
+      const n = Math.max(1, Math.min(23, parseInt(everyHour[1], 10)));
+      return { type: 'cron', cron: '0 */' + n + ' * * *' };
+    }
+    const everyMin = s.match(/每\s*(\d+)\s*分钟/);
+    if (everyMin) {
+      const n = Math.max(1, Math.min(59, parseInt(everyMin[1], 10)));
+      return { type: 'cron', cron: '*/' + n + ' * * * *' };
+    }
+    let hh = 9, mm = 0;
+    const hm = s.match(/(\d{1,2})[:：点](\d{1,2})?/);
+    if (hm) { hh = parseInt(hm[1], 10); mm = hm[2] ? parseInt(hm[2], 10) : 0; }
+    if (hh > 23) hh = 9;
+    if (mm > 59) mm = 0;
+    const week = s.match(/每周([一二三四五六日天])/);
+    if (week) {
+      const map = { '一': 1, '二': 2, '三': 3, '四': 4, '五': 5, '六': 6, '日': 0, '天': 0 };
+      return { type: 'cron', cron: mm + ' ' + hh + ' * * ' + map[week[1]] };
+    }
+    if (/工作日/.test(s)) return { type: 'cron', cron: mm + ' ' + hh + ' * * 1-5' };
+    const monthDay = s.match(/每月\s*(\d{1,2})\s*[日号]/);
+    if (monthDay) return { type: 'cron', cron: mm + ' ' + hh + ' ' + parseInt(monthDay[1], 10) + ' * *' };
+    return { type: 'cron', cron: mm + ' ' + hh + ' * * *' };
+  }
+
+  function parseDraft(text) {
+    const lines = String(text || '').split(/\r?\n/).map(function (l) { return l.trim(); });
+    let content = '';
+    let timeText = '';
+    lines.forEach(function (line) {
+      if (/^任务内容(是)?\s*[:：]/.test(line)) content = line.replace(/^任务内容(是)?\s*[:：]\s*/, '');
+      else if (/^执行时间(是)?\s*[:：]/.test(line)) timeText = line.replace(/^执行时间(是)?\s*[:：]\s*/, '');
+      else if (content && !timeText && !/^我想要/.test(line) && line) content += line;
+    });
+    if (!content) content = '执行计划任务，输出结果摘要。';
+    const time = parseTimeText(timeText);
+    let name = content.replace(/[，。,.；;：:].*$/, '').slice(0, 12);
+    if (!name) name = '定时任务';
+    const card = {
+      name: name, agent: AGENTS[0], workspace: WORKSPACES[0], prompt: content,
+      type: time.type, cron: time.type === 'cron' ? time.cron : '', date: time.type === 'once' ? time.date : '', time: time.type === 'once' ? time.time : '',
+      newSession: true
+    };
+    const desc = time.type === 'once'
+      ? '指定时间 ' + card.date + ' ' + card.time + ' 执行一次'
+      : 'Cron ' + card.cron + '（' + cronLabel(card.cron) + '）';
+    return {
+      card: card,
+      reply: '已整理成配置：关联智能体「' + card.agent + '」、工作目录「' + card.workspace + '」，触发规则 ' + desc + '。请在下方配置卡里确认或修改，然后点「创建任务」。'
+    };
+  }
+
+  function openDraft() {
+    state.draft = { messages: [], card: null, thinking: false, input: DRAFT_TEMPLATE };
+    render();
+    const ta = document.getElementById('draftInput');
+    if (ta) { ta.focus(); ta.setSelectionRange(ta.value.length, ta.value.length); }
+  }
+
+  function sendDraft() {
+    const d = state.draft;
+    if (!d || d.thinking) return;
+    const ta = document.getElementById('draftInput');
+    const text = (ta ? ta.value : d.input).trim();
+    if (!text) {
+      showToast('先描述一下任务内容和执行时间');
+      if (ta) ta.focus();
+      return;
+    }
+    d.messages.push({ role: 'user', text: text });
+    d.input = '';
+    d.thinking = true;
+    render();
+    const sc = document.getElementById('draftScroll');
+    if (sc) sc.scrollTop = sc.scrollHeight;
+    window.setTimeout(function () {
+      if (state.draft !== d) return;
+      const parsed = parseDraft(text);
+      d.card = parsed.card;
+      d.messages.push({ role: 'ai', text: parsed.reply });
+      d.thinking = false;
+      render();
+      const sc2 = document.getElementById('draftScroll');
+      if (sc2) sc2.scrollTop = sc2.scrollHeight;
+    }, 900);
+  }
+
+  function createDraftTask() {
+    const d = state.draft;
+    if (!d || !d.card) return;
+    const c = d.card;
+    const name = String(c.name || '').trim();
+    const prompt = String(c.prompt || '').trim();
+    if (!name) { showToast('请填写任务名称'); return; }
+    if (!prompt) { showToast('请填写执行指令'); return; }
+    const newSession = c.newSession !== false;
+    const task = {
+      id: 't' + Date.now(), name: name, agent: c.agent, workspace: c.workspace,
+      type: c.type, cron: c.type === 'cron' ? c.cron : '', date: c.type === 'once' ? c.date : '', time: c.type === 'once' ? c.time : '',
+      enabled: true, completed: false, next: '', newSession: newSession,
+      policy: '跳过重叠 · 超时 30 分钟 · 工具确认全放行 · ' + (newSession ? '每次新建会话' : '复用最近会话'), prompt: prompt
+    };
+    task.next = computeNext(task);
+    tasks.unshift(task);
+    runs[task.id] = [];
+    state.selected = task.id;
+    state.draft = null;
+    state.query = '';
+    render();
+    showToast('已创建定时任务「' + name + '」');
+  }
+
+  // ── 弹窗：新建 / 编辑 / 删除确认 ───────────────────────────────────────
+  let modalState = null;
+  const overlay = document.getElementById('overlay');
+
+  function openEditor(task) {
+    let draft;
+    if (task) {
+      const pIdx = task.type === 'cron' ? CRON_PRESETS.findIndex(function (p) { return p.cron === task.cron; }) : -1;
+      draft = {
+        name: task.name, agent: task.agent, workspace: task.workspace,
+        type: task.type,
+        preset: pIdx >= 0 ? String(pIdx) : 'custom',
+        cron: task.cron || CRON_PRESETS[0].cron,
+        date: task.date || '', time: task.time || '09:00',
+        prompt: task.prompt, enabled: task.completed ? false : task.enabled,
+        newSession: task.newSession !== false
+      };
+    } else {
+      draft = {
+        name: '', agent: AGENTS[0], workspace: WORKSPACES[0],
+        type: 'cron', preset: '0', cron: CRON_PRESETS[0].cron,
+        date: '', time: '09:00', prompt: '', enabled: true,
+        newSession: true
+      };
+    }
+    modalState = { mode: task ? 'edit' : 'new', task: task || null, draft: draft };
+    renderModal();
+  }
+
+  function openDelete(task) {
+    modalState = { mode: 'delete', task: task };
+    renderModal();
+  }
+
+  function closeModal() {
+    modalState = null;
+    overlay.classList.remove('open');
+    overlay.innerHTML = '';
+  }
+
+  function triggerHintHtml(d) {
+    if (d.type === 'once') {
+      const at = d.date ? (d.date + ' ' + (d.time || '09:00')) : '（未选择时间）';
+      return '仅在 <b>' + esc(at) + '</b> 执行一次，之后自动停用 · 按服务器时区（' + TZ_LABEL + '）计算';
+    }
+    return 'cron 表达式：<code>' + esc(d.cron || '—') + '</code> · 按服务器时区（' + TZ_LABEL + '）计算 · 同一任务上一次未结束时本次自动跳过';
+  }
+
+  function triggerControlsHtml(d) {
+    const typeSel = '<select name="type" data-tt aria-label="触发类型">' +
+      '<option value="cron"' + (d.type === 'cron' ? ' selected' : '') + '>Cron 表达式（周期）</option>' +
+      '<option value="once"' + (d.type === 'once' ? ' selected' : '') + '>指定时间（一次）</option>' +
+      '</select>';
+    if (d.type === 'once') {
+      return typeSel +
+        '<input type="date" name="date" data-td value="' + esc(d.date) + '" aria-label="执行日期" />' +
+        '<input type="time" name="time" data-ttime value="' + esc(d.time || '09:00') + '" aria-label="执行时间" />';
+    }
+    const presetOpts = CRON_PRESETS.map(function (p, i) {
+      return '<option value="' + i + '"' + (d.preset === String(i) ? ' selected' : '') + '>' + esc(p.label) + '（' + esc(p.cron) + '）</option>';
+    }).join('') + '<option value="custom"' + (d.preset === 'custom' ? ' selected' : '') + '>自定义 cron…</option>';
+    return typeSel +
+      '<select name="preset" data-tp aria-label="常用周期">' + presetOpts + '</select>' +
+      '<input class="text-input mono-input" name="cron" data-tc value="' + esc(d.cron) + '" placeholder="分 时 日 月 周，如 0 9 * * *" aria-label="cron 表达式" />';
+  }
+
+  function renderModal() {
+    if (!modalState) { closeModal(); return; }
+    const st = modalState;
+    if (st.mode === 'delete') {
+      overlay.innerHTML = '<div class="dialog" role="dialog" aria-modal="true" style="max-width:440px">' +
+        '<div class="dialog-head"><div><div class="dialog-title">删除定时任务</div></div><div style="flex:1"></div>' +
+          '<button class="icon-btn" type="button" data-modal-close aria-label="关闭">' + ic('close', 16) + '</button></div>' +
+        '<div class="dialog-body"><p style="margin:0;font-size:13px;color:var(--text-dim);line-height:1.7">确定删除「' + esc(st.task.name) + '」？该任务的执行记录会一并隐藏，已创建的会话不受影响。</p></div>' +
+        '<div class="dialog-foot">' +
+          '<button class="btn ghost" type="button" data-modal-close>取消</button>' +
+          '<button class="btn danger" type="button" data-confirm-delete>删除</button>' +
+        '</div>' +
+      '</div>';
+      overlay.classList.add('open');
+      return;
+    }
+
+    const d = st.draft;
+    const agentSel = options(AGENTS.indexOf(d.agent) >= 0 ? AGENTS : AGENTS.concat([d.agent]), d.agent);
+    const wsSel = options(WORKSPACES.indexOf(d.workspace) >= 0 ? WORKSPACES : WORKSPACES.concat([d.workspace]), d.workspace);
+
+    overlay.innerHTML = '<div class="dialog" role="dialog" aria-modal="true">' +
+      '<div class="dialog-head">' +
+        '<div><div class="dialog-title">' + (st.mode === 'new' ? '新建定时任务' : '编辑定时任务') + '</div>' +
+        '<div class="dialog-sub">按计划自动运行关联的智能体</div></div>' +
+        '<div style="flex:1"></div>' +
+        '<button class="icon-btn" type="button" data-modal-close aria-label="关闭">' + ic('close', 16) + '</button>' +
+      '</div>' +
+      '<form id="taskForm" autocomplete="off">' +
+        '<div class="dialog-body">' +
+          '<div class="field"><label class="field-label">名称</label>' +
+            '<input class="text-input" name="name" required placeholder="例如：每日代码巡检" value="' + esc(d.name) + '" /></div>' +
+          '<div class="field-row">' +
+            '<div class="field"><label class="field-label">关联智能体</label><select name="agent">' + agentSel + '</select></div>' +
+            '<div class="field"><label class="field-label">工作目录</label><select name="workspace">' + wsSel + '</select></div>' +
+          '</div>' +
+          '<div class="field"><label class="field-label">触发规则</label>' +
+            '<div class="trigger-grid">' + triggerControlsHtml(d) + '</div>' +
+            '<div class="field-hint" id="triggerHint">' + triggerHintHtml(d) + '</div>' +
+          '</div>' +
+          '<div class="field"><label class="field-label">执行指令</label>' +
+            '<textarea name="prompt" placeholder="智能体每次执行时收到的指令…">' + esc(d.prompt) + '</textarea></div>' +
+          '<label class="check-row"><input type="checkbox" name="newSession"' + (d.newSession ? ' checked' : '') + ' /> 每次任务新建会话<span class="field-hint">（关闭则复用上一次的会话继续对话）</span></label>' +
+          '<label class="check-row"><input type="checkbox" name="enabled"' + (d.enabled ? ' checked' : '') + ' /> 保存后立即启用</label>' +
+        '</div>' +
+        '<div class="dialog-foot">' +
+          '<button class="btn ghost" type="button" data-modal-close>取消</button>' +
+          '<button class="btn primary" type="submit">' + (st.mode === 'new' ? '创建任务' : '保存修改') + '</button>' +
+        '</div>' +
+      '</form>' +
+    '</div>';
+    overlay.classList.add('open');
+  }
+
+  function syncFormToDraft(form) {
+    const d = modalState.draft;
+    const fd = new FormData(form);
+    d.name = String(fd.get('name') || '');
+    d.agent = String(fd.get('agent') || '');
+    d.workspace = String(fd.get('workspace') || '');
+    d.type = String(fd.get('type') || 'cron') === 'once' ? 'once' : 'cron';
+    if (form.querySelector('[name="cron"]')) d.cron = String(fd.get('cron') || '');
+    if (form.querySelector('[name="preset"]')) d.preset = String(fd.get('preset') || '0');
+    if (form.querySelector('[name="date"]')) d.date = String(fd.get('date') || '');
+    if (form.querySelector('[name="time"]')) d.time = String(fd.get('time') || '09:00');
+    d.prompt = String(fd.get('prompt') || '');
+    const en = form.querySelector('[name="enabled"]');
+    if (en) d.enabled = en.checked;
+    const ns = form.querySelector('[name="newSession"]');
+    if (ns) d.newSession = ns.checked;
+  }
+
+  function updateTriggerHint(form) {
+    const hint = form.querySelector('#triggerHint');
+    if (hint && modalState) hint.innerHTML = triggerHintHtml(modalState.draft);
+  }
+
+  overlay.addEventListener('click', function (e) {
+    if (e.target === overlay) { closeModal(); return; }
+    if (e.target.closest('[data-modal-close]')) { closeModal(); return; }
+    if (e.target.closest('[data-confirm-delete]')) {
+      const task = modalState && modalState.task;
+      if (!task) return;
+      tasks = tasks.filter(function (x) { return x.id !== task.id; });
+      delete runs[task.id];
+      if (state.selected === task.id) state.selected = tasks[0] ? tasks[0].id : '';
+      closeModal();
+      render();
+      showToast('已删除「' + task.name + '」');
+    }
+  });
+
+  overlay.addEventListener('change', function (e) {
+    if (!modalState || modalState.mode === 'delete') return;
+    const form = overlay.querySelector('#taskForm');
+    if (!form) return;
+    const d = modalState.draft;
+
+    const typeSel = e.target.closest('[data-tt]');
+    if (typeSel) {
+      syncFormToDraft(form);
+      renderModal();
+      return;
+    }
+    const presetSel = e.target.closest('[data-tp]');
+    if (presetSel) {
+      d.preset = presetSel.value;
+      if (presetSel.value !== 'custom') {
+        const preset = CRON_PRESETS[parseInt(presetSel.value, 10)];
+        if (preset) {
+          d.cron = preset.cron;
+          const cronInput = form.querySelector('[data-tc]');
+          if (cronInput) cronInput.value = preset.cron;
+        }
+      } else {
+        const cronInput = form.querySelector('[data-tc]');
+        if (cronInput) cronInput.focus();
+      }
+      updateTriggerHint(form);
+      return;
+    }
+    const cronInput = e.target.closest('[data-tc]');
+    if (cronInput) {
+      d.cron = cronInput.value.trim();
+      const idx = CRON_PRESETS.findIndex(function (p) { return p.cron === d.cron; });
+      d.preset = idx >= 0 ? String(idx) : 'custom';
+      const ps = form.querySelector('[data-tp]');
+      if (ps) ps.value = d.preset;
+      updateTriggerHint(form);
+      return;
+    }
+    const dateInput = e.target.closest('[data-td]');
+    if (dateInput) { d.date = dateInput.value; updateTriggerHint(form); return; }
+    const timeInput = e.target.closest('[data-ttime]');
+    if (timeInput) { d.time = timeInput.value; updateTriggerHint(form); }
+  });
+
+  overlay.addEventListener('submit', function (e) {
+    if (!e.target.matches('#taskForm') || !modalState) return;
+    e.preventDefault();
+    const form = e.target;
+    syncFormToDraft(form);
+    const d = modalState.draft;
+    d.name = d.name.trim();
+    d.prompt = d.prompt.trim();
+    d.cron = d.cron.trim();
+
+    if (!d.name) { showToast('请填写任务名称'); form.querySelector('[name="name"]').focus(); return; }
+    if (d.type === 'cron') {
+      if (!/^\S+(\s+\S+){4}$/.test(d.cron)) {
+        showToast('cron 表达式需为 5 段：分 时 日 月 周');
+        form.querySelector('[name="cron"]').focus();
+        return;
+      }
+    } else {
+      if (!d.date || !d.time) { showToast('请选择执行日期和时间'); return; }
+      const at = new Date(d.date + 'T' + d.time + ':00');
+      if (isNaN(at.getTime()) || at.getTime() <= Date.now()) {
+        showToast('指定的执行时间已经过去，请选择将来的时间');
+        return;
+      }
+    }
+    if (!d.prompt) { showToast('请填写执行指令'); form.querySelector('[name="prompt"]').focus(); return; }
+
+    const base = {
+      name: d.name, agent: d.agent, workspace: d.workspace,
+      type: d.type, cron: d.type === 'cron' ? d.cron : '', date: d.type === 'once' ? d.date : '', time: d.type === 'once' ? d.time : '',
+      enabled: d.enabled, completed: false, newSession: d.newSession !== false,
+      policy: '跳过重叠 · 超时 30 分钟 · 工具确认全放行 · ' + (d.newSession !== false ? '每次新建会话' : '复用最近会话'),
+      prompt: d.prompt
+    };
+
+    if (modalState.mode === 'new') {
+      const t = Object.assign({ id: 't' + Date.now() }, base);
+      t.next = computeNext(t);
+      tasks.unshift(t);
+      runs[t.id] = [];
+      state.selected = t.id;
+      showToast('已创建定时任务「' + t.name + '」');
+    } else {
+      const t = modalState.task;
+      const wasOnce = t.type === 'once' && t.completed;
+      Object.assign(t, base);
+      t.next = computeNext(t);
+      // 已完成的一次性任务被改期到将来：恢复待执行
+      if (wasOnce && t.type === 'once' && t.enabled) t.completed = false;
+      showToast('已保存「' + t.name + '」');
+    }
+    closeModal();
+    state.draft = null;
+    render();
+  });
+
+  // ── 视图事件委托 ───────────────────────────────────────────────────────
+  const host = document.querySelector('#view-design .opt-host');
+
+  host.addEventListener('click', function (e) {
+    const target = e.target;
+
+    if (target.closest('[data-draft-start]')) { openDraft(); return; }
+    if (target.closest('[data-draft-cancel]')) { state.draft = null; render(); return; }
+    if (target.closest('[data-draft-plus]')) {
+      const ta = document.getElementById('draftInput');
+      if (ta) {
+        const add = ta.value && !/\n$/.test(ta.value) ? '\n' : '';
+        const hasNote = /补充说明[:：]/.test(ta.value);
+        if (!hasNote) ta.value = ta.value + add + '补充说明：';
+        ta.focus();
+        ta.setSelectionRange(ta.value.length, ta.value.length);
+        if (state.draft) state.draft.input = ta.value;
+      }
+      return;
+    }
+    if (target.closest('[data-draft-send]')) { sendDraft(); return; }
+    if (target.closest('[data-draft-create]')) { createDraftTask(); return; }
+
+    const del = target.closest('[data-del]');
+    if (del) {
+      e.stopPropagation();
+      const task = tasks.find(function (x) { return x.id === del.dataset.del; });
+      if (task) openDelete(task);
+      return;
+    }
+    const tog = target.closest('[data-toggle]');
+    if (tog) {
+      e.stopPropagation();
+      toggleTask(tog.dataset.toggle);
+      return;
+    }
+    if (target.closest('[data-new]')) { openEditor(null); return; }
+    const edit = target.closest('[data-edit]');
+    if (edit) {
+      const task = tasks.find(function (x) { return x.id === edit.dataset.edit; });
+      if (task) openEditor(task);
+      return;
+    }
+    const run = target.closest('[data-run]');
+    if (run) { runNow(run.dataset.run); return; }
+    const tl = target.closest('[data-runitem]');
+    if (tl && target.closest('.tl-card')) {
+      state.openRun[tl.dataset.runitem] = !state.openRun[tl.dataset.runitem];
+      render();
+      return;
+    }
+    const row = target.closest('[data-task]');
+    if (row) {
+      state.selected = row.dataset.task;
+      state.draft = null;
+      render();
+    }
+  });
+
+  host.addEventListener('input', function (e) {
+    const target = e.target;
+    const cardField = target.closest('[data-card]');
+    if (cardField) {
+      if (state.draft && state.draft.card) state.draft.card[cardField.dataset.card] = cardField.value;
+      return;
+    }
+    const search = target.closest('[data-search]');
+    if (search) {
+      state.query = search.value;
+      const tree = host.querySelector('.task-tree');
+      if (tree) tree.innerHTML = taskRows();
+      if (!state.draft) {
+        const list = filteredTasks();
+        if (list.length && !list.some(function (x) { return x.id === state.selected; })) {
+          state.selected = list[0].id;
+          const t = tasks.find(function (x) { return x.id === state.selected; });
+          const main = host.querySelector('.home-main');
+          if (main && t) main.outerHTML = mainColumn(t);
+          const tree2 = host.querySelector('.task-tree');
+          if (tree2) tree2.innerHTML = taskRows();
+        }
+      }
+      return;
+    }
+    if (target.id === 'draftInput' && state.draft) state.draft.input = target.value;
+  });
+
+  host.addEventListener('change', function (e) {
+    const cardCheck = e.target.closest('[data-card-check]');
+    if (cardCheck && state.draft && state.draft.card) {
+      state.draft.card[cardCheck.dataset.cardCheck] = cardCheck.checked;
+      return;
+    }
+    const cardField = e.target.closest('[data-card]');
+    if (cardField && state.draft && state.draft.card) {
+      state.draft.card[cardField.dataset.card] = cardField.value;
+    }
+  });
+
+  host.addEventListener('keydown', function (e) {
+    const target = e.target;
+    if (target.id === 'draftInput' && e.key === 'Enter' && (e.ctrlKey || e.metaKey)) {
+      e.preventDefault();
+      sendDraft();
+      return;
+    }
+    const input = target.closest('[data-search]');
+    if (input && e.key === 'Escape') {
+      state.query = '';
+      render();
+      const nextInput = host.querySelector('[data-search]');
+      if (nextInput) nextInput.focus();
+      return;
+    }
+    const row = target.closest('[data-task]');
+    if (row && (e.key === 'Enter' || e.key === ' ')) {
+      if (e.target !== row) return;
+      e.preventDefault();
+      state.selected = row.dataset.task;
+      state.draft = null;
+      render();
+    }
+  });
+
+  // Esc 关闭弹窗
+  document.addEventListener('keydown', function (e) {
+    if (e.key === 'Escape' && modalState) closeModal();
+  });
+
+  // ── 标签切换 / 主题 ────────────────────────────────────────────────────
+  function showView(view) {
+    const known = document.getElementById('view-' + view);
+    if (!known) return;
+    document.querySelectorAll('.tab').forEach(function (b) { b.classList.toggle('active', b.dataset.view === view); });
+    document.querySelectorAll('.view').forEach(function (sec) { sec.classList.toggle('on', sec.id === 'view-' + view); });
+    state.view = view;
+  }
+  document.querySelectorAll('.tab').forEach(function (btn) {
+    btn.addEventListener('click', function () { showView(btn.dataset.view); });
+  });
+  function applyHash() {
+    const key = window.location.hash.replace(/^#/, '');
+    if (key) showView(key);
+  }
+  window.addEventListener('hashchange', applyHash);
+  applyHash();
+
+  const themeBtn = document.getElementById('themeBtn');
+  themeBtn.addEventListener('click', function () {
+    const light = document.documentElement.dataset.theme === 'light';
+    document.documentElement.dataset.theme = light ? 'dark' : 'light';
+    themeBtn.textContent = light ? '切换浅色' : '切换深色';
+  });
+
+  render();
+})();
+</script>
+</body>
+</html>

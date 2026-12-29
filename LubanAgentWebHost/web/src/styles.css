@@ -8951,6 +8951,22 @@ a.nav-item {
   flex-shrink: 0;
 }
 
+.ws-git-log-body {
+  flex-shrink: 0;
+  margin-top: 6px;
+  padding: 6px 8px;
+  border-radius: var(--radius-sm);
+  background: var(--surface-2);
+  border: 1px solid var(--border-strong);
+  font-size: 12px;
+  line-height: 1.55;
+  color: var(--text);
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 180px;
+  overflow-y: auto;
+}
+
 .ws-git-log-detail-scroll {
   flex: 1;
   min-height: 0;
@@ -9113,7 +9129,7 @@ a.nav-item {
 .ws-git-commit-input {
   width: 100%;
   min-height: 54px;
-  max-height: 120px;
+  max-height: 220px;
   resize: vertical;
   padding: 6px 30px 6px 8px;
   border-radius: var(--radius-sm);

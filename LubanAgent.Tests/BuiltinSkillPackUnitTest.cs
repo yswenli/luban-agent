@@ -107,6 +107,43 @@ public class BuiltinSkillPackUnitTest
         StringAssert.Contains(writing, "<workspace>/.luban-agent/skills/");
     }
 
+    /// <summary>
+    /// 子任务必须走宿主内建的任务子智能体，不得在 Bash 里起外部编码 CLI 并把日志回灌主会话。
+    /// </summary>
+    [TestMethod]
+    public void EmbeddedPack_RoutesSubagentsThroughTaskSubAgent()
+    {
+        var usingSuperpowers = ReadText("using-superpowers/SKILL.md");
+        StringAssert.Contains(usingSuperpowers, "TaskSubAgent", "using-superpowers 应指明子任务用 TaskSubAgent 派发");
+        StringAssert.Contains(usingSuperpowers, "opencode", "using-superpowers 应明确禁止用 Bash 起 opencode 跑子任务");
+
+        var sdd = ReadText("subagent-driven-development/SKILL.md");
+        StringAssert.Contains(sdd, "TaskSubAgent", "SDD 应指明派发子代理使用 TaskSubAgent");
+        StringAssert.Contains(sdd, "opencode", "SDD 应明确禁止用 Bash 起 opencode 跑子任务");
+
+        // 其余带派发块的模板也必须走 TaskSubAgent，不得残留旧 harness 的 Subagent (general-purpose): 写法
+        var parallel = ReadText("dispatching-parallel-agents/SKILL.md");
+        StringAssert.Contains(parallel, "TaskSubAgent", "并行派发模板应改用 TaskSubAgent");
+        Assert.IsFalse(parallel.Contains("Subagent (general-purpose):", StringComparison.Ordinal),
+            "并行派发模板不应残留旧 Subagent (general-purpose): 写法");
+
+        var reviewerTemplate = ReadText("requesting-code-review/code-reviewer.md");
+        StringAssert.Contains(reviewerTemplate, "TaskSubAgent:", "code reviewer 模板派发块应改用 TaskSubAgent");
+        StringAssert.Contains(reviewerTemplate, "agentType: \"reviewer\"");
+        Assert.IsFalse(reviewerTemplate.Contains("Subagent (general-purpose):", StringComparison.Ordinal),
+            "code reviewer 模板不应残留旧 Subagent (general-purpose): 写法");
+
+        var reviewerSkill = ReadText("requesting-code-review/SKILL.md");
+        StringAssert.Contains(reviewerSkill, "TaskSubAgent", "requesting-code-review 应指明用 TaskSubAgent 派发");
+        Assert.IsFalse(reviewerSkill.Contains("`general-purpose` subagent", StringComparison.Ordinal),
+            "requesting-code-review 不应再指示派发 general-purpose subagent");
+
+        var builderCheck = ReadText("brainstorming/builder-check-prompt.md");
+        StringAssert.Contains(builderCheck, "TaskSubAgent", "builder check 模板应指明用 TaskSubAgent 派发");
+        Assert.IsFalse(builderCheck.Contains("general-purpose subagent", StringComparison.Ordinal),
+            "builder check 模板不应再指示派发 general-purpose subagent");
+    }
+
     [TestMethod]
     public void Sync_SeedsAllFilesIntoEmptyDirectory()
     {

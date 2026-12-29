@@ -200,7 +200,7 @@ public class HostSinkUnitTest
             var received = new List<string>();
             using var subscription = bus.Subscribe("s-sink", (callId, _) => received.Add(callId));
 
-            // Task 工具拿出口的真实路径：Agent 由会话运行时作用域里的工厂构建
+            // TaskSubAgent 拿出口的真实路径：Agent 由会话运行时作用域里的工厂构建
             var publisher = runtime.Services.GetRequiredService<ISubAgentActivitySink>();
             publisher.Publish("call-1", NodeActivityItem.Thinking("在会话作用域里发布"));
 
