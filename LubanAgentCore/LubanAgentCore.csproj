@@ -8,10 +8,11 @@
 	<ItemGroup>
 		<!-- 框架包走 nexus3 私有源，版本人工控制。
 		     这四个包必须同版本（避免「新 AIAgent + 旧 Common」混装）。 -->
-		<PackageReference Include="LuBan.AIAgent" Version="2026.12.25.1" />
-		<PackageReference Include="LuBan.Common" Version="2026.12.25.1" />
-		<PackageReference Include="LuBan.Logging" Version="2026.12.25.1" />
-		<PackageReference Include="LuBan.Orm" Version="2026.12.25.1" />
+		<!-- TEMP-LOCAL-VERIFY：framework 搜索改切词匹配尚未发包，临时直连源码；发包后改回 PackageReference 并使用人工发布版本 -->
+		<ProjectReference Include="..\..\luban-framework\LuBan.AIAgent\LuBan.AIAgent.csproj" />
+		<PackageReference Include="LuBan.Common" Version="2026.12.28.1" />
+		<PackageReference Include="LuBan.Logging" Version="2026.12.28.1" />
+		<PackageReference Include="LuBan.Orm" Version="2026.12.28.1" />
 		<!-- 产品侧厂商连接器（云效）已并入本程序集（Connectors/AliyunDevOps/），不再独立成程序集；
 		     宿主仍显式注册（AgentHostBuilder → AddAliyunDevOpsConnector），ALC 回落语义不变。 -->
 		<!-- Microsoft.Extensions.DependencyInjection / Options / Configuration / AI
@@ -25,6 +26,7 @@
 		     ProtectedData 不在共享框架内，必须显式引用；非 Windows 平台运行时 IsAvailable=false。 -->
 		<PackageReference Include="System.Security.Cryptography.ProtectedData" Version="11.0.1" />
 		<PackageReference Include="SqlSugarCore" Version="5.1.4.222" />
+		<PackageReference Include="Cronos" Version="0.13.0" />
 	</ItemGroup>
 
 	<ItemGroup>
