@@ -23,7 +23,7 @@ namespace LubanAgentWebHost.Hosting;
 /// SAEA 的控制器由 <c>Activator.CreateInstance</c> 创建并永久缓存（单例、无状态），
 /// 因此所有进程级状态都挂在本类上，控制器只做参数校验与转发。
 /// </remarks>
-public sealed class AgentWebRuntime : IAsyncDisposable
+public sealed class AgentWebRuntime : IAsyncDisposable, IScheduleRuntime
 {
     /// <summary>条目空闲淘汰阈值。</summary>
     private const long IdleTimeoutMs = 4 * 60 * 60 * 1000;
