@@ -72,6 +72,8 @@ export interface Bootstrap {
   contextTiers: number[];
   /** 当前（全局）模型上下文窗口（token）。 */
   contextWindow?: number | null;
+  /** 当前（全局）选中模型是否支持图片输入；`null` 表示未知（未登记，乐观放行）。 */
+  supportsImage?: boolean | null;
   attachments: AttachmentPolicy;
   confirmation: { timeoutSeconds: number };
   /** 宿主运行信息；旧宿主未返回时不显示相关行。 */
@@ -197,11 +199,11 @@ export interface SessionMessage {
   createdAt: string;
 }
 
-/** 单个子代理任务在本轮内的 Token 用量。 */
+/** 单个子智能体任务在本轮内的 Token 用量。 */
 export interface SessionTurnSubAgentUsage {
-  /** 派发该子代理的 Task 调用标识（编排子代理为节点标识）。 */
+  /** 派发该子智能体的 TaskSubAgent 调用标识（编排子智能体为节点标识）。 */
   callId?: string | null;
-  /** 子代理任务名称（Task 的 description）。 */
+  /** 子智能体任务名称（TaskSubAgent 的 description）。 */
   name?: string | null;
   inputTokens?: number | null;
   cachedInputTokens?: number | null;
@@ -215,21 +217,21 @@ export interface SessionTurnSubAgentUsage {
 export interface SessionTurnUsage {
   /** 用户输入前 20 字。 */
   name: string;
-  /** 输入合计（含子代理）；未采集到明细时为空。 */
+  /** 输入合计（含子智能体）；未采集到明细时为空。 */
   inputTokens?: number | null;
-  /** 输入命中缓存（含子代理）；未采集到时为空。 */
+  /** 输入命中缓存（含子智能体）；未采集到时为空。 */
   cachedInputTokens?: number | null;
-  /** 思考 Token（含子代理）；未采集到时为空。 */
+  /** 思考 Token（含子智能体）；未采集到时为空。 */
   reasoningTokens?: number | null;
-  /** 输出合计（含子代理）；未采集到时为空。 */
+  /** 输出合计（含子智能体）；未采集到时为空。 */
   outputTokens?: number | null;
   /** 输出命中缓存；供应商不提供时为空。 */
   cachedOutputTokens?: number | null;
-  /** 本轮合计用量（含子代理）。 */
+  /** 本轮合计用量（含子智能体）。 */
   totalTokens: number;
-  /** 本轮最近一次主代理请求的输入（当前上下文占用）；未采集到时为空。 */
+  /** 本轮最近一次主智能体请求的输入（当前上下文占用）；未采集到时为空。 */
   lastInputTokens?: number | null;
-  /** 本轮 LLM 请求次数（主代理与子代理合计）；未采集到时为空。 */
+  /** 本轮 LLM 请求次数（主智能体与子智能体合计）；未采集到时为空。 */
   requestCount?: number | null;
   /** 本轮单次请求的输入峰值（上下文贴顶信号）；未采集到时为空。 */
   peakInputTokens?: number | null;
@@ -237,7 +239,7 @@ export interface SessionTurnUsage {
   trimRequests?: number | null;
   /** 轮次开始时间（ISO）。 */
   startedAt: string;
-  /** 本轮各子代理的用量明细（已并入上方合计）；无子代理或旧数据时为空。 */
+  /** 本轮各子智能体的用量明细（已并入上方合计）；无子智能体或旧数据时为空。 */
   subAgents?: SessionTurnSubAgentUsage[] | null;
 }
 
@@ -280,6 +282,132 @@ export interface SessionUsageOverview {
   auxUsages?: WorkspaceAuxUsage[] | null;
   /** 统计区间（today|7d|30d|all）；未传 range 时为 null。 */
   range?: string | null;
+}
+
+/** 会话详情（`/session/get`，服务端 `SessionInfo`）。 */
+export interface SessionInfo {
+  sessionId: string;
+  userId?: string | null;
+  title?: string | null;
+  createdAt: string;
+  updatedAt?: string | null;
+  messageCount: number;
+  totalTokens: number;
+  titleTokens?: number | null;
+  lastInputTokens?: number | null;
+}
+
+/* ── 定时任务 ─────────────────────────────────────────────────────────── */
+
+/** 定时任务列表行（`/schedule/list`）。 */
+export interface ScheduleTaskSummary {
+  taskId: string;
+  name: string;
+  agentId: string;
+  agentName?: string | null;
+  workspaceId: string;
+  workspaceName?: string | null;
+  /** `Cron` / `Once`。 */
+  triggerType: string;
+  cron?: string | null;
+  runAt?: string | null;
+  enabled: boolean;
+  completed: boolean;
+  newSessionEachRun: boolean;
+  timeoutMinutes: number;
+  nextRunAt?: string | null;
+  lastRunAt?: string | null;
+  lastRunStatus?: string | null;
+  lastRunId?: string | null;
+  lastRunSessionId?: string | null;
+}
+
+/** 定时任务详情（`/schedule/detail`）。 */
+export interface ScheduleTaskDetail extends ScheduleTaskSummary {
+  prompt: string;
+  overlapPolicy?: string | null;
+  toolPolicy?: string | null;
+}
+
+/** 一条执行记录（`/schedule/runs`）。 */
+export interface ScheduleRunItem {
+  runId: string;
+  taskId: string;
+  sessionId?: string | null;
+  /** `Scheduled` / `Manual` / `CatchUp`。 */
+  triggerKind: string;
+  /** `Running` / `Success` / `Failed` / `Skipped`。 */
+  status: string;
+  startedAt: string;
+  endedAt?: string | null;
+  durationMs?: number | null;
+  totalTokens: number;
+  summary?: string | null;
+  error?: string | null;
+}
+
+/** 执行记录与统计（`/schedule/runs`）。 */
+export interface ScheduleRunsResponse {
+  items: ScheduleRunItem[];
+  total: number;
+  success: number;
+  failed: number;
+  avgDurationMs: number;
+}
+
+/** 定时任务列表响应（`/schedule/list`）。 */
+export interface ScheduleListResponse {
+  items: ScheduleTaskSummary[];
+  /** 服务器时区偏移（分钟），`0` 表示未取到。 */
+  serverUtcOffsetMinutes: number;
+}
+
+/** 对话创建草稿。 */
+export interface ScheduleDraft {
+  name?: string | null;
+  agentId?: string | null;
+  workspaceId?: string | null;
+  prompt?: string | null;
+  /** `Cron` / `Once`。 */
+  triggerType?: string | null;
+  cron?: string | null;
+  runAt?: string | null;
+  newSessionEachRun?: boolean | null;
+}
+
+/** 保存定时任务请求体。 */
+export interface ScheduleSaveBody {
+  taskId?: string | null;
+  name: string;
+  agentId: string;
+  workspaceId: string;
+  triggerType: string;
+  cron?: string | null;
+  runAt?: string | null;
+  prompt: string;
+  enabled: boolean;
+  newSessionEachRun: boolean;
+  timeoutMinutes?: number | null;
+}
+
+/** 对话创建历史消息。 */
+export interface ScheduleChatTurn {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
+/** 对话创建请求体。 */
+export interface ScheduleParseBody {
+  message: string;
+  previous?: ScheduleDraft | null;
+  history?: ScheduleChatTurn[];
+}
+
+/** 对话创建响应。 */
+export interface ScheduleParseResponse {
+  reply: string;
+  draft: ScheduleDraft;
+  warnings: string[];
 }
 
 /** 输入构成单个类别（内容构成维度；P0 为审计字符份额估算，P1 起可由逐轮落库提供）。 */
