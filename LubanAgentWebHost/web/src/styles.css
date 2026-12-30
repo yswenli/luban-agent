@@ -9916,14 +9916,15 @@ a.nav-item {
 
 /* 汇总柱阵：一列一根柱，柱高 = 该项 ÷ 合计用量，柱顶绝对值、柱下标签与占比 */
 .ws-usage-bars {
-  /* 合计/输入累计统一主题绿；思考/输出/折算成本保留语义色 */
+  /* 合计/输入累计/输入缓存统一主题绿；思考/输出/折算成本保留语义色 */
   --c-total: var(--green-fill);
   --c-input: var(--green-deep);
+  --c-cached: var(--green-deep);
   --c-reasoning: var(--hl-title);
   --c-output: var(--ring-3);
   --c-cost: var(--hl-builtin);
   margin-top: 2px;
-  /* 面板可拖宽，窄到放不下 5 列标签时按容器宽度收紧字号 */
+  /* 面板可拖宽，窄到放不下 6 列标签时按容器宽度收紧字号 */
   container-type: inline-size;
 }
 
@@ -9996,6 +9997,12 @@ a.nav-item {
   color: var(--text-faint);
 }
 
+/* 柱下附加角标（缓存命中率）：与占比同行、绿色 */
+.ws-usage-bars .labels .badge {
+  font-style: normal;
+  color: var(--ok);
+}
+
 /* 合计是基准柱：实心主题绿（深色 #2f6b3c / 浅色 #22512a，均来自 --green-fill），不再用虚线 */
 .ws-usage-bars .col.base .bar {
   background: linear-gradient(180deg, rgba(var(--green-deep-rgb), 0.95), var(--green-fill));
@@ -10013,9 +10020,15 @@ a.nav-item {
 }
 
 .ws-usage-bars .col.input .bar { background: var(--c-input); }
+.ws-usage-bars .col.cached .bar { background: var(--c-cached); }
 .ws-usage-bars .col.reasoning .bar { background: var(--c-reasoning); }
 .ws-usage-bars .col.output .bar { background: var(--c-output); }
 .ws-usage-bars .col.cost .bar { background: var(--c-cost); }
+
+.ws-usage-bars .col.cached .val,
+.ws-usage-bars .labels > span.cached {
+  color: var(--ok);
+}
 
 /* 输入柱堆叠分段（方案 B）：段色按稳定前缀→易变尾部的绿色透明度阶梯 */
 .ws-usage-bars .bar.ws-usage-stack {
@@ -10070,37 +10083,12 @@ a.nav-item {
   margin-bottom: 7px;
 }
 
-.ws-usage-bd-tabs {
-  display: flex;
+.ws-usage-bd-title {
   flex: 1;
-  flex-wrap: wrap;
-  gap: 4px;
-}
-
-.ws-usage-bd-tabs button {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  padding: 3px 9px;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--surface);
-  color: var(--text-dim);
-  font-size: 10px;
-  cursor: pointer;
-}
-
-.ws-usage-bd-tabs button.on {
-  background: var(--green-soft);
-  border-color: var(--green-border);
-  color: var(--green-deep);
+  min-width: 0;
+  font-size: 10.5px;
   font-weight: 600;
-}
-
-.ws-usage-bd-tab-num {
-  font-family: var(--mono);
-  font-size: 9.5px;
-  opacity: 0.85;
+  color: var(--text-dim);
 }
 
 .ws-usage-bd-close {
@@ -10128,9 +10116,6 @@ a.nav-item {
 .ws-usage-bd-hbar i.seg-toolDefinition { background-color: rgba(var(--green-deep-rgb), 0.52); }
 .ws-usage-bd-hbar i.seg-history { background-color: rgba(var(--green-deep-rgb), 0.70); }
 .ws-usage-bd-hbar i.seg-toolResult { background-color: rgba(var(--green-deep-rgb), 0.88); }
-.ws-usage-bd-hbar i.cached {
-  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.20) 0 3px, transparent 3px 7px);
-}
 
 .ws-usage-bd-table {
   width: 100%;
@@ -10201,7 +10186,7 @@ a.nav-item {
   .ws-usage-bd-table .col-source { display: none; }
 }
 
-/* 面板拖窄时 5 列标签会互相挤压：收紧间距与字号，仍保持每列一行标签 */
+/* 面板拖窄时 6 列标签会互相挤压：收紧间距与字号，仍保持每列一行标签 */
 @container (max-width: 300px) {
   .ws-usage-bars .axis,
   .ws-usage-bars .labels {

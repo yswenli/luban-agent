@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2771 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2766 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -2293,22 +2293,17 @@ export type MessageKey =
   | 'usage.auxHint'
   | 'usage.auxLabel'
   | 'usage.breakdown.cachedInline'
-  | 'usage.breakdown.cachedTab'
   | 'usage.breakdown.close'
   | 'usage.breakdown.column.item'
   | 'usage.breakdown.column.ratio'
   | 'usage.breakdown.column.source'
   | 'usage.breakdown.column.tokens'
   | 'usage.breakdown.empty'
-  | 'usage.breakdown.emptyCached'
-  | 'usage.breakdown.inputInline'
-  | 'usage.breakdown.inputTab'
   | 'usage.breakdown.item.history'
   | 'usage.breakdown.item.system'
   | 'usage.breakdown.item.toolDefinition'
   | 'usage.breakdown.item.toolResult'
   | 'usage.breakdown.loadFailed'
-  | 'usage.breakdown.note.cached'
   | 'usage.breakdown.note.input'
   | 'usage.breakdown.title'
   | 'usage.cachedInput'

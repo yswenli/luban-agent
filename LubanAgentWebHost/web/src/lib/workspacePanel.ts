@@ -378,7 +378,7 @@ const usageKeywordBySession = new Map<string, string>();
 const treeFilterBySession = new Map<string, string>();
 /** 用量输入构成明细卡的展开状态。 */
 interface RememberedBreakdown {
-  open: 'input' | 'cached' | null;
+  open: 'input' | null;
   userClosed: boolean;
 }
 const usageBreakdownBySession = new Map<string, RememberedBreakdown>();
