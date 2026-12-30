@@ -48,6 +48,7 @@ import { setProfileViewUserId } from '../lib/profileView';
 import { openProfile, openSettings, openSessions, openWiki, replaceSession } from '../lib/router';
 import { resetAgent, settingsApi } from '../lib/settings';
 import { SUBAGENT_TOOL_NAME } from '../lib/subAgent';
+import { ACTIVITY_FACTS, summarizeActivityFacts, type ActivityFactCount, type ActivityFactKey } from '../lib/activityFacts';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { AgentSummary, AvailableMcp, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
@@ -4443,9 +4444,23 @@ function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: bool
   const [open, setOpen] = createSignal(false);
 
   const thinkingCount = createMemo(() => props.groups().filter((group) => group.kind === 'thinking').length);
-  const toolCount = createMemo(() =>
-    props.groups().reduce((sum, group) => sum + (group.kind === 'tools' ? group.tools.length : 0), 0),
+
+  /**
+   * 工具按动作类别分项计数（读取 / 编辑 / 浏览目录 / 搜索 / 运行 / …）。
+   * 只统计已进入活动汇总的工具：提问与派发子智能体自成段落，不归到任何一类。
+   */
+  const facts = createMemo<ActivityFactCount[]>(() =>
+    summarizeActivityFacts(
+      props.groups().flatMap((group) => (group.kind === 'tools' ? group.tools.map((tool) => tool.name) : [])),
+    ),
   );
+
+  /**
+   * 某一类的当前计数。按 `ACTIVITY_FACTS` 常量表遍历渲染（项引用稳定），
+   * 计数从 0 变 1 时才挂载该块，之后只改数字，RollingDigits 的上翻动画不会被打断。
+   */
+  const countOf = (key: ActivityFactKey) =>
+    createMemo(() => facts().find((item) => item.fact.key === key)?.count ?? 0);
 
   /**
    * 累计用时：各思考段与各次调用耗时之和。
@@ -4473,14 +4488,27 @@ function ActivitySummaryView(props: { groups: () => AssistantGroup[]; live: bool
               <CountWithRoll labelKey="chat.activityThinking" count={thinkingCount()} />
             </span>
           </Show>
-          <Show when={thinkingCount() > 0 && toolCount() > 0}>
+          <Show when={thinkingCount() > 0 && facts().length > 0}>
             <span class="activity-sep">·</span>
           </Show>
-          <Show when={toolCount() > 0}>
-            <span class="count-label">
-              <CountWithRoll labelKey="chat.activityTools" count={toolCount()} />
-            </span>
-          </Show>
+          <For each={ACTIVITY_FACTS}>
+            {(fact) => {
+              const count = countOf(fact.key);
+              return (
+                <Show when={count() > 0}>
+                  <>
+                    <Show when={facts()[0]?.fact.key !== fact.key}>
+                      <span class="activity-sep">·</span>
+                    </Show>
+                    <span class="count-label activity-fact" title={fact.tools.join(' / ')}>
+                      <Icon name={fact.icon} size={13} class="activity-fact-icon" />
+                      <CountWithRoll labelKey={fact.labelKey} count={count()} />
+                    </span>
+                  </>
+                </Show>
+              );
+            }}
+          </For>
         </span>
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.activityDuration')}>
@@ -4544,11 +4572,17 @@ function ThinkingBlockView(props: { text: string; durationMs?: number; live: boo
   );
 }
 
+/** 生成中指示的翻滚时长（毫秒），须与 styles.css 的 live-roll-in / live-roll-out 一致。 */
+const LIVE_ROLL_MS = 260;
+
 /**
  * 生成中指示：图标 + 流光文案，占位与正文行同高，切换文案不改变消息间距。
  *
  * 读屏只播报动作类别（`sr-only` 那段），对象名对屏幕阅读器隐藏：
  * 工具一切换对象就变，逐条播报会连续打断正在听的回答。
+ *
+ * 文案变更时向上翻滚：窗口高度固定（1.5em），旧文案上移淡出、新文案自下滚入，
+ * 因此换文案不会让对话区抖动。旧文案靠定时器在动画结束后卸载，避免叠在下面。
  */
 function LiveStatusLine(props: { status: LiveStatusHint & { detail: string } }) {
   const label = createMemo(() => t(props.status.labelKey));
@@ -4557,11 +4591,45 @@ function LiveStatusLine(props: { status: LiveStatusHint & { detail: string } }) 
     return `${label()}${props.status.separator ?? ' '}${props.status.detail}`;
   });
 
+  /** 上一版文案：只用于播放退场动画，空串表示没有正在退场的文案。 */
+  const [leaving, setLeaving] = createSignal('');
+  let shown = '';
+  let leaveTimer: number | undefined;
+
+  createEffect(() => {
+    const value = text();
+    if (value === shown) return;
+    const before = shown;
+    shown = value;
+    setLeaving(before);
+    if (leaveTimer !== undefined) window.clearTimeout(leaveTimer);
+    // 退场动画与 CSS 的 live-roll-out 时长一致（260ms），结束后卸载旧节点
+    leaveTimer = before
+      ? window.setTimeout(() => {
+          setLeaving('');
+          leaveTimer = undefined;
+        }, LIVE_ROLL_MS)
+      : undefined;
+  });
+
+  onCleanup(() => {
+    if (leaveTimer !== undefined) window.clearTimeout(leaveTimer);
+  });
+
   return (
     <div class="live-status">
       <Icon name={props.status.icon} size={15} class="live-status-icon" />
       <span class="sr-only" role="status">{label()}</span>
-      <span class="live-status-text" aria-hidden="true">{text()}</span>
+      <span class="live-roll" aria-hidden="true">
+        {/* keyed：退场节点每次重建，连续切换状态时上翻动画能重播 */}
+        <Show when={leaving()} keyed>
+          {(value) => <span class="live-roll-item leave">{value}</span>}
+        </Show>
+        {/* keyed：文案一变就重建节点，进场动画因此每次都从头播放 */}
+        <Show when={text()} keyed>
+          {(value) => <span class="live-status-text live-roll-item enter">{value}</span>}
+        </Show>
+      </span>
     </div>
   );
 }

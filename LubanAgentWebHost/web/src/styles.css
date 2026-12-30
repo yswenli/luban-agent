@@ -3308,11 +3308,23 @@ button.attachment-chip:focus-visible {
   font-size: 12px;
 }
 
-/* 活动汇总的计数行：思考 / 工具各占一个不换行块，中间以圆点分隔 */
+/* 活动汇总的计数行：思考与各动作分项各占一个不换行块，块间以圆点分隔；项多时折行 */
 .activity-label {
   display: inline-flex;
   align-items: center;
-  gap: 6px;
+  flex-wrap: wrap;
+  gap: 2px 6px;
+  min-width: 0;
+}
+
+/* 动作分项：图标 + 「读取 N 个文件」；图标固定淡色，不受标题流光的影响（流光把 color 置成透明，currentColor 会跟着透明） */
+.activity-fact {
+  gap: 4px;
+}
+
+.activity-fact-icon {
+  flex: 0 0 auto;
+  color: var(--text-faint);
 }
 
 .activity-sep {
@@ -4124,7 +4136,7 @@ button.attachment-chip:focus-visible {
   transform: rotate(40deg);
 }
 
-/* 生成中指示：图标 + 流光文字。
+/* 生成中指示：图标 + 流光文案，文案变更时向上翻滚。
    图标表示当前动作类别（思考 / 查看 / 编辑 / 审查 / 执行 / 派发子智能体 / 等确认 / 等回答 / 压缩 / 兜底），
    文字走「进行中 · 文字流光」那套 fx-shine-sweep，不另起关键帧。
    位置在输入框上方的悬浮层里（见 `.composer-float`），不随正文走位。 */
@@ -4142,6 +4154,24 @@ button.attachment-chip:focus-visible {
   color: var(--accent);
 }
 
+/* 翻滚窗口：高度固定为一行，上下溢出的文字被裁掉，换文案不改变消息间距 */
+.live-roll {
+  position: relative;
+  display: block;
+  flex: 0 1 auto;
+  min-width: 0;
+  height: 1.5em;
+  line-height: 1.5em;
+  overflow: hidden;
+}
+
+.live-roll-item {
+  display: block;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .live-status-text {
   min-width: 0;
   overflow: hidden;
@@ -4149,12 +4179,62 @@ button.attachment-chip:focus-visible {
   white-space: nowrap;
 }
 
-/* 降低动效偏好下退化为静态文字：去掉流光但保留配色，仍能表达「进行中」 */
+/* 新文案自下滚入；时长须与 Chat.tsx 的 LIVE_ROLL_MS 一致 */
+.live-roll-item.enter {
+  animation: live-roll-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+/* 流光与进场叠加：流光常驻，进场只在文案变更时播一次 */
+.live-roll-item.enter.live-status-text {
+  animation:
+    fx-shine-sweep 2.2s linear infinite,
+    live-roll-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+/* 旧文案上移淡出；绝对定位脱离文档流，不把新文案顶下去 */
+.live-roll-item.leave {
+  position: absolute;
+  top: 0;
+  left: 0;
+  right: 0;
+  animation: live-roll-out 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+}
+
+@keyframes live-roll-in {
+  from {
+    transform: translateY(100%);
+    opacity: 0;
+  }
+  to {
+    transform: translateY(0);
+    opacity: 1;
+  }
+}
+
+@keyframes live-roll-out {
+  from {
+    transform: translateY(0);
+    opacity: 1;
+  }
+  to {
+    transform: translateY(-100%);
+    opacity: 0;
+  }
+}
+
+/* 降低动效偏好下退化为静态文字：去掉流光与翻滚但保留配色，仍能表达「进行中」 */
 @media (prefers-reduced-motion: reduce) {
-  .live-status-text {
+  .live-status-text,
+  .live-roll-item.enter,
+  .live-roll-item.enter.live-status-text {
     animation: none;
     background-image: none;
     color: var(--shine-base);
+    transform: none;
+  }
+
+  .live-roll-item.leave {
+    display: none;
   }
 }
 

@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2731 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2742 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -477,9 +477,20 @@ export type MessageKey =
   | 'capability.visibility.private'
   | 'capability.visibility.public'
   | 'capability.visibility.system'
+  | 'chat.activityBrowser'
   | 'chat.activityDuration'
+  | 'chat.activityEdit'
+  | 'chat.activityFetch'
+  | 'chat.activityGit'
+  | 'chat.activityList'
+  | 'chat.activityMcp'
+  | 'chat.activityOther'
+  | 'chat.activityOutput'
+  | 'chat.activityRead'
+  | 'chat.activityRun'
+  | 'chat.activitySearch'
+  | 'chat.activityShot'
   | 'chat.activityThinking'
-  | 'chat.activityTools'
   | 'chat.addFilesTitle'
   | 'chat.agentClear'
   | 'chat.agentCleared'
