@@ -177,6 +177,19 @@ public static class Program
                 Report($"历史共享工作区迁移失败（继续启动）：{ex.Message}");
             }
 
+            // 存量工作区补授权：新版在创建时就授权，历史未授权记录一次性补上（幂等）
+            try
+            {
+                foreach (var message in await WorkspaceAuthorizationMigrator.NormalizeAsync().ConfigureAwait(false))
+                {
+                    Report(message);
+                }
+            }
+            catch (Exception ex)
+            {
+                Report($"存量工作区补授权失败（继续启动）：{ex.Message}");
+            }
+
             // 设置存储：全局/用户设置入库；工作区根目录以库为真源、文件为投影
             var settingStore = new SqliteSettingStore();
 

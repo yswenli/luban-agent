@@ -315,14 +315,6 @@ export function LlmWikiPage() {
     }
   };
 
-  /** 知识库新建时默认未授权：授权后 Agent 才能直接读写该目录。 */
-  const authorize = (workspaceId: string) =>
-    run('authorize', async () => {
-      await settingsApi.authorizeWorkspace(workspaceId);
-      await reload(workspaceId);
-      showToast(t('wiki.authorized'), 'success');
-    });
-
   const clear = () =>
     run('clear', async () => {
       const id = selected();
@@ -698,11 +690,6 @@ export function LlmWikiPage() {
                       </Show>
                     </div>
                     <div class="spacer" />
-                    <Show when={workspace().isOwner && !workspace().isAuthorized}>
-                      <button class="btn ghost" disabled={!!busy()} onClick={() => void authorize(workspace().workspaceId)}>
-                        {busy() === 'authorize' ? t('wiki.authorizing') : t('wiki.authorize')}
-                      </button>
-                    </Show>
                     <Show when={workspace().isOwner || (isAdmin() && workspace().visibility === 'public')}>
                       <button
                         class="btn ghost"

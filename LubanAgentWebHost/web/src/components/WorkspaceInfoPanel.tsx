@@ -38,8 +38,9 @@ const splitList = (value: string): string[] =>
 /**
  * 项目会话列表顶部的工作区信息与设置面板。
  *
- * 信息 chips 常驻展示授权状态、共享状态与只读提示；「工作区设置」默认收起，
- * 展开后提供授权、共享开关与 AGENTS.md 初始化。
+ * 信息 chips 常驻展示共享状态与只读提示；「工作区设置」默认收起，
+ * 展开后提供共享开关与 AGENTS.md 初始化。
+ * 目录访问权限在创建项目时即已授予，不再有单独的授权入口。
  * 共享只读工作区对非创建者隐藏全部管理操作，仅可查看信息与 AGENTS.md 状态；
  * 管理员可管理他人共享工作区（共享开关仅能取消、不能代为公开）。
  */
@@ -51,7 +52,6 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
 
   /** 共享给当前用户的只读工作区：非管理员不可做任何管理操作。 */
   const readOnly = () => current()?.isReadOnly === true && !isAdmin();
-  const canManage = () => !readOnly();
   const isShared = () => current()?.visibility === 'public';
   /** 仅普通工作区可切换共享；知识库的可见性由知识库页管理。 */
   const isNormal = () => !!current() && current()!.type !== LLM_WIKI_TYPE;
@@ -103,15 +103,6 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
       setBusy(null);
     }
   };
-
-  const authorize = () =>
-    run('authorize', async () => {
-      const id = workspaceId();
-      if (!id) return;
-      await settingsApi.authorizeWorkspace(id);
-      await refreshWorkspaces();
-      showToast(t('workspace.authorizedToast'), 'success');
-    });
 
   const applyResult = (result: AgentsMdResult) => {
     setMarkdown(result.markdown);
@@ -178,9 +169,6 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
           <Icon name="folder" size={14} />
           {t('workspace.panel.title')}
         </span>
-        <span class="ws-info-chip" classList={{ ok: current()?.isAuthorized === true }}>
-          {current()?.isAuthorized ? t('workspace.panel.authorized') : t('workspace.panel.unauthorized')}
-        </span>
         <span class="ws-info-chip" classList={{ accent: isShared() }}>
           {isShared() ? t('workspace.panel.shared') : t('workspace.panel.private')}
         </span>
@@ -227,11 +215,6 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
                     wide
                     onInput={() => undefined}
                   />
-                  <Show when={ws().isAuthorized} fallback={<div class="notice warn"><span>{t('workspace.unauthorized')}</span></div>}>
-                    <div class="notice ok">
-                      <span>{t('workspace.authorized')}</span>
-                    </div>
-                  </Show>
                   <TextField
                     label={t('workspace.configDir')}
                     value={ws().configPath ?? t('workspace.notGenerated')}
@@ -242,15 +225,6 @@ export function WorkspaceInfoPanel(props: { workspaceId: string }) {
                 </div>
 
                 <div class="ws-info-actions">
-                  <Show when={canManage()}>
-                    <button
-                      class="btn"
-                      disabled={!!busy() || !workspaceId() || !!ws().isAuthorized}
-                      onClick={() => void authorize()}
-                    >
-                      {busy() === 'authorize' ? t('workspace.authorizing') : t('workspace.authorize')}
-                    </button>
-                  </Show>
                   <Show when={canToggleShare()}>
                     <Show
                       when={isShared()}

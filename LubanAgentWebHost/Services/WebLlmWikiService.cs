@@ -98,6 +98,7 @@ public static class WebLlmWikiService
                 input.GroupName?.Trim(),
                 input.IsPublic == true)
             .ConfigureAwait(false);
+        await WebWorkspaceService.AuthorizeCreatedAsync(manager, workspace).ConfigureAwait(false);
         return WebApi.OkJson(WorkspaceMapping.ToDto(workspace));
     });
 

@@ -639,6 +639,7 @@ public static class WebWorkspaceService
             var created = await manager
                 .CreateWorkspaceAsync(rootPath, name, normalizedType, input.GroupName, input.IsPublic)
                 .ConfigureAwait(false);
+            await AuthorizeCreatedAsync(manager, created).ConfigureAwait(false);
 
             return WebApi.OkJson(WithReusedFlag(created, reused: false));
         }
@@ -654,6 +655,40 @@ public static class WebWorkspaceService
             return WebApi.OkJson(WithReusedFlag(hit, reused: true));
         }
     });
+
+    /// <summary>
+    /// 创建成功后立即把关：新建的工作区直接判定为已授权，用户不必再到设置面板点「授权目录访问」。
+    /// </summary>
+    /// <remarks>
+    /// WebHost 无人值守，授权本就没有人工确认环节，<see cref="AuthorizeAsync"/> 只是把
+    /// <see cref="WorkspaceManager.AuthorizationPrompt"/> 置为恒真再落库。这里同口径，
+    /// 且只在创建成功那一刻调用；共享给他人共享的只读工作区（<c>IsReadOnly</c>）不走本方法。
+    /// </remarks>
+    /// <param name="manager">当前用户的工作区管理器。</param>
+    /// <param name="workspace">刚创建的工作区。</param>
+    internal static async Task AuthorizeCreatedAsync(IWorkspaceManager manager, WorkspaceInfo workspace)
+    {
+        if (workspace.IsAuthorized) return;
+
+        if (manager is WorkspaceManager concrete)
+        {
+            concrete.AuthorizationPrompt = _ => Task.FromResult(true);
+        }
+
+        // 授权只影响「目录是否免确认」这一展示态：写库失败也不该让已经建好的工作区变成创建失败，
+        // 故这里兜住异常（启动时的存量补授权会把这一行再补上）。
+        try
+        {
+            if (!await manager.EnsureAuthorizedAsync(workspace).ConfigureAwait(false))
+            {
+                AgentWebRuntime.Log($"工作区创建后自动授权失败（保持未授权，不影响创建）：{workspace.RootPath}");
+            }
+        }
+        catch (Exception ex)
+        {
+            AgentWebRuntime.Log($"工作区创建后自动授权异常（保持未授权，不影响创建）：{workspace.RootPath}：{ex.Message}");
+        }
+    }
 
     /// <summary>
     /// 请求是否携带完整的手填凭据（用户名与密码 / 令牌都不为空）。
