@@ -280,6 +280,58 @@ public class ToolSecurityReviewerUnitTest
     }
 
     [TestMethod]
+    public void ParseScriptFilePaths_BareNode_WithRelativeWorkingDirectory_ResolvesBothScripts()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tsr_node_root_" + Guid.NewGuid().ToString("N"));
+        var toolsDir = Path.Combine(root, "luban-agent", "LubanAgentWebHost", "I18n", "tools");
+        Directory.CreateDirectory(toolsDir);
+        try
+        {
+            var firstScript = Path.Combine(toolsDir, "gen-keys.mjs");
+            var secondScript = Path.Combine(toolsDir, "apply-err-messages.mjs");
+            File.WriteAllText(firstScript, "console.log('first')");
+            File.WriteAllText(secondScript, "console.log('second')");
+
+            var command = "node LubanAgentWebHost/I18n/tools/gen-keys.mjs --check; "
+                + "node LubanAgentWebHost/I18n/tools/apply-err-messages.mjs --check";
+            var paths = ToolSecurityReviewer.ParseScriptFilePaths(command, "luban-agent", root);
+
+            Assert.AreEqual(2, paths.Count, "裸 node 解释器与分号串联的两个脚本都应被识别");
+            Assert.AreEqual(firstScript, paths[0], ignoreCase: true);
+            Assert.AreEqual(secondScript, paths[1], ignoreCase: true);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public void ParseScriptFilePaths_AdditionalAllowedRoot_AcceptsScriptOutsidePrimaryRoot()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tsr_root_" + Guid.NewGuid().ToString("N"));
+        var allowedRoot = Path.Combine(Path.GetTempPath(), "tsr_allowed_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(root);
+        Directory.CreateDirectory(allowedRoot);
+        try
+        {
+            var allowedScript = Path.Combine(allowedRoot, "approved.mjs");
+            File.WriteAllText(allowedScript, "console.log('approved')");
+
+            var paths = ToolSecurityReviewer.ParseScriptFilePaths(
+                $"node \"{allowedScript}\"", null, root, [allowedRoot]);
+
+            Assert.AreEqual(1, paths.Count, "额外允许根内的脚本应进入读取候选");
+            Assert.AreEqual(allowedScript, paths[0], ignoreCase: true);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+            Directory.Delete(allowedRoot, recursive: true);
+        }
+    }
+
+    [TestMethod]
     public void ParseScriptFilePaths_GitBashDrivePath_ConvertedToWindowsPath()
     {
         // 纯函数不检查文件是否存在；C:\ 作为工作区根时，/c/Windows/x.py 落在根内。
@@ -288,6 +340,101 @@ public class ToolSecurityReviewerUnitTest
 
         Assert.AreEqual(1, paths.Count);
         Assert.AreEqual(@"C:\Windows\Temp\x.py", paths[0], ignoreCase: true);
+    }
+
+    [TestMethod]
+    public async Task ReviewAsync_BareNodeWorkspaceScripts_AreReadAndIncludedInMessages()
+    {
+        var root = Path.Combine(Path.GetTempPath(), "tsr_node_review_" + Guid.NewGuid().ToString("N"));
+        var toolsDir = Path.Combine(root, "luban-agent", "LubanAgentWebHost", "I18n", "tools");
+        Directory.CreateDirectory(toolsDir);
+        var firstMarker = "NODE_FIRST_MARKER_" + Guid.NewGuid().ToString("N");
+        var secondMarker = "NODE_SECOND_MARKER_" + Guid.NewGuid().ToString("N");
+        await File.WriteAllTextAsync(Path.Combine(toolsDir, "gen-keys.mjs"), $"console.log(\"{firstMarker}\")");
+        await File.WriteAllTextAsync(Path.Combine(toolsDir, "apply-err-messages.mjs"), $"console.log(\"{secondMarker}\")");
+
+        AuxRequest? captured = null;
+        var invoker = new FakeInvoker(req =>
+        {
+            captured = req;
+            return new AuxInvocationResult
+            {
+                Ok = true,
+                Text = "{\"verdict\":\"allow\",\"reason\":\"两个 --check 脚本只读\"}",
+                Backend = AuxBackendKind.Llm,
+                Model = "m"
+            };
+        });
+        var reviewer = new ToolSecurityReviewer(invoker, root, "s1", "u1", "ws1");
+
+        try
+        {
+            var review = await reviewer.ReviewAsync(
+                "RunShellAsync",
+                new Dictionary<string, object?>
+                {
+                    ["command"] = "node LubanAgentWebHost/I18n/tools/gen-keys.mjs --check; node LubanAgentWebHost/I18n/tools/apply-err-messages.mjs --check",
+                    ["workingDirectory"] = "luban-agent"
+                },
+                CancellationToken.None);
+
+            Assert.IsNotNull(review);
+            Assert.IsNotNull(captured);
+            Assert.IsTrue(captured!.Messages.Any(m => m.Text?.Contains(firstMarker) == true),
+                "第一个 node 脚本内容必须随命令送审");
+            Assert.IsTrue(captured.Messages.Any(m => m.Text?.Contains(secondMarker) == true),
+                "第二个 node 脚本内容必须随命令送审");
+            Assert.AreEqual("2", captured.LocalInput?.Metadata?["scriptFileCount"]);
+        }
+        finally
+        {
+            Directory.Delete(root, recursive: true);
+        }
+    }
+
+    [TestMethod]
+    public async Task ReviewAsync_EffectiveRoot_UsedWhenWorkspaceRootEmpty()
+    {
+        var effectiveRoot = Path.Combine(Path.GetTempPath(), "tsr_effective_" + Guid.NewGuid().ToString("N"));
+        Directory.CreateDirectory(effectiveRoot);
+        var marker = "EFFECTIVE_ROOT_MARKER_" + Guid.NewGuid().ToString("N");
+        var scriptPath = Path.Combine(effectiveRoot, "probe.mjs");
+        await File.WriteAllTextAsync(scriptPath, $"console.log(\"{marker}\")");
+
+        AuxRequest? captured = null;
+        var invoker = new FakeInvoker(req =>
+        {
+            captured = req;
+            return new AuxInvocationResult
+            {
+                Ok = true,
+                Text = "{\"verdict\":\"allow\",\"reason\":\"只读脚本\"}",
+                Backend = AuxBackendKind.Llm,
+                Model = "m"
+            };
+        });
+        var reviewer = new ToolSecurityReviewer(invoker, "", "s1", "u1", "ws1", effectiveRoot, null);
+
+        try
+        {
+            await reviewer.ReviewAsync(
+                "RunShellAsync",
+                new Dictionary<string, object?>
+                {
+                    ["command"] = "node probe.mjs",
+                    ["workingDirectory"] = effectiveRoot
+                },
+                CancellationToken.None);
+
+            Assert.IsNotNull(captured);
+            Assert.IsTrue(captured!.Messages.Any(m => m.Text?.Contains(marker) == true),
+                "工作区根为空但会话有效根存在时，应按有效根读取脚本");
+            Assert.AreEqual("1", captured.LocalInput?.Metadata?["scriptFileCount"]);
+        }
+        finally
+        {
+            Directory.Delete(effectiveRoot, recursive: true);
+        }
     }
 
     [TestMethod]

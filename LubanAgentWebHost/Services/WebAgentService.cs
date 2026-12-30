@@ -17,6 +17,8 @@
 using System.Text;
 using System.Text.Json;
 
+using LuBan.AIAgent.Abstractions;
+using LuBan.AIAgent.Hosting;
 using LuBan.AIAgent.Orchestration.Models;
 using LuBan.AIAgent.Tools.Todo;
 using LubanAgentCore.Configuration;
@@ -519,13 +521,40 @@ public static class WebAgentService
 
                 // 脚本工具（Bash/RunPython/RunLua）弹确认框前先做安全审查（配置与超时由统一辅助执行器按用途解析）：
                 // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框；
-                // 走独立一次性模型调用（不是当前 agent），不污染当前上下文，用量按辅助调用计入项目用量
+                // 走独立一次性模型调用（不是当前 agent），不污染当前上下文，用量按辅助调用计入项目用量。
+                // 审查器边界与框架会话上下文保持一致：活动 worktree/额外授权根也允许读取脚本内容。
+                // handle.Host.Services 是用户作用域；ISessionContext 的工作区状态在 SessionRuntime 的会话作用域中，
+                // 因此这里通过 SessionRuntimeManager 取/建会话运行时，不能直接从用户作用域解析。
+                var sessionRuntimeManager = handle.Host.Services.GetService<SessionRuntimeManager>();
+                SessionRuntime? sessionRuntime = null;
+                if (sessionRuntimeManager is not null)
+                {
+                    try
+                    {
+                        sessionRuntime = sessionRuntimeManager.GetOrCreate(
+                            resolution.SessionId,
+                            userId,
+                            workspace.Id,
+                            workspace.RootPath ?? string.Empty);
+                    }
+                    catch (Exception ex)
+                    {
+                        AgentWebRuntime.Log($"安全审查器解析会话运行时失败，回退工作区根：session={resolution.SessionId}, {ex.Message}");
+                    }
+                }
+
+                var sessionContext = sessionRuntime?.SessionContext;
+                var effectiveRoot = string.IsNullOrWhiteSpace(sessionContext?.EffectiveRoot)
+                    ? workspace.RootPath
+                    : sessionContext.EffectiveRoot;
                 var securityReviewer = new ToolSecurityReviewer(
                     handle.Host.Services.GetService<IAuxChatInvoker>(),
                     workspace.RootPath,
                     resolution.SessionId,
                     userId,
-                    workspace.Id);
+                    workspace.Id,
+                    effectiveRoot,
+                    sessionContext?.AllowedRoots);
 
                 var request = new AgentRunRequest
                 {
