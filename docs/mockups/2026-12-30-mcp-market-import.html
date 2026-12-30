@@ -1,0 +1,753 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<title>MCP 市场导入 · UI 设计稿</title>
+<style>
+/* ===== 设计令牌：与 LubanAgentWebHost web/src/styles.css 保持一致 ===== */
+:root{
+  --bg:#f3f4f6; --surface:#fff; --surface-2:#f7f8fa; --surface-3:#eef0f4;
+  --border:#e5e7eb; --border-strong:#d5d9e0;
+  --text:#17191d; --text-dim:#5f6670; --text-faint:#9aa1ab;
+  --green:#00ff3e; --green-hover:#52ff7a; --green-on:#06240f;
+  --green-tint:#cfffe0; --green-deep:#22512a; --green-deep-hover:#1a3f21;
+  --green-soft:#e9f2ea; --green-fill:#22512a; --green-fill-hover:#1a3f21; --green-border:#b3cbb7;
+  --accent:#22512a; --accent-soft:#e9f2ea;
+  --danger:#d92d20; --danger-soft:#fef3f2; --danger-border-soft:#f6c9c5;
+  --warn:#b54708; --warn-soft:#fffaeb; --warn-border:#f5e0b8;
+  --info:#175cd3; --info-soft:#eff8ff; --info-border:#b2ddff;
+  --ok:#067647; --ok-soft:#ecfdf3; --ok-border:#abefc6;
+  --radius-sm:8px; --radius:12px; --radius-lg:18px;
+  --shadow-sm:0 1px 2px rgba(16,24,40,.05);
+  --shadow:0 1px 3px rgba(16,24,40,.08),0 10px 30px rgba(16,24,40,.10);
+  --shadow-dialog:0 24px 64px rgba(16,24,40,.22);
+  --overlay:rgba(15,18,22,.42);
+  --code-bg:#f5f7f9;
+}
+html[data-theme='dark']{
+  color-scheme:dark;
+  --bg:#16181c; --surface:#1c1f24; --surface-2:#21252b; --surface-3:#272c33;
+  --border:#31363f; --border-strong:#3f4652;
+  --text:#e7e9ec; --text-dim:#a2a8b3; --text-faint:#727a86;
+  --green-deep:#7fbf8f; --green-deep-hover:#93d3a3; --green-soft:#1e3325;
+  --green-fill:#2f6b3c; --green-fill-hover:#367a45; --green-border:#3a5a41;
+  --accent:#7fbf8f; --accent-soft:#1e3325;
+  --danger:#ff7b72; --danger-soft:#2d1a1a; --danger-border-soft:#5d2a2a;
+  --warn:#f0b429; --warn-soft:#2a2113; --warn-border:#5c4a1f;
+  --info:#84b4ff; --info-soft:rgba(96,165,250,.13); --info-border:rgba(96,165,250,.38);
+  --ok:#56d364; --ok-soft:#14251a; --ok-border:#2a5138;
+  --shadow-dialog:0 24px 64px rgba(0,0,0,.6);
+  --overlay:rgba(0,0,0,.62);
+  --code-bg:#14171b;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{
+  margin:0;background:var(--bg);color:var(--text);
+  font:13px/1.55 system-ui,-apple-system,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+  -webkit-font-smoothing:antialiased;
+}
+button{font:inherit;color:inherit;cursor:pointer}
+input,textarea,select{font:inherit;color:inherit}
+a{color:var(--accent);text-decoration:none}
+a:hover{text-decoration:underline}
+
+/* ===== 页面骨架 ===== */
+.app{display:flex;height:100vh;overflow:hidden}
+.nav{
+  flex:0 0 208px;width:208px;border-right:1px solid var(--border);
+  background:var(--surface);padding:14px 10px;overflow-y:auto;
+}
+.nav-brand{display:flex;align-items:center;gap:8px;padding:2px 8px 14px;font-weight:650;letter-spacing:-.01em}
+.nav-brand .dot{width:9px;height:9px;border-radius:50%;background:var(--green);box-shadow:0 0 0 3px var(--green-soft)}
+.nav-group{margin-top:10px}
+.nav-group-title{font-size:11px;color:var(--text-faint);padding:0 8px 4px;letter-spacing:.04em}
+.nav-item{
+  display:flex;align-items:center;gap:8px;height:30px;padding:0 8px;border-radius:var(--radius-sm);
+  color:var(--text-dim);cursor:pointer;
+}
+.nav-item:hover{background:var(--surface-2);color:var(--text)}
+.nav-item.active{background:var(--accent-soft);color:var(--accent);font-weight:600}
+.nav-item .ico{width:14px;height:14px;flex:none;opacity:.75}
+.nav-item.active .ico{opacity:1}
+
+.pane{flex:1;min-width:0;overflow-y:auto;padding:18px 22px 40px}
+.pane-head{display:flex;align-items:flex-end;gap:12px;margin-bottom:14px;flex-wrap:wrap}
+.crumb{font-size:12px;color:var(--text-faint);margin-bottom:2px}
+.pane-title{font-size:17px;font-weight:650;letter-spacing:-.01em}
+.pane-actions{margin-left:auto;display:flex;gap:8px;align-items:center}
+
+/* ===== 通用组件 ===== */
+.btn{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;height:34px;padding:0 14px;
+  border-radius:var(--radius-sm);border:1px solid var(--border-strong);background:var(--surface);
+  font-weight:500;transition:background .15s ease,border-color .15s ease;
+}
+.btn:hover{background:var(--surface-2)}
+.btn.sm{height:27px;padding:0 10px;font-size:12px;gap:4px}
+.btn.primary{background:var(--green-fill);border-color:var(--green-fill);color:#fff}
+.btn.primary:hover{background:var(--green-fill-hover);border-color:var(--green-fill-hover)}
+.btn.ghost{border-color:transparent;background:transparent}
+.btn.ghost:hover{background:var(--surface-3)}
+.btn:disabled{opacity:.55;cursor:default}
+.btn.primary:disabled:hover{background:var(--green-fill);border-color:var(--green-fill)}
+
+.input,.textarea{
+  width:100%;min-width:0;height:34px;padding:0 10px;border-radius:var(--radius-sm);
+  border:1px solid var(--border-strong);background:var(--surface);outline:none;
+}
+.input:focus,.textarea:focus{border-color:var(--green-deep);box-shadow:0 0 0 3px var(--green-soft)}
+.textarea{height:auto;padding:8px 10px;resize:vertical;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:12px;line-height:1.6;background:var(--code-bg)}
+.mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+.muted{color:var(--text-dim)}
+.badge{display:inline-block;padding:1px 7px;border-radius:999px;border:1px solid var(--border);font-size:11px;color:var(--text-dim);white-space:nowrap}
+.badge.ok{border-color:var(--ok-border);background:var(--ok-soft);color:var(--ok)}
+.badge.warn{border-color:var(--warn-border);background:var(--warn-soft);color:var(--warn)}
+.badge.info{border-color:var(--info-border);background:var(--info-soft);color:var(--info)}
+.badge.plain{border-color:var(--border);background:var(--surface-2)}
+.notice{display:flex;align-items:flex-start;gap:8px;padding:8px 12px;border-radius:var(--radius-sm);border:1px solid var(--border);background:var(--surface-2);color:var(--text-dim);font-size:12.5px}
+.notice.warn{border-color:var(--warn-border);background:var(--warn-soft);color:var(--warn)}
+.notice.info{border-color:var(--info-border);background:var(--info-soft);color:var(--info)}
+.notice.ok{border-color:var(--ok-border);background:var(--ok-soft);color:var(--ok)}
+.notice.error{border-color:var(--danger-border-soft);background:var(--danger-soft);color:var(--danger)}
+
+/* ===== MCP 表格（页内已有形态） ===== */
+.table{display:flex;flex-direction:column;border:1px solid var(--border);border-radius:10px;overflow:hidden;background:var(--surface)}
+.table-head,.table-row{display:grid;gap:8px;align-items:center;padding:9px 12px;font-size:12px}
+.capability-mcp-row{grid-template-columns:minmax(120px,1.3fr) 74px minmax(120px,1.5fr) 86px 84px 56px 96px}
+.table-head{background:var(--surface-3);font-weight:600;color:var(--text-dim)}
+.table-row+.table-row{border-top:1px solid var(--border)}
+.cell-strong{font-weight:600;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell-mono{font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.cell-actions{display:flex;gap:10px;align-items:center}
+.link{border:0;background:none;padding:0;color:var(--accent);font-size:12px}
+.link:hover{text-decoration:underline}
+.link.danger{color:var(--danger)}
+
+/* ===== 弹层：右侧抽屉 ===== */
+.overlay{position:fixed;inset:0;background:var(--overlay);display:flex;justify-content:flex-end;z-index:40}
+.dialog{
+  width:100%;max-width:720px;height:100vh;min-width:0;display:flex;flex-direction:column;
+  background:var(--surface);box-shadow:-18px 0 48px rgba(16,24,40,.18);
+  border-left:1px solid var(--border);animation:drawer-in .18s cubic-bezier(.32,.72,.28,1);
+}
+@keyframes drawer-in{from{transform:translateX(24px);opacity:.6}to{transform:none;opacity:1}}
+html[data-theme='dark'] .dialog{box-shadow:-18px 0 48px rgba(0,0,0,.55)}
+.dialog-head{display:flex;align-items:flex-start;gap:12px;padding:18px 20px 12px}
+.dialog-title{font-size:15.5px;font-weight:650;letter-spacing:-.01em}
+.dialog-sub{margin-top:3px;font-size:12px;color:var(--text-dim)}
+.dialog-close{margin-left:auto;border:0;background:none;width:28px;height:28px;border-radius:8px;color:var(--text-dim);font-size:16px;line-height:1}
+.dialog-close:hover{background:var(--surface-3);color:var(--text)}
+
+.tabs{display:flex;gap:2px;padding:0 20px;border-bottom:1px solid var(--border)}
+.tab{
+  border:0;background:none;padding:8px 12px 9px;color:var(--text-dim);font-weight:500;
+  border-bottom:2px solid transparent;margin-bottom:-1px;
+}
+.tab:hover{color:var(--text)}
+.tab.active{color:var(--accent);border-bottom-color:var(--accent);font-weight:650}
+
+.dialog-body{padding:14px 20px 0;overflow-y:auto}
+.dialog-foot{
+  display:flex;align-items:center;gap:10px;padding:12px 20px 16px;border-top:1px solid var(--border);
+  margin-top:12px;font-size:12px;color:var(--text-dim);
+}
+.dialog-foot .spacer{margin-left:auto}
+
+/* 搜索条：抽屉窄一些，输入框独占一行，筛选胶囊下移一行 */
+.search-bar{display:flex;flex-direction:column;gap:8px;margin-bottom:8px}
+.filter-row{display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.search-wrap{position:relative;flex:1;min-width:0}
+.search-wrap svg{position:absolute;left:10px;top:50%;transform:translateY(-50%);color:var(--text-faint)}
+.search-wrap .input{padding-left:31px}
+.chip-toggle{
+  display:inline-flex;align-items:center;gap:6px;height:34px;padding:0 11px;border-radius:var(--radius-sm);
+  border:1px solid var(--border-strong);background:var(--surface);color:var(--text-dim);font-size:12px;white-space:nowrap;
+}
+.chip-toggle.on{border-color:var(--green-border);background:var(--green-soft);color:var(--accent);font-weight:600}
+.meta-line{display:flex;align-items:center;gap:8px;font-size:11.5px;color:var(--text-faint);margin:0 0 8px 2px}
+
+/* 分页 */
+.pager{display:flex;align-items:center;justify-content:center;gap:10px;padding:12px 0 6px;font-size:12px;color:var(--text-dim)}
+.pager .btn.sm{min-width:78px}
+.pager .page-no{font-variant-numeric:tabular-nums;color:var(--text)}
+
+/* 市场条目 */
+.market{display:flex;flex-direction:column;gap:8px;padding-bottom:4px}
+.mk-item{border:1px solid var(--border);border-radius:var(--radius);background:var(--surface);overflow:hidden;transition:border-color .15s ease,box-shadow .15s ease}
+.mk-item:hover{border-color:var(--border-strong);box-shadow:var(--shadow-sm)}
+.mk-item.is-open{border-color:var(--green-border);box-shadow:0 0 0 3px var(--green-soft)}
+.mk-item.is-added{background:var(--surface-2)}
+.mk-row{display:flex;align-items:flex-start;gap:11px;padding:11px 12px}
+.mk-logo{
+  flex:none;width:34px;height:34px;border-radius:9px;display:flex;align-items:center;justify-content:center;
+  background:var(--surface-3);color:var(--text-dim);font-weight:700;font-size:12px;letter-spacing:.02em;
+}
+.mk-item.is-open .mk-logo,.mk-item.is-added .mk-logo{background:var(--green-soft);color:var(--accent)}
+.mk-main{flex:1;min-width:0}
+.mk-name{display:flex;align-items:center;gap:6px;flex-wrap:wrap;font-size:13px;font-weight:650}
+.mk-desc{margin-top:2px;color:var(--text-dim);font-size:12px;display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden}
+.mk-meta{margin-top:5px;display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:11.5px;color:var(--text-faint)}
+.mk-meta .mono{font-size:11.5px}
+.mk-act{flex:none;display:flex;align-items:center;gap:6px;padding-top:3px}
+
+/* 预览（展开区） */
+.mk-preview{border-top:1px dashed var(--border);background:var(--surface-2);padding:11px 12px 12px}
+.mk-preview-title{display:flex;align-items:center;gap:6px;font-size:11.5px;color:var(--text-dim);margin-bottom:8px}
+.kv{display:grid;grid-template-columns:76px 1fr;gap:6px 10px;font-size:12px;align-items:start}
+.kv dt{color:var(--text-dim);font-size:11.5px;padding-top:1px}
+.kv dd{margin:0;min-width:0}
+.kv .val{display:block;padding:3px 7px;border:1px solid var(--border);border-radius:6px;background:var(--surface);font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:11.5px;word-break:break-all;white-space:pre-wrap}
+.kv .val.empty{color:var(--text-faint);font-style:normal}
+.mk-preview .notice{margin-top:9px}
+.mk-preview-actions{display:flex;gap:8px;justify-content:flex-end;margin-top:10px}
+
+/* 粘贴导入 */
+.paste-card{border:1px solid var(--border);border-radius:var(--radius);padding:12px;background:var(--surface)}
+.paste-label{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:6px;font-size:12px;color:var(--text-dim)}
+.paste-hint{margin-top:7px;font-size:11.5px;color:var(--text-faint);line-height:1.7}
+.parsed{border:1px solid var(--ok-border);background:var(--ok-soft);border-radius:var(--radius);padding:10px 12px;margin-top:10px}
+.parsed-head{display:flex;align-items:center;gap:6px;color:var(--ok);font-size:12px;font-weight:600;margin-bottom:7px}
+.parsed .kv .val{background:var(--surface)}
+
+/* 标注 */
+.pin{
+  display:none;position:absolute;z-index:5;min-width:20px;height:20px;padding:0 6px;border-radius:999px;
+  background:var(--info);color:#fff;font-size:11px;font-weight:700;line-height:20px;text-align:center;
+  box-shadow:0 2px 8px rgba(23,92,211,.35);
+}
+body.notes .pin{display:block}
+.notes-panel{
+  display:none;position:fixed;right:18px;bottom:18px;width:320px;z-index:60;
+  background:var(--surface);border:1px solid var(--border);border-radius:var(--radius);
+  box-shadow:var(--shadow-dialog);padding:12px 14px;font-size:12px;
+}
+body.notes .notes-panel{display:block}
+.notes-panel h4{margin:0 0 8px;font-size:12.5px}
+.notes-panel ol{margin:0;padding-left:18px;display:flex;flex-direction:column;gap:6px;color:var(--text-dim)}
+.notes-panel li b{color:var(--text);font-weight:600}
+.float-bar{position:fixed;right:18px;top:16px;z-index:61;display:flex;gap:8px}
+.float-btn{
+  display:inline-flex;align-items:center;gap:6px;height:32px;padding:0 12px;border-radius:999px;
+  border:1px solid var(--border-strong);background:var(--surface);box-shadow:var(--shadow-sm);font-size:12px;color:var(--text-dim);
+}
+.float-btn.on{border-color:var(--info-border);background:var(--info-soft);color:var(--info);font-weight:600}
+.toast{
+  position:fixed;left:50%;bottom:26px;transform:translateX(-50%) translateY(8px);z-index:70;
+  background:var(--surface);border:1px solid var(--border);border-radius:999px;padding:8px 16px;
+  box-shadow:var(--shadow);font-size:12.5px;opacity:0;pointer-events:none;transition:opacity .18s ease,transform .18s ease;
+}
+.toast.show{opacity:1;transform:translateX(-50%) translateY(0)}
+.toast .badge{margin-right:6px}
+</style>
+</head>
+<body>
+<div class="float-bar">
+  <button class="float-btn" id="notesBtn" title="显示/隐藏设计标注">① 设计标注</button>
+  <button class="float-btn" id="themeBtn" title="切换深浅色">深色</button>
+</div>
+
+<div class="app">
+  <!-- ===== 侧栏（个人中心） ===== -->
+  <aside class="nav">
+    <div class="nav-brand"><span class="dot"></span>LubanAgent</div>
+    <div class="nav-group">
+      <div class="nav-group-title">模型接入</div>
+      <div class="nav-item"><span class="ico">▤</span>模型供应商</div>
+      <div class="nav-item"><span class="ico">◈</span>模型</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-title">个人</div>
+      <div class="nav-item"><span class="ico">◔</span>账户</div>
+      <div class="nav-item"><span class="ico">▦</span>用量</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-title">凭据</div>
+      <div class="nav-item"><span class="ico">⑂</span>Git 凭据</div>
+      <div class="nav-item"><span class="ico">◎</span>连接器</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-title">能力</div>
+      <div class="nav-item"><span class="ico">◭</span>规则</div>
+      <div class="nav-item"><span class="ico">✦</span>技能</div>
+      <div class="nav-item active"><span class="ico">⬡</span>MCP</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-title">环境</div>
+      <div class="nav-item"><span class="ico">◔</span>通知</div>
+      <div class="nav-item"><span class="ico">☺</span>桌面宠物</div>
+      <div class="nav-item"><span class="ico">⚙</span>运行环境</div>
+      <div class="nav-item"><span class="ico">▥</span>数据</div>
+    </div>
+    <div class="nav-group">
+      <div class="nav-group-title">管理</div>
+      <div class="nav-item"><span class="ico">⚿</span>邀请码</div>
+      <div class="nav-item"><span class="ico">▣</span>工作区根目录</div>
+      <div class="nav-item"><span class="ico">⚙</span>智能体配置</div>
+    </div>
+  </aside>
+
+  <!-- ===== MCP 页（已有形态） ===== -->
+  <main class="pane">
+    <div class="pane-head">
+      <div>
+        <div class="crumb">设置 / 能力 / MCP</div>
+        <div class="pane-title">MCP</div>
+      </div>
+      <div class="pane-actions">
+        <span class="pin" style="position:relative;top:-2px">1</span>
+        <button class="btn primary" id="openImport">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3v12"/><path d="m7 10 5 5 5-5"/><path d="M4 19h16"/></svg>
+          从市场导入
+        </button>
+        <button class="btn">
+          <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M12 5v14M5 12h14"/></svg>
+          新建 MCP
+        </button>
+      </div>
+    </div>
+
+    <div class="table">
+      <div class="table-head capability-mcp-row">
+        <span>名称</span><span>传输</span><span>目标</span><span>归属</span><span>可见性</span><span>启用</span><span>操作</span>
+      </div>
+      <div class="table-row capability-mcp-row">
+        <span class="cell-strong">filesystem</span>
+        <span class="cell-mono muted">stdio</span>
+        <span class="cell-mono muted">npx -y @modelcontextprotocol/server-filesystem</span>
+        <span><span class="badge plain">我</span></span>
+        <span><span class="badge plain">私有</span></span>
+        <span>✓</span>
+        <span class="cell-actions"><button class="link">编辑</button><button class="link danger">删除</button></span>
+      </div>
+      <div class="table-row capability-mcp-row">
+        <span class="cell-strong">playwright</span>
+        <span class="cell-mono muted">stdio</span>
+        <span class="cell-mono muted">npx @playwright/mcp@latest</span>
+        <span><span class="badge plain">我</span></span>
+        <span><span class="badge plain">私有</span></span>
+        <span>✓</span>
+        <span class="cell-actions"><button class="link">编辑</button><button class="link danger">删除</button></span>
+      </div>
+      <div class="table-row capability-mcp-row">
+        <span class="cell-strong">mysql-local</span>
+        <span class="cell-mono muted">stdio</span>
+        <span class="cell-mono muted">uvx mysql-mcp-server</span>
+        <span><span class="badge plain">我</span></span>
+        <span><span class="badge plain">私有</span></span>
+        <span class="muted">停用</span>
+        <span class="cell-actions"><button class="link">编辑</button><button class="link danger">删除</button></span>
+      </div>
+    </div>
+    <p class="muted" style="margin:10px 2px 0;font-size:11.5px">MCP 条目按用户归属，启用后下一轮对话生效。</p>
+  </main>
+</div>
+
+<!-- ===== 导入弹窗 ===== -->
+<div class="overlay" id="overlay">
+  <div class="dialog" role="dialog" aria-label="从 MCP 市场导入">
+    <div class="dialog-head">
+      <div>
+        <div class="dialog-title">从 MCP 市场导入</div>
+        <div class="dialog-sub">搜索官方注册表，选中后自动映射成 MCP 条目；也可直接粘贴任意配置片段。</div>
+      </div>
+      <button class="dialog-close" id="closeBtn" title="关闭">✕</button>
+    </div>
+
+    <div class="tabs">
+      <button class="tab active" data-tab="market">市场搜索<span class="pin" style="position:relative;top:-10px;left:2px">2</span></button>
+      <button class="tab" data-tab="paste">粘贴导入</button>
+    </div>
+
+    <!-- ===== Tab 1：市场搜索 ===== -->
+    <div class="dialog-body" id="pane-market">
+      <div class="search-bar">
+        <div class="search-wrap">
+          <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg>
+          <input class="input" id="q" placeholder="搜索名称、用途或包名，如 filesystem / github / 浏览器">
+        </div>
+        <div class="filter-row">
+          <button class="chip-toggle on" id="fStdio">stdio</button>
+          <button class="chip-toggle" id="fRemote">远端</button>
+          <button class="chip-toggle" id="fNoAuth">免鉴权</button>
+          <span class="muted" style="margin-left:auto;font-size:11.5px">按发布方去重，仅取最新版本</span>
+        </div>
+      </div>
+      <div class="meta-line" id="metaLine">共 6 条结果 · 数据源：官方 MCP Registry（mcpservers.org 的 official 板块同源）</div>
+
+      <div class="market" id="market"><!-- JS 渲染 --></div>
+      <div class="pager">
+        <button class="btn sm" id="prevPage">‹ 上一页</button>
+        <span>第 <span class="page-no">1</span> 页 · 每页 30 条</span>
+        <button class="btn sm" id="nextPage">下一页 ›</button>
+      </div>
+    </div>
+
+    <!-- ===== Tab 2：粘贴导入 ===== -->
+    <div class="dialog-body" id="pane-paste" hidden>
+      <div class="paste-card">
+        <div class="paste-label">
+          <span>粘贴配置片段、命令行或详情页链接</span>
+          <button class="link" id="fillSample">填入示例</button>
+        </div>
+        <textarea class="textarea" id="pasteInput" rows="7" spellcheck="false" placeholder='{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "" }
+    }
+  }
+}'></textarea>
+        <div class="paste-hint">
+          支持：Claude Desktop / Cursor 的 <span class="mono">mcpServers</span> JSON、<span class="mono">npx -y &lt;包&gt;</span> 或 <span class="mono">uvx &lt;包&gt;</span> 命令、
+          <span class="mono">claude mcp add --transport http &lt;名称&gt; &lt;url&gt;</span>、以及 mcpservers.org 详情页里的一行 <span class="mono">https://…/mcp</span> 地址。
+        </div>
+      </div>
+      <div id="parsedBox"><!-- 解析结果 --></div>
+    </div>
+
+    <div class="dialog-foot">
+      <span class="pin" style="position:relative;top:0">5</span>
+      保存后为「私有 + 启用」，并直接展开编辑表单补密钥。
+      <span class="spacer"></span>
+      <a href="https://mcpservers.org/all" target="_blank" rel="noreferrer">去 mcpservers.org 逛 ↗</a>
+    </div>
+  </div>
+</div>
+
+<div class="notes-panel">
+  <h4>设计标注</h4>
+  <ol>
+    <li><b>形态</b>：右侧抽屉（720px），列表与已有条目可以对照着看；入口按钮走主按钮——迁移旧配置是高频路径，手写是低频兜底。</li>
+    <li><b>双 Tab</b>：市场搜索覆盖注册表在册服务器；粘贴导入兜住 mcpservers.org 的长尾与任意来源。</li>
+    <li><b>行内徽标</b>：直接暴露包类型 / 传输 / 鉴权要求，OAuth 提前标注，避免「添加完连不上」的落差。</li>
+    <li><b>预览再确认</b>：映射出的 transport / command / args / env 全部可见，确认后仍走现有 /capability/save。</li>
+    <li><b>落库口径</b>：导入不跳过编辑，私有 + 启用后立刻展开表单补密钥与可见性。</li>
+  </ol>
+</div>
+<div class="toast" id="toast"></div>
+
+<script>
+/* ===== 数据：注册表返回的形态（简化） ===== */
+const DATA = [
+  {
+    id:'fs', logo:'FS', name:'Filesystem', official:true,
+    desc:'官方参考实现：在指定目录内读写、检索文件，适合让智能体操作本地工作区。',
+    pkg:{type:'npm', id:'@modelcontextprotocol/server-filesystem'},
+    transport:'stdio', command:'npx', args:['-y','@modelcontextprotocol/server-filesystem','D:\\WorkBench'],
+    env:{}, headers:{}, auth:'none'
+  },
+  {
+    id:'github', logo:'GH', name:'GitHub',
+    desc:'仓库、Issue、PR 与代码搜索；远端托管，用 Personal Access Token 鉴权。',
+    pkg:{type:'remote', id:'api.githubcopilot.com/mcp'},
+    transport:'http', url:'https://api.githubcopilot.com/mcp/',
+    headers:{Authorization:'Bearer <你的 PAT>'}, env:{}, auth:'token'
+  },
+  {
+    id:'playwright', logo:'PW', name:'Playwright',
+    desc:'浏览器自动化：打开页面、点击、截图、读取可访问性树，适合端到端操作与验收。',
+    pkg:{type:'npm', id:'@playwright/mcp'},
+    transport:'stdio', command:'npx', args:['@playwright/mcp@latest'], env:{}, headers:{}, auth:'none'
+  },
+  {
+    id:'pg', logo:'PG', name:'PostgreSQL', desc:'只读查询 PostgreSQL：列出表结构、执行 SELECT，返回结果集。',
+    pkg:{type:'npm', id:'@modelcontextprotocol/server-postgres'},
+    transport:'stdio', command:'npx', args:['-y','@modelcontextprotocol/server-postgres'],
+    env:{DATABASE_URL:'postgresql://user:password@localhost:5432/db'}, headers:{}, auth:'env'
+  },
+  {
+    id:'recall', logo:'RC', name:'Recall',
+    desc:'创建抽认卡与学习卡片，跟踪记忆进度；远端托管，登录走浏览器 OAuth。',
+    pkg:{type:'remote', id:'mcp.recall.cards/mcp'},
+    transport:'http', url:'https://mcp.recall.cards/mcp', env:{}, headers:{}, auth:'oauth'
+  },
+  {
+    id:'browser', logo:'BR', name:'Browserbase', desc:'云端浏览器会话：多标签、代理、登录态复用，适合抓取与自动化脚本。',
+    pkg:{type:'remote', id:'mcp.browserbase.com/mcp'},
+    transport:'sse', url:'https://mcp.browserbase.com/sse',
+    headers:{Authorization:'Bearer <你的 API Key>'}, env:{}, auth:'token'
+  }
+];
+const ADDED = new Set(['filesystem']);
+
+const el = (sel) => document.querySelector(sel);
+const state = { tab:'market', q:'', filters:{stdio:true, remote:false, noauth:false}, open:null };
+
+/* ===== 渲染市场列表 ===== */
+function escapeHtml(s){ return String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c])); }
+
+function matches(item) {
+  const q = state.q.trim().toLowerCase();
+  if (q && !(item.name.toLowerCase().includes(q) || item.desc.toLowerCase().includes(q) || item.pkg.id.toLowerCase().includes(q))) return false;
+  if (state.filters.noauth && item.auth !== 'none') return false;
+  const isRemote = item.transport !== 'stdio';
+  if (state.filters.stdio && state.filters.remote) return true;
+  if (state.filters.stdio && !isRemote) return true;
+  if (state.filters.remote && isRemote) return true;
+  if (!state.filters.stdio && !state.filters.remote) return true;
+  return false;
+}
+
+function authBadge(item){
+  if (item.auth === 'oauth') return '<span class="badge warn">需 OAuth ⚠</span>';
+  if (item.auth === 'token') return '<span class="badge info">需密钥</span>';
+  if (item.auth === 'env') return '<span class="badge plain">需环境变量</span>';
+  return '<span class="badge ok">免鉴权</span>';
+}
+
+function previewHtml(item){
+  const rows = [];
+  rows.push(`<dt>传输</dt><dd><span class="val">${item.transport}</span></dd>`);
+  if (item.transport === 'stdio') {
+    rows.push(`<dt>命令</dt><dd><span class="val">${escapeHtml(item.command)}</span></dd>`);
+    rows.push(`<dt>args</dt><dd><span class="val">${escapeHtml(JSON.stringify(item.args))}</span></dd>`);
+  } else {
+    rows.push(`<dt>地址</dt><dd><span class="val">${escapeHtml(item.url)}</span></dd>`);
+  }
+  const headers = Object.keys(item.headers || {}).length
+    ? JSON.stringify(item.headers, null, 0)
+    : '{}';
+  rows.push(`<dt>headers</dt><dd><span class="val ${Object.keys(item.headers||{}).length?'':'empty'}">${escapeHtml(headers)}</span></dd>`);
+  const env = Object.keys(item.env || {}).length ? JSON.stringify(item.env, null, 0) : '{}';
+  rows.push(`<dt>environment</dt><dd><span class="val ${Object.keys(item.env||{}).length?'':'empty'}">${escapeHtml(env)}</span></dd>`);
+
+  let warn = '';
+  if (item.auth === 'oauth') {
+    warn = `<div class="notice warn">该服务器要求浏览器 OAuth 登录，当前版本只支持请求头密钥。
+      仍可添加，但连接可能失败；建议先在提供方后台申请 API Key 再回来填到 headers。</div>`;
+  } else if (item.auth === 'env' || item.auth === 'token') {
+    warn = `<div class="notice info">需要 ${item.auth === 'env' ? '环境变量' : '请求头'}密钥，添加后请在编辑表单里补齐，否则连接会被拒绝。</div>`;
+  }
+
+  const dup = ADDED.has(item.id);
+  const actions = dup
+    ? `<button class="btn sm ghost" data-act="cancel">取消</button>
+       <button class="btn sm link danger" data-act="overwrite">覆盖现有 ${escapeHtml(item.name)}</button>
+       <button class="btn sm primary" data-act="confirm">另存为 ${escapeHtml(item.name)}-2</button>`
+    : `<button class="btn sm ghost" data-act="cancel">取消</button>
+       <button class="btn sm primary" data-act="confirm">确认添加</button>`;
+
+  return `<div class="mk-preview">
+    <div class="mk-preview-title">将写入以下字段（可在保存前修改）</div>
+    ${dup ? `<div class="notice warn" style="margin-bottom:9px">已存在同名条目。默认另存为 <span class="mono">${escapeHtml(item.name)}-2</span>；覆盖会丢掉现有条目里已填的密钥。</div>` : ''}
+    <dl class="kv">${rows.join('')}</dl>
+    ${warn}
+    <div class="mk-preview-actions">${actions}</div>
+  </div>`;
+}
+
+function render(){
+  const list = DATA.filter(matches);
+  el('#metaLine').textContent = `共 ${list.length} 条结果 · 数据源：官方 MCP Registry（mcpservers.org 的 official 板块同源）`;
+  if (!list.length) {
+    el('#market').innerHTML = `<div class="notice">没有匹配的服务器。可换个关键词，或切到「粘贴导入」直接贴配置。</div>`;
+    return;
+  }
+  el('#market').innerHTML = list.map(item => {
+    const added = ADDED.has(item.id);
+    const open = state.open === item.id;
+    return `<div class="mk-item ${open?'is-open':''} ${added?'is-added':''}">
+      <div class="mk-row">
+        <div class="mk-logo">${item.logo}</div>
+        <div class="mk-main">
+          <div class="mk-name">${escapeHtml(item.name)}
+            ${item.official?'<span class="badge plain">官方</span>':''}
+            <span class="badge plain">${item.pkg.type}</span>
+            <span class="badge plain">${item.transport}</span>
+            ${authBadge(item)}
+          </div>
+          <div class="mk-desc">${escapeHtml(item.desc)}</div>
+          <div class="mk-meta"><span class="mono">${escapeHtml(item.pkg.id)}</span><span>·</span><span>v1.4.2</span></div>
+        </div>
+        <div class="mk-act">
+          ${added
+            ? `<button class="btn sm" data-act="${open?'cancel':'open'}" data-id="${item.id}">${open?'收起':'另存为 '+escapeHtml(item.name)+'-2'}</button>`
+            : `<button class="btn sm ${open?'':'primary'}" data-act="${open?'cancel':'open'}" data-id="${item.id}">${open?'收起':'添加'}</button>`}
+        </div>
+      </div>
+      ${open?previewHtml(item):''}
+    </div>`;
+  }).join('');
+}
+
+/* ===== 事件：列表内的按钮 ===== */
+document.addEventListener('click', (e) => {
+  const btn = e.target.closest('[data-act]');
+  if (!btn) return;
+  const act = btn.dataset.act;
+  const id = btn.dataset.id || state.open;
+  if (act === 'open') { state.open = id; render(); }
+  if (act === 'cancel') { state.open = null; render(); }
+  if (act === 'overwrite') {
+    const item = DATA.find(x => x.id === id);
+    state.open = null; render();
+    toast(`<span class="badge warn">已覆盖</span>${item.name} 的配置已替换（原有密钥会丢失）`);
+  }
+  if (act === 'confirm') {
+    const item = DATA.find(x => x.id === id);
+    const dup = ADDED.has(id);
+    ADDED.add(id); state.open = null; render();
+    toast(`<span class="badge ok">已添加</span>${escapeHtml(item.name)}${dup?'-2':''} 已写入列表（私有 · 启用）`);
+  }
+});
+
+/* ===== 过滤与搜索 ===== */
+el('#q').addEventListener('input', (e) => { state.q = e.target.value; render(); });
+el('#fStdio').addEventListener('click', (e) => {
+  state.filters.stdio = !state.filters.stdio;
+  e.currentTarget.classList.toggle('on', state.filters.stdio); render();
+});
+el('#fRemote').addEventListener('click', (e) => {
+  state.filters.remote = !state.filters.remote;
+  e.currentTarget.classList.toggle('on', state.filters.remote); render();
+});
+el('#fNoAuth').addEventListener('click', (e) => {
+  state.filters.noauth = !state.filters.noauth;
+  e.currentTarget.classList.toggle('on', state.filters.noauth); render();
+});
+
+/* ===== 分页（原型里只做提示） ===== */
+el('#prevPage').addEventListener('click', () => toast('原型：第 1 页时「上一页」禁用'));
+el('#nextPage').addEventListener('click', () => toast('原型：下一页会带注册表 nextCursor 重新请求'));
+
+/* ===== Tab 切换 ===== */
+document.querySelectorAll('.tab').forEach(tab => {
+  tab.addEventListener('click', () => {
+    document.querySelectorAll('.tab').forEach(t => t.classList.toggle('active', t === tab));
+    const isMarket = tab.dataset.tab === 'market';
+    el('#pane-market').hidden = !isMarket;
+    el('#pane-paste').hidden = isMarket;
+  });
+});
+
+/* ===== 粘贴解析（原型里的极简规则） ===== */
+const SAMPLE = `{
+  "mcpServers": {
+    "github": {
+      "command": "npx",
+      "args": ["-y", "@modelcontextprotocol/server-github"],
+      "env": { "GITHUB_PERSONAL_ACCESS_TOKEN": "" }
+    }
+  }
+}`;
+
+function showParsed(items){
+  if (!items.length) { el('#parsedBox').innerHTML = ''; return; }
+  const first = items[0];
+  const rows = [];
+  rows.push(`<dt>名称</dt><dd><span class="val">${escapeHtml(first.name)}</span></dd>`);
+  rows.push(`<dt>传输</dt><dd><span class="val">${first.transport}</span></dd>`);
+  if (first.transport === 'stdio') {
+    rows.push(`<dt>命令</dt><dd><span class="val">${escapeHtml(first.command)}</span></dd>`);
+    rows.push(`<dt>args</dt><dd><span class="val">${escapeHtml(JSON.stringify(first.args))}</span></dd>`);
+  } else {
+    rows.push(`<dt>地址</dt><dd><span class="val">${escapeHtml(first.url)}</span></dd>`);
+  }
+  rows.push(`<dt>environment</dt><dd><span class="val">${escapeHtml(JSON.stringify(first.env || {}))}</span></dd>`);
+  el('#parsedBox').innerHTML = `<div class="parsed">
+    <div class="parsed-head">
+      <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="m4 12 5 5L20 6"/></svg>
+      已识别为 ${first.source}，${items.length} 个服务器
+    </div>
+    <dl class="kv">${rows.join('')}</dl>
+    <div class="mk-preview-actions">
+      <button class="btn sm ghost">取消</button>
+      <button class="btn sm primary" id="pasteConfirm">填入条目并保存</button>
+    </div>
+  </div>`;
+  const c = el('#pasteConfirm');
+  if (c) c.addEventListener('click', () => {
+    ADDED.add('github'); render();
+    toast('<span class="badge ok">已添加</span>github 已写入列表（私有 · 启用）');
+    showParsed([]);
+    el('#pasteInput').value = '';
+    document.querySelector('.tab[data-tab="market"]').click();
+  });
+}
+
+el('#fillSample').addEventListener('click', () => { el('#pasteInput').value = SAMPLE; showParsed([]); });
+
+el('#pasteInput').addEventListener('input', () => {
+  const raw = el('#pasteInput').value.trim();
+  if (!raw) { showParsed([]); return; }
+  // JSON 形态
+  try {
+    const obj = JSON.parse(raw);
+    const bag = obj.mcpServers || obj.servers || obj;
+    const names = Object.keys(bag);
+    if (names.length) {
+      const s = bag[names[0]];
+      const args = Array.isArray(s.args) ? s.args : (s.args ? String(s.args).split(/\s+/) : []);
+      const isRemote = !!s.url;
+      showParsed([{
+        source:'Claude Desktop 配置（mcpServers）',
+        name: names[0],
+        transport: isRemote ? ((s.type || 'http').includes('sse') ? 'sse' : 'http') : 'stdio',
+        command: isRemote ? '' : (s.command || 'npx'),
+        args,
+        url: s.url || '',
+        env: s.env || {}
+      }]);
+      return;
+    }
+  } catch (_) {}
+  // claude mcp add 形态
+  const add = raw.match(/claude\s+mcp\s+add\s+(?:--transport\s+(\w+)\s+)?(\S+)\s+(\S+)/i);
+  if (add) {
+    showParsed([{ source:'claude mcp add 命令', name:add[2], transport:add[1]||'stdio',
+      command:add[1]?'':'npx', args:add[1]?[]:[add[3]], url:add[1]?add[3]:'', env:{} }]);
+    return;
+  }
+  // 命令行形态
+  const cmd = raw.match(/^(npx|uvx|docker)\s+(.+)$/m);
+  if (cmd) {
+    showParsed([{ source:'命令行', name:(cmd[2].split(/\s+/).pop()||'mcp-server').replace(/@.*$/,'').replace(/[^\w.-]/g,''),
+      transport:'stdio', command:cmd[1], args:cmd[2].split(/\s+/), env:{} }]);
+    return;
+  }
+  // URL 形态
+  const url = raw.match(/^https?:\/\/\S+$/m);
+  if (url) {
+    showParsed([{ source:'服务器地址', name:(new URL(url[0]).hostname.split('.').slice(-2).join('-')),
+      transport:'http', command:'', args:[], url:url[0], env:{} }]);
+    return;
+  }
+  el('#parsedBox').innerHTML = `<div class="notice error" style="margin-top:10px">没识别出可用的 MCP 配置。请确认是 mcpServers JSON、npx/uvx 命令、claude mcp add 命令或一个 http(s) 地址。</div>`;
+});
+
+/* ===== 弹窗开关 ===== */
+function openDialog(){ el('#overlay').hidden = false; }
+function closeDialog(){ el('#overlay').hidden = true; }
+el('#openImport').addEventListener('click', openDialog);
+el('#closeBtn').addEventListener('click', closeDialog);
+el('#overlay').addEventListener('click', (e) => { if (e.target === el('#overlay')) closeDialog(); });
+document.addEventListener('keydown', (e) => { if (e.key === 'Escape') closeDialog(); });
+
+/* ===== 标注 / 主题 / toast ===== */
+el('#notesBtn').addEventListener('click', (e) => {
+  document.body.classList.toggle('notes');
+  e.currentTarget.classList.toggle('on', document.body.classList.contains('notes'));
+});
+el('#themeBtn').addEventListener('click', (e) => {
+  const dark = document.documentElement.dataset.theme === 'dark';
+  document.documentElement.dataset.theme = dark ? 'light' : 'dark';
+  e.currentTarget.textContent = dark ? '深色' : '浅色';
+});
+
+let toastTimer = null;
+function toast(html){
+  const t = el('#toast');
+  t.innerHTML = html;
+  t.classList.add('show');
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => t.classList.remove('show'), 2200);
+}
+
+render();
+</script>
+</body>
+</html>

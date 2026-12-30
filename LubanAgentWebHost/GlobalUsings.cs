@@ -64,6 +64,7 @@ global using LubanAgentWebHost.Models;
 global using LubanAgentWebHost.Services;
 global using LubanAgentWebHost.Services.Board;
 global using LubanAgentWebHost.Services.Init;
+global using LubanAgentWebHost.Services.Market;
 global using LubanAgentWebHost.Services.Prd;
 global using LubanAgentWebHost.Services.TaskDetail;
 

@@ -307,6 +307,9 @@ public static class Program
                 services.AddScoped<IAgentDraftModel, WebAgentDraftModel>();
                 services.AddScoped<IScheduleDraftModel, WebScheduleDraftModel>();
 
+                // MCP 市场（官方 Registry 代理）：检索在服务端出站，落库仍走 capability/save
+                services.AddScoped(_ => new McpRegistryClient());
+
                 // Git 工具的网络命令（clone/fetch/pull/push）按会话用户注入已保存的 HTTPS 凭据；
                 // 返回 null 时沿用宿主全局 git 配置（credential.helper / 代理 / insteadOf）
                 services.AddScoped<LuBan.AIAgent.Tools.Git.IGitProcessEnvironmentProvider,

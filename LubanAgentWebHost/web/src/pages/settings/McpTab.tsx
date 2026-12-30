@@ -3,6 +3,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
+import { McpImportDrawer } from '../../components/McpImportDrawer';
 import { capabilityApi } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
@@ -53,6 +54,7 @@ export function McpTab() {
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
   const [error, setError] = createSignal('');
   const [reloadKey, setReloadKey] = createSignal(0);
+  const [importOpen, setImportOpen] = createSignal(false);
 
   const [list, { refetch }] = createResource(() => reloadKey(), () => capabilityApi.list('mcp'));
 
@@ -160,6 +162,10 @@ export function McpTab() {
     <div class="settings-section">
       <div class="section-head">
         <div class="section-actions">
+          <button class="btn primary" onClick={() => setImportOpen(true)}>
+            <Icon name="mcp" size={15} />
+            {t('capability.mcp.market.open')}
+          </button>
           <button class="btn" onClick={openCreate}>
             <Icon name="plus" size={15} />
             {t('capability.mcp.new')}
@@ -363,6 +369,16 @@ export function McpTab() {
           message={t('capability.delete.message', { name: pendingDelete()!.name })}
           onConfirm={remove}
           onClose={() => setPendingDelete(null)}
+        />
+      </Show>
+      <Show when={importOpen()}>
+        <McpImportDrawer
+          existing={items()}
+          onClose={() => setImportOpen(false)}
+          onImported={(saved) => {
+            // 抽屉自己决定关不关（市场导入会关，粘贴导入留在原地继续加下一个）
+            void reload().then(() => openEdit(saved));
+          }}
         />
       </Show>
     </div>
