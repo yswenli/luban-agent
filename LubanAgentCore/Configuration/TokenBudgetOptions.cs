@@ -239,4 +239,19 @@ public sealed class TokenBudgetOptions
     /// 并对同一回合内同条件、且文件未变更的重复检索短路。全库宽模式 Grep 的结果会长期驻留上下文，是单项最大的输入浪费。
     /// </summary>
     public bool GrepGuardEnabled { get; set; } = true;
+
+    /// <summary>
+    /// 是否启用长任务阶段收敛提醒：工具调用数达到阈值后，在下一次模型请求中注入阶段闭环提示。
+    /// 只提醒、不中断；默认开启。
+    /// </summary>
+    public bool StageCheckpointEnabled { get; set; } = true;
+
+    /// <summary>触发首次阶段收敛提醒所需的累计工具调用数；默认 40。</summary>
+    public int StageCheckpointToolCalls { get; set; } = 40;
+
+    /// <summary>两次阶段收敛提醒之间至少新增的工具调用数；默认 40。</summary>
+    public int StageCheckpointRepeatToolCalls { get; set; } = 40;
+
+    /// <summary>单个执行尝试内最多注入的阶段收敛提醒次数；0 表示不注入；默认 2。</summary>
+    public int StageCheckpointMaxReminders { get; set; } = 2;
 }

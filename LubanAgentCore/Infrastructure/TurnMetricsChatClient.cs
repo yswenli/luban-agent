@@ -47,6 +47,18 @@ public sealed class TurnMetricsChatClient : IChatClient
     /// <summary>上次检查上限时计量实例的代次；自动续跑复用同一实例但代次自增，同样要重置熔断标志。</summary>
     private int _limitGeneration;
 
+    /// <summary>阶段收敛提醒当前绑定的轮次计量。</summary>
+    private TurnMetrics? _stageCheckpointMetrics;
+
+    /// <summary>阶段收敛提醒当前绑定的计量代次。</summary>
+    private int _stageCheckpointGeneration = -1;
+
+    /// <summary>上次注入阶段提醒时的工具调用数，用于冷却。</summary>
+    private int _lastStageCheckpointToolCalls;
+
+    /// <summary>当前执行尝试已注入的阶段提醒次数。</summary>
+    private int _stageCheckpointReminderCount;
+
     /// <summary>创建回合计量观察者。</summary>
     /// <param name="inner">被包装的聊天客户端。</param>
     /// <param name="trackLiveToolResults">
@@ -67,10 +79,12 @@ public sealed class TurnMetricsChatClient : IChatClient
         ChatOptions? options = null,
         CancellationToken cancellationToken = default)
     {
-        var list = AppendSoftReminder(messages as IReadOnlyList<ChatMessage> ?? messages.ToList());
+        var prepared = AppendSoftReminder(messages as IReadOnlyList<ChatMessage> ?? messages.ToList());
+        var list = prepared.Messages;
         try
         {
             var response = await _inner.GetResponseAsync(list, options, cancellationToken).ConfigureAwait(false);
+            CommitStageCheckpoint(prepared.StagePending);
             Observe(list, response.Usage);
             return response;
         }
@@ -87,8 +101,10 @@ public sealed class TurnMetricsChatClient : IChatClient
         ChatOptions? options = null,
         [EnumeratorCancellation] CancellationToken cancellationToken = default)
     {
-        var list = AppendSoftReminder(messages as IReadOnlyList<ChatMessage> ?? messages.ToList());
+        var prepared = AppendSoftReminder(messages as IReadOnlyList<ChatMessage> ?? messages.ToList());
+        var list = prepared.Messages;
         UsageDetails? usage = null;
+        var completed = false;
         try
         {
             await foreach (var update in _inner
@@ -103,9 +119,12 @@ public sealed class TurnMetricsChatClient : IChatClient
 
                 yield return update;
             }
+
+            completed = true;
         }
         finally
         {
+            if (completed) CommitStageCheckpoint(prepared.StagePending);
             Observe(list, usage);
         }
     }
@@ -186,34 +205,121 @@ public sealed class TurnMetricsChatClient : IChatClient
     /// 追加在消息列表末尾，不改动前部历史，供应商前缀缓存仍然命中；提醒只作用于本次请求副本，
     /// 不写入会话历史，因此不会随轮次累积成多条重复提醒。
     /// </remarks>
-    private IReadOnlyList<ChatMessage> AppendSoftReminder(IReadOnlyList<ChatMessage> messages)
+    private (IReadOnlyList<ChatMessage> Messages, StageCheckpointPending? StagePending) AppendSoftReminder(IReadOnlyList<ChatMessage> messages)
     {
         var options = _options;
-        if (options is null || !options.RunSoftBudgetEnabled) return messages;
+        if (options is null) return (messages, null);
 
         var purpose = TokenBudgetScope.Purpose;
         if (!string.IsNullOrWhiteSpace(purpose)
             && !string.Equals(purpose, "turn", StringComparison.Ordinal))
         {
-            return messages;
+            return (messages, null);
         }
 
         var observed = TokenBudgetScope.RunMetrics ?? TokenBudgetScope.TurnMetrics;
-        if (observed is null) return messages;
+        if (observed is null) return (messages, null);
 
-        var percent = Math.Clamp(options.RunSoftThresholdPercent, 1, 100);
-        var softRequests = Math.Max(1, (long)Math.Max(1, options.RunMaxRequests) * percent / 100);
-        var softInput = Math.Max(1, (long)Math.Max(1, options.RunMaxInputTokens) * percent / 100);
-        if (observed.Requests < softRequests && observed.InputTokens < softInput) return messages;
+        var reminders = new List<string>(2);
+        var stageReminder = TryBuildStageCheckpointReminder(options, observed, out var stagePending);
+        if (!string.IsNullOrWhiteSpace(stageReminder))
+        {
+            reminders.Add(stageReminder);
+        }
 
-        var text = $"[预算提醒] 本轮已发起 {observed.Requests} 次模型请求、累计输入约 {observed.InputTokens / 1000}K token，"
-                   + "已进入低预算区间。请优先整理已有证据并输出阶段性结论与下一步待办，避免发起新的大范围探索。";
+        if (options.RunSoftBudgetEnabled)
+        {
+            var percent = Math.Clamp(options.RunSoftThresholdPercent, 1, 100);
+            var softRequests = Math.Max(1, (long)Math.Max(1, options.RunMaxRequests) * percent / 100);
+            var softInput = Math.Max(1, (long)Math.Max(1, options.RunMaxInputTokens) * percent / 100);
+            if (observed.Requests >= softRequests || observed.InputTokens >= softInput)
+            {
+                reminders.Add($"[预算提醒] 本轮已发起 {observed.Requests} 次模型请求、累计输入约 {observed.InputTokens / 1000}K token，"
+                              + "已进入低预算区间。请优先整理已有证据并输出阶段性结论与下一步待办，避免发起新的大范围探索。");
+            }
+        }
+
+        if (reminders.Count == 0) return (messages, null);
 
         var result = new List<ChatMessage>(messages.Count + 1);
         result.AddRange(messages);
-        result.Add(new ChatMessage(ChatRole.User, text));
-        return result;
+        result.Add(new ChatMessage(ChatRole.User, string.Join("\n\n", reminders)));
+        return (result, stagePending);
     }
+
+    /// <summary>
+    /// 构造长任务阶段收敛提醒；达到工具调用密度阈值时返回文案和待提交状态。
+    /// 该提醒只影响本次请求副本，不触发熔断；请求成功后才提交冷却与审计计数。
+    /// </summary>
+    private string? TryBuildStageCheckpointReminder(
+        Configuration.TokenBudgetOptions options,
+        TurnMetrics observed,
+        out StageCheckpointPending? pending)
+    {
+        pending = null;
+        if (!options.StageCheckpointEnabled || options.StageCheckpointMaxReminders <= 0) return null;
+
+        // 必须先处理计量实例/代次切换，再判断最大次数；否则自动续跑 Reset 后旧计数会错误拦截新尝试。
+        EnsureStageCheckpointScope(observed);
+        if (_stageCheckpointReminderCount >= options.StageCheckpointMaxReminders) return null;
+
+        var toolCallsThreshold = Math.Max(1, options.StageCheckpointToolCalls);
+        var repeatToolCalls = Math.Max(1, options.StageCheckpointRepeatToolCalls);
+        var isFirstReminder = _stageCheckpointReminderCount == 0;
+        if (observed.ToolCalls < toolCallsThreshold)
+        {
+            return null;
+        }
+
+        if (!isFirstReminder
+            && observed.ToolCalls - _lastStageCheckpointToolCalls < repeatToolCalls)
+        {
+            return null;
+        }
+
+        pending = new StageCheckpointPending(
+            observed,
+            observed.ToolCalls,
+            _stageCheckpointReminderCount + 1);
+
+        return $"[阶段收敛提醒] 本轮已累计 {observed.ToolCalls} 次工具调用、{observed.Requests} 次模型请求，"
+               + $"累计输入约 {observed.InputTokens:N0} token。请先完成当前阶段闭环，再继续扩大探索：\n"
+               + "1. 用 TodoWrite 更新任务状态，明确已完成项、当前项和剩余项；\n"
+               + "2. 用简短阶段摘要记录改动文件、关键路径/行号、已执行命令与验证结果、未决风险，不要复述大段文件内容；\n"
+               + "3. 若调研或实现阶段已经闭环，优先输出阶段结论并结束本轮，等待用户确认后再进入下一阶段；若用户已授权连续实施，可继续下一阶段，但应先更新待办；\n"
+               + "4. 若当前阶段已完成且历史上下文较大，可在确认不会丢失未完成编辑和关键命令输出后，调用 CompactContext 归档已完成历史；不要在编辑中途压缩；\n"
+               + "5. 后续避免重复的全库 Grep 和同范围 Read；优先复用已获得的路径、行号和结果，大输出继续落盘后只读取摘要。";
+    }
+
+    /// <summary>请求成功后提交阶段提醒冷却状态和审计计数。</summary>
+    private void CommitStageCheckpoint(StageCheckpointPending? pending)
+    {
+        if (pending is null) return;
+
+        _stageCheckpointMetrics = pending.Metrics;
+        _stageCheckpointGeneration = pending.Metrics.Generation;
+        _lastStageCheckpointToolCalls = pending.LastToolCalls;
+        _stageCheckpointReminderCount = pending.ReminderCount;
+        pending.Metrics.RecordStageCheckpoint();
+    }
+
+    /// <summary>切换计量实例或自动续跑代次时，清空阶段提醒冷却状态。</summary>
+    private void EnsureStageCheckpointScope(TurnMetrics observed)
+    {
+        if (ReferenceEquals(_stageCheckpointMetrics, observed)
+            && _stageCheckpointGeneration == observed.Generation)
+        {
+            return;
+        }
+
+        _stageCheckpointMetrics = observed;
+        _stageCheckpointGeneration = observed.Generation;
+        _lastStageCheckpointToolCalls = 0;
+        _stageCheckpointReminderCount = 0;
+    }
+
+    /// <summary>一次已构造、等待模型请求成功后提交的阶段提醒状态。</summary>
+    private sealed record StageCheckpointPending(TurnMetrics Metrics, int LastToolCalls, int ReminderCount);
 
     /// <summary>
     /// 单回合上限检查：常规阈值或极端硬兜底超限时通知轮次入口收口。

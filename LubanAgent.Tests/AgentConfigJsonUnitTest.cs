@@ -244,6 +244,42 @@ public sealed class AgentConfigJsonUnitTest
     }
 
     [TestMethod]
+    public void Validate_AcceptsStageCheckpointOptions()
+    {
+        var json = """
+        {"TokenBudget":{
+          "StageCheckpointEnabled":false,
+          "StageCheckpointToolCalls":40,
+          "StageCheckpointRepeatToolCalls":"40",
+          "StageCheckpointMaxReminders":2
+        }}
+        """;
+
+        Assert.IsNull(AgentConfigJson.Validate(json));
+    }
+
+    [TestMethod]
+    public void Validate_RejectsInvalidStageCheckpointOptions()
+    {
+        var toolCallsError = AgentConfigJson.Validate("""{"TokenBudget":{"StageCheckpointToolCalls":0}}""");
+        Assert.IsNotNull(toolCallsError);
+        StringAssert.Contains(toolCallsError, "StageCheckpointToolCalls");
+
+        var repeatError = AgentConfigJson.Validate("""{"TokenBudget":{"StageCheckpointRepeatToolCalls":-1}}""");
+        Assert.IsNotNull(repeatError);
+        StringAssert.Contains(repeatError, "StageCheckpointRepeatToolCalls");
+
+        var maxError = AgentConfigJson.Validate("""{"TokenBudget":{"StageCheckpointMaxReminders":21}}""");
+        Assert.IsNotNull(maxError);
+        StringAssert.Contains(maxError, "StageCheckpointMaxReminders");
+
+        var boolError = AgentConfigJson.Validate("""{"TokenBudget":{"StageCheckpointEnabled":"maybe"}}""");
+        Assert.IsNotNull(boolError);
+        StringAssert.Contains(boolError, "StageCheckpointEnabled");
+        StringAssert.Contains(boolError, "布尔");
+    }
+
+    [TestMethod]
     public void Validate_OrchestrationNumericFields_RejectsNonNumericAndNegative()
     {
         foreach (var key in new[] { "MaxReplanAttempts", "DefaultNodeTimeoutSeconds", "ReflectionTimeoutSeconds" })

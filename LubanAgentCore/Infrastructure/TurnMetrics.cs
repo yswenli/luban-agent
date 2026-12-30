@@ -90,6 +90,9 @@ public sealed class TurnMetrics
     /// <summary>本回合累计总 token（供应商 usage）。</summary>
     public long TotalTokens { get; private set; }
 
+    /// <summary>本执行尝试已注入的阶段收敛提醒次数；只用于审计与诊断。</summary>
+    public int StageCheckpointReminders { get; private set; }
+
     /// <summary>本回合首次进入时间（UTC）。</summary>
     public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
 
@@ -167,6 +170,15 @@ public sealed class TurnMetrics
         }
     }
 
+    /// <summary>记录一次阶段收敛提醒注入；仅用于审计与诊断。</summary>
+    public void RecordStageCheckpoint()
+    {
+        lock (_gate)
+        {
+            StageCheckpointReminders++;
+        }
+    }
+
     /// <summary>
     /// 清零本轮累计并推进 <see cref="Generation"/>，用于单回合上限触发自动续跑后的新一轮计量。
     /// 已建立的重复读取缓存（<see cref="ReadCache"/>）保留：续跑仍在同一工作区、同一任务上。
@@ -187,6 +199,7 @@ public sealed class TurnMetrics
             TrimRequests = 0;
             TrimFreedTokens = 0;
             TotalTokens = 0;
+            StageCheckpointReminders = 0;
             StartedAt = DateTimeOffset.UtcNow;
             LastTrim = ToolTrimStats.None;
             LiveToolCallIds = new HashSet<string>(StringComparer.Ordinal);

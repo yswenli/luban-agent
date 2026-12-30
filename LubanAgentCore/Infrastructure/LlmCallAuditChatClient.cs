@@ -344,6 +344,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
             // 回合计量由 TurnMetricsChatClient 在请求返回后累加；审计只读累计值，不重复计数
             var isTurn = string.Equals(purpose, "turn", StringComparison.Ordinal);
             var turn = isTurn ? TokenBudgetScope.TurnMetrics : null;
+            var stageMetrics = TokenBudgetScope.RunMetrics ?? turn;
 
             var input = usage is null ? snapshot.EstimatedInputTokens : usage.InputTokenCount;
             var output = usage?.OutputTokenCount;
@@ -374,6 +375,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
                 turnInput = turn?.InputTokens,
                 turnOutput = turn?.OutputTokens,
                 turnTotal = turn?.TotalTokens,
+                stageReminders = stageMetrics?.StageCheckpointReminders ?? 0,
                 tools = snapshot.ToolsCount,
                 toolNames = snapshot.ToolNames,
                 toolsChars = snapshot.ToolsChars,
@@ -467,6 +469,7 @@ public sealed class LlmCallAuditChatClient : IChatClient
             turnCached = turn.CachedTokens,
             turnTotal = turn.TotalTokens,
             turnMeasured = turn.MeasuredRequests,
+            stageReminders = (TokenBudgetScope.RunMetrics ?? turn).StageCheckpointReminders,
             trimEvents = lastTrim.Replacements,
             trimFreedChars = lastTrim.FreedTokens,
             ms = elapsedMs,

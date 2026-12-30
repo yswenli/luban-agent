@@ -385,6 +385,9 @@ public static class AgentConfigJson
         ("RunMaxAutoContinues", 0, 100),
         ("RunMaxTotalInputTokens", 1, int.MaxValue),
         ("RunHardLimitMultiplier", 1, int.MaxValue),
+        ("StageCheckpointToolCalls", 1, int.MaxValue),
+        ("StageCheckpointRepeatToolCalls", 1, int.MaxValue),
+        ("StageCheckpointMaxReminders", 0, 20),
     ];
 
     /// <summary>
@@ -408,6 +411,7 @@ public static class AgentConfigJson
         "RunHardLimitEnabled",
         "GrepGuardEnabled",
         "ToolResultTrimOldestFirst",
+        "StageCheckpointEnabled",
     ];
 
     /// <summary>其他配置节的数值项范围表（会话 / 压缩 / 重试 / 编排）。</summary>

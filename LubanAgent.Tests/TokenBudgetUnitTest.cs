@@ -304,6 +304,245 @@ public class TokenBudgetUnitTest
     }
 
     [TestMethod]
+    public async Task 阶段收敛提醒_达到工具调用阈值时注入且不熔断()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = true,
+            StageCheckpointToolCalls = 2,
+            StageCheckpointRepeatToolCalls = 2,
+            StageCheckpointMaxReminders = 2
+        };
+        string? reason = null;
+        var inner = new CapturingChatClient();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, run, r => reason = r);
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        await client.GetResponseAsync(BuildToolCallMessages(2));
+        Assert.IsFalse(HasStageReminder(inner.LastMessages), "首次请求前还没有工具调用累计");
+
+        await client.GetResponseAsync(BuildToolCallMessages(2));
+        Assert.IsTrue(HasStageReminder(inner.LastMessages), "达到工具调用阈值后应注入阶段提醒");
+        Assert.IsNull(reason, "阶段提醒只能提醒，不能触发熔断");
+        Assert.AreEqual(1, run.StageCheckpointReminders);
+    }
+
+    [TestMethod]
+    public async Task 阶段收敛提醒_请求失败时不提交冷却和审计计数()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = true,
+            StageCheckpointToolCalls = 1,
+            StageCheckpointRepeatToolCalls = 1,
+            StageCheckpointMaxReminders = 2
+        };
+        var inner = new CapturingChatClient { ThrowOnResponse = true };
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, run, _ => { });
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        await Assert.ThrowsExactlyAsync<InvalidOperationException>(
+            () => client.GetResponseAsync(BuildToolCallMessages(1)));
+        Assert.AreEqual(0, run.StageCheckpointReminders, "模型请求失败时不能把提醒计为已注入");
+
+        inner.ThrowOnResponse = false;
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+        Assert.IsTrue(HasStageReminder(inner.LastMessages));
+        Assert.AreEqual(1, run.StageCheckpointReminders);
+    }
+
+    [TestMethod]
+    public async Task 阶段收敛提醒_冷却期内不重复注入()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = true,
+            StageCheckpointToolCalls = 2,
+            StageCheckpointRepeatToolCalls = 4,
+            StageCheckpointMaxReminders = 3
+        };
+        var inner = new CapturingChatClient();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, _ => { });
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        await client.GetResponseAsync(BuildToolCallMessages(2));
+        await client.GetResponseAsync(BuildToolCallMessages(2));
+        Assert.IsTrue(HasStageReminder(inner.LastMessages));
+
+        await client.GetResponseAsync(BuildToolCallMessages(6));
+        Assert.IsFalse(HasStageReminder(inner.LastMessages), "冷却间隔未满足时不得重复提醒");
+
+        await client.GetResponseAsync(BuildToolCallMessages(6));
+        Assert.IsTrue(HasStageReminder(inner.LastMessages), "新增工具调用达到冷却间隔后应再次提醒");
+        Assert.AreEqual(2, run.StageCheckpointReminders);
+    }
+
+    [TestMethod]
+    public async Task 阶段收敛提醒_最大次数生效()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = true,
+            StageCheckpointToolCalls = 1,
+            StageCheckpointRepeatToolCalls = 1,
+            StageCheckpointMaxReminders = 2
+        };
+        var inner = new CapturingChatClient();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, _ => { });
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        var expected = new[] { false, true, false, true, false, false };
+        var counts = new[] { 1, 1, 2, 2, 3, 3 };
+        for (var i = 0; i < counts.Length; i++)
+        {
+            await client.GetResponseAsync(BuildToolCallMessages(counts[i]));
+            Assert.AreEqual(expected[i], HasStageReminder(inner.LastMessages), $"第 {i + 1} 次请求提醒状态不符合预期");
+        }
+
+        Assert.AreEqual(2, run.StageCheckpointReminders);
+    }
+
+    [TestMethod]
+    public async Task 阶段收敛提醒_关闭开关或最大次数为零时不注入()
+    {
+        foreach (var options in new[]
+                 {
+                     new TokenBudgetOptions
+                     {
+                         RunLimitEnabled = false,
+                         RunHardLimitEnabled = false,
+                         RunSoftBudgetEnabled = false,
+                         StageCheckpointEnabled = false,
+                         StageCheckpointToolCalls = 1,
+                         StageCheckpointMaxReminders = 2
+                     },
+                     new TokenBudgetOptions
+                     {
+                         RunLimitEnabled = false,
+                         RunHardLimitEnabled = false,
+                         RunSoftBudgetEnabled = false,
+                         StageCheckpointEnabled = true,
+                         StageCheckpointToolCalls = 1,
+                         StageCheckpointMaxReminders = 0
+                     }
+                 })
+        {
+            var inner = new CapturingChatClient();
+            var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+            using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, _ => { });
+            var client = new TurnMetricsChatClient(inner, true, options);
+
+            await client.GetResponseAsync(BuildToolCallMessages(1));
+            await client.GetResponseAsync(BuildToolCallMessages(1));
+
+            Assert.IsFalse(HasStageReminder(inner.LastMessages));
+            Assert.AreEqual(0, run.StageCheckpointReminders);
+        }
+    }
+
+    [TestMethod]
+    public async Task 阶段收敛提醒_自动续跑Reset后重新计数()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = true,
+            StageCheckpointToolCalls = 1,
+            StageCheckpointRepeatToolCalls = 1,
+            StageCheckpointMaxReminders = 1
+        };
+        var inner = new CapturingChatClient();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, _ => { });
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+        Assert.IsFalse(HasStageReminder(inner.LastMessages), "首次请求前计量尚未累计本次消息中的工具调用");
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+        Assert.IsTrue(HasStageReminder(inner.LastMessages));
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+        Assert.IsFalse(HasStageReminder(inner.LastMessages), "达到最大次数后，同一执行尝试不得继续提醒");
+        Assert.AreEqual(1, run.StageCheckpointReminders);
+
+        run.Reset();
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+        Assert.IsFalse(HasStageReminder(inner.LastMessages), "Reset 后首次请求仍需先重建计量");
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+
+        Assert.IsTrue(HasStageReminder(inner.LastMessages), "Reset 后旧的最大次数状态必须随代次重置");
+        Assert.AreEqual(1, run.StageCheckpointReminders, "Reset 后审计计数应清零并重新累计");
+    }
+
+    [TestMethod]
+    public async Task 阶段收敛提醒_与软预算提醒合并追加且不受软提醒开关影响()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftCheckpointEnabled = false,
+            RunSoftBudgetEnabled = true,
+            RunMaxRequests = 1,
+            RunMaxInputTokens = int.MaxValue,
+            RunSoftThresholdPercent = 100,
+            StageCheckpointEnabled = true,
+            StageCheckpointToolCalls = 1,
+            StageCheckpointRepeatToolCalls = 1,
+            StageCheckpointMaxReminders = 1
+        };
+        var inner = new CapturingChatClient();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, _ => { });
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+        await client.GetResponseAsync(BuildToolCallMessages(1));
+
+        var text = inner.LastMessages!.Last().Text;
+        StringAssert.Contains(text, "[阶段收敛提醒]");
+        StringAssert.Contains(text, "[预算提醒]");
+    }
+
+    private static List<ChatMessage> BuildToolCallMessages(int toolCallCount)
+    {
+        var calls = Enumerable.Range(1, toolCallCount)
+            .Select(i => (AIContent)new FunctionCallContent(
+                $"call-{i}",
+                "Read",
+                new Dictionary<string, object?> { ["path"] = $"src/file-{i}.cs" }))
+            .ToList();
+
+        return
+        [
+            new ChatMessage(ChatRole.User, "继续实施"),
+            new ChatMessage(ChatRole.Assistant, calls)
+        ];
+    }
+
+    private static bool HasStageReminder(IReadOnlyList<ChatMessage>? messages)
+        => messages?.Any(m => m.Text?.Contains("[阶段收敛提醒]", StringComparison.Ordinal) == true) == true;
+
+    [TestMethod]
     public async Task 软阈值收口_不受常规熔断开关门控()
     {
         // 放宽上限（关常规熔断）不该连带关掉「到软阈值就换干净上下文续跑」这条保护：
@@ -2051,12 +2290,16 @@ public class TokenBudgetUnitTest
 
         public UsageDetails? Usage { get; init; }
 
+        public bool ThrowOnResponse { get; set; }
+
         public Task<ChatResponse> GetResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
         {
             LastMessages = messages.ToList();
+            if (ThrowOnResponse) throw new InvalidOperationException("simulated request failure");
+
             var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok"));
             if (Usage is not null) response.Usage = Usage;
             return Task.FromResult(response);
