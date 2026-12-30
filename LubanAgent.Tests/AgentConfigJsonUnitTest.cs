@@ -260,4 +260,29 @@ public sealed class AgentConfigJsonUnitTest
         // 0 与正整数均合法（当前库内 DefaultNodeTimeoutSeconds=300、MaxReplanAttempts 缺省回退 3）
         Assert.IsNull(AgentConfigJson.Validate("""{"Orchestration":{"MaxReplanAttempts":0,"DefaultNodeTimeoutSeconds":"300","ReflectionTimeoutSeconds":60}}"""));
     }
+
+    [TestMethod]
+    public void Validate_AuxiliaryBackend_RejectsUnknownEnumAndNonString()
+    {
+        var invalidDefault = AgentConfigJson.Validate("""{"Auxiliary":{"DefaultBackend":"bogus"}}""");
+        Assert.IsNotNull(invalidDefault);
+        StringAssert.Contains(invalidDefault, "Auxiliary.DefaultBackend");
+        StringAssert.Contains(invalidDefault, "辅助后端");
+
+        var invalidTask = AgentConfigJson.Validate("""{"Auxiliary":{"Tasks":{"title":{"Backend":"bogus"}}}}""");
+        Assert.IsNotNull(invalidTask);
+        StringAssert.Contains(invalidTask, "Auxiliary.Tasks.title.Backend");
+
+        var nonString = AgentConfigJson.Validate("""{"Auxiliary":{"DefaultBackend":123}}""");
+        Assert.IsNotNull(nonString);
+        StringAssert.Contains(nonString, "Auxiliary.DefaultBackend");
+    }
+
+    [TestMethod]
+    public void Validate_AuxiliaryBackend_AcceptsKnownEnumNamesAndEmpty()
+    {
+        Assert.IsNull(AgentConfigJson.Validate(
+            """{"Auxiliary":{"DefaultBackend":"auto","Tasks":{"title":{"Backend":"llm"},"tool_security_review":{"Backend":"LOCAL"},"other":{"Backend":""}}}}"""));
+        Assert.IsNull(AgentConfigJson.Validate("""{"Auxiliary":{"Tasks":{"title":{"Backend":null}}}}"""));
+    }
 }

@@ -439,6 +439,9 @@ public static class AgentConfigJson
     /// <summary>工具组预设名（与 <c>ToolPresets</c> 一致）。</summary>
     private static readonly string[] ToolPresetNames = ["full", "balanced", "coding", "office", "minimal"];
 
+    /// <summary>辅助任务后端策略名（与 <c>AuxBackendKind</c> 及前端下拉一致），大小写不敏感。</summary>
+    private static readonly string[] AuxBackendNames = ["auto", "llm", "local"];
+
     /// <summary>
     /// 校验数值项：接受 JSON 数字或数字字符串（配置系统投影出的值一律是字符串），缺省/null 跳过；
     /// 类型不对或越界时返回中文原因。
@@ -516,6 +519,42 @@ public static class AgentConfigJson
                 return $"Orchestration.PlannerReasoningEffort '{planner}' 不是可用的思考强度" +
                        $"（可选：留空、{string.Join(" / ", EffortNames)}）";
             }
+        }
+
+        // Auxiliary 的 DefaultBackend 与 Tasks.*.Backend 绑定为 AuxBackendKind 枚举，
+        // 非法字符串会在宿主启动绑定配置时抛异常，保存期必须拦住
+        if (root["Auxiliary"] is JsonObject auxiliary)
+        {
+            var backendError = ValidateAuxBackend(auxiliary["DefaultBackend"], "Auxiliary.DefaultBackend");
+            if (backendError is not null) return backendError;
+
+            if (auxiliary["Tasks"] is { } tasksNode)
+            {
+                if (tasksNode is not JsonObject tasks) return "Auxiliary.Tasks 必须是 JSON 对象";
+
+                foreach (var (taskName, taskNode) in tasks)
+                {
+                    if (taskNode is null) continue;
+                    if (taskNode is not JsonObject task) return $"Auxiliary.Tasks.{taskName} 必须是 JSON 对象";
+
+                    var error = ValidateAuxBackend(task["Backend"], $"Auxiliary.Tasks.{taskName}.Backend");
+                    if (error is not null) return error;
+                }
+            }
+        }
+
+        return null;
+    }
+
+    /// <summary>校验辅助后端策略枚举；留空表示跟随默认。</summary>
+    private static string? ValidateAuxBackend(JsonNode? node, string path)
+    {
+        var backend = ReadOptionText(node, path, out var error);
+        if (error is not null) return error;
+        if (!string.IsNullOrEmpty(backend) && !AuxBackendNames.Contains(backend, StringComparer.OrdinalIgnoreCase))
+        {
+            return $"{path} '{backend}' 不是可用的辅助后端" +
+                   $"（可选：留空、{string.Join(" / ", AuxBackendNames)}）";
         }
 
         return null;
