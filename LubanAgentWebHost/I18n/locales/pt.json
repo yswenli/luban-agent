@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "Tokens",
         "usage.breakdown.column.ratio": "Participação",
         "usage.breakdown.column.source": "Origem",
-        "usage.breakdown.estimated": "est.",
         "usage.breakdown.cachedInline": "cache {tokens}",
         "usage.breakdown.inputInline": "entrada {tokens}",
         "usage.breakdown.note.input": "Os componentes são estimados a partir de perfis de caracteres do corpo da requisição; os totais seguem o usage do provedor. A soma dos componentes está ancorada ao total autoritativo da barra.",

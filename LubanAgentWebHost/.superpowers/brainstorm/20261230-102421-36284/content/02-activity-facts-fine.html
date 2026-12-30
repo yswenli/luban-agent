@@ -1,0 +1,322 @@
+<!doctype html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<title>活动汇总：工具动作细化分项</title>
+<style>
+  :root {
+    --bg: #f3f4f6; --surface: #ffffff; --surface-2: #f7f8fa; --surface-3: #eef0f4;
+    --border: #e5e7eb; --border-strong: #d5d9e0; --text: #17191d; --text-dim: #5f6670;
+    --text-faint: #9aa1ab; --accent: #22512a; --accent-hover: #1a3f21; --accent-soft: #e9f2ea;
+    --radius-sm: 8px; --fx-peak: var(--accent-hover);
+    --font: 'Microsoft YaHei', 'NSimSun', '新宋体', sans-serif;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  html[data-theme='dark'] {
+    --bg: #16181c; --surface: #1c1f24; --surface-2: #21252b; --surface-3: #272c33;
+    --border: #31363f; --border-strong: #3f4652; --text: #e7e9ec; --text-dim: #a2a8b3;
+    --text-faint: #727a86; --accent: #7fbf8f; --accent-hover: #93d3a3; --accent-soft: #1e3325;
+  }
+  * { box-sizing: border-box; }
+  body { margin: 0; padding: 28px; background: var(--bg); color: var(--text);
+    font-family: var(--font); font-size: 14px; line-height: 1.6; }
+  h1 { font-size: 18px; margin: 0 0 4px; }
+  h2 { font-size: 14px; margin: 26px 0 8px; color: var(--text-dim); font-weight: 600; }
+  .hint { color: var(--text-faint); font-size: 12.5px; margin: 0 0 18px; }
+  .card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px;
+    padding: 18px 20px; margin-bottom: 16px; }
+  .toolbar { display: flex; gap: 8px; align-items: center; margin-bottom: 14px; flex-wrap: wrap; }
+  .btn { border: 1px solid var(--border-strong); background: var(--surface-2); color: var(--text-dim);
+    border-radius: 999px; padding: 4px 12px; font-size: 12px; cursor: pointer; }
+  .btn:hover { color: var(--text); border-color: var(--accent); }
+
+  /* ── 活动汇总行 ──────────────────────────────────────── */
+  .activity { border: 1px dashed transparent; border-radius: var(--radius-sm);
+    transition: border-color .15s, background-color .15s; }
+  .activity:hover { border-color: var(--border-strong); background: var(--surface-2); }
+  .fold-head { display: flex; align-items: flex-start; gap: 8px; width: 100%;
+    padding: 7px 12px; font-size: 12.5px; color: var(--text-dim);
+    background: none; border: 0; text-align: left; cursor: pointer; }
+  .fold-head > svg { margin-top: 3px; flex: none; }
+  .activity-label { display: inline-flex; align-items: center; gap: 4px 9px; flex-wrap: wrap; min-width: 0; }
+  .fact { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .fact-icon { color: var(--text-faint); display: inline-flex; }
+  .fact-icon svg { width: 13px; height: 13px; }
+  .fact.is-new { color: var(--text); }
+  .activity-sep { color: var(--text-faint); }
+  .count-label { display: inline-flex; align-items: center; gap: 3px; white-space: nowrap; }
+  .summary-time { margin-left: auto; font-variant-numeric: tabular-nums;
+    color: var(--text-faint); font-size: 12px; white-space: nowrap; }
+  .more-chip { border: 1px solid var(--border-strong); background: var(--surface-3);
+    color: var(--text-dim); border-radius: 999px; font-size: 11.5px; padding: 1px 9px; cursor: pointer; }
+  .more-chip:hover { color: var(--text); border-color: var(--accent); }
+
+  /* 逐位上翻数字 */
+  .count-roll { display: inline-flex; overflow: hidden; height: 1.35em; line-height: 1.35em;
+    font-variant-numeric: tabular-nums; --count-row-h: 1.35em; }
+  .count-digit { display: inline-flex; overflow: hidden; height: 1.35em; }
+  .count-col { display: inline-flex; flex-direction: column; will-change: transform; }
+  .count-col.rolling { transition: transform 240ms cubic-bezier(0.22, 0.61, 0.36, 1); }
+  .count-item { display: flex; align-items: center; justify-content: center; height: 1.35em;
+    min-width: .62em; line-height: 1; }
+
+  .is-live > .fold-head .fold-label { color: var(--accent); }
+  .is-live > .fold-head::after { content: ''; width: 6px; height: 6px; border-radius: 999px;
+    background: var(--accent); animation: pulse 1.2s ease-in-out infinite; margin-top: 5px; }
+  @keyframes pulse { 0%,100% { opacity: .25; } 50% { opacity: 1; } }
+
+  /* 生成中指示 */
+  .composer-mock { position: relative; border-top: 1px solid var(--border); padding-top: 14px; }
+  .live-status { display: flex; align-items: center; gap: 7px; min-height: 20px;
+    font-size: 12.5px; color: var(--text-dim); }
+  .live-status-icon { color: var(--accent); display: inline-flex; }
+  .live-status-icon svg { width: 15px; height: 15px; }
+  .live-roll { position: relative; overflow: hidden; height: 1.5em; line-height: 1.5em; min-width: 0; }
+  .live-roll-item { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+  .live-roll-item.enter { animation: live-roll-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+  .live-roll-item.leave { position: absolute; left: 0; top: 0; right: 0;
+    animation: live-roll-out 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both; }
+  @keyframes live-roll-in { from { transform: translateY(100%); opacity: 0; } to { transform: translateY(0); opacity: 1; } }
+  @keyframes live-roll-out { from { transform: translateY(0); opacity: 1; } to { transform: translateY(-100%); opacity: 0; } }
+  .live-roll-item.shine {
+    background-image: linear-gradient(100deg, var(--text-dim) 30%, var(--text-dim) 42%, var(--fx-peak) 50%, var(--text-dim) 58%, var(--text-dim) 70%);
+    background-size: 240% 100%; -webkit-background-clip: text; background-clip: text; color: transparent;
+    animation: fx-shine-sweep 2.2s linear infinite, live-roll-in 260ms cubic-bezier(0.22, 0.61, 0.36, 1) both;
+  }
+  @keyframes fx-shine-sweep { from { background-position: 130% 0; } to { background-position: -130% 0; } }
+  .composer { margin-top: 10px; height: 88px; border: 1px solid var(--border-strong);
+    border-radius: 12px; background: var(--surface); display: flex; align-items: center;
+    padding: 0 14px; color: var(--text-faint); font-size: 13px; }
+
+  /* 口径表 */
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+  th { color: var(--text-faint); font-weight: 600; }
+  td code, .note code { font-family: var(--mono); font-size: 11.5px; background: var(--surface-3);
+    padding: 1px 5px; border-radius: 4px; }
+  .ico { display: inline-flex; align-items: center; gap: 5px; color: var(--text-dim); }
+  .ico svg { width: 13px; height: 13px; }
+  .note { background: var(--surface-2); border: 1px solid var(--border); border-radius: 8px;
+    padding: 12px 14px; color: var(--text-dim); font-size: 12.5px; }
+  .note ul { margin: 6px 0 0; padding-left: 18px; }
+</style>
+</head>
+<body>
+
+<h1>活动汇总：把「工具 62 次」拆成用户看得懂的动作</h1>
+<p class="hint">按真实工具名归类（框架 <code>LuBan.AIAgent/Tools</code> 的注册名 + MCP 的 <code>mcp_{server}_{tool}</code>）。零计数不显示；超出首行折叠成「＋N 项」，点击就地展开。</p>
+
+<div class="card">
+  <div class="toolbar">
+    <button class="btn" id="themeBtn">切换深浅主题</button>
+    <button class="btn" id="tickBtn">模拟一次工具完成（数字上翻）</button>
+    <button class="btn" id="toggleMore">展开 / 收起折叠项</button>
+  </div>
+
+  <div class="activity" id="activity">
+    <button class="fold-head" aria-expanded="false">
+      <svg viewBox="0 0 24 24" width="12" height="12" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><path d="m7 9 5 5 5-5"/></svg>
+      <span class="fold-label activity-label" id="facts"></span>
+      <span class="summary-time">2 分 14 秒</span>
+    </button>
+  </div>
+
+  <div class="note" style="margin-top:14px">
+    <b>呈现规则</b>
+    <ul>
+      <li>分项按固定优先级排序（读取 → 编辑 → 浏览目录 → 搜索 → 运行 → 访问网址 → 浏览器 → 截图 → MCP → Git → 子智能体 → 思考 → 其它），零计数项不占位。</li>
+      <li>首行最多显示 <b>6</b> 项，其余收进「＋N 项」胶囊，点击就地展开成第二行（不弹层，不占高）。</li>
+      <li>每项悬停给出 <code>title</code> 明细：具体哪些工具算进这一类（如「访问 4 个网址 → WebFetch」）。</li>
+      <li>数字仍是 <code>RollingDigits</code> 逐位上翻；流式中每完成一次工具，对应项 +1。</li>
+    </ul>
+  </div>
+</div>
+
+<h2>归类口径（按当前框架与产品的真实注册名）</h2>
+<div class="card">
+  <table>
+    <thead><tr><th>分项</th><th>工具名（归一化后，去掉 <code>Async</code>）</th><th>单位</th></tr></thead>
+    <tbody id="mapRows"></tbody>
+  </table>
+</div>
+
+<h2>左下角生成中指示（文案变更向上翻滚，配细化后的动作）</h2>
+<div class="card">
+  <div class="composer-mock">
+    <div class="live-status">
+      <span class="live-status-icon" id="liveIcon"></span>
+      <span class="live-roll" id="liveRoll"><span class="live-roll-item shine">正在读取文件 Chat.tsx</span></span>
+    </div>
+    <div class="composer">输入消息…</div>
+  </div>
+  <div class="toolbar" style="margin:14px 0 0">
+    <button class="btn" id="rotateBtn">模拟下一次直播文案（上翻）</button>
+  </div>
+  <div class="note" style="margin-top:12px">
+    动效沿用上一版：旧文案 <code>translateY(0 → -100%)</code> 淡出，新文案 <code>translateY(100% → 0)</code> 滚入，260ms；
+    细化后新增的几档动作（访问网址、浏览器操作、截图、MCP、Git、子智能体）各自配一枚既有图标（<code>globe</code> / <code>monitor</code> / <code>camera</code> / <code>mcp</code> / <code>git</code> / <code>agents</code>），都已在 <code>Icons.tsx</code> 里存在。
+  </div>
+</div>
+
+<script>
+/* ── 图标（与 Icons.tsx 同名同源，仅取用到的几枚） ───────────── */
+const ICONS = {
+  eye: '<path d="M2 12s3.5-6.5 10-6.5S22 12 22 12s-3.5 6.5-10 6.5S2 12 2 12Z"/><circle cx="12" cy="12" r="2.6"/>',
+  pencil: '<path d="M4 20h4L20 8a2.8 2.8 0 0 0-4-4L4 16v4Z"/>',
+  search: '<path d="M11 4a7 7 0 1 0 4.6 12.2L21 21"/>',
+  folder: '<path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2Z"/>',
+  terminal: '<path d="m5 8 3.5 3.5L12 8M5 16h6"/><rect x="2.5" y="4" width="19" height="16" rx="2.5"/>',
+  globe: '<circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c3 3.2 3 14.8 0 18M12 3c-3 3.2-3 14.8 0 18"/>',
+  monitor: '<rect x="3" y="4" width="18" height="12" rx="2"/><path d="M8 20h8M12 16v4"/>',
+  camera: '<path d="M4 8h3l1.5-2h7L17 8h3v11H4Z"/><circle cx="12" cy="13" r="3.2"/>',
+  mcp: '<path d="m12 3 3 3-3 3-3-3ZM12 15l3 3-3 3-3-3ZM5.2 9l3 3-3 3-3-3ZM18.8 9l3 3-3 3-3-3Z"/>',
+  git: '<circle cx="6" cy="6" r="2.4"/><circle cx="6" cy="18" r="2.4"/><circle cx="18" cy="12" r="2.4"/><path d="M6 8.4v7.2M6 12h9.6"/>',
+  agents: '<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.2 2.7-5 6-5s6 1.8 6 5"/><path d="M16 6.2a3 3 0 0 1 0 5.6M18 20c0-2.3-.8-3.9-2.2-4.8"/>',
+  brain: '<circle cx="12" cy="12" r="8"/><path d="M9 12h6M12 9v6"/>',
+  toolbox: '<rect x="3" y="8" width="18" height="11" rx="2"/><path d="M9 8V6a2 2 0 0 1 2-2h2a2 2 0 0 1 2 2v2"/>',
+  shield: '<path d="M12 3 4.5 6v6c0 4.2 3 7.2 7.5 9 4.5-1.8 7.5-4.8 7.5-9V6Z"/>',
+};
+
+const svg = (name) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${ICONS[name] || ICONS.toolbox}</svg>`;
+
+/* ── 分项定义（顺序即展示优先级） ─────────────────────────── */
+const CATS = [
+  { key: 'read',    icon: 'eye',      label: '读取',     unit: '个文件',    count: 13, tools: 'Read / ReadSpreadsheet / GetFileInfo' },
+  { key: 'edit',    icon: 'pencil',   label: '编辑',     unit: '个文件',    count: 5,  tools: 'Write / Edit / MultiEdit / BatchEdit / DeleteFile / MoveFile / CopyFile / CreateDirectory' },
+  { key: 'dir',     icon: 'folder',   label: '浏览目录', unit: '次',        count: 3,  tools: 'LS / GetWorkspaceOverview' },
+  { key: 'search',  icon: 'search',   label: '搜索',     unit: '次',        count: 12, tools: 'Grep / Glob / SearchCode / WikiSearch / LogGrep' },
+  { key: 'run',     icon: 'terminal', label: '运行',     unit: '条命令',    count: 13, tools: 'Bash / BashOutput / RunPython / RunLua / KillShell' },
+  { key: 'url',     icon: 'globe',    label: '访问',     unit: '个网址',    count: 4,  tools: 'WebFetch' },
+  { key: 'browser', icon: 'monitor',  label: '浏览器',   unit: '次操作',    count: 6,  tools: 'Navigate / Click / TypeText / WaitForSelector / GetContent / GetCurrentUrl' },
+  { key: 'shot',    icon: 'camera',   label: '截图',     unit: '张',        count: 2,  tools: 'Screenshot' },
+  { key: 'mcp',     icon: 'mcp',      label: 'MCP',      unit: '次调用',    count: 7,  tools: 'mcp_{server}_{tool} / mcp_list_resources / mcp_read_resource' },
+  { key: 'git',     icon: 'git',      label: 'Git',      unit: '次操作',    count: 4,  tools: 'GitRead / GitCommit / GitPush … 全套 Git*' },
+  { key: 'sub',     icon: 'agents',   label: '子智能体', unit: '个',        count: 2,  tools: 'TaskSubAgent' },
+  { key: 'ask',     icon: 'shield',   label: '提问',     unit: '次',        count: 1,  tools: 'AskUserQuestion' },
+  { key: 'other',   icon: 'toolbox',  label: '其它工具', unit: '次',        count: 3,  tools: 'Skill / TodoWrite / Memory* / Wiki* / 编排 / 检索 / 连接器与 MCP 管理 / CompactContext / search_tools / load_tools' },
+  { key: 'think',   icon: null,       label: '思考',     unit: '次',        count: 31, tools: '模型思考块（非工具）' },
+];
+
+const FIRST_ROW = 6;
+let expanded = false;
+const factsHost = document.getElementById('facts');
+
+function factHtml(cat, index) {
+  return `<span class="fact${index >= FIRST_ROW ? ' is-new' : ''}" title="${cat.tools}">` +
+    (cat.icon ? `<span class="fact-icon">${svg(cat.icon)}</span>` : '') +
+    `<span class="count-label">${cat.label} <span class="count-roll" data-key="${cat.key}"></span> ${cat.unit}</span>` +
+    `</span>`;
+}
+
+function render() {
+  const visible = CATS.filter((c) => c.count > 0);
+  const head = expanded ? visible : visible.slice(0, FIRST_ROW);
+  const rest = visible.length - head.length;
+  factsHost.innerHTML = head.map(factHtml).join('<span class="activity-sep">·</span>') +
+    (rest > 0 ? `<button class="more-chip" id="moreChip" type="button">＋${rest} 项</button>` : '');
+  if (rest > 0) {
+    document.getElementById('moreChip').addEventListener('click', (e) => {
+      e.stopPropagation();
+      expanded = true;
+      render();
+    });
+  }
+  document.querySelectorAll('.count-roll').forEach((el) => {
+    const cat = CATS.find((c) => c.key === el.dataset.key);
+    paint(el, String(cat.count));
+  });
+}
+
+const paint = (host, text) => {
+  host.innerHTML = Array.from(text, (ch) => `<span class="count-digit"><span class="count-item">${ch}</span></span>`).join('');
+};
+
+function rollHost(host, from, to) {
+  const width = to.length;
+  const padded = from.padStart(width, ' ');
+  let html = '';
+  for (let i = 0; i < width; i++) {
+    const prev = padded[i], next = to[i];
+    if (prev === next) html += `<span class="count-digit"><span class="count-item">${next}</span></span>`;
+    else html += '<span class="count-digit"><span class="count-col">' +
+      `<span class="count-item">${prev === ' ' ? '&nbsp;' : prev}</span><span class="count-item">${next}</span>` +
+      '</span></span>';
+  }
+  host.innerHTML = html;
+  const cols = host.querySelectorAll('.count-col');
+  host.getBoundingClientRect();
+  requestAnimationFrame(() => cols.forEach((c) => {
+    c.classList.add('rolling');
+    c.style.transform = 'translateY(calc(var(--count-row-h) * -1))';
+  }));
+  setTimeout(() => paint(host, to), 380);
+}
+
+render();
+
+document.getElementById('toggleMore').onclick = () => {
+  expanded = !expanded;
+  render();
+};
+
+document.getElementById('tickBtn').onclick = () => {
+  const host = [...document.querySelectorAll('.count-roll')][Math.floor(Math.random() * document.querySelectorAll('.count-roll').length)];
+  const cat = CATS.find((c) => c.key === host.dataset.key);
+  const from = cat.count;
+  cat.count = from + 1;
+  rollHost(host, String(from), String(cat.count));
+};
+
+/* ── 口径表 ─────────────────────────────────────────────── */
+document.getElementById('mapRows').innerHTML = CATS.map((c) =>
+  `<tr>
+     <td><span class="ico">${c.icon ? svg(c.icon) : ''}${c.label}</span></td>
+     <td>${c.tools.split(' / ').map((t) => `<code>${t}</code>`).join(' ')}</td>
+     <td>${c.unit}</td>
+   </tr>`).join('');
+
+/* ── 生成中指示：文案上翻 ───────────────────────────────── */
+const THEMES = [
+  ['正在读取文件 Chat.tsx', 'eye'],
+  ['正在编辑文件 styles.css', 'pencil'],
+  ['正在搜索目录 src/**/*.ts', 'search'],
+  ['正在执行 npm run build', 'terminal'],
+  ['正在访问 https://192.168.3.215:18080', 'globe'],
+  ['正在浏览器点击 .send-btn', 'monitor'],
+  ['正在截图 .luban-agent/temp/shot.png', 'camera'],
+  ['正在调用 MCP · yunxiao/list_pipelines', 'mcp'],
+  ['正在执行 Git 提交 · feat: 活动分项', 'git'],
+  ['正在派发子智能体 · 样式核查', 'agents'],
+  ['正在思考', 'brain'],
+  ['等待你的确认', 'shield'],
+];
+const roll = document.getElementById('liveRoll');
+const liveIcon = document.getElementById('liveIcon');
+let idx = 0;
+liveIcon.innerHTML = svg('eye');
+
+document.getElementById('rotateBtn').onclick = () => {
+  idx = (idx + 1) % THEMES.length;
+  const [text, icon] = THEMES[idx];
+  liveIcon.innerHTML = svg(icon);
+
+  const old = roll.querySelector('.live-roll-item:not(.leave)');
+  if (old) {
+    old.classList.remove('shine');
+    old.classList.add('leave');
+    setTimeout(() => old.remove(), 300);
+  }
+  const next = document.createElement('span');
+  next.className = 'live-roll-item shine enter';
+  next.textContent = text;
+  roll.appendChild(next);
+  setTimeout(() => next.classList.remove('enter'), 320);
+};
+
+document.getElementById('themeBtn').onclick = () => {
+  const html = document.documentElement;
+  html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+};
+</script>
+</body>
+</html>

@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "Токены",
         "usage.breakdown.column.ratio": "Доля",
         "usage.breakdown.column.source": "Источник",
-        "usage.breakdown.estimated": "оцен.",
         "usage.breakdown.cachedInline": "кэш {tokens}",
         "usage.breakdown.inputInline": "вход {tokens}",
         "usage.breakdown.note.input": "Компоненты оцениваются по профилям символов тела запроса; итоги соответствуют usage провайдера. Сумма компонентов привязана к авторитетному итогу столбца.",

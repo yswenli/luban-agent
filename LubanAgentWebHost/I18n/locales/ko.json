@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "토큰",
         "usage.breakdown.column.ratio": "비중",
         "usage.breakdown.column.source": "출처",
-        "usage.breakdown.estimated": "추정",
         "usage.breakdown.cachedInline": "캐시 {tokens}",
         "usage.breakdown.inputInline": "입력 {tokens}",
         "usage.breakdown.note.input": "구성 항목은 요청 본문 문자 프로필에서 추정되며 총량은 공급자 usage를 따릅니다. 구성 항목 합계는 막대 상단의 권위 있는 총량에 고정됩니다.",

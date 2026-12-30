@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "Tokens",
         "usage.breakdown.column.ratio": "Share",
         "usage.breakdown.column.source": "Source",
-        "usage.breakdown.estimated": "est.",
         "usage.breakdown.cachedInline": "cached {tokens}",
         "usage.breakdown.inputInline": "input {tokens}",
         "usage.breakdown.note.input": "Components are estimated from request-body character profiles; totals follow provider usage. Component sums are anchored to the authoritative bar total.",

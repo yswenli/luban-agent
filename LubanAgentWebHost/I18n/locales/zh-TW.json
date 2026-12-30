@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "Token",
         "usage.breakdown.column.ratio": "佔比",
         "usage.breakdown.column.source": "來源",
-        "usage.breakdown.estimated": "估",
         "usage.breakdown.cachedInline": "快取 {tokens}",
         "usage.breakdown.inputInline": "輸入 {tokens}",
         "usage.breakdown.note.input": "分項依請求內容字元画像估算，總量以供應商 usage 為準；分項之和已錨定柱頂權威總量。",

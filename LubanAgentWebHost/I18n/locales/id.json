@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "Token",
         "usage.breakdown.column.ratio": "Porsi",
         "usage.breakdown.column.source": "Sumber",
-        "usage.breakdown.estimated": "est.",
         "usage.breakdown.cachedInline": "cache {tokens}",
         "usage.breakdown.inputInline": "input {tokens}",
         "usage.breakdown.note.input": "Komponen diperkirakan dari profil karakter isi permintaan; total mengikuti usage penyedia. Jumlah komponen berlabuh ke total otoritatif batang.",

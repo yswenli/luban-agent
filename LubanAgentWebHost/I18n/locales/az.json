@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "Token",
         "usage.breakdown.column.ratio": "Pay",
         "usage.breakdown.column.source": "Mənbə",
-        "usage.breakdown.estimated": "təx.",
         "usage.breakdown.cachedInline": "keş {tokens}",
         "usage.breakdown.inputInline": "giriş {tokens}",
         "usage.breakdown.note.input": "Komponentlər sorğu gövdəsinin xarakter profillərindən təxmin edilir; yekunlar provayder usage göstəricisinə uyğundur. Komponentlərin cəmi çubuğun səlahiyyətli yekununa bərkidilir.",

@@ -9916,15 +9916,14 @@ a.nav-item {
 
 /* 汇总柱阵：一列一根柱，柱高 = 该项 ÷ 合计用量，柱顶绝对值、柱下标签与占比 */
 .ws-usage-bars {
-  /* 合计/输入累计/输入缓存统一主题绿；思考/输出/折算成本保留语义色 */
+  /* 合计/输入累计统一主题绿；思考/输出/折算成本保留语义色 */
   --c-total: var(--green-fill);
   --c-input: var(--green-deep);
-  --c-cached: var(--green-deep);
   --c-reasoning: var(--hl-title);
   --c-output: var(--ring-3);
   --c-cost: var(--hl-builtin);
   margin-top: 2px;
-  /* 面板可拖宽，窄到放不下 6 列标签时按容器宽度收紧字号 */
+  /* 面板可拖宽，窄到放不下 5 列标签时按容器宽度收紧字号 */
   container-type: inline-size;
 }
 
@@ -9997,11 +9996,6 @@ a.nav-item {
   color: var(--text-faint);
 }
 
-.ws-usage-bars .labels .badge {
-  font-style: normal;
-  color: var(--ok);
-}
-
 /* 合计是基准柱：实心主题绿（深色 #2f6b3c / 浅色 #22512a，均来自 --green-fill），不再用虚线 */
 .ws-usage-bars .col.base .bar {
   background: linear-gradient(180deg, rgba(var(--green-deep-rgb), 0.95), var(--green-fill));
@@ -10019,15 +10013,9 @@ a.nav-item {
 }
 
 .ws-usage-bars .col.input .bar { background: var(--c-input); }
-.ws-usage-bars .col.cached .bar { background: var(--c-cached); }
 .ws-usage-bars .col.reasoning .bar { background: var(--c-reasoning); }
 .ws-usage-bars .col.output .bar { background: var(--c-output); }
 .ws-usage-bars .col.cost .bar { background: var(--c-cost); }
-
-.ws-usage-bars .col.cached .val,
-.ws-usage-bars .labels > span.cached {
-  color: var(--ok);
-}
 
 /* 输入柱堆叠分段（方案 B）：段色按稳定前缀→易变尾部的绿色透明度阶梯 */
 .ws-usage-bars .bar.ws-usage-stack {
@@ -10051,11 +10039,6 @@ a.nav-item {
 .ws-usage-bars .bar.ws-usage-stack i.seg-toolDefinition { background-color: rgba(var(--green-deep-rgb), 0.52); }
 .ws-usage-bars .bar.ws-usage-stack i.seg-history { background-color: rgba(var(--green-deep-rgb), 0.70); }
 .ws-usage-bars .bar.ws-usage-stack i.seg-toolResult { background-color: rgba(var(--green-deep-rgb), 0.88); }
-
-/* 缓存柱堆叠段叠加斜纹，表达「缓存/估算」 */
-.ws-usage-bars .bar.ws-usage-stack.cached i {
-  background-image: repeating-linear-gradient(45deg, rgba(255, 255, 255, 0.18) 0 3px, transparent 3px 7px);
-}
 
 /* 可点击下钻的输入柱 */
 .ws-usage-bars .col.clickable { cursor: pointer; }
@@ -10197,17 +10180,6 @@ a.nav-item {
 .ws-usage-bd-dot.seg-history { background-color: rgba(var(--green-deep-rgb), 0.70); }
 .ws-usage-bd-dot.seg-toolResult { background-color: rgba(var(--green-deep-rgb), 0.88); }
 
-.ws-usage-bd-est {
-  display: inline-block;
-  margin-left: 4px;
-  padding: 0 3px;
-  border: 1px solid var(--warn-border);
-  border-radius: 3px;
-  color: var(--warn);
-  font-size: 9px;
-  line-height: 1.5;
-}
-
 .ws-usage-bd-sub {
   display: block;
   margin-top: 1px;
@@ -10229,7 +10201,7 @@ a.nav-item {
   .ws-usage-bd-table .col-source { display: none; }
 }
 
-/* 面板拖窄时 6 列标签会互相挤压：收紧间距与字号，仍保持每列一行标签 */
+/* 面板拖窄时 5 列标签会互相挤压：收紧间距与字号，仍保持每列一行标签 */
 @container (max-width: 300px) {
   .ws-usage-bars .axis,
   .ws-usage-bars .labels {

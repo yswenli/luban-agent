@@ -477,7 +477,6 @@
         "usage.breakdown.column.tokens": "Tokeny",
         "usage.breakdown.column.ratio": "Udział",
         "usage.breakdown.column.source": "Źródło",
-        "usage.breakdown.estimated": "szac.",
         "usage.breakdown.cachedInline": "pamięć podrz. {tokens}",
         "usage.breakdown.inputInline": "wejście {tokens}",
         "usage.breakdown.note.input": "Składniki szacowane na podstawie profili znaków treści żądania; sumy zgodne z usage dostawcy. Suma składników jest zakotwiczona do autorytatywnej sumy słupka.",

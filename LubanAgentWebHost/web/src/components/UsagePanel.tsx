@@ -44,13 +44,11 @@ interface SummaryBar {
   empty: boolean;
   /** 柱下显示的占比。 */
   ratioText: string;
-  /** 附加小标记（缓存命中率）；无则空串，占位保持各列行对齐。 */
-  badge: string;
   /** 悬停提示：绝对值 + 占比，纯数字不涉及译文。 */
   title?: string;
   /** 输入柱堆叠分段；有构成数据时渲染堆叠柱，否则单色柱。 */
   segments?: BarSegment[];
-  /** 可点击下钻明细卡（输入累计/缓存柱且有构成数据）。 */
+  /** 可点击下钻明细卡（输入累计柱且有构成数据）。 */
   clickable?: boolean;
   /** 明细卡是否展开（aria-expanded）。 */
   expanded?: boolean;
@@ -68,7 +66,6 @@ function buildSummaryBars(
     label: string;
     value: number | null;
     text: string;
-    badge: string;
     segments?: BarSegment[];
     clickable?: boolean;
     expanded?: boolean;
@@ -93,7 +90,6 @@ function buildSummaryBars(
     height: total > 0 ? '100' : '0',
     empty: total <= 0,
     ratioText: total > 0 ? '100%' : '—',
-    badge: '',
     title: formatNumber(total),
   };
 
@@ -107,7 +103,6 @@ function buildSummaryBars(
       height: height(item.value),
       empty: item.value == null || item.value <= 0,
       ratioText: ratio(item.value),
-      badge: item.badge,
       title: item.value == null ? undefined : `${formatNumber(item.value)} · ${ratio(item.value)}`,
       segments: item.segments,
       clickable: item.clickable,
@@ -247,8 +242,6 @@ export function UsagePanel(props: {
       sessions: 1,
     };
   });
-
-  const cacheRate = () => (summary().input > 0 ? (summary().cached / summary().input) * 100 : 0);
 
   /** 当前上下文占用：优先取会话行（手动压缩后的估算也会落库），旧数据回退到最近一轮请求输入。 */
   const rawLatestContextTokens = () => {
@@ -610,39 +603,27 @@ export function UsagePanel(props: {
     return hasBreakdown() ? formatEffectiveCost(value) : '—';
   }
 
-  function cachePercent(): string {
-    return hasBreakdown() && summary().input > 0 ? `${cacheRate().toFixed(0)}%` : '';
-  }
-
   /**
    * 汇总柱阵：柱高 = 该项 ÷ 合计用量，柱顶绝对值、柱下占比。
    *
    * 口径为「占合计用量」；输入累计含缓存命中、输出合计含思考，因此不按四段堆叠，
    * 而是把合计单独作为基准柱（实心主题绿），其余柱只是同一分母下的占比；
-   * 输入累计/输入缓存柱在有审计构成时另做柱内堆叠分段并可点击下钻。
+   * 输入累计柱在有审计构成时另做柱内堆叠分段并可点击下钻。
    */
   const summaryBars = createMemo<SummaryBar[]>(() => {
     const data = summary();
     const known = hasBreakdown();
     const value = (raw: number): number | null => (known ? raw : null);
     const common = [
-      { key: 'input', label: t('usage.input'), value: value(data.input), text: summaryValue(data.input), badge: '' },
-      {
-        key: 'cached',
-        label: t('usage.cachedInput'),
-        value: value(data.cached),
-        text: summaryValue(data.cached),
-        badge: cachePercent(),
-      },
+      { key: 'input', label: t('usage.input'), value: value(data.input), text: summaryValue(data.input) },
     ];
     const tail = [
-      { key: 'output', label: t('usage.output'), value: value(data.output), text: summaryValue(data.output), badge: '' },
+      { key: 'output', label: t('usage.output'), value: value(data.output), text: summaryValue(data.output) },
       {
         key: 'cost',
         label: t('usage.effectiveCost'),
         value: known ? data.cost : null,
         text: costValue(data.cost),
-        badge: '',
       },
     ];
     // 全部会话的汇总没有「思考」一项，列数与汇总卡保持一致
@@ -654,26 +635,24 @@ export function UsagePanel(props: {
           label: t('usage.reasoning'),
           value: value(data.reasoning),
           text: summaryValue(data.reasoning),
-          badge: '',
         }, ...tail];
 
-    // 输入累计/缓存柱：可展开明细（P0 仅 session scope）。
+    // 输入累计柱：可展开明细（P0 仅 session scope）。
     // 可点判定不再强依赖 available：审计尚未归因（available=false）时柱子仍可展开，
     // 由明细卡自身呈现加载/失败重试/空态；否则数据缺失期间柱子会变成完全不可点的死柱。
     const breakdown = bdData();
-    const hasAuthoritativeInput = data.input > 0 || data.cached > 0;
+    const hasAuthoritativeInput = data.input > 0;
     const canDrill = props.scope === 'session'
       && (breakdown?.available === true ? breakdown.items.length > 0 : hasAuthoritativeInput);
     const decorated = items.map((item) => {
-      if (!canDrill || (item.key !== 'input' && item.key !== 'cached')) return item;
-      const isCached = item.key === 'cached';
+      if (!canDrill || item.key !== 'input') return item;
       // 无归因数据时不渲染分段（保持单色柱），但保留可点与展开态
       const segments: BarSegment[] = breakdown?.available !== true
         ? []
         : breakdown.items
           .map((it): BarSegment | null => {
-            const value = isCached ? (it.cachedTokens ?? 0) : it.inputTokens;
-            const total = isCached ? breakdown.cachedTotal : breakdown.inputTotal;
+            const value = it.inputTokens;
+            const total = breakdown.inputTotal;
             if (value <= 0 || total <= 0) return null;
             const ratio = (value / total) * 100;
             return {
@@ -708,10 +687,10 @@ export function UsagePanel(props: {
 
   /** 汇总柱阵渲染：一列一根柱，柱顶绝对值、柱下标签与占比；输入柱可堆叠分段并点击下钻。 */
   function SummaryBars() {
-    const onBarKeyDown = (event: KeyboardEvent, tab: 'input' | 'cached') => {
+    const onBarKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Enter' || event.key === ' ') {
         event.preventDefault();
-        toggleBreakdown(tab);
+        toggleBreakdown('input');
       }
     };
     return (
@@ -735,15 +714,15 @@ export function UsagePanel(props: {
                 aria-label={bar.clickable ? `${bar.label} ${bar.text}` : undefined}
                 aria-expanded={bar.clickable ? bar.expanded : undefined}
                 aria-controls={bar.clickable ? 'usage-breakdown-card' : undefined}
-                onClick={bar.clickable ? () => toggleBreakdown(bar.key === 'cached' ? 'cached' : 'input') : undefined}
-                onKeyDown={bar.clickable ? (event) => onBarKeyDown(event, bar.key === 'cached' ? 'cached' : 'input') : undefined}
+                onClick={bar.clickable ? () => toggleBreakdown('input') : undefined}
+                onKeyDown={bar.clickable ? (event) => onBarKeyDown(event) : undefined}
               >
                 <span class="val">{bar.text}</span>
                 <Show
                   when={bar.segments && bar.segments.length > 0}
                   fallback={<div class="bar" />}
                 >
-                  <div class="bar ws-usage-stack" classList={{ cached: bar.key === 'cached' }}>
+                  <div class="bar ws-usage-stack">
                     <For each={bar.segments}>
                       {(seg) => (
                         <i class={`seg-${seg.key}`} style={{ height: `${seg.ratio}%` }} title={seg.title} />
@@ -760,10 +739,7 @@ export function UsagePanel(props: {
             {(bar) => (
               <span classList={{ base: bar.base, [bar.key]: true }}>
                 {bar.label}
-                <em>
-                  {bar.ratioText}
-                  <Show when={bar.badge}>{(badge) => <i class="badge">{badge()}</i>}</Show>
-                </em>
+                <em>{bar.ratioText}</em>
               </span>
             )}
           </For>
@@ -881,9 +857,6 @@ export function UsagePanel(props: {
                     </td>
                     <td class="num">
                       {formatTokenCompact(row.value)}
-                      <Show when={row.it.estimated}>
-                        <span class="ws-usage-bd-est">{t('usage.breakdown.estimated')}</span>
-                      </Show>
                       <Show when={!isCachedTab() && row.it.cachedTokens != null && row.it.cachedTokens > 0}>
                         <span class="ws-usage-bd-sub">
                           {t('usage.breakdown.cachedInline', { tokens: formatTokenCompact(row.it.cachedTokens!) })}
