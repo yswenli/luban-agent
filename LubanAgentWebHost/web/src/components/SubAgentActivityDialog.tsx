@@ -19,6 +19,7 @@ import { peekChat } from '../stores/chats';
 import { Modal } from './Dialog';
 import { Icon } from './Icons';
 import { Markdown } from './Markdown';
+import { ToolActionLine, ToolGroupPreview } from './ToolAction';
 
 /** 弹窗里的一张子智能体工具卡。 */
 interface SubAgentToolView {
@@ -153,8 +154,7 @@ function SubAgentToolCard(props: {
         onClick={() => props.onToggle()}
       >
         <Icon name={props.open ? 'triangle-up' : 'triangle-down'} size={12} />
-        <span class="tool-name">{props.tool().name}</span>
-        <span class="tool-summary">{compactText(props.tool().args, 90)}</span>
+        <ToolActionLine tool={{ name: props.tool().name, argsText: props.tool().args }} showRawName />
         <span class={`status ${state()}`}>{label()}</span>
       </button>
       <Show when={props.open}>
@@ -352,6 +352,9 @@ export function SubAgentActivityDialog(props: {
                         <span class="faint count-label">
                           {t('chat.toolCount', { count: block().tools.length })}
                         </span>
+                        <ToolGroupPreview
+                          tools={block().tools.map((tool) => ({ name: tool.name, argsText: tool.args }))}
+                        />
                       </button>
                       <Show when={!closedToolGroups().has(blockIndex)}>
                         <div class="tool-group-body">

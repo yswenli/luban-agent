@@ -3448,8 +3448,8 @@ button.attachment-chip:focus-visible {
    以及会话底部的生成中指示（`.live-status-text`）。
    底色按上下文显式给 --shine-base（设 color: transparent 后 currentColor 会跟着变透明）。 */
 .is-live > .fold-head .fold-label,
-.tool-card.is-running .tool-name,
-.tool-card.is-running .tool-summary,
+.tool-card.is-running .tool-action-label,
+.tool-card.is-running .tool-action-subject,
 .task-row.is-running .task-title,
 .live-status-text {
   background-image: linear-gradient(
@@ -3472,11 +3472,11 @@ button.attachment-chip:focus-visible {
   --shine-base: var(--text-dim);
 }
 
-.tool-card.is-running .tool-name {
+.tool-card.is-running .tool-action-label {
   --shine-base: var(--text);
 }
 
-.tool-card.is-running .tool-summary {
+.tool-card.is-running .tool-action-subject {
   --shine-base: var(--text-faint);
 }
 
@@ -3517,8 +3517,8 @@ button.attachment-chip:focus-visible {
 /* 降低动效偏好下退化为静态强调色，仍能表达「进行中」 */
 @media (prefers-reduced-motion: reduce) {
   .is-live > .fold-head .fold-label,
-  .tool-card.is-running .tool-name,
-  .tool-card.is-running .tool-summary,
+  .tool-card.is-running .tool-action-label,
+  .tool-card.is-running .tool-action-subject,
   .task-row.is-running .task-title {
     animation: none;
     background-image: none;
@@ -3570,20 +3570,119 @@ button.attachment-chip:focus-visible {
   background: var(--surface-2);
 }
 
-.tool-name {
-  font-family: var(--mono);
+/* 工具卡收起行：图标 + 动作词 + 对象（路径/搜索词/命令）+ 副对象 + 原始工具名 */
+.tool-action-line {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
   font-size: 12.5px;
-  font-weight: 600;
 }
 
-.tool-summary {
-  flex: 1;
+.tool-action-icon {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+}
+
+.tool-action-label {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.tool-action-subject {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 12px;
+  color: var(--text);
+}
+
+.tool-action-secondary {
+  flex: 0 1 auto;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
   color: var(--text-faint);
-  font-size: 12.5px;
+  font-size: 12px;
+}
+
+.tool-raw-name {
+  flex: 0 0 auto;
+  max-width: 140px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--text-faint);
+  opacity: 0.75;
+}
+
+/* 工具组组头摘要：前几条动作单行省略，hover 标题看本组全部调用 */
+.tool-group-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  overflow: hidden;
+  white-space: nowrap;
+  font-size: 12px;
+  color: var(--text-faint);
+}
+
+.tool-preview-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  flex: 0 1 auto;
+}
+
+.tool-preview-icon {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+}
+
+.tool-preview-action {
+  flex: 0 0 auto;
+  color: var(--text-dim);
+}
+
+.tool-preview-subject,
+.tool-preview-secondary {
+  flex: 0 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.tool-preview-subject {
+  font-family: var(--mono);
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.tool-preview-secondary {
+  max-width: 180px;
+}
+
+.tool-preview-sep {
+  flex: 0 0 auto;
+  color: var(--text-faint);
+  opacity: 0.7;
+}
+
+.tool-preview-more {
+  flex: 0 0 auto;
+  color: var(--text-faint);
 }
 
 .status {

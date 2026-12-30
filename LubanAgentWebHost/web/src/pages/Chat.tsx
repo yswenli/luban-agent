@@ -13,6 +13,7 @@ import { ProjectSidebar } from '../components/ProjectSidebar';
 import { RollingDigits } from '../components/RollingDigits';
 import { SideResizer, type ResizeTarget } from '../components/SideResizer';
 import { SubAgentActivityDialog } from '../components/SubAgentActivityDialog';
+import { ToolActionLine, ToolGroupPreview } from '../components/ToolAction';
 import { ScreenshotOverlay } from '../components/screenshot/ScreenshotOverlay';
 import { isCaptureSupported } from '../components/screenshot/capture';
 import { buildClearWarning, createSessionActions } from '../components/SessionActions';
@@ -49,6 +50,7 @@ import { openProfile, openSettings, openSessions, openWiki, replaceSession } fro
 import { resetAgent, settingsApi } from '../lib/settings';
 import { SUBAGENT_TOOL_NAME } from '../lib/subAgent';
 import { ACTIVITY_FACTS, summarizeActivityFacts, type ActivityFactCount, type ActivityFactKey } from '../lib/activityFacts';
+import { describeToolCall, parseToolArguments } from '../lib/toolDescribe';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { AgentSummary, AvailableMcp, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
@@ -212,17 +214,6 @@ interface AgentMenuRow {
   agent: AgentSummary | null;
 }
 
-/** 解析工具参数 JSON；不是合法对象时返回空对象，界面按「无参数」降级展示。 */
-function parseToolArguments(text: string): Record<string, unknown> {
-  if (!text) return {};
-  try {
-    const value = JSON.parse(text) as unknown;
-    return value && typeof value === 'object' ? (value as Record<string, unknown>) : {};
-  } catch {
-    return {};
-  }
-}
-
 /**
  * 子智能体标题：TaskSubAgent 的 `description`（模型给的短标题），缺失时退到 prompt 首行。
  * 面板行、弹窗副标题与派发播报行共用一个口径，三处不能各写一套回退。
@@ -237,80 +228,14 @@ function subAgentTitle(args: Record<string, unknown>): string {
 }
 
 /**
- * 生成中指示的一档：图标 + 文案键 + 从参数里取哪个字段作为对象名。
- *
- * 对象名只接在动作后面（「正在查看文件 Chat.tsx」）；参数里取不到就只报动作，
- * 不拼出「正在查看文件 」这种残句。
+ * 生成中指示的一档：图标 + 进行时文案键 + 可选分隔符。
+ * 具体动作与对象由 lib/toolDescribe.ts 统一描述，这里只承载状态行的展示结构。
  */
 interface LiveStatusHint {
   icon: string;
   labelKey: MessageKey;
-  /** 参数里的字段名；为空表示该工具没有可读对象。 */
-  field?: string;
-  /** 字段值是路径：只留末段文件名，整条路径一行放不下。 */
-  file?: boolean;
   /** 动作与对象之间的分隔符，缺省一个空格（子智能体行用「 · 」分段）。 */
   separator?: string;
-}
-
-/**
- * 工具名归一化：框架里显式命名的工具是短名（`Read` / `Glob` / `Bash`），
- * 其余按 C# 方法名暴露、带 `Async` 后缀（`GrepAsync` / `GetFileInfoAsync`）。
- */
-function normalizeToolName(name: string): string {
-  return name.endsWith('Async') ? name.slice(0, -'Async'.length) : name;
-}
-
-/**
- * 工具名 → 生成中指示。键取归一化后的短名。
- *
- * 名字以框架 `LuBan.AIAgent/Tools` 的暴露名为准：`FileSystemToolGroup` 的
- * `Read` / `Write` / `Edit` / `LS` / `Glob`，`ScriptToolGroup` 的 `Bash`，
- * 其余为约定名（见各 Plugin 的 `AIFunctionFactoryHelper.Create(..., name:)`）。
- * 没有登记的工具（MCP、插件）落到工具箱图标，只报工具名。
- */
-const LIVE_STATUS_HINTS: Record<string, LiveStatusHint> = {
-  // 查看：读文件、列目录、概览、文件信息、网页
-  Read: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
-  ReadSpreadsheet: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
-  LS: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
-  GetFileInfo: { icon: 'eye', labelKey: 'chat.liveReading', field: 'path', file: true },
-  GetWorkspaceOverview: { icon: 'eye', labelKey: 'chat.liveReading', field: 'rootPath', file: true },
-  WebFetch: { icon: 'eye', labelKey: 'chat.liveReading', field: 'url' },
-  // 检索：参数是 glob / 正则而不是文件，接了会读成「正在查看文件 *.cs」
-  Glob: { icon: 'eye', labelKey: 'chat.liveReading' },
-  Grep: { icon: 'eye', labelKey: 'chat.liveReading' },
-  // 编辑：写入、替换、增删与移动
-  Write: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
-  Edit: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
-  MultiEdit: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
-  BatchEdit: { icon: 'pencil', labelKey: 'chat.liveEditing' },
-  CreateDirectory: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
-  CopyFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'destPath', file: true },
-  MoveFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'destPath', file: true },
-  DeleteFile: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
-  DeleteDirectory: { icon: 'pencil', labelKey: 'chat.liveEditing', field: 'path', file: true },
-  // 执行：命令、后台进程与脚本（shellId 不是命令，不往对象位上放）
-  Bash: { icon: 'terminal', labelKey: 'chat.liveRunning', field: 'command' },
-  BashOutput: { icon: 'terminal', labelKey: 'chat.liveRunning' },
-  KillShell: { icon: 'terminal', labelKey: 'chat.liveRunning' },
-  RunLua: { icon: 'terminal', labelKey: 'chat.liveRunning' },
-  RunPython: { icon: 'terminal', labelKey: 'chat.liveRunning' },
-};
-
-/**
- * 审查类工具按名字识别：本产品没有内置审查工具，命中只会来自 MCP / 插件，
- * 登记不了固定名，就用关键词归到放大镜。
- */
-const LIVE_REVIEW_PATTERN = /review|audit|scan/i;
-
-/** 对象名：路径只留末段，其余单行截断；空值返回空串，调用方据此省略对象。 */
-function liveSubject(hint: LiveStatusHint, args: Record<string, unknown>): string {
-  if (!hint.field) return '';
-  const raw = String(args[hint.field] ?? '').replace(/\s+/g, ' ').trim();
-  if (!raw) return '';
-  if (!hint.file) return truncate(raw, 40);
-  return truncate(raw.split(/[\\/]/).filter(Boolean).pop() ?? raw, 40);
 }
 
 /**
@@ -597,16 +522,9 @@ export function ChatPage(props: { sessionId: string }) {
     const tool = tools[tools.length - 1];
     if (!tool) return { icon: 'brain', labelKey: 'chat.liveThinking', detail: '' };
 
-    const hint = LIVE_STATUS_HINTS[normalizeToolName(tool.name)];
-    if (hint) return { ...hint, detail: liveSubject(hint, parseToolArguments(tool.argumentsText)) };
-
-    // 兜底：未登记的工具（MCP / 插件）没有固定参数，按名字区分审查与普通处理，对象报工具名
-    const reviewing = LIVE_REVIEW_PATTERN.test(tool.name);
-    return {
-      icon: reviewing ? 'search' : 'toolbox',
-      labelKey: reviewing ? 'chat.liveReviewing' : 'chat.liveOther',
-      detail: truncate(tool.name, 40),
-    };
+    // 动作与对象统一走 toolDescribe（与明细组头、工具卡同一口径），实时帧与历史参数同构
+    const desc = describeToolCall(tool.name, tool.argumentsText);
+    return { icon: desc.icon, labelKey: desc.liveKey, detail: desc.subject };
   });
 
   /** 面板默认收起，只显示「N 个子智能体」；底部计数行负责展开/收起。 */
@@ -4649,6 +4567,11 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
    */
   const durationMs = createMemo(() => props.tools().reduce((sum, tool) => sum + (tool.durationMs ?? 0), 0));
 
+  /** 组头摘要只取工具名与参数：具体动作/对象由 ToolGroupPreview 统一描述。 */
+  const previewTools = createMemo(() =>
+    props.tools().map((tool) => ({ name: tool.name, argsText: tool.argumentsText })),
+  );
+
   return (
     <div class="tool-group" classList={{ 'is-live': running() }}>
       <button
@@ -4662,6 +4585,7 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
         <span class="faint count-label">
           <CountWithRoll labelKey="chat.toolCount" count={props.tools().length} />
         </span>
+        <ToolGroupPreview tools={previewTools()} />
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.toolDuration')}>
             {formatCompactDuration(durationMs())}
@@ -4697,17 +4621,14 @@ function ToolCardView(props: { tool: () => ToolCard }) {
     }
   });
 
-  const summary = createMemo(() => {
-    const text = props.tool().argumentsText.replace(/\s+/g, ' ').trim();
-    return truncate(text, 90);
-  });
-
   return (
     <div class="tool-card" classList={{ 'is-running': props.tool().status === 'running' }}>
       <button class="tool-head" onClick={() => setOpen((value) => !value)}>
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        <span class="tool-name">{props.tool().name}</span>
-        <span class="tool-summary">{summary()}</span>
+        <ToolActionLine
+          tool={{ name: props.tool().name, argsText: props.tool().argumentsText }}
+          showRawName
+        />
         <span class={`status ${props.tool().status}`}>{label()}</span>
       </button>
       <Show when={open()}>
