@@ -54,6 +54,10 @@ public interface IInterruptedMessageStore
     /// <param name="tokens">Token 估算值；为空时由实现估算。</param>
     /// <param name="usage">本轮真实用量明细（输入/缓存/思考/输出/请求数）；未采集到时为 null。</param>
     /// <param name="interrupt">中断分类与原因元数据；正常收尾或实现不支持时为 null。</param>
+    /// <param name="toolCalls">
+    /// 本轮模型发起的工具调用 JSON（口径与正常轮一致：名称/调用标识/参数）；
+    /// 中断轮此前不落该列，工具调用只藏在段落 JSON 里，「有哪些调用」无法按列查询。
+    /// </param>
     Task SaveInterruptedMessageAsync(
         string sessionId,
         string content,
@@ -62,7 +66,8 @@ public interface IInterruptedMessageStore
         int? durationMs,
         int? tokens,
         LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null,
-        InterruptMeta? interrupt = null);
+        InterruptMeta? interrupt = null,
+        string? toolCalls = null);
 }
 
 /// <summary>
@@ -85,5 +90,6 @@ internal sealed class NullInterruptedMessageStore : IInterruptedMessageStore
         int? durationMs,
         int? tokens,
         LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null,
-        InterruptMeta? interrupt = null) => Task.CompletedTask;
+        InterruptMeta? interrupt = null,
+        string? toolCalls = null) => Task.CompletedTask;
 }

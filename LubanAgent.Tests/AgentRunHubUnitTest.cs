@@ -51,7 +51,8 @@ public class AgentRunHubUnitTest
         TimeSpan? preemptTimeout = null,
         TimeSpan? shutdownTimeout = null,
         IInterruptedMessageStore? store = null,
-        LubanAgentCore.Configuration.TokenBudgetOptions? budget = null)
+        LubanAgentCore.Configuration.TokenBudgetOptions? budget = null,
+        LuBan.AIAgent.Hosting.TurnMetrics? frameworkMetrics = null)
     {
         var services = new DiContainer().AddSingleton<IAgentHost>(new FakeAgentHost());
         if (store is not null)
@@ -62,6 +63,11 @@ public class AgentRunHubUnitTest
         if (budget is not null)
         {
             services.AddSingleton(budget);
+        }
+
+        if (frameworkMetrics is not null)
+        {
+            services.AddSingleton(frameworkMetrics);
         }
 
         var root = services.Build(validateScopes: false, validateOnBuild: false);
@@ -98,6 +104,8 @@ public class AgentRunHubUnitTest
 
         public InterruptMeta? Interrupt { get; private set; }
 
+        public string? ToolCalls { get; private set; }
+
         public int InterruptedCalls { get; private set; }
 
         public Task SaveUserMessageAsync(string sessionId, string content)
@@ -114,7 +122,8 @@ public class AgentRunHubUnitTest
             int? durationMs,
             int? tokens,
             LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null,
-            InterruptMeta? interrupt = null)
+            InterruptMeta? interrupt = null,
+            string? toolCalls = null)
         {
             InterruptedCalls++;
             Content = content;
@@ -124,6 +133,7 @@ public class AgentRunHubUnitTest
             Tokens = tokens;
             Usage = usage;
             Interrupt = interrupt;
+            ToolCalls = toolCalls;
             return Task.CompletedTask;
         }
     }
@@ -1506,6 +1516,56 @@ public class AgentRunHubUnitTest
     }
 
     [TestMethod]
+    public async Task 单回合上限自动续跑_上一轮进展作为交接摘要交给下一轮()
+    {
+        // 自动续跑是干净上下文（中断卡片不进模型上下文），只给「继续」会让模型从零重查：
+        // 收口时必须把上一轮的进展摘要挂到句柄上，供宿主拼进下一轮系统提示；
+        // 上一轮没有正文时，卡片里也要摘录最后的分析片段，不能只报待办条数。
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunMaxTotalInputTokens = 24_000_000
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            string? handoffAtSecondRound = null;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    h.Publish(ThinkDelta("根因已确认：WebHost 未引用 LuBan.Web.Core，banner 不打印。"));
+                    h.BreakForRunLimit("本轮累计输入已达 800 万 token（上限 800 万）");
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                else
+                {
+                    handoffAtSecondRound = h.AutoContinueHandoff;
+                }
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(2, calls, "触发上限后应自动开启第二轮");
+            Assert.IsNotNull(handoffAtSecondRound, "自动续跑必须携带上一轮交接摘要");
+            StringAssert.Contains(handoffAtSecondRound, "WebHost 未引用 LuBan.Web.Core");
+            StringAssert.Contains(handoffAtSecondRound, "不要从零重查");
+            Assert.IsNotNull(store.Content);
+            StringAssert.Contains(store.Content, "上一轮已确认进展（节选）");
+            StringAssert.Contains(store.Content, "WebHost 未引用 LuBan.Web.Core");
+            StringAssert.Contains(store.Content, "上一轮进展摘要已交给下一轮");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
     public async Task 单回合上限自动续跑_次数用尽后停止等待手动继续()
     {
         var store = new FakeInterruptedStore();
@@ -1728,6 +1788,207 @@ public class AgentRunHubUnitTest
             Assert.AreEqual(120_000, store.Usage.LastInputTokens);
             Assert.AreEqual(1, store.Usage.RequestCount);
             Assert.AreEqual(122_000, store.Tokens, "合计 token 按输入+输出写回，面板才能统计这一轮");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 中断轮次补写子智能体用量明细()
+    {
+        // 轮次级 RunMetrics 只记总量，子智能体明细只在框架侧采集器里；收口补写发生在下一轮
+        // BeginTurn 清空采集器之前，必须把 SubAgentUsages 一并落库，
+        // 否则「软阈值收口 + 在途子智能体」组合会把子智能体的消耗丢光。
+        var frameworkMetrics = new LuBan.AIAgent.Hosting.TurnMetrics();
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store, frameworkMetrics: frameworkMetrics);
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                h.RunMetrics.ObserveRequest(2);
+                h.RunMetrics.ObserveTokens(inputTokens: 120_000, outputTokens: 2_000,
+                    cachedTokens: 100_000, totalTokens: 122_000);
+                frameworkMetrics.RecordSubAgentUsage(
+                    frameworkMetrics.TurnVersion, "run-1",
+                    new LuBan.AIAgent.Sessions.SubAgentUsageDetails(
+                        "call-task", "独立审查", 17_664, 6_464, 3_560, 5_066, 22_730, 2));
+                h.Publish(TextDelta("跑到一半"));
+                await gate.Task.WaitAsync(ct);
+            });
+
+            Assert.IsTrue(hub.Cancel("u", "s1", handle.RunId));
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.IsNotNull(store.Usage, "有真实用量时中断收尾必须写 usage");
+            Assert.IsNotNull(store.Usage!.SubAgents, "框架侧已上报的子智能体明细必须随中断轮落库");
+            Assert.AreEqual(1, store.Usage.SubAgents!.Count);
+            var sub = store.Usage.SubAgents[0];
+            Assert.AreEqual("call-task", sub.CallId);
+            Assert.AreEqual("独立审查", sub.Name);
+            Assert.AreEqual(22_730, sub.TotalTokens);
+            // 总量仍取轮次级累计：明细只是补充，不能重复或改写总量
+            Assert.AreEqual(120_000, store.Usage.InputTokens);
+            Assert.AreEqual(2_000, store.Usage.OutputTokens);
+            Assert.AreEqual(122_000, store.Tokens);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 中断轮次补写工具调用结构化字段()
+    {
+        // 中断轮此前不落 tool_calls 列，工具调用只藏在段落 JSON 里，「本轮发起过哪些调用」无法按列查询；
+        // 补写口径必须与正常轮一致（名称/调用标识/参数）。
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store);
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                {
+                    callId = "c1",
+                    name = "RunShellAsync",
+                    arguments = "{\"cmd\":\"dotnet test\"}"
+                }));
+                h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                {
+                    callId = "c2",
+                    name = "TaskSubAgent",
+                    arguments = "{\"prompt\":\"独立代码审查\"}"
+                }));
+                await gate.Task.WaitAsync(ct);
+            });
+
+            Assert.IsTrue(hub.Cancel("u", "s1", handle.RunId));
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.IsNotNull(store.ToolCalls, "中断轮必须补写 toolCalls");
+            StringAssert.Contains(store.ToolCalls, "\"name\":\"RunShellAsync\"");
+            StringAssert.Contains(store.ToolCalls, "\"name\":\"TaskSubAgent\"");
+            StringAssert.Contains(store.ToolCalls, "\"callId\":\"c2\"");
+            StringAssert.Contains(store.ToolCalls, "独立代码审查");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 收口卡与交接摘要显式声明在途子智能体中止()
+    {
+        // 在途 TaskSubAgent 随收口被连带取消且无法取回结果：卡片与交接摘要必须写明
+        // 「未返回结果、需重新派发」，否则续跑轮会把「结果未知」误读成「超时」，或凭摘要臆造「已自查」。
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunMaxTotalInputTokens = 24_000_000
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            string? handoffAtSecondRound = null;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                    {
+                        callId = "call-review",
+                        name = "TaskSubAgent",
+                        arguments = "{\"prompt\":\"独立代码审查\"}"
+                    }));
+                    h.BreakForRunLimit("本轮累计输入已达 724 万 token（软阈值 90%）");
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                else
+                {
+                    handoffAtSecondRound = h.AutoContinueHandoff;
+                }
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(2, calls, "触发上限后应自动开启第二轮");
+            Assert.IsNotNull(store.Content);
+            StringAssert.Contains(store.Content, "TaskSubAgent");
+            StringAssert.Contains(store.Content, "尚未返回结果");
+            StringAssert.Contains(store.Content, "重新派发");
+            Assert.IsNotNull(handoffAtSecondRound, "自动续跑必须携带上一轮交接摘要");
+            StringAssert.Contains(handoffAtSecondRound, "TaskSubAgent");
+            StringAssert.Contains(handoffAtSecondRound, "没有返回任何结果");
+            StringAssert.Contains(handoffAtSecondRound, "重新派发");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 已完成的子智能体调用不触发中止声明()
+    {
+        // 收尾帧已回到父轮次（状态 done）的 TaskSubAgent：结果已返回给模型，不需要任何中止声明；
+        // 只有仍处于 running 的调用才代表「结果未产出」。
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunMaxTotalInputTokens = 24_000_000
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            string? handoffAtSecondRound = null;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                    {
+                        callId = "call-done",
+                        name = "TaskSubAgent",
+                        arguments = "{\"prompt\":\"已完成的自查\"}"
+                    }));
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolCompleted, new
+                    {
+                        callId = "call-done",
+                        resultSummary = "审查完成"
+                    }));
+                    h.Publish(ThinkDelta("校验已跑完，收尾在进行。"));
+                    h.BreakForRunLimit("本轮累计输入已达 724 万 token（软阈值 90%）");
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                else
+                {
+                    handoffAtSecondRound = h.AutoContinueHandoff;
+                }
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.IsNotNull(store.Content);
+            Assert.IsFalse(store.Content.Contains("尚未返回结果", StringComparison.Ordinal),
+                "已返回结果的 TaskSubAgent 调用不应触发中止声明");
+            Assert.IsNotNull(handoffAtSecondRound);
+            Assert.IsFalse(handoffAtSecondRound.Contains("TaskSubAgent", StringComparison.Ordinal),
+                "交接摘要不应为已完成的子智能体声明中止");
         }
         finally
         {

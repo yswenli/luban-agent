@@ -280,6 +280,12 @@ public sealed class AgentRunHandle
     /// <summary>本次自动续跑注入的用户输入；非续跑时为 null。</summary>
     public string? AutoContinuePrompt { get; private set; }
 
+    /// <summary>
+    /// 上一轮被单回合上限收口时留给下一轮的交接摘要；非续跑或没有可交接内容时为 null。
+    /// 自动续跑是干净上下文，只带「继续」会让模型从头重查；宿主把它并入下一轮系统提示。
+    /// </summary>
+    public string? AutoContinueHandoff { get; private set; }
+
     /// <summary>本轮累计计量（主智能体与子智能体的模型请求都并入）；中断收尾据此补写真实用量。</summary>
     public Infrastructure.TurnMetrics RunMetrics { get; } = new();
 
@@ -533,6 +539,10 @@ public sealed class AgentRunHandle
             segments = BuildSegmentsSnapshot();
         }
 
+        // 中断时仍在运行、未返回结果的 TaskSubAgent 调用：其产出随本轮中止而丢失，
+        // 必须在卡片与交接摘要里显式声明，否则续跑轮会把「结果未知」误读成「超时」或臆造「已完成」。
+        var unresolvedSubAgentCalls = CountUnresolvedSubAgentCalls(segments);
+
         // 解析中断分类：优先句柄上已登记的熔断/取消来源，否则按终态兜底归类。
         var interruption = _interruption;
         if (interruption is null)
@@ -552,6 +562,23 @@ public sealed class AgentRunHandle
             : todo.Todos.Count(item => string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase));
         var remainingTodos = RemainingTodoContents;
 
+        // 续跑交接摘要：收口后新一轮是干净上下文（中断卡片不进模型上下文），只给「继续」等于从零开始。
+        // 把上一轮已产出的正文（没有正文时退回最后的分析片段）与待办进度落成一段摘要交给下一轮；
+        // 纯工具调用、没有任何正文的回合，卡片里也摘录一段进展，避免用户只看到「2/3 待办」。
+        string? cardExcerpt = null;
+        if (interruption.Kind == InterruptKind.RunLimit)
+        {
+            var fromThinking = string.IsNullOrWhiteSpace(text);
+            var detail = BuildHandoffDetail(text, thinking, fromThinking);
+            if (!string.IsNullOrWhiteSpace(detail) || totalCount > 0 || unresolvedSubAgentCalls > 0)
+            {
+                AutoContinueHandoff = BuildHandoffSummary(detail, fromThinking, completedCount, totalCount, remainingTodos, unresolvedSubAgentCalls);
+                cardExcerpt = string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(detail)
+                    ? ExcerptHead(detail, HandoffCardExcerptChars)
+                    : null;
+            }
+        }
+
         var meta = new InterruptMeta(
             InterruptMeta.NameOf(interruption.Kind),
             interruption.KindCode,
@@ -564,7 +591,7 @@ public sealed class AgentRunHandle
         // 中断结论卡：写清停下原因、待办进度与续跑方式，让「被自动停下 / 被手动停止 / 出错」
         // 和「模型自己做完了」在历史里可区分。卡片只进正文（content），段落时间线由末尾的
         // interrupt 保留段承载结构化原因；不再把卡片重复加进文本段，避免历史回显两遍。
-        var card = BuildInterruptCard(interruption, completedCount, totalCount, remainingTodos, autoContinueIndex, autoContinueMax);
+        var card = BuildInterruptCard(interruption, completedCount, totalCount, remainingTodos, autoContinueIndex, autoContinueMax, cardExcerpt, unresolvedSubAgentCalls);
         if (!string.IsNullOrWhiteSpace(card))
         {
             text = string.IsNullOrWhiteSpace(text) ? card : text + Environment.NewLine + Environment.NewLine + card;
@@ -608,7 +635,8 @@ public sealed class AgentRunHandle
                 durationMs,
                 tokens: usage is null ? null : usageTotal,
                 usage: usage,
-                interrupt: meta).ConfigureAwait(false);
+                interrupt: meta,
+                toolCalls: SerializeToolCalls(segments)).ConfigureAwait(false);
 
             _log($"中断轮次已补写历史：run={RunId} stage={stage} kind={interruption.KindCode} chars={text.Length} segments={segments.Count} requests={usage?.RequestCount ?? 0} tokens={usageTotal} {reason}");
         }
@@ -624,8 +652,10 @@ public sealed class AgentRunHandle
     /// <returns>用量明细；没有发过请求或供应商未返回 usage 时为 null。</returns>
     /// <remarks>
     /// 优先用轮次级累计（<see cref="RunMetrics"/>）：它覆盖主智能体与子智能体的全部 turn 作用域，
-    /// 且不依赖宿主是否把用量上报到框架侧的采集器。两者都拿不到用量时返回 null，
-    /// 由调用方保持旧行为（不写入伪造的 0 用量）。
+    /// 且不依赖宿主是否把用量上报到框架侧的采集器。子智能体明细只在框架侧采集器里
+    /// （<see cref="LuBan.AIAgent.Hosting.TurnMetrics.SubAgentUsages"/>），轮次级累计不区分个体，
+    /// 两个来源合并后落库，否则「收口/中断 + 在途子智能体」组合会把子智能体消耗丢光。
+    /// 两者都拿不到用量时返回 null，由调用方保持旧行为（不写入伪造的 0 用量）。
     /// </remarks>
     private LuBan.AIAgent.Sessions.TurnUsageDetails? BuildInterruptedUsage()
     {
@@ -638,7 +668,8 @@ public sealed class AgentRunHandle
                 ToTokenInt(run.ReasoningTokens),
                 ToTokenInt(run.OutputTokens),
                 LastInputTokens: ToTokenInt(run.LastInputTokens),
-                RequestCount: run.Requests);
+                RequestCount: run.Requests,
+                SubAgents: TryGetFrameworkSubAgentUsages());
         }
 
         try
@@ -662,6 +693,27 @@ public sealed class AgentRunHandle
         catch (ObjectDisposedException)
         {
             // 作用域已释放：拿不到宿主侧采集器时不影响收尾
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 取框架侧回合采集器里已上报的子智能体用量明细；没有明细或取不到时返回 null。
+    /// </summary>
+    /// <remarks>
+    /// 补写发生在下一轮 <c>BeginTurn</c> 清空采集器之前，读到的明细仍属本轮；
+    /// 取不到（作用域已释放、本轮没有子智能体上报）时返回 null，不伪造空明细。
+    /// </remarks>
+    private LuBan.AIAgent.Sessions.SubAgentUsageDetails[]? TryGetFrameworkSubAgentUsages()
+    {
+        try
+        {
+            var metrics = _services.GetService<LuBan.AIAgent.Hosting.TurnMetrics>();
+            var subAgents = metrics?.SubAgentUsages;
+            return subAgents is { Count: > 0 } ? [.. subAgents] : null;
+        }
+        catch (ObjectDisposedException)
+        {
             return null;
         }
     }
@@ -695,6 +747,8 @@ public sealed class AgentRunHandle
     /// <param name="remainingTodos">未完成待办正文（已截断）。</param>
     /// <param name="autoContinueIndex">本次收口后自动续跑的序号（从 1 开始）；0 表示不自动续跑。</param>
     /// <param name="autoContinueMax">单回合最多自动续跑次数。</param>
+    /// <param name="progressExcerpt">上一轮已确认进展的摘录；上一轮没有正文时给出，避免卡片只报待办条数。</param>
+    /// <param name="unresolvedSubAgentCalls">中断时仍在运行、未返回结果的 TaskSubAgent 调用数。</param>
     /// <returns>卡片正文；没有可展示内容时返回空串。</returns>
     private string BuildInterruptCard(
         AgentRunInterrupt interruption,
@@ -702,7 +756,9 @@ public sealed class AgentRunHandle
         int totalCount,
         IReadOnlyList<string> remainingTodos,
         int autoContinueIndex = 0,
-        int autoContinueMax = 0)
+        int autoContinueMax = 0,
+        string? progressExcerpt = null,
+        int unresolvedSubAgentCalls = 0)
     {
         var autoContinue = autoContinueIndex > 0;
         var builder = new StringBuilder();
@@ -722,10 +778,25 @@ public sealed class AgentRunHandle
             }
         }
 
+        if (unresolvedSubAgentCalls > 0)
+        {
+            builder.AppendLine();
+            builder.Append(
+                $"派发的 {unresolvedSubAgentCalls} 个 TaskSubAgent 子智能体尚未返回结果，已随本轮中止："
+                + "其报告/产出丢失，继续任务时请重新派发该子任务，不要假定它已完成。");
+        }
+
+        if (!string.IsNullOrWhiteSpace(progressExcerpt))
+        {
+            builder.AppendLine();
+            builder.AppendLine("上一轮已确认进展（节选）：");
+            builder.Append(progressExcerpt);
+        }
+
         // 失败原因里已带重试/查日志提示，这里不再重复；其余中断给一条续跑说明。
         if (autoContinue)
         {
-            builder.Append($"系统已自动续跑（第 {autoContinueIndex}/{autoContinueMax} 次），新一轮重新开始计量与预算。");
+            builder.Append($"系统已自动续跑（第 {autoContinueIndex}/{autoContinueMax} 次），上一轮进展摘要已交给下一轮，新一轮重新开始计量与预算。");
         }
         else if (interruption.Kind != InterruptKind.Failed)
         {
@@ -733,6 +804,89 @@ public sealed class AgentRunHandle
         }
 
         return builder.ToString();
+    }
+
+    /// <summary>交接摘要里截取的上一轮进展上限（字符）；按中文约 1 token/字估算，控制在 1.2k token 以内。</summary>
+    private const int HandoffMaxChars = 1200;
+
+    /// <summary>中断卡片里摘录进展的上限（字符）。</summary>
+    private const int HandoffCardExcerptChars = 280;
+
+    /// <summary>取上一轮已产出的正文；没有正文时退回最后的分析片段（思考文本）。</summary>
+    private static string? BuildHandoffDetail(string text, string thinking, bool fromThinking)
+    {
+        var source = fromThinking ? thinking : text;
+        if (string.IsNullOrWhiteSpace(source)) return null;
+        return ExcerptTail(source.Trim(), HandoffMaxChars);
+    }
+
+    /// <summary>
+    /// 生成交给下一轮的系统提示摘要：待办进度 + 上一轮已产出的正文/最后分析片段（已截断）。
+    /// 标题由宿主拼装时再加，这里只产出正文条目。
+    /// </summary>
+    /// <param name="detail">上一轮正文/最后分析片段摘录。</param>
+    /// <param name="fromThinking">摘录是否取自思考文本。</param>
+    /// <param name="completedCount">已完成待办数。</param>
+    /// <param name="totalCount">待办总数。</param>
+    /// <param name="remainingTodos">未完成待办正文（已截断）。</param>
+    /// <param name="unresolvedSubAgentCalls">收口时仍在运行、未返回结果的 TaskSubAgent 调用数。</param>
+    private static string? BuildHandoffSummary(
+        string? detail,
+        bool fromThinking,
+        int completedCount,
+        int totalCount,
+        IReadOnlyList<string> remainingTodos,
+        int unresolvedSubAgentCalls = 0)
+    {
+        if (string.IsNullOrWhiteSpace(detail) && totalCount == 0 && unresolvedSubAgentCalls == 0) return null;
+
+        var builder = new StringBuilder();
+        builder.Append("上一轮因单回合上限被收口，还没有给出正式结论。以下为上一轮已完成的工作，请直接沿用，不要从零重查。");
+        if (totalCount > 0)
+        {
+            builder.AppendLine();
+            builder.Append($"待办：{completedCount}/{totalCount} 已完成。");
+            if (remainingTodos.Count > 0)
+            {
+                builder.Append("未完成：" + string.Join("；", remainingTodos) + "。");
+            }
+        }
+
+        if (unresolvedSubAgentCalls > 0)
+        {
+            builder.AppendLine();
+            builder.Append(
+                $"上一轮派发的 {unresolvedSubAgentCalls} 个 TaskSubAgent 子智能体已随收口中止，没有返回任何结果："
+                + "不要假定其已完成，也无法取回其报告；仍需要该子任务的结论时请重新派发，并把对应工作标为未完成。");
+        }
+
+        if (!string.IsNullOrWhiteSpace(detail))
+        {
+            builder.AppendLine();
+            builder.Append(fromThinking
+                ? "上一轮最后的分析片段（可能不完整，仅作线索，结论请自行核实）："
+                : "上一轮已输出的内容（节选）：");
+            builder.AppendLine();
+            builder.Append(detail.Trim());
+        }
+
+        return builder.ToString();
+    }
+
+    /// <summary>取文本尾部（保留最新的进展），超长时加省略号前缀。</summary>
+    private static string ExcerptTail(string value, int maxChars)
+    {
+        if (maxChars <= 0) return string.Empty;
+        if (value.Length <= maxChars) return value;
+        return "…" + value[^maxChars..].TrimStart();
+    }
+
+    /// <summary>取文本头部（卡片摘要需要先看到结论开头），超长时加省略号后缀。</summary>
+    private static string ExcerptHead(string value, int maxChars)
+    {
+        if (maxChars <= 0) return string.Empty;
+        var trimmed = value.Trim();
+        return trimmed.Length <= maxChars ? trimmed : trimmed[..maxChars].TrimEnd() + "…";
     }
 
     /// <summary>
@@ -1656,6 +1810,48 @@ public sealed class AgentRunHandle
         }
 
         return JsonSerializer.Serialize(list, SegmentJsonOptions);
+    }
+
+    /// <summary>
+    /// 统计中断时仍在运行、未返回结果的 TaskSubAgent 调用数。
+    /// </summary>
+    /// <param name="segments">段落快照（工具段带状态）。</param>
+    /// <returns>未返回结果的 TaskSubAgent 调用数。</returns>
+    /// <remarks>
+    /// 子智能体随收口/停止被连带取消时，其工具收尾帧不会回到父轮次，时间线上留下
+    /// 状态仍为 running 的 TaskSubAgent 段——这正是「报告未产出」的可判定特征。
+    /// </remarks>
+    private static int CountUnresolvedSubAgentCalls(IReadOnlyList<AgentRunSegmentSnapshot> segments)
+        => segments.Count(s => s.Tool is { } tool
+            && string.Equals(tool.Name, LuBan.AIAgent.Tools.SubAgent.TaskToolGroup.ToolName, StringComparison.Ordinal)
+            && IsUnresolvedToolStatus(tool.Status));
+
+    /// <summary>工具调用是否处于「未返回结果」状态：running 或没有落定状态。</summary>
+    private static bool IsUnresolvedToolStatus(string? status)
+        => string.IsNullOrEmpty(status)
+           || string.Equals(status, "running", StringComparison.OrdinalIgnoreCase);
+
+    /// <summary>
+    /// 从段落快照提取本轮模型发起的工具调用 JSON，口径与正常轮一致（名称/调用标识/参数）。
+    /// </summary>
+    /// <param name="segments">段落快照。</param>
+    /// <returns>工具调用 JSON；没有工具调用时返回 null。</returns>
+    /// <remarks>
+    /// 中断轮此前不落 tool_calls 列，工具调用只藏在段落 JSON 里，「本轮发起过哪些调用」
+    /// 无法按列查询；这里与 <c>SessionChatHistoryProvider</c> 的正常轮序列化同形状。
+    /// </remarks>
+    internal static string? SerializeToolCalls(IReadOnlyList<AgentRunSegmentSnapshot> segments)
+    {
+        var calls = segments
+            .Where(s => s.Tool is { } tool && !string.IsNullOrEmpty(tool.Name))
+            .Select(s => new
+            {
+                name = s.Tool!.Name,
+                callId = s.Tool.CallId,
+                arguments = string.IsNullOrWhiteSpace(s.Tool.Arguments) ? null : s.Tool.Arguments
+            })
+            .ToList();
+        return calls.Count == 0 ? null : JsonSerializer.Serialize(calls, SegmentJsonOptions);
     }
 
     /// <summary>就地更新工具段落的状态；调用已不在时间线上时忽略。</summary>

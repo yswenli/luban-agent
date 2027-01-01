@@ -208,8 +208,10 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
     /// <param name="durationMs">本轮已运行的耗时（毫秒）。</param>
     /// <param name="tokens">Token 估算值；为空时按正文估算。</param>
     /// <param name="usage">本轮真实用量明细；未采集到时为 null（沿用正文估算）。</param>
-    public Task SaveInterruptedMessageAsync(string sessionId, string content, string? thinking, string? segments, int? durationMs, int? tokens, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null, InterruptMeta? interrupt = null)
-        => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls: null, segments, durationMs, SessionMessageStatus.Interrupted, usage, SerializeInterrupt(interrupt));
+    /// <param name="interrupt">中断分类与原因元数据。</param>
+    /// <param name="toolCalls">本轮工具调用 JSON；口径与正常轮一致，为空表示没有。</param>
+    public Task SaveInterruptedMessageAsync(string sessionId, string content, string? thinking, string? segments, int? durationMs, int? tokens, LuBan.AIAgent.Sessions.TurnUsageDetails? usage = null, InterruptMeta? interrupt = null, string? toolCalls = null)
+        => AddMessageCoreAsync(sessionId, "assistant", content, tokens ?? EstimateTokens(content), thinking, attachments: null, toolCalls, segments, durationMs, SessionMessageStatus.Interrupted, usage, SerializeInterrupt(interrupt));
 
     /// <summary>序列化中断元数据；为空返回 null（不落库空列）。</summary>
     private static string? SerializeInterrupt(InterruptMeta? interrupt)
