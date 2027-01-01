@@ -307,6 +307,14 @@ public static class Program
                 services.AddScoped<IAgentDraftModel, WebAgentDraftModel>();
                 services.AddScoped<IScheduleDraftModel, WebScheduleDraftModel>();
 
+                // 技能市场（skills.sh 引入）：检索 / 仓库解析 / 快照安装，全部服务端出站；
+                // 安装复用 CapabilityPackageService，装完由 ICapabilityChangeNotifier 触发热生效
+                services.AddScoped(sp => new SkillMarketService(
+                    new SkillsShClient(),
+                    new GitHubSkillClient(),
+                    sp.GetRequiredService<ICapabilityStore>(),
+                    sp.GetRequiredService<CapabilityPackageService>()));
+
                 // MCP 市场（官方 Registry 代理）：检索在服务端出站，落库仍走 capability/save
                 services.AddScoped(_ => new McpRegistryClient());
 

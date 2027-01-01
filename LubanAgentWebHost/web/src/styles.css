@@ -13795,7 +13795,7 @@ a.nav-item {
 }
 
 .capability-skill-row {
-  grid-template-columns: minmax(140px, 1.5fr) 110px 72px 110px 96px 64px 108px;
+  grid-template-columns: minmax(120px, 1.5fr) 96px 84px 60px 100px 92px 58px 132px;
 }
 
 .capability-mcp-row {
@@ -14837,6 +14837,328 @@ a.nav-item {
 
 .agent-config-page .adv-config .text-area {
   min-height: 240px;
+}
+/* ===== skills.sh 技能引入抽屉 ===== */
+/* 抽屉形态：贴右侧、通高、无圆角，不与中间弹窗共用一个进场动画 */
+.overlay:has(> .dialog.market-drawer) {
+  place-items: stretch end;
+  padding: 0;
+  background: color-mix(in srgb, var(--overlay) 78%, transparent);
+}
+
+.dialog.market-drawer {
+  width: min(556px, 100vw);
+  max-width: 556px;
+  height: 100%;
+  max-height: 100vh;
+  border-radius: 0;
+  border-left: 1px solid var(--border);
+  box-shadow: var(--shadow-dialog);
+  animation: drawer-in 0.18s ease;
+}
+
+@keyframes drawer-in {
+  from {
+    opacity: 0;
+    transform: translateX(24px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+
+.dialog.market-drawer .dialog-body {
+  flex: 1;
+  padding: 0 20px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.market-search,
+.market-preview,
+.market-done {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.market-bar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.market-loading,
+.market-hint {
+  font-size: 12px;
+  color: var(--text-dim);
+}
+
+.market-hits {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+}
+
+.market-hit {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 9px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.market-hit:last-child {
+  border-bottom: 0;
+}
+
+.market-hit:hover {
+  background: var(--hover);
+}
+
+.market-hit-name {
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.market-hit-meta {
+  display: flex;
+  gap: 10px;
+  font-size: 11.5px;
+  color: var(--text-dim);
+}
+
+.market-hit-installs {
+  font-variant-numeric: tabular-nums;
+}
+
+.market-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.badge-accent {
+  border-color: var(--accent);
+  color: var(--accent);
+}
+
+.badge-warn {
+  border-color: var(--warn, #c98a2b);
+  color: var(--warn, #c98a2b);
+}
+
+.market-desc {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary, var(--text));
+}
+
+.market-section-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--text-secondary, var(--text));
+}
+
+.market-candidates {
+  display: flex;
+  flex-direction: column;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  overflow: hidden;
+  max-height: 220px;
+  overflow-y: auto;
+}
+
+.market-candidate {
+  display: flex;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 12px;
+  border: 0;
+  border-bottom: 1px solid var(--border);
+  background: transparent;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+  font-size: 12.5px;
+}
+
+.market-candidate:last-child {
+  border-bottom: 0;
+}
+
+.market-candidate:hover {
+  background: var(--hover);
+}
+
+.market-candidate-path {
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+}
+
+.market-candidate-meta {
+  font-size: 11.5px;
+  color: var(--text-dim);
+  white-space: nowrap;
+}
+
+.market-skillmd {
+  margin: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.06));
+  font-family: var(--font-mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  line-height: 1.55;
+  max-height: 220px;
+  overflow: auto;
+  white-space: pre-wrap;
+  word-break: break-word;
+}
+
+.market-form .form-row {
+  grid-template-columns: 96px minmax(0, 1fr);
+}
+
+.market-switch {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding-top: 7px;
+  font-size: 12.5px;
+  color: var(--text-secondary, var(--text));
+}
+
+.market-conflict {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border: 1px solid var(--border);
+  border-radius: 10px;
+  background: var(--surface-2, rgba(127, 127, 127, 0.05));
+}
+
+.market-conflict-title {
+  font-size: 12.5px;
+  font-weight: 600;
+}
+
+.market-option {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  cursor: pointer;
+}
+
+.market-option.disabled {
+  cursor: not-allowed;
+  opacity: 0.6;
+}
+
+.market-option input[type='radio'] {
+  margin-top: 3px;
+}
+
+.market-option-body {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.market-option-label {
+  font-size: 12.5px;
+}
+
+.market-option-label.danger {
+  color: var(--danger, #d9534f);
+}
+
+.market-option-desc {
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--text-dim);
+}
+
+.market-safety {
+  font-size: 11.5px;
+  line-height: 1.6;
+  color: var(--text-dim);
+}
+
+.market-done {
+  align-items: center;
+  text-align: center;
+  padding: 26px 0 0;
+  gap: 10px;
+}
+
+.market-done-icon {
+  display: grid;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 50%;
+  border: 1px solid var(--accent-border, var(--accent));
+  color: var(--accent);
+}
+
+.market-done-title {
+  font-size: 14.5px;
+  font-weight: 650;
+}
+
+.market-done-desc {
+  font-size: 12.5px;
+  line-height: 1.6;
+  color: var(--text-secondary, var(--text));
+}
+
+.market-done-actions {
+  display: flex;
+  gap: 8px;
+  margin-top: 8px;
+}
+
+/* 新装/刚更新的行闪一下，帮助定位 */
+.table-row.row-flash {
+  animation: row-flash 2.2s ease;
+}
+
+@keyframes row-flash {
+  0% {
+    background: color-mix(in srgb, var(--accent) 22%, transparent);
+  }
+  60% {
+    background: color-mix(in srgb, var(--accent) 10%, transparent);
+  }
+  100% {
+    background: transparent;
+  }
+}
+
+@media (max-width: 640px) {
+  .dialog.market-drawer {
+    width: 100%;
+    max-width: 100vw;
+  }
+}
+
+.market-back {
+  align-self: flex-start;
+  font-size: 12px;
+  color: var(--text-dim);
 }
 
 /* ── MCP 市场导入抽屉 ─────────────────────────────────────────────

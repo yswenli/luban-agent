@@ -3,7 +3,9 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
-import { capabilityApi } from '../../lib/capability';
+import { SkillMarketDrawer } from '../../components/SkillMarketDrawer';
+import { capabilityApi, downloadBase64, readFileBase64 } from '../../lib/capability';
+import { skillMarketApi } from '../../lib/skillMarket';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
 import { OwnerBadge } from './OwnerBadge';
@@ -49,8 +51,15 @@ export function SkillTab() {
   const [draft, setDraft] = createSignal<SkillDraft | null>(null);
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
+  const [pendingUpdate, setPendingUpdate] = createSignal<CapabilityItem | null>(null);
+  const [marketOpen, setMarketOpen] = createSignal(false);
+  /** 刚装/刚更新的行做一次性高亮，让用户看到落到哪。 */
+  const [highlightId, setHighlightId] = createSignal(0);
   const [error, setError] = createSignal('');
+  const [notice, setNotice] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
   const [reloadKey, setReloadKey] = createSignal(0);
+  let importInput!: HTMLInputElement;
 
   const [list, { refetch }] = createResource(() => reloadKey(), () => capabilityApi.list('skill'));
 
@@ -65,13 +74,126 @@ export function SkillTab() {
     await refetch();
   };
 
+  const isBuiltin = (item: CapabilityItem) => String(item.extra.source ?? '') === 'builtin';
+
+  /** 是否来自 skills.sh（有 upstream 才提供「更新」）。 */
+  const isFromMarket = (item: CapabilityItem) => String(item.extra.origin ?? '') === 'skills.sh';
+
+  const flash = (id: number) => {
+    setHighlightId(id);
+    window.setTimeout(() => {
+      if (highlightId() === id) setHighlightId(0);
+    }, 2400);
+  };
+
+  /** 市场抽屉装完：列一条提示、刷新列表、高亮新行。 */
+  const onInstalled = (result: { id: number; name: string; renamed: boolean; overwritten: boolean }) => {
+    setError('');
+    setNotice(
+      result.overwritten
+        ? t('skillMarket.notice.overwritten', { name: result.name })
+        : result.renamed
+          ? t('skillMarket.notice.renamed', { name: result.name })
+          : t('skillMarket.notice.installed', { name: result.name }),
+    );
+    flash(result.id);
+    void reload();
+  };
+
+  /** 用上游最新提交覆盖：会整体替换目录，先确认。 */
+  const updateFromUpstream = async () => {
+    const target = pendingUpdate();
+    if (!target) return;
+    setPendingUpdate(null);
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await skillMarketApi.update(target.id);
+      setNotice(t('skillMarket.notice.updated', { name: result.name, ref: String(result.ref ?? '').slice(0, 7) }));
+      flash(result.id);
+      await reload();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const reportError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
+
+  const importSkills = async (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await capabilityApi.importSkills(await readFileBase64(file));
+      setNotice(t('capability.importSkillsDone', {
+        imported: result.imported.length,
+        renamed: result.renamed.length,
+        skipped: result.skipped?.length ?? 0,
+      }));
+      await reload();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportSkills = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await capabilityApi.exportSkills();
+      downloadBase64(result.fileName, result.contentBase64, 'application/zip');
+      setNotice(t('capability.exportDone'));
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 内置条目全局生效：管理员只改启停，内容字段由后端强制保留原值。 */
+  const toggleBuiltin = async (item: CapabilityItem) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await capabilityApi.save('skill', {
+        id: item.id,
+        name: item.name,
+        description: item.description ?? null,
+        visibility: item.visibility,
+        enabled: !item.enabled,
+        ownerUserId: item.ownerUserId,
+        extra: {},
+      });
+      await reload();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openCreate = () => {
     setEditingId(0);
     setDraft(emptyDraft());
     setError('');
+    setNotice('');
   };
 
   const openEdit = (item: CapabilityItem) => {
+    // 内置条目只开放启停，不进入完整编辑表单
+    if (isBuiltin(item)) return;
     setEditingId(item.id);
     setDraft({
       name: item.name,
@@ -141,7 +263,24 @@ export function SkillTab() {
     <div class="settings-section">
       <div class="section-head">
         <div class="section-actions">
-          <button class="btn" onClick={openCreate}>
+          <input
+            ref={importInput}
+            type="file"
+            accept=".zip,application/zip"
+            style={{ display: 'none' }}
+            onChange={(event) => void importSkills(event)}
+          />
+          <button class="btn" disabled={busy()} onClick={() => setMarketOpen(true)}>
+            <Icon name="download" size={15} />
+            {t('skillMarket.entry')}
+          </button>
+          <button class="btn ghost" disabled={busy()} onClick={() => importInput.click()}>
+            {t('capability.importSkills')}
+          </button>
+          <button class="btn ghost" disabled={busy()} onClick={() => void exportSkills()}>
+            {t('capability.exportSkills')}
+          </button>
+          <button class="btn ghost" onClick={openCreate}>
             <Icon name="plus" size={15} />
             {t('capability.skill.new')}
           </button>
@@ -150,6 +289,10 @@ export function SkillTab() {
 
       <Show when={error()}>
         <div class="notice warn">{error()}</div>
+      </Show>
+
+      <Show when={notice()}>
+        <div class="notice ok">{notice()}</div>
       </Show>
 
       <AsyncState
@@ -162,6 +305,7 @@ export function SkillTab() {
         <div class="table-head capability-skill-row">
           <span>{t('capability.col.name')}</span>
           <span>{t('capability.skill.col.category')}</span>
+          <span>{t('skillMarket.col.origin')}</span>
           <span>{t('capability.skill.col.files')}</span>
           <span>{t('capability.col.owner')}</span>
           <span>{t('capability.col.visibility')}</span>
@@ -177,11 +321,21 @@ export function SkillTab() {
           }
         >
           {(item) => (
-            <div class="table-row capability-skill-row">
+            <div class="table-row capability-skill-row" classList={{ 'row-flash': highlightId() === item.id }}>
               <span class="cell-strong" title={item.description ?? ''}>
                 {item.name}
               </span>
               <span>{String(item.extra.category ?? '—')}</span>
+              <span>
+                <Show
+                  when={isFromMarket(item)}
+                  fallback={<span class="muted">{t('skillMarket.origin.local')}</span>}
+                >
+                  <span class="badge badge-accent" title={String(item.extra.originRepo ?? '')}>
+                    {t('skillMarket.origin.market')}
+                  </span>
+                </Show>
+              </span>
               <span>{fileCount(item)}</span>
               <span>
                 <OwnerBadge item={item} />
@@ -196,15 +350,44 @@ export function SkillTab() {
               </span>
               <span class="cell-actions">
                 <Show
-                  when={item.canWrite}
-                  fallback={<span class="muted">{t('capability.readonly')}</span>}
+                  when={isBuiltin(item)}
+                  fallback={
+                    <Show
+                      when={item.canWrite}
+                      fallback={<span class="muted">{t('capability.readonly')}</span>}
+                    >
+                      <Show when={isFromMarket(item)}>
+                        <button
+                          class="link"
+                          disabled={busy()}
+                          title={t('skillMarket.update.hint')}
+                          onClick={() => setPendingUpdate(item)}
+                        >
+                          {t('skillMarket.update')}
+                        </button>
+                      </Show>
+                      <button class="link" onClick={() => openEdit(item)}>
+                        {t('common.edit')}
+                      </button>
+                      <button class="link danger" onClick={() => setPendingDelete(item)}>
+                        {t('common.delete')}
+                      </button>
+                    </Show>
+                  }
                 >
-                  <button class="link" onClick={() => openEdit(item)}>
-                    {t('common.edit')}
-                  </button>
-                  <button class="link danger" onClick={() => setPendingDelete(item)}>
-                    {t('common.delete')}
-                  </button>
+                  <Show
+                    when={isAdmin()}
+                    fallback={<span class="muted">{t('capability.builtin.readonly')}</span>}
+                  >
+                    <button
+                      class="link"
+                      disabled={busy()}
+                      title={t('capability.builtin.hint')}
+                      onClick={() => void toggleBuiltin(item)}
+                    >
+                      {item.enabled ? t('capability.builtin.disable') : t('capability.builtin.enable')}
+                    </button>
+                  </Show>
                 </Show>
               </span>
             </div>
@@ -306,6 +489,27 @@ export function SkillTab() {
           message={t('capability.delete.message', { name: pendingDelete()!.name })}
           onConfirm={remove}
           onClose={() => setPendingDelete(null)}
+        />
+      </Show>
+
+      <Show when={pendingUpdate()}>
+        <ConfirmActionDialog
+          title={t('skillMarket.update.title')}
+          message={t('skillMarket.update.message', {
+            name: pendingUpdate()!.name,
+            repo: String(pendingUpdate()!.extra.originRepo ?? ''),
+          })}
+          confirmText={t('skillMarket.update')}
+          onConfirm={() => void updateFromUpstream()}
+          onClose={() => setPendingUpdate(null)}
+        />
+      </Show>
+
+      <Show when={marketOpen()}>
+        <SkillMarketDrawer
+          existing={items()}
+          onClose={() => setMarketOpen(false)}
+          onInstalled={onInstalled}
         />
       </Show>
     </div>
