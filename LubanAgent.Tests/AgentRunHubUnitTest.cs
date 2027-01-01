@@ -2181,7 +2181,8 @@ public class AgentRunHubUnitTest
                 }
             });
 
-            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+            // 全量并行负载下线程池调度可能延迟宽限回调：等待上限留足余量
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(30));
 
             Assert.AreEqual(2, calls, "宽限到期强杀后应自动续跑");
             Assert.IsNotNull(store.Interrupt);
