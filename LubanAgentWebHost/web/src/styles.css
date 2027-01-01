@@ -13870,17 +13870,7 @@ a.nav-item {
   color: var(--accent);
 }
 
-/* ===== 能力资产内联表单 ===== */
-.inline-form {
-  margin-top: 14px;
-  padding: 14px;
-  border: 1px solid var(--border);
-  border-radius: 10px;
-  display: flex;
-  flex-direction: column;
-  gap: 10px;
-}
-
+/* ===== 能力资产表单与查看弹窗 ===== */
 .cap-form {
   display: flex;
   flex-direction: column;
