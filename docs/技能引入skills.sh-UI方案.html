@@ -1,0 +1,1145 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="light">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>技能 · 从 skills.sh 引入（UI 方案）</title>
+<style>
+  :root {
+    --bg:#f3f4f6; --surface:#ffffff; --surface-2:#f7f8fa; --surface-3:#eef0f4;
+    --border:#e5e7eb; --border-strong:#d5d9e0;
+    --text:#17191d; --text-dim:#5f6670; --text-faint:#9aa1ab;
+    --accent:#22512a; --accent-hover:#1a3f21; --accent-soft:#e9f2ea; --accent-border:#b3cbb7;
+    --accent-fill:#22512a; --accent-fill-hover:#1a3f21; --on-accent:#ffffff;
+    --danger:#d92d20; --danger-soft:#fef3f2; --danger-border:#f2c8c4;
+    --warn:#b54708; --warn-soft:#fffaeb; --warn-border:#f5e0b8;
+    --ok:#067647; --ok-soft:#ecfdf3; --ok-border:#bfe6cf;
+    --info:#175cd3; --info-soft:#eff8ff; --info-border:#b2ddff;
+    --radius-sm:8px; --radius:12px; --radius-lg:18px;
+    --shadow:0 1px 3px rgba(16,24,40,.06), 0 10px 30px rgba(16,24,40,.07);
+    --shadow-dialog:0 24px 64px rgba(16,24,40,.22);
+    --overlay:rgba(16,20,28,.32);
+    --code-bg:#f7f8fa;
+    --font:'Microsoft YaHei','Segoe UI',system-ui,sans-serif;
+    --mono:ui-monospace,SFMono-Regular,'Cascadia Code',Consolas,monospace;
+  }
+  html[data-theme="dark"] {
+    --bg:#16181c; --surface:#1c1f24; --surface-2:#21252b; --surface-3:#272c33;
+    --border:#31363f; --border-strong:#3f4652;
+    --text:#e7e9ec; --text-dim:#a2a8b3; --text-faint:#727a86;
+    --accent:#7fbf8f; --accent-hover:#93d3a3; --accent-soft:#1e3325; --accent-border:#3a5a41;
+    --accent-fill:#2f6b3c; --accent-fill-hover:#367a45; --on-accent:#ffffff;
+    --danger:#ff7b72; --danger-soft:#2d1a1a; --danger-border:#6b2b2b;
+    --warn:#f0b429; --warn-soft:#2a2113; --warn-border:#5c4a1f;
+    --ok:#56d364; --ok-soft:#14251a; --ok-border:#2a5138;
+    --info:#84b4ff; --info-soft:rgba(96,165,250,.13); --info-border:rgba(132,180,255,.38);
+    --shadow:0 1px 3px rgba(0,0,0,.5), 0 10px 30px rgba(0,0,0,.45);
+    --shadow-dialog:0 24px 64px rgba(0,0,0,.6);
+    --overlay:rgba(8,10,14,.52);
+    --code-bg:#14161a;
+  }
+  * { box-sizing:border-box; }
+  html, body { height:100%; }
+  body {
+    margin:0; background:var(--bg); color:var(--text);
+    font-family:var(--font); font-size:14px; line-height:1.6;
+    -webkit-font-smoothing:antialiased;
+  }
+  button { font:inherit; color:inherit; }
+  a { color:var(--accent); text-decoration:none; }
+  .spacer { flex:1; }
+  .faint { color:var(--text-faint); }
+  .mono { font-family:var(--mono); }
+
+  /* ── 外壳与导航 ─────────────────────────────────────────────────────── */
+  .app { display:flex; min-height:100vh; }
+  .nav {
+    width:214px; flex:0 0 214px; border-right:1px solid var(--border);
+    background:var(--surface); padding:16px 10px 14px;
+    display:flex; flex-direction:column; gap:1px;
+  }
+  .brand-row { display:flex; align-items:center; gap:8px; padding:2px 10px 14px; }
+  .brand { font-weight:700; letter-spacing:.2px; font-size:14px; }
+  .theme-btn {
+    margin-left:auto; width:24px; height:24px; display:grid; place-items:center;
+    border:1px solid var(--border); background:transparent; border-radius:6px;
+    color:var(--text-faint); cursor:pointer; font-size:12px;
+  }
+  .theme-btn:hover { color:var(--text); border-color:var(--border-strong); }
+  .group { color:var(--text-faint); font-size:11px; padding:13px 10px 5px; letter-spacing:.08em; }
+  .nav-item {
+    display:flex; align-items:center; gap:8px; width:100%; padding:7px 10px;
+    color:var(--text-dim); border:0; background:transparent; border-radius:8px;
+    cursor:pointer; text-align:left; font-size:13.5px;
+  }
+  .nav-item:hover { background:var(--surface-2); color:var(--text); }
+  .nav-item.active { background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .nav-item .ico { width:16px; text-align:center; font-size:12.5px; opacity:.85; }
+  .nav-back { margin-top:auto; }
+
+  .page { flex:1; min-width:0; padding:24px 30px 90px; overflow:auto; }
+  .page-inner { max-width:1120px; }
+  .page-head { display:flex; align-items:flex-start; gap:16px; margin-bottom:16px; }
+  .page-head h1 { margin:0 0 3px; font-size:19px; letter-spacing:.2px; }
+  .page-head p { margin:0; color:var(--text-dim); font-size:13px; }
+  .actions { display:flex; gap:8px; flex-wrap:wrap; align-items:center; }
+
+  /* ── 按钮 ───────────────────────────────────────────────────────────── */
+  .btn {
+    display:inline-flex; align-items:center; gap:6px; height:34px; padding:0 13px;
+    border:1px solid var(--border-strong); background:var(--surface); color:var(--text);
+    border-radius:var(--radius-sm); cursor:pointer; white-space:nowrap; font-weight:500;
+    transition:background .15s ease, border-color .15s ease;
+  }
+  .btn:hover { background:var(--surface-2); }
+  .btn.primary { background:var(--accent-fill); border-color:var(--accent-fill); color:var(--on-accent); font-weight:600; }
+  .btn.primary:hover { background:var(--accent-fill-hover); border-color:var(--accent-fill-hover); }
+  .btn.ghost { border-color:transparent; background:transparent; }
+  .btn.ghost:hover { background:var(--surface-3); }
+  .btn.sm { height:28px; padding:0 10px; font-size:12.5px; }
+  .btn:disabled { opacity:.5; cursor:not-allowed; }
+  .link-btn {
+    border:0; background:transparent; padding:0; cursor:pointer;
+    color:var(--accent); font-size:12.5px;
+  }
+  .link-btn:hover { text-decoration:underline; }
+  .link-btn.muted { color:var(--text-dim); }
+  .row-actions { display:flex; gap:10px; align-items:center; justify-content:flex-end; }
+  .row-actions .link-btn.danger:hover { color:var(--danger); }
+
+  /* ── 概览条与筛选 ───────────────────────────────────────────────────── */
+  .summary {
+    display:flex; align-items:center; gap:12px; flex-wrap:wrap;
+    padding:11px 14px; background:var(--surface-2); border:1px solid var(--border);
+    border-radius:var(--radius); margin-bottom:14px; font-size:12.5px; color:var(--text-dim);
+  }
+  .summary b { color:var(--text); font-weight:600; }
+  .summary .dot { color:var(--text-faint); }
+  .summary .right { margin-left:auto; display:flex; align-items:center; gap:8px; color:var(--text-faint); }
+  .filters { display:flex; gap:6px; align-items:center; }
+  .chip-tab {
+    height:26px; padding:0 10px; border-radius:999px; cursor:pointer;
+    border:1px solid var(--border); background:var(--surface); color:var(--text-dim);
+    font-size:12px; display:inline-flex; align-items:center; gap:5px;
+  }
+  .chip-tab:hover { border-color:var(--border-strong); color:var(--text); }
+  .chip-tab.active { border-color:var(--accent-border); background:var(--accent-soft); color:var(--accent); font-weight:600; }
+  .chip-tab em { font-style:normal; color:var(--text-faint); font-size:11.5px; }
+  .chip-tab.active em { color:var(--accent); opacity:.75; }
+
+  /* ── 技能表 ─────────────────────────────────────────────────────────── */
+  .table { border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--surface); }
+  .thead, .trow {
+    display:grid;
+    grid-template-columns:minmax(210px,1.6fr) 104px 146px 84px 86px 62px 132px;
+    gap:8px; align-items:center; padding:9px 12px; font-size:12px;
+  }
+  .thead { background:var(--surface-3); font-weight:600; color:var(--text-dim); }
+  .trow { border-top:1px solid var(--border); }
+  .trow:first-child { border-top:0; }
+  .trow:hover { background:var(--surface-2); }
+  .c-name { display:flex; align-items:center; gap:8px; min-width:0; }
+  .cell-strong { font-weight:600; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .c-sub { color:var(--text-faint); font-size:11.5px; white-space:nowrap; }
+  .badge {
+    display:inline-block; padding:1px 7px; border-radius:999px; border:1px solid var(--border);
+    font-size:11px; color:var(--text-dim); white-space:nowrap;
+  }
+  .badge.public { border-color:var(--accent-border); color:var(--accent); background:var(--accent-soft); }
+  .src { display:flex; align-items:center; gap:6px; min-width:0; }
+  .src-badge {
+    display:inline-flex; align-items:center; gap:4px; padding:1px 7px; border-radius:999px;
+    border:1px solid var(--accent-border); background:var(--accent-soft); color:var(--accent);
+    font-size:11px; font-weight:600; white-space:nowrap;
+  }
+  .sha { font-family:var(--mono); font-size:11px; color:var(--text-faint); }
+  .on { color:var(--ok); font-size:13px; }
+  .empty { padding:34px 12px; text-align:center; color:var(--text-faint); font-size:12.5px; }
+  .hint-line { margin-top:10px; color:var(--text-faint); font-size:12px; display:flex; gap:6px; align-items:flex-start; }
+  .flash { animation:flash 2.4s ease; }
+  @keyframes flash { 0%,30% { background:var(--accent-soft); } 100% { background:transparent; } }
+
+  /* ── 抽屉 ───────────────────────────────────────────────────────────── */
+  .scrim {
+    position:fixed; inset:0; background:var(--overlay); opacity:0; pointer-events:none;
+    transition:opacity .18s ease; z-index:30;
+  }
+  .scrim.show { opacity:1; pointer-events:auto; }
+  .drawer {
+    position:fixed; top:0; right:0; bottom:0; width:556px; max-width:94vw; z-index:31;
+    background:var(--surface); border-left:1px solid var(--border);
+    box-shadow:var(--shadow-dialog); display:flex; flex-direction:column;
+    transform:translateX(102%); transition:transform .22s cubic-bezier(.22,.61,.36,1);
+  }
+  .drawer.show { transform:translateX(0); }
+  .drawer-head { padding:14px 16px 12px; border-bottom:1px solid var(--border); display:flex; gap:10px; align-items:flex-start; }
+  .drawer-title { font-size:14.5px; font-weight:700; display:flex; align-items:center; gap:7px; }
+  .drawer-title .mark {
+    width:18px; height:18px; border-radius:6px; display:grid; place-items:center;
+    background:var(--accent-soft); color:var(--accent); font-size:11px; border:1px solid var(--accent-border);
+  }
+  .drawer-sub { color:var(--text-dim); font-size:12px; margin-top:2px; }
+  .x-btn {
+    width:28px; height:28px; border-radius:7px; border:1px solid transparent; background:transparent;
+    cursor:pointer; color:var(--text-faint); font-size:14px; flex:0 0 auto;
+  }
+  .x-btn:hover { background:var(--surface-3); color:var(--text); }
+  .drawer-tools { padding:11px 16px 9px; border-bottom:1px solid var(--border); display:flex; flex-direction:column; gap:9px; }
+  .search {
+    display:flex; align-items:center; gap:7px; height:34px; padding:0 10px;
+    border:1px solid var(--border); border-radius:var(--radius-sm); background:var(--surface-2);
+    color:var(--text-faint); transition:border-color .13s ease, background .13s ease;
+  }
+  .search:focus-within { border-color:var(--accent-border); background:var(--surface); }
+  .search input {
+    flex:1; min-width:0; border:0; outline:0; background:transparent; color:var(--text); font-size:13px;
+  }
+  .search input::placeholder { color:var(--text-faint); }
+  .tool-row { display:flex; align-items:center; gap:8px; }
+  .seg { display:flex; gap:4px; padding:3px; border:1px solid var(--border); border-radius:9px; background:var(--surface-2); }
+  .seg button {
+    height:24px; padding:0 9px; border:0; background:transparent; border-radius:6px;
+    color:var(--text-dim); font-size:12px; cursor:pointer;
+  }
+  .seg button.active { background:var(--surface); color:var(--accent); font-weight:600; box-shadow:0 1px 2px rgba(16,24,40,.08); }
+  .paste-toggle { font-size:12px; }
+  .paste-row { display:flex; gap:6px; align-items:center; }
+  .input {
+    height:32px; padding:0 9px; border:1px solid var(--border); border-radius:var(--radius-sm);
+    background:var(--surface); color:var(--text); font-size:12.5px; min-width:0; flex:1;
+    outline:0;
+  }
+  .input:focus { border-color:var(--accent-border); }
+  .input.w-sm { flex:0 0 118px; }
+  .drawer-body { flex:1; min-height:0; overflow-y:auto; overscroll-behavior:contain; }
+
+  /* ── 榜单列表 ───────────────────────────────────────────────────────── */
+  .list { padding:4px 0 12px; }
+  .list-row {
+    display:grid; grid-template-columns:22px minmax(0,1fr) auto; gap:8px;
+    padding:11px 16px; border-bottom:1px solid var(--border); align-items:start;
+  }
+  .list-row:hover { background:var(--surface-2); }
+  .list-row:last-child { border-bottom:0; }
+  .rank { color:var(--text-faint); font-family:var(--mono); font-size:11.5px; padding-top:2px; }
+  .lr-main { min-width:0; }
+  .lr-title { display:flex; align-items:center; gap:7px; flex-wrap:wrap; }
+  .lr-name { font-family:var(--mono); font-size:13px; font-weight:600; letter-spacing:-.2px; }
+  .lr-repo { color:var(--text-faint); font-size:11.5px; font-family:var(--mono); }
+  .lr-desc { color:var(--text-dim); font-size:12.5px; margin-top:2px; overflow:hidden; display:-webkit-box; -webkit-line-clamp:2; -webkit-box-orient:vertical; }
+  .lr-meta { display:flex; gap:10px; align-items:center; margin-top:5px; color:var(--text-faint); font-size:11.5px; flex-wrap:wrap; }
+  .lr-meta span { display:inline-flex; align-items:center; gap:3px; }
+  .lr-meta .g { opacity:.7; }
+  .dot-ok, .dot-bad { width:6px; height:6px; border-radius:50%; display:inline-block; }
+  .dot-ok { background:var(--ok); }
+  .dot-bad { background:var(--danger); }
+  .lr-side { display:flex; flex-direction:column; align-items:flex-end; gap:6px; }
+  .installed-tag {
+    font-size:11px; color:var(--ok); border:1px solid var(--ok-border); background:var(--ok-soft);
+    border-radius:999px; padding:1px 7px; white-space:nowrap;
+  }
+  .btn-mini {
+    height:26px; padding:0 9px; border-radius:7px; border:1px solid var(--border-strong);
+    background:var(--surface); color:var(--text); font-size:12px; cursor:pointer; white-space:nowrap;
+  }
+  .btn-mini:hover { background:var(--surface-2); }
+  .btn-mini.primary { background:var(--accent-fill); border-color:var(--accent-fill); color:var(--on-accent); font-weight:600; }
+  .btn-mini.primary:hover { background:var(--accent-fill-hover); }
+  .btn-mini:disabled { opacity:.45; cursor:not-allowed; }
+  .list-head {
+    display:flex; align-items:center; gap:8px; padding:9px 16px 6px;
+    font-size:11.5px; color:var(--text-faint);
+  }
+
+  /* ── 详情 ───────────────────────────────────────────────────────────── */
+  .detail { padding:10px 16px 0; }
+  .detail-top { display:flex; align-items:center; gap:8px; margin-bottom:8px; }
+  .detail h2 { margin:0; font-size:16px; font-family:var(--mono); letter-spacing:-.3px; }
+  .topic { font-size:11.5px; padding:1px 8px; border-radius:999px; border:1px solid var(--border); color:var(--text-dim); }
+  .stat-grid {
+    display:grid; grid-template-columns:repeat(4,minmax(0,1fr)); gap:1px;
+    border:1px solid var(--border); border-radius:10px; overflow:hidden;
+    background:var(--border); margin:12px 0;
+  }
+  .stat { background:var(--surface); padding:9px 11px; min-width:0; }
+  .stat .k { font-size:11px; color:var(--text-faint); }
+  .stat .v { font-size:13.5px; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+  .stat .v small { font-weight:400; color:var(--text-faint); font-size:11px; }
+  .audits { display:flex; gap:6px; flex-wrap:wrap; align-items:center; margin-bottom:12px; }
+  .pill {
+    display:inline-flex; align-items:center; gap:5px; font-size:11.5px; padding:2px 8px;
+    border-radius:999px; border:1px solid var(--border); color:var(--text-dim); background:var(--surface-2);
+  }
+  .pill.pass { border-color:var(--ok-border); background:var(--ok-soft); color:var(--ok); }
+  .pill.fail { border-color:var(--warn-border); background:var(--warn-soft); color:var(--warn); }
+  .block { margin-bottom:14px; }
+  .block-head {
+    display:flex; align-items:center; gap:8px; margin-bottom:6px;
+    font-size:11.5px; color:var(--text-dim); font-weight:600; letter-spacing:.02em;
+  }
+  .block-head .line { flex:1; height:1px; background:var(--border); }
+  .files { border:1px solid var(--border); border-radius:9px; overflow:hidden; }
+  .file {
+    display:flex; gap:8px; align-items:center; padding:6px 10px; font-size:12px;
+    font-family:var(--mono); border-top:1px solid var(--border); color:var(--text-dim);
+  }
+  .file:first-child { border-top:0; }
+  .file .f-ico { color:var(--text-faint); font-size:11px; }
+  .file .f-size { margin-left:auto; color:var(--text-faint); font-size:11px; }
+  .file.total { background:var(--surface-2); color:var(--text-faint); font-size:11.5px; }
+  .md {
+    border:1px solid var(--border); border-radius:9px; background:var(--code-bg);
+    padding:11px 13px; max-height:212px; overflow:auto; font-size:12.5px; color:var(--text-dim);
+  }
+  .md h3 { margin:0 0 6px; font-size:13px; font-family:var(--mono); color:var(--text); }
+  .md h4 { margin:10px 0 4px; font-size:12.5px; color:var(--text); font-weight:600; }
+  .md ul { margin:0; padding-left:17px; }
+  .md li { margin:2px 0; }
+  .md code { font-family:var(--mono); font-size:11.5px; background:var(--surface-3); border-radius:4px; padding:0 3px; }
+  .summary-text { font-size:12.5px; color:var(--text-dim); }
+  .detail-foot {
+    position:sticky; bottom:0; margin-top:4px; padding:11px 16px 14px;
+    background:var(--surface); border-top:1px solid var(--border);
+    box-shadow:0 -8px 20px rgba(16,24,40,.05);
+  }
+  .fields { display:flex; gap:8px; align-items:center; flex-wrap:wrap; margin-bottom:9px; }
+  .field { display:flex; align-items:center; gap:6px; font-size:12px; color:var(--text-dim); min-width:0; }
+  .switch { display:inline-flex; align-items:center; gap:6px; cursor:pointer; font-size:12px; color:var(--text-dim); }
+  .switch input { accent-color:var(--accent); }
+  .foot-row { display:flex; align-items:center; gap:8px; }
+  .foot-row .btn { flex:0 0 auto; }
+  .foot-note { font-size:11.5px; color:var(--text-faint); min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .conflict {
+    display:flex; gap:8px; align-items:center; flex-wrap:wrap;
+    border:1px solid var(--warn-border); background:var(--warn-soft); color:var(--warn);
+    border-radius:8px; padding:7px 10px; font-size:12px; margin-bottom:9px;
+  }
+  .radio { display:inline-flex; align-items:center; gap:4px; color:var(--text-dim); cursor:pointer; font-size:12px; }
+  .radio input { accent-color:var(--accent); }
+  .radio.danger { color:var(--danger); }
+  .radio.danger input { accent-color:var(--danger); }
+  .cf-hint { width:100%; font-size:11.5px; color:var(--text-dim); }
+
+  /* ── 安装过程 ───────────────────────────────────────────────────────── */
+  .steps-wrap { padding:16px; }
+  .steps { border:1px solid var(--border); border-radius:10px; overflow:hidden; background:var(--surface); }
+  .step {
+    display:grid; grid-template-columns:18px minmax(0,1fr) auto; gap:9px; align-items:center;
+    padding:10px 12px; border-top:1px solid var(--border); font-size:12.5px;
+  }
+  .step:first-child { border-top:0; }
+  .step .s-main { color:var(--text); }
+  .step .s-sub { color:var(--text-faint); font-size:11.5px; font-family:var(--mono); }
+  .step .s-state { color:var(--text-faint); font-size:11.5px; }
+  .step.done .s-state { color:var(--ok); }
+  .step.run .s-state { color:var(--accent); }
+  .tick {
+    width:16px; height:16px; border-radius:50%; display:grid; place-items:center;
+    font-size:10px; border:1px solid var(--border-strong); color:var(--text-faint);
+  }
+  .step.done .tick { border-color:var(--ok-border); background:var(--ok-soft); color:var(--ok); }
+  .step.run .tick { border-color:var(--accent-border); background:var(--accent-soft); color:var(--accent); }
+  .spin {
+    width:12px; height:12px; border-radius:50%; border:2px solid var(--accent-border);
+    border-top-color:var(--accent); animation:spin .7s linear infinite;
+  }
+  @keyframes spin { to { transform:rotate(360deg); } }
+  .progress { height:6px; border-radius:99px; background:var(--surface-3); overflow:hidden; margin:12px 0 4px; }
+  .progress > i { display:block; height:100%; width:0; background:linear-gradient(90deg,var(--accent-fill),var(--ok)); transition:width .3s ease; }
+  .done-card { padding:26px 16px 18px; text-align:center; }
+  .done-mark {
+    width:44px; height:44px; border-radius:50%; margin:0 auto 12px; display:grid; place-items:center;
+    background:var(--ok-soft); color:var(--ok); border:1px solid var(--ok-border); font-size:19px;
+  }
+  .done-card h3 { margin:0 0 4px; font-size:15px; }
+  .done-card p { margin:0 0 4px; color:var(--text-dim); font-size:12.5px; }
+  .done-card .path { font-family:var(--mono); font-size:11.5px; color:var(--text-faint); word-break:break-all; }
+  .done-actions { display:flex; gap:8px; justify-content:center; margin-top:16px; }
+
+  /* ── 提示与飘条 ─────────────────────────────────────────────────────── */
+  .banner {
+    display:flex; gap:8px; align-items:flex-start; padding:9px 11px; border-radius:8px;
+    border:1px solid var(--info-border); background:var(--info-soft); color:var(--text-dim);
+    font-size:12px; margin-bottom:10px;
+  }
+  .banner.warn { border-color:var(--warn-border); background:var(--warn-soft); }
+  .banner.warn strong { color:var(--warn); }
+  .banner.error { border-color:var(--danger-border); background:var(--danger-soft); color:var(--danger); }
+  .suggest { display:flex; gap:6px; flex-wrap:wrap; justify-content:center; margin-top:10px; }
+  .suggest button {
+    height:26px; padding:0 10px; border-radius:999px; border:1px solid var(--border);
+    background:var(--surface); color:var(--text-dim); font-size:11.5px; cursor:pointer;
+  }
+  .suggest button:hover { border-color:var(--accent-border); color:var(--accent); }
+  .toast {
+    position:fixed; right:20px; bottom:20px; z-index:40;
+    background:var(--surface); border:1px solid var(--border-strong); color:var(--text);
+    padding:9px 13px; border-radius:9px; box-shadow:var(--shadow); font-size:12.5px;
+    opacity:0; transform:translateY(6px); transition:.2s ease; pointer-events:none; max-width:360px;
+  }
+  .toast.show { opacity:1; transform:translateY(0); }
+  .toast.error { border-color:var(--danger-border); color:var(--danger); }
+
+  @media (max-width:1080px) {
+    .thead, .trow { grid-template-columns:minmax(180px,1.6fr) 94px 132px 76px 62px 120px; }
+    .compact-hide { display:none !important; }
+  }
+  @media (max-width:880px) {
+    .nav { display:none; }
+    .page { padding:18px 14px 80px; }
+    .drawer { width:100vw; max-width:100vw; }
+    .stat-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside class="nav">
+    <div class="brand-row">
+      <span class="brand">LuBan Agent</span>
+      <button class="theme-btn" id="themeBtn" title="切换深色 / 浅色">◐</button>
+    </div>
+    <div class="group">模型接入</div>
+    <button class="nav-item"><span class="ico">⊕</span>供应商</button>
+    <button class="nav-item"><span class="ico">◈</span>模型</button>
+    <div class="group">个人</div>
+    <button class="nav-item"><span class="ico">◉</span>账号</button>
+    <button class="nav-item"><span class="ico">▥</span>词元用量</button>
+    <div class="group">凭据与连接</div>
+    <button class="nav-item"><span class="ico">⑂</span>Git 凭据</button>
+    <button class="nav-item"><span class="ico">⌁</span>连接器</button>
+    <div class="group">我的能力</div>
+    <button class="nav-item"><span class="ico">⛉</span>规则</button>
+    <button class="nav-item active"><span class="ico">◆</span>技能</button>
+    <button class="nav-item"><span class="ico">⊞</span>MCP 服务</button>
+    <div class="group">环境</div>
+    <button class="nav-item"><span class="ico">♫</span>通知</button>
+    <button class="nav-item"><span class="ico">◕</span>桌宠</button>
+    <button class="nav-item"><span class="ico">⚙</span>运行环境</button>
+    <div class="group">管理</div>
+    <button class="nav-item"><span class="ico">✉</span>邀请码</button>
+    <button class="nav-item"><span class="ico">⌂</span>工作区根目录</button>
+    <button class="nav-item nav-back"><span class="ico">←</span>返回会话</button>
+  </aside>
+
+  <main class="page">
+    <div class="page-inner">
+      <header class="page-head">
+        <div>
+          <h1>技能</h1>
+          <p id="pageSub">技能正文与文件树，可跨会话复用</p>
+        </div>
+        <div class="spacer"></div>
+        <div class="actions">
+          <button class="btn" id="newSkill">新建技能</button>
+          <button class="btn primary" id="openMarket">◆ 从 skills.sh 引入</button>
+        </div>
+      </header>
+
+      <section class="summary">
+        <div class="filters" id="filters"></div>
+        <span class="dot">·</span>
+        <span id="counts"></span>
+        <div class="right">
+          <span id="indexInfo">skills.sh 索引 868,875 条</span>
+          <button class="link-btn muted" id="refreshIndex" title="刷新索引">↻</button>
+        </div>
+      </section>
+
+      <section class="table">
+        <div class="thead">
+          <span>名称</span>
+          <span>分类</span>
+          <span>来源</span>
+          <span>归属</span>
+          <span class="compact-hide">可见性</span>
+          <span>启用</span>
+          <span style="text-align:right">操作</span>
+        </div>
+        <div id="tableBody"></div>
+      </section>
+
+      <div class="hint-line">
+        <span>ⓘ</span>
+        <span>从 skills.sh 引入的技能按目录保存（<span class="mono">SKILL.md + scripts/ + references/</span>）；「更新」按仓库 commit 比对，同名技能默认不覆盖。</span>
+      </div>
+    </div>
+  </main>
+</div>
+
+<div class="scrim" id="scrim"></div>
+
+<aside class="drawer" id="drawer" aria-hidden="true">
+  <div class="drawer-head">
+    <div class="spacer" style="flex:1;min-width:0">
+      <div class="drawer-title"><span class="mark">◆</span>从 skills.sh 引入技能</div>
+      <div class="drawer-sub" id="drawerSub">按安装量浏览公开技能 · 选中即装入技能库</div>
+    </div>
+    <a class="link-btn" href="https://skills.sh/" target="_blank" rel="noreferrer" style="padding-top:3px">在 skills.sh 打开 ↗</a>
+    <button class="x-btn" id="closeDrawer" title="关闭">✕</button>
+  </div>
+
+  <div class="drawer-tools">
+    <label class="search">
+      <span>⌕</span>
+      <input id="query" placeholder="搜索技能、仓库或用途，如 pdf、poster、lark" autocomplete="off" />
+      <button class="link-btn muted" id="clearQuery" hidden>清除</button>
+    </label>
+    <div class="tool-row">
+      <span class="faint" style="font-size:11.5px">按安装量排序 · 只做检索，不做榜单</span>
+      <div class="spacer"></div>
+      <button class="link-btn paste-toggle" id="pasteToggle">⌁ 粘贴 GitHub 地址直接拉取</button>
+    </div>
+    <div id="pasteBox" hidden>
+      <div class="paste-row">
+        <input class="input" id="pasteInput" placeholder="https://github.com/owner/repo 或 owner/repo" />
+        <button class="btn sm" id="pasteGo">解析</button>
+      </div>
+    </div>
+    <div id="pasteMsg"></div>
+  </div>
+
+  <div class="drawer-body" id="drawerBody"></div>
+</aside>
+
+<div class="toast" id="toast"></div>
+
+<script>
+  /* ===== 演示数据：技能表（本地已有） ===== */
+  let skills = [
+    { id:'s1', name:'brainstorming', category:'方法论', source:'skills.sh', repo:'obra/superpowers', rev:'a71c40e', files:1, owner:'我', visibility:'private', enabled:true },
+    { id:'s2', name:'systematic-debugging', category:'调试', source:'skills.sh', repo:'obra/superpowers', rev:'a71c40e', files:2, owner:'我', visibility:'private', enabled:true },
+    { id:'s3', name:'lark-doc', category:'文档', source:'skills.sh', repo:'larksuite/cli', rev:'9d2f118', files:4, owner:'系统', visibility:'system', enabled:true },
+    { id:'s4', name:'html', category:'前端', source:'builtin', files:1, owner:'系统', visibility:'system', enabled:true },
+    { id:'s5', name:'ppt', category:'办公', source:'builtin', files:3, owner:'系统', visibility:'public', enabled:true },
+    { id:'s6', name:'sheet', category:'办公', source:'builtin', files:3, owner:'系统', visibility:'public', enabled:true },
+    { id:'s7', name:'视频生成', category:'多模态', source:'user', files:2, owner:'我', visibility:'private', enabled:false }
+  ];
+
+  /* ===== 演示数据：skills.sh 检索结果 ===== */
+  const CATALOG = [
+    {
+      id:'find-skills', name:'find-skills', repo:'vercel-labs/skills',
+      desc:'在公开生态里找技能：按安装量与来源可信度给出可装选项',
+      installs:4900000, installsLabel:'4.9M', trend:12400, stars:'45.3K',
+      firstSeen:'2026-01-26', updated:'2026-12-18', rev:'3f9c1a2', topic:'Agent workflows',
+      files:[['SKILL.md','4.2 KB'],['scripts/find.sh','1.1 KB'],['references/quality.md','2.8 KB']],
+      summary:'当用户需要某项能力、却不知道装哪个技能时，用它检索生态、核对质量信号（安装量、官方来源、仓库 Stars），并把候选与安装命令一起摆出来。',
+      body:[
+        ['何时使用',['用户问「有没有能处理 PDF 的技能」「怎么把网页做成海报」这类可安装问题','用户想给代理扩展能力，但只说得出任务、说不出技能名','普通操作问答不要触发，除非用户明确在找技能']],
+        ['怎么做',['先用 skills.sh 检索与 <code>npx skills find &lt;关键词&gt;</code> 各查一轮，取交集','按三个信号排序：安装量 ≥ 1000、发布方可指名（Vercel / Anthropic / 官方组织）、仓库 Stars','把「技能名 · 一行作用 · 安装量 · 来源 · 安装命令」列成表，等用户点头再装']]
+      ]
+    },
+    {
+      id:'frontend-design', name:'frontend-design', repo:'anthropics/skills',
+      desc:'把界面做出设计感：排版层级、配色与间距的可执行准则',
+      installs:660200, installsLabel:'660.2K', trend:8600, stars:'12.8K',
+      firstSeen:'2026-02-03', updated:'2026-12-11', rev:'b81d7c4', topic:'Frontend',
+      files:[['SKILL.md','6.8 KB'],['references/type-scale.md','3.4 KB']],
+      summary:'写前端时避免「默认样式感」：先定排版尺度与色彩层级，再落组件，最后自检可访问性与响应式断点。',
+      body:[
+        ['何时使用',['新建页面、区块、组件，需要设计判断而非堆样式时']],
+        ['怎么做',['先给出 2–3 个视觉方向并说明取舍，再落第一个方案','排版尺度用 4/8 栅格，正文行高 ≥ 1.6','配色只用一组语义色 + 一个强调色，避免多彩']]
+      ]
+    },
+    {
+      id:'skill-creator', name:'skill-creator', repo:'anthropics/skills',
+      desc:'在代理内创建、试跑并发布新技能，含 frontmatter 与目录规范',
+      installs:512700, installsLabel:'512.7K', trend:3100, stars:'12.8K',
+      firstSeen:'2026-02-03', updated:'2026-11-29', rev:'c20e9a1', topic:'Skill authoring',
+      files:[['SKILL.md','5.1 KB'],['scripts/new-skill.mjs','2.2 KB']],
+      summary:'把一次成功的流程沉淀成技能：写清触发条件、步骤与验收标准，再用真实任务回放验证。',
+      body:[
+        ['何时使用',['同一类任务反复做、每次都要重新交代流程时']],
+        ['怎么做',['先写 description（何时用），再写步骤，最后写验收','脚本放 scripts/，长资料放 references/，正文只留判断']]
+      ]
+    },
+    {
+      id:'lark-doc', name:'lark-doc', repo:'larksuite/cli',
+      desc:'飞书 / 豆包在线文档的阅读、新建与修改，含块级编辑与权限处理',
+      installs:351100, installsLabel:'351.1K', trend:2400, stars:'3.4K',
+      firstSeen:'2026-03-14', updated:'2026-12-26', rev:'9d2f118', topic:'Office',
+      files:[['SKILL.md','7.4 KB'],['references/blocks.md','5.6 KB'],['references/permission.md','2.1 KB'],['scripts/lark-doc.mjs','9.8 KB']],
+      summary:'操作 <code>/docx</code> 与 <code>/wiki</code> 链接的文档：读正文、按块插入、改标题与权限；不处理 Word / PDF。',
+      body:[
+        ['何时使用',['用户给了 docx / wiki 链接并要求读、写、改时','用户要新建在线文档并交付链接时']],
+        ['怎么做',['先读结构再改内容，块级操作用 block_id 定位','改完回读一次校验，再交付链接']]
+      ]
+    },
+    {
+      id:'web-design-guidelines', name:'web-design-guidelines', repo:'vercel-labs/agent-skills',
+      desc:'网页设计与可访问性检查清单，逐条给出通过 / 需改与改法',
+      installs:461300, installsLabel:'461.3K', trend:5200, stars:'8.1K',
+      firstSeen:'2026-02-19', updated:'2026-12-08', rev:'7ab31f0', topic:'Frontend',
+      files:[['SKILL.md','4.9 KB'],['references/checklist.md','6.2 KB']],
+      summary:'把「看起来还行」变成可验收的清单：对比度、焦点环、命中区尺寸、动效偏好、表单错误提示。',
+      body:[
+        ['何时使用',['页面交付前自检，或用户要求设计评审时']],
+        ['怎么做',['逐条给结论：通过 / 需改 + 具体改法，不写泛泛建议','命中区 ≥ 24×24，正文对比度 ≥ 4.5:1']]
+      ]
+    },
+    {
+      id:'brainstorming', name:'brainstorming', repo:'obra/superpowers',
+      desc:'结构化头脑风暴与问题拆解，先问清目标再给方案',
+      installs:402500, installsLabel:'402.5K', trend:1900, stars:'21.6K',
+      firstSeen:'2026-01-08', updated:'2026-12-22', rev:'a71c40e', topic:'Workflow',
+      files:[['SKILL.md','3.6 KB']],
+      summary:'任何创造性工作开始前先发散：约束、边界、可选路径，收敛后再动手。',
+      body:[['何时使用',['新功能、新方案、新内容从零开始时']],['怎么做',['先列约束与不做什么，再给 2–3 条路径并比较代价']]]
+    },
+    {
+      id:'systematic-debugging', name:'systematic-debugging', repo:'obra/superpowers',
+      desc:'假设驱动的调试循环：观察 → 假设 → 最小验证 → 结论',
+      installs:388200, installsLabel:'388.2K', trend:1600, stars:'21.6K',
+      firstSeen:'2026-01-08', updated:'2026-12-20', rev:'a71c40e', topic:'Workflow',
+      files:[['SKILL.md','4.1 KB'],['references/loops.md','1.9 KB']],
+      summary:'出 bug 时先固定现象与复现条件，再一次只改一个变量，避免边猜边改。',
+      body:[['何时使用',['任何非预期行为、测试失败、构建报错']],['怎么做',['先写可复现步骤与期望值，再列 3 个假设并按成本排序验证']]]
+    },
+    {
+      id:'tdd', name:'tdd', repo:'mattpocock/skills',
+      desc:'测试先行：先写会失败的用例，再补最小实现',
+      installs:429900, installsLabel:'429.9K', trend:2800, stars:'9.7K',
+      firstSeen:'2026-02-27', updated:'2026-12-15', rev:'4f2b880', topic:'Engineering',
+      files:[['SKILL.md','5.3 KB']],
+      summary:'红 → 绿 → 重构的节奏，避免先写实现再补「跟着实现写的」测试。',
+      body:[['何时使用',['新增功能、修 bug、改行为前']],['怎么做',['一次只写一个断言，先看它红，再写实现']]]
+    },
+    {
+      id:'pdf', name:'pdf', repo:'anthropics/skills',
+      desc:'PDF 读取、生成、表单填写与扫描件解析',
+      installs:336400, installsLabel:'336.4K', trend:1500, stars:'12.8K',
+      firstSeen:'2026-02-03', updated:'2026-11-30', rev:'d51a9e2', topic:'Document',
+      files:[['SKILL.md','6.1 KB'],['scripts/fill-form.py','3.3 KB']],
+      summary:'按任务选路径：纯文本抽取走 pdftotext，版式还原走渲染成图，表单走字段写入后回读校验。',
+      body:[['何时使用',['用户给 PDF 要读、要填、要拆分合并时']],['怎么做',['先判类型（文本 / 扫描 / 表单），再选工具链']]]
+    },
+    {
+      id:'remotion-best-practices', name:'remotion-best-practices', repo:'remotion-dev/skills',
+      desc:'用 React 写视频：Remotion 的时间轴、合成与渲染实践',
+      installs:424100, installsLabel:'424.1K', trend:7000, stars:'6.2K',
+      firstSeen:'2026-04-02', updated:'2026-12-24', rev:'2c7de10', topic:'Video',
+      files:[['SKILL.md','5.8 KB'],['references/timing.md','2.4 KB']],
+      summary:'把视频当组件写：帧率、时长、插值与转场都落在代码里，可复用、可版本化。',
+      body:[['何时使用',['要做程序化视频、批量片头、数据动画时']],['怎么做',['先定 fps 与时长，再写序列与插值']]]
+    }
+  ];
+
+  /* ===== 状态 ===== */
+  const state = {
+    filter: 'all',
+    view: 'browse',      // browse | detail | installing | done
+    query: '',
+    sort: 'all',         // all | trend | new
+    selected: null,      // 目录条目
+    conflict: 'keep',    // keep | overwrite
+    targetName: '',
+    visibility: 'private',
+    enabled: true,
+    timers: [],
+    highlight: null
+  };
+
+  const $ = (id) => document.getElementById(id);
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;' }[c]));
+
+  /* ===== 提示 ===== */
+  let toastTimer = 0;
+  function toast(text, kind) {
+    const el = $('toast');
+    el.textContent = text;
+    el.className = 'toast show' + (kind === 'error' ? ' error' : '');
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => (el.className = 'toast'), 2600);
+  }
+
+  /* ===== 技能表 ===== */
+  const SOURCE_LABEL = { 'skills.sh':'skills.sh', builtin:'内置', user:'自建' };
+  const VIS_LABEL = { private:'私有', public:'公开', system:'系统' };
+
+  function visibleSkills() {
+    if (state.filter === 'all') return skills;
+    if (state.filter === 'market') return skills.filter((s) => s.source === 'skills.sh');
+    return skills.filter((s) => s.source !== 'skills.sh');
+  }
+
+  function renderFilters() {
+    const total = skills.length;
+    const market = skills.filter((s) => s.source === 'skills.sh').length;
+    const local = total - market;
+    const tabs = [
+      ['all', '全部', total],
+      ['market', 'skills.sh', market],
+      ['local', '本地', local]
+    ];
+    $('filters').innerHTML = tabs.map(([id, label, n]) => `
+      <button class="chip-tab ${state.filter === id ? 'active' : ''}" data-filter="${id}">
+        ${label}<em>${n}</em>
+      </button>`).join('');
+    $('counts').innerHTML = `共 <b>${total}</b> 个技能 · <b>${market}</b> 个来自 skills.sh`;
+    $('filters').querySelectorAll('[data-filter]').forEach((btn) => {
+      btn.onclick = () => { state.filter = btn.dataset.filter; renderFilters(); renderTable(); };
+    });
+  }
+
+  function renderTable() {
+    const rows = visibleSkills();
+    const body = $('tableBody');
+    if (!rows.length) {
+      body.innerHTML = `<div class="empty">该分类下暂无技能</div>`;
+      return;
+    }
+    body.innerHTML = rows.map((s) => {
+      const sourceCell = s.source === 'skills.sh'
+        ? `<span class="src"><span class="src-badge">◆ skills.sh</span><span class="sha">${s.rev}</span></span>`
+        : `<span class="badge">${SOURCE_LABEL[s.source]}</span>`;
+      const actions = s.source === 'skills.sh'
+        ? `<button class="link-btn" data-act="update" data-id="${s.id}">更新</button>
+           <button class="link-btn" data-act="edit" data-id="${s.id}">编辑</button>
+           <button class="link-btn danger" data-act="delete" data-id="${s.id}">删除</button>`
+        : `<button class="link-btn" data-act="edit" data-id="${s.id}">编辑</button>
+           <button class="link-btn danger" data-act="delete" data-id="${s.id}">删除</button>`;
+      return `
+      <div class="trow" id="row-${s.id}">
+        <div class="c-name"><span class="cell-strong">${esc(s.name)}</span><span class="c-sub">${s.files} 个文件</span></div>
+        <div class="faint">${esc(s.category)}</div>
+        <div>${sourceCell}</div>
+        <div class="faint">${esc(s.owner)}</div>
+        <div class="compact-hide"><span class="badge ${s.visibility === 'public' ? 'public' : ''}">${VIS_LABEL[s.visibility]}</span></div>
+        <div>${s.enabled ? '<span class="on">✓</span>' : '<span class="faint">停用</span>'}</div>
+        <div class="row-actions">${actions}</div>
+      </div>`;
+    }).join('');
+
+    body.querySelectorAll('[data-act]').forEach((btn) => {
+      btn.onclick = () => {
+        const id = btn.dataset.id;
+        const act = btn.dataset.act;
+        if (act === 'update') toast('与上游 3f9c1a2 一致，无需更新');
+        if (act === 'edit') toast('编辑表单在原型中省略');
+        if (act === 'delete') { skills = skills.filter((s) => s.id !== id); renderAll(); toast('已删除'); }
+      };
+    });
+  }
+
+  function renderAll() { renderFilters(); renderTable(); renderDrawer(); }
+
+  /* ===== 抽屉 ===== */
+  function openDrawer() {
+    // 上次停在「安装完成 / 安装中」时，重新打开回到检索结果，避免看到过期结果
+    if (state.view === 'done' || state.view === 'installing') {
+      state.view = 'browse';
+      state.selected = null;
+    }
+    $('drawer').classList.add('show');
+    $('drawer').setAttribute('aria-hidden', 'false');
+    $('scrim').classList.add('show');
+    renderDrawer();
+    setTimeout(() => $('query').focus(), 160);
+  }
+  function closeDrawer() {
+    stopTimers();
+    $('drawer').classList.remove('show');
+    $('drawer').setAttribute('aria-hidden', 'true');
+    $('scrim').classList.remove('show');
+  }
+  function stopTimers() { state.timers.forEach(clearTimeout); state.timers = []; }
+
+  function sortedCatalog() {
+    const q = state.query.trim().toLowerCase();
+    let list = CATALOG.slice();
+    if (q) {
+      list = list.filter((c) =>
+        c.name.toLowerCase().includes(q) || c.repo.toLowerCase().includes(q) || c.desc.toLowerCase().includes(q));
+    }
+    // 站点只给相关度 + 安装量，没有趋势/收录时间字段，这里统一按安装量排
+    list.sort((a, b) => b.installs - a.installs);
+    return list;
+  }
+
+  const installedNames = () => new Set(skills.map((s) => s.name));
+  const installedRepos = () => new Map(skills.filter((s) => s.source === 'skills.sh').map((s) => [s.name, s.repo]));
+
+  function renderDrawer() {
+    $('clearQuery').hidden = !state.query;
+    $('pasteBox').hidden = !state.pasteOpen;
+    $('drawerSub').textContent = '检索 skills.sh · 选中即装入技能库';
+    const body = $('drawerBody');
+    if (state.view === 'browse') body.innerHTML = browseHtml();
+    else if (state.view === 'detail') body.innerHTML = detailHtml();
+    else if (state.view === 'installing') body.innerHTML = installingHtml();
+    else body.innerHTML = doneHtml();
+    bindDrawer();
+  }
+
+  function browseHtml() {
+    const list = sortedCatalog();
+    if (!list.length) {
+      return `<div class="empty">
+        没有匹配「${esc(state.query)}」的技能
+        <div class="suggest">
+          <button data-q="pdf">pdf</button><button data-q="lark">lark</button>
+          <button data-q="poster">poster</button><button data-q="video">video</button>
+        </div>
+      </div>`;
+    }
+    const installed = installedNames();
+    return `
+      <div class="list-head"><span>按安装量排序</span><span class="spacer"></span><span>${list.length} 个结果</span></div>
+      <div class="list">
+        ${list.map((c, i) => {
+          const has = installed.has(c.name);
+          return `
+          <div class="list-row" data-preview="${c.id}">
+            <div class="rank">${i + 1}</div>
+            <div class="lr-main">
+              <div class="lr-title">
+                <span class="lr-name">${esc(c.name)}</span>
+                <span class="lr-repo">${esc(c.repo)}</span>
+              </div>
+              <div class="lr-desc">${esc(c.desc)}</div>
+              <div class="lr-meta">
+                <span><span class="g">⤓</span>${c.installsLabel}</span>
+                <span><span class="g">★</span>${c.stars}</span>
+              </div>
+            </div>
+            <div class="lr-side">
+              <button class="btn-mini ${has ? '' : 'primary'}" data-install="${c.id}" ${has ? 'disabled' : ''}>${has ? '已安装' : '安装'}</button>
+              <button class="link-btn muted" data-preview="${c.id}" style="font-size:11.5px">预览</button>
+            </div>
+          </div>`;
+        }).join('')}
+      </div>`;
+  }
+
+  function detailHtml() {
+    const c = state.selected;
+    if (!c) return '';
+    const installed = installedNames().has(c.name);
+    const sameRepo = installedRepos().get(c.name) === c.repo;
+    const totalKb = c.files.reduce((n, f) => n + (parseFloat(f[1]) || 0), 0);
+    const keepName = c.name + '1';   // 后端 Unique() 是数字后缀：pdf → pdf1
+
+    const conflictBlock = installed
+      ? `<div class="conflict">
+           <span>⚠ 技能库里已有 <b class="mono">${esc(c.name)}</b>${sameRepo ? '（同一仓库）' : '（来自其他来源）'}</span>
+           <span class="spacer"></span>
+           <label class="radio"><input type="radio" name="cf" value="keep" ${state.conflict === 'keep' ? 'checked' : ''}> 保留两者（新装一份存为 ${esc(keepName)}）</label>
+           <label class="radio danger"><input type="radio" name="cf" value="overwrite" ${state.conflict === 'overwrite' ? 'checked' : ''}> 覆盖现有</label>
+           <div class="cf-hint">${state.conflict === 'keep'
+             ? '默认保留：已装的那份不受影响，新装的一份自动加数字后缀。'
+             : '覆盖会整体替换该技能目录，手改过的内容将丢失。'}</div>
+         </div>`
+      : '';
+
+    return `
+      <div class="detail">
+        <div class="detail-top">
+          <button class="link-btn" data-back="1">← 返回检索结果</button>
+          <span class="spacer"></span>
+          <a class="link-btn muted" href="https://skills.sh/${c.repo}/${c.name}" target="_blank" rel="noreferrer">在 skills.sh 查看 ↗</a>
+        </div>
+
+        <h2>${esc(c.name)}</h2>
+        <div style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:3px">
+          <span class="lr-repo">${esc(c.repo)}</span>
+          <span class="topic">${esc(c.topic)}</span>
+        </div>
+
+        <div class="stat-grid">
+          <div class="stat"><div class="k">安装量</div><div class="v">${c.installsLabel}</div></div>
+          <div class="stat"><div class="k">GitHub Stars</div><div class="v">${c.stars}</div></div>
+          <div class="stat"><div class="k">仓库体积</div><div class="v">${c.files.length} 个文件</div></div>
+          <div class="stat"><div class="k">上游 commit</div><div class="v mono">${c.rev}</div></div>
+        </div>
+
+        ${installed ? `<div class="banner warn"><span>⚠</span><span>该技能已在你库里（${esc(installedRepos().get(c.name) || '其他来源')}）· 再次引入将按下面的选择处理</span></div>` : ''}
+
+        <div class="block">
+          <div class="block-head"><span>摘要</span><span class="line"></span></div>
+          <div class="summary-text">${c.summary}</div>
+        </div>
+
+        <div class="block">
+          <div class="block-head"><span>目录内容</span><span class="line"></span><span class="faint" style="font-weight:400">${c.files.length} 个文件 · 约 ${totalKb.toFixed(1)} KB</span></div>
+          <div class="files">
+            ${c.files.map(([name, size]) => `<div class="file"><span class="f-ico">▤</span>${esc(name)}<span class="f-size">${size}</span></div>`).join('')}
+            <div class="file total"><span class="f-ico">◆</span>写入技能库（能力表 + 附件），运行时物化到 ~/.luban-agent/cache/skills/<span class="f-size">可直接被 @ 提及</span></div>
+          </div>
+        </div>
+
+        <div class="block">
+          <div class="block-head"><span>SKILL.md 预览</span><span class="line"></span><span class="faint" style="font-weight:400">前 2 节</span></div>
+          <div class="md">
+            <h3># ${esc(c.name)}</h3>
+            ${c.body.map(([h, items]) => `<h4>## ${esc(h)}</h4><ul>${items.map((t) => `<li>${t}</li>`).join('')}</ul>`).join('')}
+          </div>
+        </div>
+
+        <div class="detail-foot">
+          ${conflictBlock}
+          <div class="fields">
+            <label class="field">名称<input class="input w-sm" id="targetName" value="${esc(installed && state.conflict === 'keep' ? keepName : c.name)}" /></label>
+            <label class="field">可见性
+              <select class="input w-sm" id="visSel">
+                <option value="private" ${state.visibility === 'private' ? 'selected' : ''}>私有</option>
+                <option value="public" ${state.visibility === 'public' ? 'selected' : ''}>公开</option>
+                <option value="system" ${state.visibility === 'system' ? 'selected' : ''}>系统</option>
+              </select>
+            </label>
+            <label class="switch"><input type="checkbox" id="enabledChk" ${state.enabled ? 'checked' : ''} /> 引入后立即启用</label>
+          </div>
+          <div class="foot-row">
+            <span class="foot-note">将拉取 <span class="mono">${esc(c.repo)}@${c.rev}</span></span>
+            <span class="spacer"></span>
+            <button class="btn" data-back="1">取消</button>
+            <button class="btn primary" data-install="${c.id}">${installed ? (state.conflict === 'keep' ? `引入为 ${esc(keepName)}` : '覆盖安装') : '引入到我的技能'}</button>
+          </div>
+        </div>
+      </div>`;
+  }
+
+  const STEPS = [
+    ['校验来源', 'skills.sh 索引 · 仓库公开'],
+    ['拉取仓库快照', 'codeload 匿名下载 ZIP'],
+    ['解析目录', 'SKILL.md + 附件清单'],
+    ['写入技能库', '能力表 + 附件 + 内容哈希']
+  ];
+
+  let installStep = 0;
+  function installingHtml() {
+    const c = state.selected;
+    if (!c) return '';
+    return `
+      <div class="steps-wrap">
+        <div style="display:flex;align-items:center;gap:8px;margin-bottom:10px">
+          <div class="spin"></div>
+          <b>正在安装 ${esc(c.name)}</b>
+          <span class="faint mono" style="font-size:11.5px">${esc(c.repo)}@${c.rev}</span>
+        </div>
+        <div class="steps">
+          ${STEPS.map(([title, sub], i) => {
+            const st = i < installStep ? 'done' : i === installStep ? 'run' : '';
+            const mark = i < installStep ? '✓' : i === installStep ? '<span class="spin"></span>' : (i + 1);
+            const txt = i < installStep ? '完成' : i === installStep ? '进行中' : '等待';
+            return `<div class="step ${st}">
+              <span class="tick">${mark}</span>
+              <span><span class="s-main">${title}</span><br><span class="s-sub">${sub}</span></span>
+              <span class="s-state">${txt}</span>
+            </div>`;
+          }).join('')}
+        </div>
+        <div class="progress"><i style="width:${Math.min(100, (installStep / STEPS.length) * 100 + 8)}%"></i></div>
+        <div class="foot-note">不修改仓库其他目录；同名技能按你刚才的选择处理。</div>
+      </div>`;
+  }
+
+  function doneHtml() {
+    const c = state.selected;
+    const name = state.installedAs || c.name;
+    return `
+      <div class="done-card">
+        <div class="done-mark">✓</div>
+        <h3>已装入技能库</h3>
+        <p><b class="mono">${esc(name)}</b> · ${esc(c.repo)}@${c.rev}</p>
+        <div class="path">技能库 · ${c.files.length} 个文件 · 已在列表就绪</div>
+        <p class="faint" style="margin-top:8px;font-size:12px">已在技能列表中显示；新会话里输入 <span class="mono">@</span> 即可选中。</p>
+        <div class="done-actions">
+          <button class="btn" data-act="again" data-id="${c.id}">再装一个</button>
+          <button class="btn primary" data-act="view">在列表里查看</button>
+        </div>
+      </div>`;
+  }
+
+  /* ===== 交互绑定 ===== */
+  function bindDrawer() {
+    const body = $('drawerBody');
+
+    body.querySelectorAll('[data-preview]').forEach((el) => {
+      el.onclick = (ev) => {
+        if (ev.target.closest('[data-install]')) return;
+        const c = CATALOG.find((x) => x.id === el.dataset.preview);
+        if (!c) return;
+        state.selected = c;
+        state.view = 'detail';
+        state.visibility = 'private';
+        state.enabled = true;
+        state.conflict = 'keep';
+        renderDrawer();
+        $('drawerBody').scrollTop = 0;
+      };
+    });
+
+    body.querySelectorAll('[data-install]').forEach((el) => {
+      el.onclick = (ev) => {
+        ev.stopPropagation();
+        const c = CATALOG.find((x) => x.id === el.dataset.install);
+        if (!c) return;
+        state.selected = c;
+        if (state.view === 'browse') {
+          state.visibility = 'private';
+          state.enabled = true;
+        } else {
+          const nameInput = $('targetName');
+          if (nameInput) state.targetName = nameInput.value.trim() || c.name;
+        }
+        startInstall();
+      };
+    });
+
+    body.querySelectorAll('[data-back]').forEach((el) => {
+      el.onclick = () => { state.view = 'browse'; state.selected = null; renderDrawer(); };
+    });
+
+    body.querySelectorAll('[data-act="again"]').forEach((el) => {
+      el.onclick = () => { state.view = 'browse'; state.selected = null; renderDrawer(); };
+    });
+    body.querySelectorAll('[data-act="view"]').forEach((el) => {
+      el.onclick = () => {
+        const row = document.getElementById('row-' + state.installedId);
+        closeDrawer();
+        if (row) {
+          row.scrollIntoView({ block: 'center', behavior: 'smooth' });
+          row.classList.add('flash');
+          setTimeout(() => row.classList.remove('flash'), 2400);
+        }
+      };
+    });
+
+    const cf = body.querySelectorAll('input[name="cf"]');
+    cf.forEach((el) => {
+      el.onchange = () => {
+        state.conflict = el.value;
+        const nameInput = $('targetName');
+        if (nameInput && state.selected) {
+          nameInput.value = state.conflict === 'keep' ? state.selected.name + '1' : state.selected.name;
+        }
+        // 覆盖是破坏性动作：按钮换成描边红，副标题同步说明后果
+        const btn = body.querySelector('.detail-foot .btn.primary, .detail-foot .btn.danger');
+        if (btn) {
+          btn.className = 'btn ' + (state.conflict === 'keep' ? 'primary' : 'danger');
+          btn.textContent = state.conflict === 'keep' ? '引入为 ' + state.selected.name + '1' : '覆盖同名技能';
+        }
+        const hint = body.querySelector('.cf-hint');
+        if (hint) {
+          hint.textContent = state.conflict === 'keep'
+            ? '默认保留：已装的那份不受影响，新装的一份自动加后缀。'
+            : '覆盖会整体替换该技能目录，手改过的内容将丢失。';
+        }
+      };
+    });
+
+    const nameInput = $('targetName');
+    if (nameInput) nameInput.oninput = () => (state.targetName = nameInput.value);
+    const visSel = $('visSel');
+    if (visSel) visSel.onchange = () => (state.visibility = visSel.value);
+    const enabledChk = $('enabledChk');
+    if (enabledChk) enabledChk.onchange = () => (state.enabled = enabledChk.checked);
+  }
+
+  function startInstall() {
+    const c = state.selected;
+    if (!c) return;
+    stopTimers();
+    state.view = 'installing';
+    installStep = 0;
+    renderDrawer();
+    document.querySelector('.drawer-body').scrollTop = 0;
+
+    const tick = () => {
+      installStep += 1;
+      if (installStep < STEPS.length) {
+        if (state.view === 'installing') renderDrawer();
+        state.timers.push(setTimeout(tick, 620));
+        return;
+      }
+      finishInstall();
+    };
+    state.timers.push(setTimeout(tick, 640));
+  }
+
+  function finishInstall() {
+    const c = state.selected;
+    const installed = skills.some((s) => s.name === c.name);
+    const name = installed && state.conflict === 'keep' ? c.name + '1' : c.name;
+    const id = 's' + (Date.now() % 100000);
+    skills = [{
+      id,
+      name,
+      category: c.topic,
+      source: 'skills.sh',
+      repo: c.repo,
+      rev: c.rev,
+      files: c.files.length,
+      owner: '我',
+      visibility: state.visibility,
+      enabled: state.enabled
+    }, ...skills.filter((s) => s.name !== name)];
+
+    state.installedAs = name;
+    state.installedId = id;
+    state.view = 'done';
+    renderAll();
+    document.querySelector('.drawer-body').scrollTop = 0;
+    toast(`已引入 ${name}（${c.files.length} 个文件）`);
+  }
+
+  /* ===== 顶部与工具栏事件 ===== */
+  $('openMarket').onclick = openDrawer;
+  $('closeDrawer').onclick = closeDrawer;
+  $('scrim').onclick = closeDrawer;
+  $('newSkill').onclick = () => toast('新建表单在原型中省略');
+  $('refreshIndex').onclick = () => {
+    $('indexInfo').textContent = 'skills.sh 索引 868,875 条 · 刚刚刷新';
+    toast('已刷新索引');
+  };
+  $('themeBtn').onclick = () => {
+    const html = document.documentElement;
+    html.dataset.theme = html.dataset.theme === 'dark' ? 'light' : 'dark';
+  };
+
+  const query = $('query');
+  query.oninput = () => {
+    state.query = query.value;
+    if (state.view !== 'browse') { state.view = 'browse'; state.selected = null; }
+    renderDrawer();
+  };
+  $('clearQuery').onclick = () => { query.value = ''; state.query = ''; renderDrawer(); query.focus(); };
+
+  $('pasteToggle').onclick = () => {
+    state.pasteOpen = !state.pasteOpen;
+    renderDrawer();
+    if (state.pasteOpen) setTimeout(() => $('pasteInput').focus(), 30);
+  };
+
+  $('pasteGo').onclick = () => {
+    const raw = ($('pasteInput').value || '').trim();
+    const msg = $('pasteMsg');
+    const m = raw.match(/(?:github\.com\/)?([\w.-]+)\/([\w.-]+?)(?:\.git)?\/?$/);
+    if (!m) {
+      msg.innerHTML = `<div class="banner error"><span>!</span><span>地址格式无法识别，用 <span class="mono">owner/repo</span> 或完整 GitHub 地址。</span></div>`;
+      return;
+    }
+    const repo = `${m[1]}/${m[2]}`;
+    const hit = CATALOG.filter((c) => c.repo.toLowerCase() === repo.toLowerCase());
+    if (!hit.length) {
+      msg.innerHTML = `<div class="banner warn"><span>⚠</span><span>该仓库没有 skills.sh 收录信息：仍可直接拉取，只是拿不到安装量；私有仓库需先在 Git 凭据里配置 Token。</span></div>`;
+      return;
+    }
+    msg.innerHTML = '';
+    state.selected = hit[0];
+    state.view = 'detail';
+    renderDrawer();
+    document.querySelector('.drawer-body').scrollTop = 0;
+  };
+
+  document.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape' && $('drawer').classList.contains('show')) closeDrawer();
+    if (e.key === '/' && document.activeElement.tagName !== 'INPUT') { e.preventDefault(); openDrawer(); }
+  });
+
+  /* ===== 启动 ===== */
+  renderAll();
+</script>
+</body>
+</html>
