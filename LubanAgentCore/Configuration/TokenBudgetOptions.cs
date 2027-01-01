@@ -226,6 +226,16 @@ public sealed class TokenBudgetOptions
     public string RunAutoContinuePrompt { get; set; } = "继续";
 
     /// <summary>
+    /// 单回合收口触发后等待在途子智能体返回结果的宽限秒数；0 或负数表示立即取消（旧行为）。默认 120。
+    /// </summary>
+    /// <remarks>
+    /// 宽限只在时间线上存在仍在运行的 TaskSubAgent 派发时生效：触发即软停——主智能体不再发起新的
+    /// 模型请求，在途子智能体继续收尾（新的派发被闸门拒绝），宽限到期仍未结束则强制取消，
+    /// 已返回结果的部分随中断轮落库并进入续跑交接摘要。没有在途派发时收口保持旧行为立即取消。
+    /// </remarks>
+    public int RunLimitGraceSeconds { get; set; } = 120;
+
+    /// <summary>
     /// 是否启用极端硬兜底：仅当请求次数或累计输入达到常规上限的 <see cref="RunHardLimitMultiplier"/> 倍时才熔断。
     /// 与 <see cref="RunLimitEnabled"/> 独立，关闭常规熔断后仍可防止无限长跑。
     /// </summary>
@@ -254,4 +264,14 @@ public sealed class TokenBudgetOptions
 
     /// <summary>单个执行尝试内最多注入的阶段收敛提醒次数；0 表示不注入；默认 2。</summary>
     public int StageCheckpointMaxReminders { get; set; } = 2;
+
+    /// <summary>
+    /// 是否启用「无新证据收敛」守卫：同一回合内尚未输出正文、未写入文件，且连续多次工具调用都在重复访问
+    /// 同一批文件/目录时，下一次模型请求剥离全部工具并要求直接给出结论；若模型仍调用工具则按单回合上限收口。
+    /// 只提醒拦不住「只调工具不出结论」的空转回合（例如反复用不同措辞检索同一批文件）。
+    /// </summary>
+    public bool NoEvidenceConvergeEnabled { get; set; } = true;
+
+    /// <summary>触发强制收口所需的「连续无新证据」工具调用次数；默认 10。</summary>
+    public int NoEvidenceConvergeCalls { get; set; } = 10;
 }

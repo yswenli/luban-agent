@@ -203,6 +203,13 @@ public sealed class AgentRunHub : IAsyncDisposable
                         {
                             await body(handle, handle.Token).ConfigureAwait(false);
                         }
+                        catch (Infrastructure.RunLimitStopException)
+                        {
+                            // 收口软停：主智能体管线在下一个模型请求出站前主动中止（主回合令牌未取消，
+                            // 不会落入下方 OCE 兜底）；中断分类已由 BreakForRunLimit 登记为 RunLimit，
+                            // 这里不改写。宽限期内返回结果的子智能体产物随中断轮落库并进入交接摘要
+                            stage = AgentRunStage.Cancelled;
+                        }
                         catch (OperationCanceledException) when (handle.Token.IsCancellationRequested)
                         {
                             stage = AgentRunStage.Cancelled;

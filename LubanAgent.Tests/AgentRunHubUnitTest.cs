@@ -1888,12 +1888,14 @@ public class AgentRunHubUnitTest
     {
         // 在途 TaskSubAgent 随收口被连带取消且无法取回结果：卡片与交接摘要必须写明
         // 「未返回结果、需重新派发」，否则续跑轮会把「结果未知」误读成「超时」，或凭摘要臆造「已自查」。
+        // 本用例锁定声明文案本身，与宽限机制无关：显式关闭宽限，保持立即取消的收口路径
         var store = new FakeInterruptedStore();
         var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
         {
             RunAutoContinueEnabled = true,
             RunMaxAutoContinues = 2,
-            RunMaxTotalInputTokens = 24_000_000
+            RunMaxTotalInputTokens = 24_000_000,
+            RunLimitGraceSeconds = 0
         };
         var hub = NewHub(store: store, budget: budget);
         try
@@ -1989,6 +1991,240 @@ public class AgentRunHubUnitTest
             Assert.IsNotNull(handoffAtSecondRound);
             Assert.IsFalse(handoffAtSecondRound.Contains("TaskSubAgent", StringComparison.Ordinal),
                 "交接摘要不应为已完成的子智能体声明中止");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 收口宽限不立即取消_软停标志已置位()
+    {
+        // 配置宽限后收口不再立即取消：主回合令牌保持未取消，在途子智能体才能继续收尾；
+        // 软停标志立即置位，供出站检查与派发闸门读取
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunLimitGraceSeconds = 120
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            var graceHeld = false;
+            var stopRequested = false;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    // 先派发一个仍在运行的 TaskSubAgent：宽限只为等待在途子智能体，
+                    // 没有在途派发时收口保持旧行为立即取消
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                    {
+                        callId = "call-review",
+                        name = "TaskSubAgent",
+                        arguments = "{\"prompt\":\"独立代码审查\"}"
+                    }));
+                    h.BreakForRunLimit("本轮累计输入已达 724 万 token（软阈值 90%）");
+                    stopRequested = h.RunMetrics.StopRequested;
+                    try
+                    {
+                        // 宽限期内主回合令牌不应被取消：延迟正常结束说明没有立即强杀
+                        await Task.Delay(600, ct);
+                        graceHeld = true;
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        graceHeld = false;
+                    }
+
+                    // 记录完宽限表现后挂起，由测试用 hub.Cancel 收尾，走中断落库断言
+                    await Task.Delay(Timeout.Infinite, ct);
+                    return;
+                }
+            });
+
+            // 立即 Cancel 会打断宽限观察：先观察 600ms，再手动收尾
+            await Task.Delay(600);
+            Assert.IsTrue(hub.Cancel("u", "s1", handle.RunId));
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(1, calls, "宽限期内不应取消，也就不应触发自动续跑");
+            Assert.IsTrue(graceHeld, "宽限期内主回合令牌不应被取消（旧行为会立即收口）");
+            Assert.IsTrue(stopRequested, "收口时必须置位软停标志");
+            Assert.IsNotNull(store.Interrupt);
+            Assert.AreEqual("run-limit", store.Interrupt!.KindCode);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 收口宽限到期强制取消并自动续跑()
+    {
+        // 宽限到期仍没有收尾：强制取消在途子智能体，按取消收尾并自动续跑（中断分类保持 RunLimit）
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunLimitGraceSeconds = 1
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            string? handoffAtSecondRound = null;
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                    {
+                        callId = "call-review",
+                        name = "TaskSubAgent",
+                        arguments = "{\"prompt\":\"独立代码审查\"}"
+                    }));
+                    h.BreakForRunLimit("本轮累计输入已达 724 万 token（软阈值 90%）");
+                    await Task.Delay(Timeout.Infinite, ct);
+                }
+                else
+                {
+                    handoffAtSecondRound = h.AutoContinueHandoff;
+                }
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+
+            Assert.AreEqual(2, calls, "宽限到期强杀后应自动续跑");
+            Assert.IsNotNull(store.Interrupt);
+            Assert.AreEqual("run-limit", store.Interrupt!.KindCode, "宽限强杀不改写中断分类");
+            Assert.IsNotNull(handoffAtSecondRound);
+            StringAssert.Contains(handoffAtSecondRound, "没有返回任何结果");
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 收口软停异常按取消收尾并自动续跑_软停标志已重置()
+    {
+        // 主智能体管线在下一个模型请求出站前抛 RunLimitStopException 主动中止（主回合令牌未取消）：
+        // 轮次中心必须按取消收尾（不落成 Failed），中断分类沿用 RunLimit，续跑轮软停标志已清零
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunLimitGraceSeconds = 120
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            var stopRequestedAtSecondRound = true;
+            string? handoffAtSecondRound = null;
+            var handle = await hub.StartAsync("u", "s1", (h, ct) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    // 在途 TaskSubAgent 触发宽限路径：软停标志置位，续跑轮必须已被 Reset 清零
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                    {
+                        callId = "call-review",
+                        name = "TaskSubAgent",
+                        arguments = "{\"prompt\":\"独立代码审查\"}"
+                    }));
+                    h.Publish(ThinkDelta("已确认根因，正在修复。"));
+                    h.BreakForRunLimit("本轮累计输入已达 724 万 token（软阈值 90%）");
+                    return Task.FromException(new LubanAgentCore.Infrastructure.RunLimitStopException());
+                }
+
+                stopRequestedAtSecondRound = h.RunMetrics.StopRequested;
+                handoffAtSecondRound = h.AutoContinueHandoff;
+                return Task.CompletedTask;
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(2, calls, "软停中止后应自动续跑");
+            Assert.IsFalse(stopRequestedAtSecondRound, "续跑轮的软停标志必须已随计量重置清零");
+            Assert.IsNotNull(store.Interrupt);
+            Assert.AreEqual("run-limit", store.Interrupt!.KindCode, "软停中止不改写中断分类");
+            Assert.IsNotNull(handoffAtSecondRound);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 收口前已返回的子智能体报告进入交接摘要()
+    {
+        // 宽限期内子智能体正常返回：报告（活动快照里的最终正文）必须进入续跑交接摘要，
+        // 否则收口前完成的审查工作在下一轮不可见，模型只能重查或臆造
+        var store = new FakeInterruptedStore();
+        var budget = new LubanAgentCore.Configuration.TokenBudgetOptions
+        {
+            RunAutoContinueEnabled = true,
+            RunMaxAutoContinues = 2,
+            RunLimitGraceSeconds = 120
+        };
+        var hub = NewHub(store: store, budget: budget);
+        try
+        {
+            var calls = 0;
+            string? handoffAtSecondRound = null;
+            var handle = await hub.StartAsync("u", "s1", (h, ct) =>
+            {
+                calls++;
+                if (calls == 1)
+                {
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolStarted, new
+                    {
+                        callId = "call-report",
+                        name = "TaskSubAgent",
+                        arguments = "{\"prompt\":\"独立代码审查\"}"
+                    }));
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.SubAgentActivity, new
+                    {
+                        callId = "call-report",
+                        kind = "Text",
+                        content = "审查发现三处问题：弹窗缺少关闭确认、表格未冻结表头、stale 提示误报。"
+                    }));
+                    h.Publish(AgentSseFrame.Create(AgentSseEventNames.ToolCompleted, new
+                    {
+                        callId = "call-report",
+                        resultSummary = "审查完成"
+                    }));
+                    h.BreakForRunLimit("本轮累计输入已达 724 万 token（软阈值 90%）");
+                    return Task.FromException(new LubanAgentCore.Infrastructure.RunLimitStopException());
+                }
+
+                handoffAtSecondRound = h.AutoContinueHandoff;
+                return Task.CompletedTask;
+            });
+
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.AreEqual(2, calls);
+            Assert.IsNotNull(handoffAtSecondRound);
+            StringAssert.Contains(handoffAtSecondRound, "报告（节选");
+            StringAssert.Contains(handoffAtSecondRound, "审查发现三处问题");
+            StringAssert.Contains(handoffAtSecondRound, "stale 提示误报");
+            // 已返回结果的调用不再计入「未返回结果」声明
+            Assert.IsFalse(handoffAtSecondRound.Contains("没有返回任何结果", StringComparison.Ordinal));
         }
         finally
         {

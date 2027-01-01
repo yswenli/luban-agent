@@ -295,6 +295,12 @@ public sealed class AgentRunHandle
     /// <summary>熔断只报一次（并发轮次里多个请求可能同时超限）。</summary>
     private int _runLimitBreached;
 
+    /// <summary>当前执行尝试的代次：自动续跑时递增；宽限定时器到期回调据此避免误杀新一轮。</summary>
+    private int _runAttempt;
+
+    /// <summary>单回合收口宽限期取消源；到期触发强制取消，续跑/收尾/用户取消时提前撤销。</summary>
+    private CancellationTokenSource? _runLimitGraceCts;
+
     /// <summary>本轮中断的分类与原因；正常跑完为 null。</summary>
     private volatile AgentRunInterrupt? _interruption;
 
@@ -311,11 +317,16 @@ public sealed class AgentRunHandle
     public bool ErrorFrameSent => _errorFrameSent;
 
     /// <summary>
-    /// 单回合上限熔断：记录原因并取消本轮，由收尾流程补写结论卡。
+    /// 单回合上限熔断：记录原因并收口本轮，由收尾流程补写结论卡。
     /// </summary>
     /// <param name="reason">超限说明。</param>
     /// <remarks>
     /// 重复调用只生效第一次；若待办清单存在且已全部完成，说明工作本就收尾了，不再打断。
+    /// 收口语义按场景分流：时间线上有仍在运行的 TaskSubAgent 且配置了宽限
+    /// （<c>TokenBudgetOptions.RunLimitGraceSeconds</c> &gt; 0）时走「软停 + 宽限强杀」——
+    /// 立即置位轮次计量上的软停标志（主智能体在下一次模型请求出站前中止，在途子智能体
+    /// 继续收尾，新的派发被闸门拒绝），宽限到期仍未结束才强制取消；
+    /// 其余情况（没有在途子智能体、或宽限未配置）保持旧行为立即取消。
     /// </remarks>
     public void BreakForRunLimit(string reason)
     {
@@ -330,8 +341,99 @@ public sealed class AgentRunHandle
         RunLimitReason = reason;
         MarkInterrupted(InterruptKind.RunLimit, reason);
         _log($"单回合上限触发收口：run={RunId} {reason}");
-        // 走熔断专用取消：不置外部取消标记，否则收口后无法自动续跑
-        CancelForRunLimit();
+
+        var graceSeconds = ResolveRunLimitGraceSeconds();
+        // 宽限只为等待在途子智能体返回结果：没有在途派发（或未配置宽限）时
+        // 保持旧行为立即取消，普通长跑回合的收口不被无谓拖延
+        if (graceSeconds <= 0 || !HasInFlightSubAgentDispatch())
+        {
+            // 走熔断专用取消：不置外部取消标记，否则收口后无法自动续跑
+            CancelForRunLimit();
+            return;
+        }
+
+        RunMetrics.RequestGracefulStop();
+        StartRunLimitGraceTimer(graceSeconds);
+        _log($"单回合收口进入宽限期（{graceSeconds}s）：run={RunId} 等待在途子智能体返回结果");
+    }
+
+    /// <summary>当前时间线上是否有仍在运行、未返回结果的 TaskSubAgent 调用。</summary>
+    private bool HasInFlightSubAgentDispatch()
+    {
+        lock (_gate)
+        {
+            return CountUnresolvedSubAgentCalls(_segments) > 0;
+        }
+    }
+
+    /// <summary>解析收口宽限秒数；取自作用域预算配置，未注册或非正数时为 0（立即取消）。</summary>
+    private int ResolveRunLimitGraceSeconds()
+    {
+        try
+        {
+            return _services.GetService<Configuration.TokenBudgetOptions>()?.RunLimitGraceSeconds ?? 0;
+        }
+        catch (ObjectDisposedException)
+        {
+            return 0;
+        }
+    }
+
+    /// <summary>启动宽限期定时器：到期仍在本尝试内则强制取消，收尾在途的子智能体。</summary>
+    private void StartRunLimitGraceTimer(int seconds)
+    {
+        var attempt = Volatile.Read(ref _runAttempt);
+        var graceCts = new CancellationTokenSource(TimeSpan.FromSeconds(seconds));
+        CancellationTokenSource? previous;
+        lock (_gate)
+        {
+            previous = _runLimitGraceCts;
+            _runLimitGraceCts = graceCts;
+        }
+
+        previous?.Dispose();
+        _ = Task.Run(async () =>
+        {
+            try
+            {
+                // 限时 Delay：正常结束即宽限到期；提前撤销（续跑/收尾/用户取消）走 OCE
+                await Task.Delay(TimeSpan.FromSeconds(seconds), graceCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException)
+            {
+                return; // 宽限被提前撤销（自动续跑/收尾/用户取消）：无需强杀
+            }
+
+            // 到期仍在同一执行尝试且尚未收尾：强制取消，切断超时的在途子智能体
+            if (Volatile.Read(ref _runAttempt) == attempt && !IsCompleted)
+            {
+                _log($"单回合收口宽限到期，强制取消在途子智能体：run={RunId}");
+                CancelForRunLimit();
+            }
+        }, CancellationToken.None);
+    }
+
+    /// <summary>撤销宽限期定时器（自动续跑、收尾或外部取消时调用）；幂等。</summary>
+    private void CancelRunLimitGraceTimer()
+    {
+        CancellationTokenSource? graceCts;
+        lock (_gate)
+        {
+            graceCts = _runLimitGraceCts;
+            _runLimitGraceCts = null;
+        }
+
+        if (graceCts is null) return;
+        try
+        {
+            graceCts.Cancel();
+        }
+        catch (ObjectDisposedException)
+        {
+            // 已到期自毁，忽略
+        }
+
+        graceCts.Dispose();
     }
 
     /// <summary>
@@ -358,8 +460,11 @@ public sealed class AgentRunHandle
     /// <param name="options">token 预算配置，提供续跑输入文案。</param>
     public void BeginAutoContinue(Configuration.TokenBudgetOptions options)
     {
+        // 先撤宽限定时器：新一轮重新开始计量，宽限窗口不再适用（锁外调用，避免 _gate 重入）
+        CancelRunLimitGraceTimer();
         lock (_gate)
         {
+            _runAttempt++;
             AutoContinueInputTokens += RunMetrics.InputTokens;
             AutoContinueCount++;
             AutoContinuePrompt = string.IsNullOrWhiteSpace(options.RunAutoContinuePrompt)
@@ -529,6 +634,7 @@ public sealed class AgentRunHandle
         string text;
         string thinking;
         List<AgentRunSegmentSnapshot> segments;
+        List<AgentRunSubAgentActivitySnapshot> subAgentActivities;
         lock (_gate)
         {
             // 先落定活动缓冲与思考区间：落库内容与收尾瞬间的画面一致
@@ -537,11 +643,14 @@ public sealed class AgentRunHandle
             text = BuildText();
             thinking = BuildThinking();
             segments = BuildSegmentsSnapshot();
+            subAgentActivities = BuildSubAgentActivitiesSnapshot();
         }
 
         // 中断时仍在运行、未返回结果的 TaskSubAgent 调用：其产出随本轮中止而丢失，
         // 必须在卡片与交接摘要里显式声明，否则续跑轮会把「结果未知」误读成「超时」或臆造「已完成」。
         var unresolvedSubAgentCalls = CountUnresolvedSubAgentCalls(segments);
+        // 收口前已返回结果的 TaskSubAgent：报告内容一并交给续跑轮，宽限期内完成的工作不白费
+        var returnedSubAgentReports = ExtractReturnedSubAgentReports(segments, subAgentActivities);
 
         // 解析中断分类：优先句柄上已登记的熔断/取消来源，否则按终态兜底归类。
         var interruption = _interruption;
@@ -570,9 +679,12 @@ public sealed class AgentRunHandle
         {
             var fromThinking = string.IsNullOrWhiteSpace(text);
             var detail = BuildHandoffDetail(text, thinking, fromThinking);
-            if (!string.IsNullOrWhiteSpace(detail) || totalCount > 0 || unresolvedSubAgentCalls > 0)
+            if (!string.IsNullOrWhiteSpace(detail) || totalCount > 0 || unresolvedSubAgentCalls > 0
+                || returnedSubAgentReports.Count > 0)
             {
-                AutoContinueHandoff = BuildHandoffSummary(detail, fromThinking, completedCount, totalCount, remainingTodos, unresolvedSubAgentCalls);
+                AutoContinueHandoff = BuildHandoffSummary(
+                    detail, fromThinking, completedCount, totalCount, remainingTodos,
+                    unresolvedSubAgentCalls, returnedSubAgentReports);
                 cardExcerpt = string.IsNullOrWhiteSpace(text) && !string.IsNullOrWhiteSpace(detail)
                     ? ExcerptHead(detail, HandoffCardExcerptChars)
                     : null;
@@ -830,15 +942,18 @@ public sealed class AgentRunHandle
     /// <param name="totalCount">待办总数。</param>
     /// <param name="remainingTodos">未完成待办正文（已截断）。</param>
     /// <param name="unresolvedSubAgentCalls">收口时仍在运行、未返回结果的 TaskSubAgent 调用数。</param>
+    /// <param name="returnedSubAgentReports">收口前已返回结果的 TaskSubAgent 报告（已节选）。</param>
     private static string? BuildHandoffSummary(
         string? detail,
         bool fromThinking,
         int completedCount,
         int totalCount,
         IReadOnlyList<string> remainingTodos,
-        int unresolvedSubAgentCalls = 0)
+        int unresolvedSubAgentCalls = 0,
+        IReadOnlyList<string>? returnedSubAgentReports = null)
     {
-        if (string.IsNullOrWhiteSpace(detail) && totalCount == 0 && unresolvedSubAgentCalls == 0) return null;
+        if (string.IsNullOrWhiteSpace(detail) && totalCount == 0
+            && unresolvedSubAgentCalls == 0 && (returnedSubAgentReports is not { Count: > 0 })) return null;
 
         var builder = new StringBuilder();
         builder.Append("上一轮因单回合上限被收口，还没有给出正式结论。以下为上一轮已完成的工作，请直接沿用，不要从零重查。");
@@ -858,6 +973,17 @@ public sealed class AgentRunHandle
             builder.Append(
                 $"上一轮派发的 {unresolvedSubAgentCalls} 个 TaskSubAgent 子智能体已随收口中止，没有返回任何结果："
                 + "不要假定其已完成，也无法取回其报告；仍需要该子任务的结论时请重新派发，并把对应工作标为未完成。");
+        }
+
+        if (returnedSubAgentReports is { Count: > 0 })
+        {
+            builder.AppendLine();
+            builder.Append("收口前已返回结果的子智能体报告（节选，可直接引用，不必重新调查）：");
+            foreach (var report in returnedSubAgentReports)
+            {
+                builder.AppendLine();
+                builder.Append("- " + report);
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(detail))
@@ -932,6 +1058,8 @@ public sealed class AgentRunHandle
     /// <summary>轮次取消（用户停止 / 抢占 / 冲突退让）；重复调用与已释放均不抛。</summary>
     internal void Cancel()
     {
+        // 外部取消立即生效，宽限窗口随之作废（锁外调用，避免 _gate 重入）
+        CancelRunLimitGraceTimer();
         _externalCancelRequested = true;
         CancelCore();
     }
@@ -1122,6 +1250,8 @@ public sealed class AgentRunHandle
     /// </remarks>
     internal void Finish(AgentRunStage stage, string? errorMessage = null)
     {
+        // 进入终态即撤销宽限定时器：到期回调不再可能强杀（锁外调用，避免 _gate 重入）
+        CancelRunLimitGraceTimer();
         // 必须在置终态之前发布：Publish 只接收 Running 阶段的帧。
         // 迭代器已经发过错误帧时不再重复补发；否则收尾这里补一条，避免订阅者只看到断流。
         if (stage == AgentRunStage.Failed && !ErrorFrameSent && !string.IsNullOrWhiteSpace(errorMessage))
@@ -1825,6 +1955,59 @@ public sealed class AgentRunHandle
         => segments.Count(s => s.Tool is { } tool
             && string.Equals(tool.Name, LuBan.AIAgent.Tools.SubAgent.TaskToolGroup.ToolName, StringComparison.Ordinal)
             && IsUnresolvedToolStatus(tool.Status));
+
+    /// <summary>单条子智能体报告在交接摘要中的截断长度（字符）。</summary>
+    private const int SubAgentReportMaxChars = 600;
+
+    /// <summary>交接摘要里最多收录的子智能体报告条数。</summary>
+    private const int SubAgentReportMaxCount = 2;
+
+    /// <summary>
+    /// 提取收口前已返回结果的 TaskSubAgent 报告，供续跑交接摘要直接引用。
+    /// </summary>
+    /// <param name="segments">段落快照（工具段带状态与结果摘要）。</param>
+    /// <param name="activities">子智能体活动快照（含最终答复的正文合并段）。</param>
+    /// <returns>报告节选列表（已截断）；没有可收录内容时为空。</returns>
+    /// <remarks>
+    /// 工具结果摘要只有 200 字，不足以承接审查类报告；子智能体最终答复以正文活动流经
+    /// 活动出口（连续同类合并），每个调用标识的最后一条正文活动即完整报告，
+    /// 取其头部节选进交接摘要，避免宽限期内完成的工作在下一轮不可见。
+    /// </remarks>
+    private static List<string> ExtractReturnedSubAgentReports(
+        IReadOnlyList<AgentRunSegmentSnapshot> segments,
+        IReadOnlyList<AgentRunSubAgentActivitySnapshot> activities)
+    {
+        var reports = new List<string>();
+        foreach (var segment in segments)
+        {
+            var tool = segment.Tool;
+            if (tool is null
+                || !string.Equals(tool.Name, LuBan.AIAgent.Tools.SubAgent.TaskToolGroup.ToolName, StringComparison.Ordinal)
+                || !string.Equals(tool.Status, "done", StringComparison.OrdinalIgnoreCase))
+            {
+                continue;
+            }
+
+            string? report = null;
+            for (var i = activities.Count - 1; i >= 0; i--)
+            {
+                var activity = activities[i];
+                if (string.Equals(activity.CallId, tool.CallId, StringComparison.Ordinal)
+                    && string.Equals(activity.Kind, nameof(NodeActivityKind.Text), StringComparison.Ordinal)
+                    && !string.IsNullOrWhiteSpace(activity.Content))
+                {
+                    report = activity.Content;
+                    break;
+                }
+            }
+
+            if (string.IsNullOrWhiteSpace(report)) continue;
+            reports.Add(ExcerptHead(report.Trim(), SubAgentReportMaxChars));
+            if (reports.Count >= SubAgentReportMaxCount) break;
+        }
+
+        return reports;
+    }
 
     /// <summary>工具调用是否处于「未返回结果」状态：running 或没有落定状态。</summary>
     private static bool IsUnresolvedToolStatus(string? status)

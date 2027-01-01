@@ -127,6 +127,10 @@ public static class AgentHostBuilder
         services.AddLuBanAgentDefaults(configuration);
         services.AddLuBanAgentHost();
 
+        // 子智能体派发闸门：读取轮次级计量的软停标志，单回合收口宽限窗口内拒绝新的 TaskSubAgent 派发。
+        // 单例即可：标志在调用时经 TokenBudgetScope（AsyncLocal）动态解析，指向当前回合的轮次计量。
+        services.AddSingleton<LuBan.AIAgent.Tools.SubAgent.ISubAgentDispatchGate, RunMetricsDispatchGate>();
+
         // 能力资产以数据表为唯一真源：代码内置技能/规则只作 seed 定义源，运行期从表读取。
         // 放在 defaults 之后追加，Configure 回调按注册顺序覆盖，宿主无需改 appsettings。
         services.Configure<LuBanAgentOptions>(o => o.CapabilitySource = CapabilitySource.Config);

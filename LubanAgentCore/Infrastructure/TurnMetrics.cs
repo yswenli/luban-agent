@@ -96,6 +96,21 @@ public sealed class TurnMetrics
     /// <summary>本回合首次进入时间（UTC）。</summary>
     public DateTimeOffset StartedAt { get; set; } = DateTimeOffset.UtcNow;
 
+    private volatile bool _stopRequested;
+
+    /// <summary>
+    /// 单回合收口软停标志：熔断触发后置位，主智能体管线在下一次模型请求出站前据此中止；
+    /// 子智能体管线按 <c>ToolConfirmationContext.IsInSubAgentScope</c> 豁免，享受宽限期继续收尾。
+    /// </summary>
+    /// <remarks>
+    /// 标志挂在轮次级共享计量上而不是 AsyncLocal：熔断回调所在的异步上下文与后续工具执行不同源，
+    /// AsyncLocal 写入无法回传到主管线；轮次计量实例跨主/子智能体作用域共享，写一次全局可见。
+    /// </remarks>
+    public bool StopRequested => _stopRequested;
+
+    /// <summary>置位软停标志；只置不清，清零由 <see cref="Reset"/> 在自动续跑时统一完成。</summary>
+    public void RequestGracefulStop() => _stopRequested = true;
+
     /// <summary>最近一次请求的工具结果裁剪统计；无回合作用域时始终为 <see cref="ToolTrimStats.None"/>。</summary>
     public ToolTrimStats LastTrim { get; set; } = ToolTrimStats.None;
 
@@ -203,6 +218,7 @@ public sealed class TurnMetrics
             StartedAt = DateTimeOffset.UtcNow;
             LastTrim = ToolTrimStats.None;
             LiveToolCallIds = new HashSet<string>(StringComparer.Ordinal);
+            _stopRequested = false;
             Interlocked.Increment(ref _generation);
         }
     }
