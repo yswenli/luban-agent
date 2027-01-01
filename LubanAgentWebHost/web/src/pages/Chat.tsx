@@ -4584,10 +4584,6 @@ function ToolGroupView(props: { tools: () => ToolCard[] }) {
         onClick={() => setOpen((value) => !value)}
       >
         <Icon name={open() ? 'triangle-up' : 'triangle-down'} size={12} />
-        <span class="fold-label">{t('chat.toolCalls')}</span>
-        <span class="faint count-label">
-          <CountWithRoll labelKey="chat.toolCount" count={props.tools().length} />
-        </span>
         <ToolGroupPreview tools={previewTools()} />
         <Show when={formatCompactDuration(durationMs())}>
           <span class="summary-time" title={t('chat.toolDuration')}>

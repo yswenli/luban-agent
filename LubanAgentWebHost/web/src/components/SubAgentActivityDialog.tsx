@@ -348,10 +348,6 @@ export function SubAgentActivityDialog(props: {
                           name={!closedToolGroups().has(blockIndex) ? 'triangle-up' : 'triangle-down'}
                           size={12}
                         />
-                        <span class="fold-label">{t('chat.toolCalls')}</span>
-                        <span class="faint count-label">
-                          {t('chat.toolCount', { count: block().tools.length })}
-                        </span>
                         <ToolGroupPreview
                           tools={block().tools.map((tool) => ({ name: tool.name, argsText: tool.args }))}
                         />
