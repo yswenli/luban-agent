@@ -109,3 +109,19 @@ test('超长对象被截断', () => {
   assert.ok(desc.subject.length <= 48);
   assert.ok(desc.subject.endsWith('…'));
 });
+
+test('超长对象保留未截断原文供悬停提示', () => {
+  const longName = `${'a'.repeat(200)}.ts`;
+  const desc = describeToolCall('Read', JSON.stringify({ path: `D:/${longName}` }));
+  assert.ok(desc.subject.length <= 48);
+  assert.ok(desc.subject.endsWith('…'));
+  assert.equal(desc.subjectFull, longName);
+});
+
+test('压缩纯文本参数保留未截断原文（单行化）', () => {
+  const text = `path=${'b'.repeat(120)}.ts   压缩文本`;
+  const desc = describeToolCall('Read', text);
+  assert.ok(desc.subject.length <= 80);
+  assert.ok(desc.subject.endsWith('…'));
+  assert.equal(desc.subjectFull, `path=${'b'.repeat(120)}.ts 压缩文本`);
+});

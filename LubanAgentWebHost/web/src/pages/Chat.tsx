@@ -51,6 +51,7 @@ import { resetAgent, settingsApi } from '../lib/settings';
 import { SUBAGENT_TOOL_NAME } from '../lib/subAgent';
 import { ACTIVITY_FACTS, summarizeActivityFacts, type ActivityFactCount, type ActivityFactKey } from '../lib/activityFacts';
 import { describeToolCall, parseToolArguments } from '../lib/toolDescribe';
+import { buildLiveStatusTexts, questionDetail, thinkingDetail } from '../lib/liveStatus';
 import { sidebarCollapsed, useNarrowViewport } from '../lib/sidebar';
 import type { AgentSummary, AvailableMcp, AvailableSkill, ModelProfile, SessionSummary, StoredAttachment, WebCommand } from '../lib/types';
 import { workspaceColor, workspaceInitial } from '../lib/workspace';
@@ -229,7 +230,8 @@ function subAgentTitle(args: Record<string, unknown>): string {
 
 /**
  * 生成中指示的一档：图标 + 进行时文案键 + 可选分隔符。
- * 具体动作与对象由 lib/toolDescribe.ts 统一描述，这里只承载状态行的展示结构。
+ * 具体动作与对象由 lib/toolDescribe.ts 统一描述，这里只承载状态行的展示结构；
+ * `detail` 保留完整内容，展示时的 30 字截断与悬停全文由 LiveStatusLine 处理。
  */
 interface LiveStatusHint {
   icon: string;
@@ -249,6 +251,17 @@ function formatTier(tokens: number): string {
   if (tokens < 1_000_000) return `${Math.round(tokens / 1000)}K`;
   const value = (tokens / 1_000_000).toFixed(2).replace(/\.?0+$/, '');
   return `${value}M`;
+}
+
+/** 把确认请求的参数归一成 describeToolCall 可解析的文本：对象序列化 JSON，字符串原样。 */
+function confirmArgumentsText(value: unknown): string {
+  if (value === null || value === undefined) return '';
+  if (typeof value === 'string') return value;
+  try {
+    return JSON.stringify(value);
+  } catch {
+    return String(value);
+  }
 }
 
 export function ChatPage(props: { sessionId: string }) {
@@ -494,37 +507,6 @@ export function ChatPage(props: { sessionId: string }) {
       return item.blocks.some((block) => block.kind === 'divider' && block.state === 'running');
     }
     return false;
-  });
-
-  /**
-   * 生成中指示的内容，按「需要用户动作 → 具体活动 → 兜底」排优先级：
-   * 等确认 / 等回答 → 子智能体 → 压缩上下文 → 最近一次启动的工具 → 思考。
-   */
-  const liveStatus = createMemo<LiveStatusHint & { detail: string }>(() => {
-    // 这两类状态下工具都停着，报「正在执行」会让人误以为卡死
-    if (chat.confirmation()) return { icon: 'shield', labelKey: 'chat.liveWaitingConfirm', detail: '' };
-    if (chat.pendingQuestion()) return { icon: 'message', labelKey: 'chat.liveWaitingAnswer', detail: '' };
-
-    const runningSubAgent = subAgentRows().find((row) => row.tool.status === 'running');
-    if (runningSubAgent) {
-      return {
-        icon: 'bolt',
-        labelKey: 'chat.liveSubAgent',
-        separator: ' · ',
-        detail: runningSubAgent.title,
-      };
-    }
-
-    if (compacting()) return { icon: 'compress', labelKey: 'chat.liveCompacting', detail: '' };
-
-    // 并发调用取最后一个：最新启动的那个才代表此刻在做的事
-    const tools = runningTools().filter((tool) => tool.name !== SUBAGENT_TOOL_NAME);
-    const tool = tools[tools.length - 1];
-    if (!tool) return { icon: 'brain', labelKey: 'chat.liveThinking', detail: '' };
-
-    // 动作与对象统一走 toolDescribe（与明细组头、工具卡同一口径），实时帧与历史参数同构
-    const desc = describeToolCall(tool.name, tool.argumentsText);
-    return { icon: desc.icon, labelKey: desc.liveKey, detail: desc.subject };
   });
 
   /** 面板默认收起，只显示「N 个子智能体」；底部计数行负责展开/收起。 */
@@ -885,6 +867,70 @@ export function ChatPage(props: { sessionId: string }) {
       estimated: fromWindow ? '' : t('chat.windowEstimated'),
     });
   };
+
+  /**
+   * 「正在思考」的具体内容：本轮最后一条非历史助手消息最后一个内容块的末尾非空行。
+   * 刚发出请求还没有内容块、或最后一块是工具（等待下一段生成）时为空。
+   */
+  const thinkingContent = createMemo(() => {
+    const items = chat.items();
+    for (let index = items.length - 1; index >= 0; index -= 1) {
+      const item = items[index];
+      if (item.kind !== 'assistant' || item.history) continue;
+      return thinkingDetail(item.blocks);
+    }
+    return '';
+  });
+
+  /**
+   * 生成中指示的内容，按「需要用户动作 → 具体活动 → 兜底」排优先级：
+   * 等确认 / 等回答 → 子智能体 → 压缩上下文 → 最近一次启动的工具 → 思考。
+   * 每档都带具体内容（完整原文，可为空）；展示截断与悬停全文见 LiveStatusLine。
+   * 放在 tokenLimit / contextTokens 之后定义：压缩上下文一档要读取上下文用量。
+   */
+  const liveStatus = createMemo<LiveStatusHint & { detail: string }>(() => {
+    // 这两类状态下工具都停着，报「正在执行」会让人误以为卡死
+    const confirm = chat.confirmation();
+    if (confirm) {
+      const desc = describeToolCall(confirm.toolName, confirmArgumentsText(confirm.arguments));
+      return { icon: 'shield', labelKey: 'chat.liveWaitingConfirm', detail: desc.subjectFull || desc.rawName };
+    }
+    const pendingQuestion = chat.pendingQuestion();
+    if (pendingQuestion) {
+      return {
+        icon: 'message',
+        labelKey: 'chat.liveWaitingAnswer',
+        detail: questionDetail(pendingQuestion.questions),
+      };
+    }
+
+    const runningSubAgent = subAgentRows().find((row) => row.tool.status === 'running');
+    if (runningSubAgent) {
+      return {
+        icon: 'bolt',
+        labelKey: 'chat.liveSubAgent',
+        separator: ' · ',
+        detail: runningSubAgent.title,
+      };
+    }
+
+    if (compacting()) {
+      const used = contextTokens();
+      const limit = tokenLimit();
+      const detail = used != null && limit > 0 ? `${formatTokenCompact(used)} / ${formatTokenCompact(limit)}` : '';
+      return { icon: 'compress', labelKey: 'chat.liveCompacting', detail };
+    }
+
+    // 并发调用取最后一个：最新启动的那个才代表此刻在做的事
+    const tools = runningTools().filter((tool) => tool.name !== SUBAGENT_TOOL_NAME);
+    const tool = tools[tools.length - 1];
+    if (!tool) return { icon: 'brain', labelKey: 'chat.liveThinking', detail: thinkingContent() };
+
+    // 动作与对象统一走 toolDescribe（与明细组头、工具卡同一口径），实时帧与历史参数同构；
+    // 无对象工具（如 BashOutput）退化为原始工具名，保证指示语后总有内容
+    const desc = describeToolCall(tool.name, tool.argumentsText);
+    return { icon: desc.icon, labelKey: desc.liveKey, detail: desc.subjectFull || desc.rawName };
+  });
 
   /** 当前思考档位（枚举名）；空串即跟随模型。 */
   const currentEffort = () => (isDraft() ? (draftGeneration().effort ?? '') : (generation()?.reasoningEffort ?? ''));
@@ -2726,12 +2772,9 @@ export function ChatPage(props: { sessionId: string }) {
           </Show>
           {/* 生成中指示贴在输入框上方的悬浮层里，不跟对话内容走位：
               跟着正文末尾时，每帧新文字都会把它往下推，视觉上就是不停闪烁。
-              放在悬浮层第一位，天然位于子智能体 / 长工具面板上方。 */}
+              指示行放在悬浮层最后一位（独占末行），位于子智能体 / 长工具面板之下，紧贴输入框上边缘。 */}
           <Show when={chat.streaming() || subAgentsVisible() || longTools().length > 0}>
             <div class="composer-float">
-              <Show when={chat.streaming()}>
-                <LiveStatusLine status={liveStatus()} />
-              </Show>
               <Show when={subAgentsVisible()}>
                 <section
                   class="task-panel is-subagents"
@@ -2877,6 +2920,9 @@ export function ChatPage(props: { sessionId: string }) {
                     <span>{t('chat.longToolCount', { count: longTools().length })}</span>
                   </button>
                 </section>
+              </Show>
+              <Show when={chat.streaming()}>
+                <LiveStatusLine status={liveStatus()} />
               </Show>
             </div>
           </Show>
@@ -4496,20 +4542,56 @@ function ThinkingBlockView(props: { text: string; durationMs?: number; live: boo
 /** 生成中指示的翻滚时长（毫秒），须与 styles.css 的 live-roll-in / live-roll-out 一致。 */
 const LIVE_ROLL_MS = 260;
 
+/** 思考内容的节流取样间隔（毫秒）：流式逐字增长时避免翻滚动画每个增量都重播。 */
+const LIVE_THINKING_SAMPLE_MS = 500;
+
 /**
  * 生成中指示：图标 + 流光文案，占位与正文行同高，切换文案不改变消息间距。
  *
  * 读屏只播报动作类别（`sr-only` 那段），对象名对屏幕阅读器隐藏：
  * 工具一切换对象就变，逐条播报会连续打断正在听的回答。
  *
+ * 指示语后的内容展示时最多 30 字（超出以 … 收尾），完整内容放在整行 title 上供悬停查看，
+ * 单行化与截断口径来自 lib/liveStatus.ts。
+ *
  * 文案变更时向上翻滚：窗口高度固定（1.5em），旧文案上移淡出、新文案自下滚入，
  * 因此换文案不会让对话区抖动。旧文案靠定时器在动画结束后卸载，避免叠在下面。
+ * 思考档位的内容随流式逐字增长，按 LIVE_THINKING_SAMPLE_MS 节流取样后再触发翻滚。
  */
 function LiveStatusLine(props: { status: LiveStatusHint & { detail: string } }) {
   const label = createMemo(() => t(props.status.labelKey));
-  const text = createMemo(() => {
-    if (!props.status.detail) return label();
-    return `${label()}${props.status.separator ?? ' '}${props.status.detail}`;
+  const texts = createMemo(() => buildLiveStatusTexts(label(), props.status.detail, props.status.separator));
+
+  /** 当前展示文案：思考档位对内容变化节流，其余档位实时跟随。 */
+  const [text, setText] = createSignal(texts().display);
+  let lastSampleAt = 0;
+  let sampleTimer: number | undefined;
+
+  createEffect(() => {
+    const next = texts().display;
+    const throttled = props.status.labelKey === 'chat.liveThinking' && props.status.detail !== '';
+    if (!throttled) {
+      if (sampleTimer !== undefined) {
+        window.clearTimeout(sampleTimer);
+        sampleTimer = undefined;
+      }
+      lastSampleAt = Date.now();
+      setText(next);
+      return;
+    }
+    const elapsed = Date.now() - lastSampleAt;
+    if (elapsed >= LIVE_THINKING_SAMPLE_MS) {
+      lastSampleAt = Date.now();
+      setText(next);
+      return;
+    }
+    if (sampleTimer === undefined) {
+      sampleTimer = window.setTimeout(() => {
+        sampleTimer = undefined;
+        lastSampleAt = Date.now();
+        setText(texts().display);
+      }, LIVE_THINKING_SAMPLE_MS - elapsed);
+    }
   });
 
   /** 上一版文案：只用于播放退场动画，空串表示没有正在退场的文案。 */
@@ -4535,13 +4617,14 @@ function LiveStatusLine(props: { status: LiveStatusHint & { detail: string } }) 
 
   onCleanup(() => {
     if (leaveTimer !== undefined) window.clearTimeout(leaveTimer);
+    if (sampleTimer !== undefined) window.clearTimeout(sampleTimer);
   });
 
   return (
     <div class="live-status">
       <Icon name={props.status.icon} size={15} class="live-status-icon" />
       <span class="sr-only" role="status">{label()}</span>
-      <span class="live-roll" aria-hidden="true">
+      <span class="live-roll" aria-hidden="true" title={texts().title}>
         {/* keyed：退场节点每次重建，连续切换状态时上翻动画能重播 */}
         <Show when={leaving()} keyed>
           {(value) => <span class="live-roll-item leave">{value}</span>}

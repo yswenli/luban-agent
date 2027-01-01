@@ -223,6 +223,8 @@ export interface ToolDescriptor {
   liveKey: MessageKey;
   /** 主对象（文件名 / 搜索词 / 命令 / URL / 工具名）；取不到为空串。 */
   subject: string;
+  /** 主对象未截断原文（路径仍取末段文件名），供悬停提示显示完整内容；取不到为空串。 */
+  subjectFull: string;
   /** 副对象（如搜索范围）；取不到为空串。 */
   secondary: string;
 }
@@ -239,10 +241,12 @@ export function describeToolCall(rawToolName: string, argumentsText?: string | n
   const parsed = parseToolArgumentsDetailed(argumentsText);
 
   let subject = '';
+  let subjectFull = '';
   if (spec.fields?.length) {
     const value = firstString(parsed.args, spec.fields);
     if (value) {
-      subject = truncateText(spec.basename ? basename(value) : value, spec.basename ? 48 : 100);
+      subjectFull = spec.basename ? basename(value) : value;
+      subject = truncateText(subjectFull, spec.basename ? 48 : 100);
     }
   }
 
@@ -260,13 +264,15 @@ export function describeToolCall(rawToolName: string, argumentsText?: string | n
 
   // 子智能体活动流的参数是压缩纯文本（JSON 解析失败）：直接压成一行当对象
   if (!subject && !parsed.ok && parsed.raw && spec.plainFallback !== false) {
-    subject = truncateText(parsed.raw, 80);
+    subjectFull = collapse(parsed.raw);
+    subject = truncateText(subjectFull, 80);
   }
 
   // 无固定参数的工具（Git / MCP / 未知）用工具名当对象，避免只剩一个动作词
   if (!subject && spec.nameSubject) {
-    subject = name.startsWith('mcp_') ? truncateText(mcpDisplayName(name), 48) : truncateText(name, 48);
+    subjectFull = name.startsWith('mcp_') ? mcpDisplayName(name) : name;
+    subject = truncateText(subjectFull, 48);
   }
 
-  return { rawName, name, icon: spec.icon, actionKey: spec.actionKey, liveKey: spec.liveKey, subject, secondary };
+  return { rawName, name, icon: spec.icon, actionKey: spec.actionKey, liveKey: spec.liveKey, subject, subjectFull, secondary };
 }

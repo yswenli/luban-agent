@@ -4443,9 +4443,14 @@ button.attachment-chip:focus-visible {
   pointer-events: none;
 }
 
-/* 生成中指示独占悬浮层第一行：占满整行后，子智能体 / 长工具面板自然折到它下面 */
+/* 生成中指示独占悬浮层最后一行（紧贴输入框上边缘）：占满整行，子智能体 / 长工具面板在它上方排列 */
 .composer-float > .live-status {
   flex: 0 0 100%;
+}
+
+/* 悬浮层整体不拦截鼠标，仅让指示文案本身接收事件，悬停时可看到完整内容的 title 提示 */
+.composer-float > .live-status > .live-roll {
+  pointer-events: auto;
 }
 
 .task-panel {
