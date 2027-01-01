@@ -1,5 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
+import { CapabilityViewDialog } from '../../components/CapabilityViewDialog';
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
@@ -48,6 +49,7 @@ export function RuleTab() {
   const [draft, setDraft] = createSignal<RuleDraft | null>(null);
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
+  const [viewing, setViewing] = createSignal<CapabilityItem | null>(null);
   const [error, setError] = createSignal('');
   const [notice, setNotice] = createSignal('');
   const [busy, setBusy] = createSignal(false);
@@ -280,6 +282,10 @@ export function RuleTab() {
                 </Show>
               </span>
               <span class="cell-actions">
+                <button class="link icon-link" title={t('common.view')} onClick={() => setViewing(item)}>
+                  <Icon name="eye" size={14} />
+                  {t('common.view')}
+                </button>
                 <Show
                   when={isBuiltin(item)}
                   fallback={
@@ -421,6 +427,14 @@ export function RuleTab() {
           message={t('capability.delete.message', { name: pendingDelete()!.name })}
           onConfirm={remove}
           onClose={() => setPendingDelete(null)}
+        />
+      </Show>
+
+      <Show when={viewing()}>
+        <CapabilityViewDialog
+          kind="rule"
+          item={viewing()!}
+          onClose={() => setViewing(null)}
         />
       </Show>
     </div>

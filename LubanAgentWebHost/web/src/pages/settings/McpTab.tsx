@@ -1,5 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
+import { CapabilityViewDialog } from '../../components/CapabilityViewDialog';
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
@@ -52,6 +53,7 @@ export function McpTab() {
   const [draft, setDraft] = createSignal<McpDraft | null>(null);
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
+  const [viewing, setViewing] = createSignal<CapabilityItem | null>(null);
   const [error, setError] = createSignal('');
   const [notice, setNotice] = createSignal('');
   const [busy, setBusy] = createSignal(false);
@@ -309,6 +311,10 @@ export function McpTab() {
                 </Show>
               </span>
               <span class="cell-actions">
+                <button class="link icon-link" title={t('common.view')} onClick={() => setViewing(item)}>
+                  <Icon name="eye" size={14} />
+                  {t('common.view')}
+                </button>
                 <Show
                   when={isBuiltin(item)}
                   fallback={
@@ -486,6 +492,14 @@ export function McpTab() {
             // 抽屉自己决定关不关（市场导入会关，粘贴导入留在原地继续加下一个）
             void reload().then(() => openEdit(saved));
           }}
+        />
+      </Show>
+
+      <Show when={viewing()}>
+        <CapabilityViewDialog
+          kind="mcp"
+          item={viewing()!}
+          onClose={() => setViewing(null)}
         />
       </Show>
     </div>

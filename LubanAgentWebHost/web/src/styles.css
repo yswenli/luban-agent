@@ -13796,15 +13796,15 @@ a.nav-item {
 
 /* ===== 能力资产表格与徽章 ===== */
 .capability-rule-row {
-  grid-template-columns: minmax(140px, 1.4fr) minmax(110px, 1fr) minmax(110px, 1fr) 72px 110px 96px 64px 108px;
+  grid-template-columns: minmax(140px, 1.4fr) minmax(110px, 1fr) minmax(110px, 1fr) 72px 110px 96px 64px 152px;
 }
 
 .capability-skill-row {
-  grid-template-columns: minmax(120px, 1.5fr) 96px 84px 60px 100px 92px 58px 132px;
+  grid-template-columns: minmax(120px, 1.5fr) 96px 84px 60px 100px 92px 58px 196px;
 }
 
 .capability-mcp-row {
-  grid-template-columns: minmax(140px, 1.4fr) 88px minmax(140px, 1.6fr) 110px 96px 64px 108px;
+  grid-template-columns: minmax(140px, 1.4fr) 88px minmax(140px, 1.6fr) 110px 96px 64px 152px;
 }
 
 .table {
@@ -13879,6 +13879,43 @@ a.nav-item {
   display: flex;
   flex-direction: column;
   gap: 10px;
+}
+
+.cap-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding-bottom: 14px;
+}
+
+.icon-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
+}
+
+.cell-actions {
+  white-space: nowrap;
+}
+
+.view-value {
+  font-size: 12.5px;
+  word-break: break-word;
+}
+
+.view-pre {
+  margin: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--border);
+  border-radius: 8px;
+  background: var(--bg-subtle, var(--border));
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
+  font-size: 11.5px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  max-height: 220px;
+  overflow-y: auto;
 }
 
 .form-row {

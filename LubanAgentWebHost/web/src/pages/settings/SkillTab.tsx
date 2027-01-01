@@ -1,5 +1,6 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
+import { CapabilityViewDialog } from '../../components/CapabilityViewDialog';
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
@@ -52,6 +53,7 @@ export function SkillTab() {
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
   const [pendingUpdate, setPendingUpdate] = createSignal<CapabilityItem | null>(null);
+  const [viewing, setViewing] = createSignal<CapabilityItem | null>(null);
   const [marketOpen, setMarketOpen] = createSignal(false);
   /** 刚装/刚更新的行做一次性高亮，让用户看到落到哪。 */
   const [highlightId, setHighlightId] = createSignal(0);
@@ -349,6 +351,10 @@ export function SkillTab() {
                 </Show>
               </span>
               <span class="cell-actions">
+                <button class="link icon-link" title={t('common.view')} onClick={() => setViewing(item)}>
+                  <Icon name="eye" size={14} />
+                  {t('common.view')}
+                </button>
                 <Show
                   when={isBuiltin(item)}
                   fallback={
@@ -510,6 +516,14 @@ export function SkillTab() {
           existing={items()}
           onClose={() => setMarketOpen(false)}
           onInstalled={onInstalled}
+        />
+      </Show>
+
+      <Show when={viewing()}>
+        <CapabilityViewDialog
+          kind="skill"
+          item={viewing()!}
+          onClose={() => setViewing(null)}
         />
       </Show>
     </div>
