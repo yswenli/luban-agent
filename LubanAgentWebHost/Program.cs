@@ -91,6 +91,14 @@ public static class Program
             return await ResetUserPasswordAsync(args, resetUserName).ConfigureAwait(false);
         }
 
+        // 终端横幅：与框架 Web 宿主启动时打印的标题一致（但框架那处打印挂在 ServiceHost 的静态构造函数上）。
+        // 本宿主直接装配 SAEA.MVC、不经过 ServiceHost，所以要在这里显式补上。
+        // 输出被重定向时（客户端拉起的宿主子进程没有控制台）跳过，不把 ASCII 图塞进被捕获的日志。
+        if (!Console.IsOutputRedirected)
+        {
+            ConsoleUtil.PrintName();
+        }
+
         using var shutdown = new CancellationTokenSource();
         Console.CancelKeyPress += (_, e) =>
         {

@@ -446,8 +446,15 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                           const getLiveStatus = () => sessionStatus(session.sessionId);
                           return (
                             <div
-                              class={`side-session${getLiveStatus() ? ` has-status ${getLiveStatus()?.kind ?? ''}` : ''}`}
-                              classList={{ selected: activeSessionId() === session.sessionId }}
+                              // 动态 class 与 classList 同用时，class 重写会抹掉 classList 已加的类且差量机制不补回，状态类全部并入 classList
+                              class="side-session"
+                              classList={{
+                                selected: activeSessionId() === session.sessionId,
+                                'has-status': !!getLiveStatus(),
+                                running: getLiveStatus()?.kind === 'running',
+                                waiting_approval: getLiveStatus()?.kind === 'waiting_approval',
+                                waiting_question: getLiveStatus()?.kind === 'waiting_question',
+                              }}
                               aria-current={activeSessionId() === session.sessionId ? 'page' : undefined}
                               role="button"
                               tabIndex={0}
@@ -555,8 +562,15 @@ export function ProjectSidebar(props: { searchFocus?: boolean; beforeNavigate?: 
                     const getLiveStatus = () => sessionStatus(session.sessionId);
                     return (
                       <div
-                        class={`side-session${getLiveStatus() ? ` has-status ${getLiveStatus()?.kind ?? ''}` : ''}`}
-                        classList={{ selected: activeSessionId() === session.sessionId }}
+                        // 动态 class 与 classList 同用时，class 重写会抹掉 classList 已加的类且差量机制不补回，状态类全部并入 classList
+                        class="side-session"
+                        classList={{
+                          selected: activeSessionId() === session.sessionId,
+                          'has-status': !!getLiveStatus(),
+                          running: getLiveStatus()?.kind === 'running',
+                          waiting_approval: getLiveStatus()?.kind === 'waiting_approval',
+                          waiting_question: getLiveStatus()?.kind === 'waiting_question',
+                        }}
                         aria-current={activeSessionId() === session.sessionId ? 'page' : undefined}
                         role="button"
                         tabIndex={0}

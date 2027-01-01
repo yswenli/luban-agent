@@ -510,6 +510,9 @@ public static class WebAgentService
                 // 配置人设（agent.config.SystemPrompt）只拼进普通工作区的默认人设前缀，不顶掉 Profile 规则
                 var configuredSystem = handle.Host.Services
                     .GetService<IOptions<LuBanAgentOptions>>()?.Value.SystemPrompt;
+                // 续跑交接摘要：上一轮被上限收口后新一轮是干净上下文，只带「继续」会从头重查；
+                // 把上一轮已确认的进展并入本轮系统提示（不写历史，避免气泡里出现一大段摘要）。
+                var handoff = isContinuation ? handle.AutoContinueHandoff : null;
                 var systemPrompt = AgentPromptComposer.Compose(
                     workspace.ReadOnly ? null : input.System,
                     petSection,
@@ -517,7 +520,8 @@ public static class WebAgentService
                     agent?.Name,
                     agent?.Definition,
                     allowAgent: !workspace.ReadOnly && workspace.Type == WorkspaceTypes.Normal,
-                    configuredSystem);
+                    configuredSystem,
+                    handoff);
 
                 // 脚本工具（Bash/RunPython/RunLua）弹确认框前先做安全审查（配置与超时由统一辅助执行器按用途解析）：
                 // 低风险直接放行不弹框、有风险带告警原因弹框、不确定退回普通确认框；

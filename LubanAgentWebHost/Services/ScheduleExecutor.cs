@@ -283,8 +283,6 @@ public sealed class ScheduleExecutor(IScheduleService schedule, ILogger? log = n
         // 定时任务只跑普通工作区（LlmWiki 已在上方拒绝），配置人设前缀与 Web 聊天同口径
         var configuredSystem = (scope.GetService(typeof(IOptions<LuBanAgentOptions>)) as IOptions<LuBanAgentOptions>)
             ?.Value.SystemPrompt;
-        var systemPrompt = AgentPromptComposer.Compose(
-            null, null, null, agent.Name, agent.Definition, allowAgent: true, configuredSystem);
 
         long totalTokens = 0;
         var summary = new StringBuilder();
@@ -332,6 +330,10 @@ public sealed class ScheduleExecutor(IScheduleService schedule, ILogger? log = n
             {
                 var isContinuation = handle.IsContinuation;
                 var turnInput = isContinuation ? handle.AutoContinuePrompt ?? "继续" : task.Prompt;
+                // 续跑时把上一轮交接摘要并入本轮系统提示，避免干净上下文里从零重查
+                var systemPrompt = AgentPromptComposer.Compose(
+                    null, null, null, agent.Name, agent.Definition, allowAgent: true, configuredSystem,
+                    isContinuation ? handle.AutoContinueHandoff : null);
 
                 // 发送即落库：中断/超时/取消时历史里也能看到本轮提问
                 if (handle.Host.Services.GetService(typeof(IPendingUserMessageStore)) is IPendingUserMessageStore pendingUserStore)

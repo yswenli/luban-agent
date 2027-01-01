@@ -1150,16 +1150,23 @@ body:has(.side-resizer.dragging) * {
   padding-right: 22px;
 }
 
-.side-session.has-status.waiting_approval {
-  box-shadow: inset 3px 0 0 var(--warn);
+/* 状态色落在时间轴节点上：运行中 / 待授权用强调 / 黄实心节点加呼吸动画，待回答用紫实心节点；
+   优先级高于 .selected::before 与 :hover::before，状态色不被选中态与悬停态冲掉 */
+.side-session.has-status.running::before {
+  border-color: var(--accent);
+  background: var(--accent);
+  animation: side-session-status-pulse 1.4s ease-in-out infinite;
 }
 
-.side-session.has-status.waiting_question {
-  box-shadow: inset 3px 0 0 var(--question);
+.side-session.has-status.waiting_approval::before {
+  border-color: var(--warn);
+  background: var(--warn);
+  animation: side-session-status-pulse 1.4s ease-in-out infinite;
 }
 
-.side-session.has-status.running {
-  box-shadow: inset 3px 0 0 var(--accent);
+.side-session.has-status.waiting_question::before {
+  border-color: var(--question);
+  background: var(--question);
 }
 
 .side-session-status {
@@ -1250,7 +1257,9 @@ body:has(.side-resizer.dragging) * {
 
 @media (prefers-reduced-motion: reduce) {
   .side-session-status-spinner,
-  .side-session-status.waiting_approval .side-session-status-icon {
+  .side-session-status.waiting_approval .side-session-status-icon,
+  .side-session.has-status.running::before,
+  .side-session.has-status.waiting_approval::before {
     animation: none;
   }
 }

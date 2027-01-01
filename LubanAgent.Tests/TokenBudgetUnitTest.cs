@@ -523,6 +523,200 @@ public class TokenBudgetUnitTest
         StringAssert.Contains(text, "[预算提醒]");
     }
 
+    [TestMethod]
+    public async Task 无新证据收敛_连续重复目录触发强制收口并剥离工具()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = false,
+            NoEvidenceConvergeEnabled = true,
+            NoEvidenceConvergeCalls = 3,
+        };
+        string? reason = null;
+        var inner = new CapturingChatClient();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, r => reason = r);
+        var client = new TurnMetricsChatClient(inner, true, options);
+        var tools = new List<AITool> { AIFunctionFactory.Create((string path) => path, "Read") };
+
+        await client.GetResponseAsync(BuildRepeatedDirMessages(4), new ChatOptions { Tools = tools });
+
+        Assert.IsNull(reason, "首次触发只强制收口，不立即熔断");
+        var last = inner.LastMessages![^1];
+        Assert.AreEqual(ChatRole.User, last.Role);
+        StringAssert.Contains(last.Text, "[强制收口]");
+        Assert.IsTrue(inner.LastOptions?.Tools is null or { Count: 0 }, "强制收口请求必须剥离工具，模型无法再发起调用");
+    }
+
+    [TestMethod]
+    public async Task 无新证据收敛_强制后模型仍调用工具则按单回合上限收口()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = false,
+            NoEvidenceConvergeEnabled = true,
+            NoEvidenceConvergeCalls = 2,
+        };
+        string? reason = null;
+        var inner = new CapturingChatClient();
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, r => reason = r);
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        await client.GetResponseAsync(BuildRepeatedDirMessages(3));
+        Assert.IsNull(reason, "强制收口本身不熔断，先给模型一次直接作答的机会");
+
+        inner.ResponseFactory = () =>
+        {
+            var message = new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent("call-9", "Grep",
+                    new Dictionary<string, object?> { ["rootPath"] = "src/module", ["pattern"] = "again" })
+            ]);
+            return new ChatResponse(message);
+        };
+        await client.GetResponseAsync(BuildRepeatedDirMessages(3));
+
+        Assert.IsNotNull(reason, "剥离工具后模型仍返回工具调用，必须按单回合上限收口");
+        StringAssert.Contains(reason, "没有带来新证据");
+    }
+
+    [TestMethod]
+    public async Task 无新证据收敛_流式强制收口期间仍输出工具调用触发收口()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = false,
+            NoEvidenceConvergeEnabled = true,
+            NoEvidenceConvergeCalls = 2,
+        };
+        string? reason = null;
+        var run = new LubanAgentCore.Infrastructure.TurnMetrics();
+        using var scope = TokenBudgetScope.Enter("s1", null, "turn", null, null, null, run, r => reason = r);
+        var client = new TurnMetricsChatClient(new ToolCallStreamingChatClient(), true, options);
+
+        await foreach (var _ in client.GetStreamingResponseAsync(BuildRepeatedDirMessages(3), new ChatOptions { Tools = [AIFunctionFactory.Create((string path) => path, "Read")] }))
+        {
+        }
+
+        Assert.IsNotNull(reason, "流式路径下强制收口后仍输出工具调用，同样必须收口");
+        StringAssert.Contains(reason, "没有带来新证据");
+    }
+
+    [TestMethod]
+    public async Task 无新证据收敛_新目录或写入或已有正文时不触发()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = false,
+            NoEvidenceConvergeEnabled = true,
+            NoEvidenceConvergeCalls = 2,
+        };
+        var inner = new CapturingChatClient();
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, new LubanAgentCore.Infrastructure.TurnMetrics(), _ => { });
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        // 每次访问新目录：属于新证据
+        var newDir = new List<ChatMessage> { new(ChatRole.User, "排查问题") };
+        for (var i = 0; i < 5; i++)
+        {
+            newDir.Add(new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent($"n{i}", "Read",
+                    new Dictionary<string, object?> { ["path"] = $"src/part{i}/file.cs" })
+            ]));
+        }
+        await client.GetResponseAsync(newDir);
+        Assert.IsFalse(inner.LastMessages!.Any(m => m.Text?.Contains("[强制收口]") == true), "每次都是新目录，不得强制收口");
+
+        // 有写入调用：属于实施类回合，不强制收口
+        var mutated = BuildRepeatedDirMessages(4);
+        mutated.Add(new ChatMessage(ChatRole.Assistant,
+        [
+            new FunctionCallContent("w1", "Write",
+                new Dictionary<string, object?> { ["path"] = "src/module/a.cs", ["content"] = "x" })
+        ]));
+        await client.GetResponseAsync(mutated);
+        Assert.IsFalse(inner.LastMessages!.Any(m => m.Text?.Contains("[强制收口]") == true), "发生过写入的回合不得强制收口");
+
+        // 模型已经输出过正文：正常在作答，不再强制
+        var withText = BuildRepeatedDirMessages(4);
+        withText.Insert(1, new ChatMessage(ChatRole.Assistant, "根因已定位：WebHost 未引用 LuBan.Web.Core。"));
+        await client.GetResponseAsync(withText);
+        Assert.IsFalse(inner.LastMessages!.Any(m => m.Text?.Contains("[强制收口]") == true), "已输出正文的回合不得强制收口");
+    }
+
+    [TestMethod]
+    public async Task 无新证据收敛_Read同目录换文件算新证据_重复读同文件才累计()
+    {
+        var options = new TokenBudgetOptions
+        {
+            RunLimitEnabled = false,
+            RunHardLimitEnabled = false,
+            RunSoftBudgetEnabled = false,
+            StageCheckpointEnabled = false,
+            NoEvidenceConvergeEnabled = true,
+            NoEvidenceConvergeCalls = 2,
+        };
+        var inner = new CapturingChatClient();
+        using var scope = TokenBudgetScope.Enter(
+            "s1", null, "turn", null, null, null, new LubanAgentCore.Infrastructure.TurnMetrics(), _ => { });
+        var client = new TurnMetricsChatClient(inner, true, options);
+
+        static ChatMessage ReadCall(string callId, string path) => new(ChatRole.Assistant,
+        [
+            new FunctionCallContent(callId, "Read", new Dictionary<string, object?> { ["path"] = path })
+        ]);
+
+        // 读取类按文件级键：同目录换文件是新证据，只有重复读同一文件才累计
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "审查这个目录"),
+            ReadCall("r1", "src/module/a.cs"),
+            ReadCall("r2", "src/module/b.cs"),
+            ReadCall("r3", "src/module/a.cs"),
+        };
+        await client.GetResponseAsync(messages);
+        Assert.IsFalse(inner.LastMessages!.Any(m => m.Text?.Contains("[强制收口]") == true),
+            "同目录换文件算新证据，重复读同文件才累计");
+
+        // 再重复读 a.cs：连续 2 次无新证据，触发强制收口
+        messages.Add(ReadCall("r4", "src/module/a.cs"));
+        await client.GetResponseAsync(messages);
+        StringAssert.Contains(inner.LastMessages![^1].Text, "[强制收口]");
+    }
+
+    /// <summary>构造 repeat 次同目录 Grep 的消息序列（纯目录重复语义，不受读取类文件级键影响）。</summary>
+    private static List<ChatMessage> BuildRepeatedDirMessages(int repeat)
+    {
+        var messages = new List<ChatMessage>
+        {
+            new(ChatRole.User, "分析 banner 不显示的原因"),
+        };
+        for (var i = 1; i <= repeat; i++)
+        {
+            messages.Add(new ChatMessage(ChatRole.Assistant,
+            [
+                new FunctionCallContent($"repeat-{i}", "Grep",
+                    new Dictionary<string, object?> { ["rootPath"] = "src/module", ["pattern"] = $"keyword-{i}" })
+            ]));
+        }
+        return messages;
+    }
+
     private static List<ChatMessage> BuildToolCallMessages(int toolCallCount)
     {
         var calls = Enumerable.Range(1, toolCallCount)
@@ -2288,6 +2482,12 @@ public class TokenBudgetUnitTest
     {
         public IReadOnlyList<ChatMessage>? LastMessages { get; private set; }
 
+        /// <summary>最近一次请求传给内层的选项（用于断言强制收口时工具已剥离）。</summary>
+        public ChatOptions? LastOptions { get; private set; }
+
+        /// <summary>自定义非流式响应；null 时返回固定文本 "ok"。</summary>
+        public Func<ChatResponse>? ResponseFactory { get; set; }
+
         public UsageDetails? Usage { get; init; }
 
         public bool ThrowOnResponse { get; set; }
@@ -2298,9 +2498,10 @@ public class TokenBudgetUnitTest
             CancellationToken cancellationToken = default)
         {
             LastMessages = messages.ToList();
+            LastOptions = options;
             if (ThrowOnResponse) throw new InvalidOperationException("simulated request failure");
 
-            var response = new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok"));
+            var response = ResponseFactory?.Invoke() ?? new ChatResponse(new ChatMessage(ChatRole.Assistant, "ok"));
             if (Usage is not null) response.Usage = Usage;
             return Task.FromResult(response);
         }
@@ -2310,6 +2511,33 @@ public class TokenBudgetUnitTest
             ChatOptions? options = null,
             CancellationToken cancellationToken = default)
             => throw new NotSupportedException();
+
+        public object? GetService(Type serviceType, object? serviceKey = null) => null;
+
+        public void Dispose() { }
+    }
+
+    /// <summary>流式返回一个工具调用的假客户端，模拟「强制收口但仍吐出工具调用」。</summary>
+    private sealed class ToolCallStreamingChatClient : IChatClient
+    {
+        public Task<ChatResponse> GetResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            CancellationToken cancellationToken = default)
+            => throw new NotSupportedException();
+
+        public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
+            IEnumerable<ChatMessage> messages,
+            ChatOptions? options = null,
+            [System.Runtime.CompilerServices.EnumeratorCancellation] CancellationToken cancellationToken = default)
+        {
+            yield return new ChatResponseUpdate(ChatRole.Assistant,
+            [
+                new FunctionCallContent("call-x", "Grep",
+                    new Dictionary<string, object?> { ["rootPath"] = "src/module", ["pattern"] = "again" })
+            ]);
+            await Task.CompletedTask.ConfigureAwait(false);
+        }
 
         public object? GetService(Type serviceType, object? serviceKey = null) => null;
 

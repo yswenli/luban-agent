@@ -106,4 +106,25 @@ public class AgentPromptComposerUnitTest
         // 若此处自行拼装前缀，框架会把它当完整人设而绕过 Profile 默认人设。
         Assert.IsNull(AgentPromptComposer.Compose(null, null, null, null, null, true, "配置前缀"));
     }
+
+    [TestMethod]
+    public void Compose_只有交接摘要_也要拼出系统提示()
+    {
+        // 自动续跑时哪怕没有基础人设、桌宠与待办指令，只要有上一轮交接摘要就不能返回 null，
+        // 否则框架回落到 Profile 默认人设，交接摘要丢失、模型又从头重查。
+        var text = AgentPromptComposer.Compose(null, null, null, null, null, true, null, "上一轮已确认：根因在 ServiceHost 静态构造。");
+        Assert.IsNotNull(text);
+        StringAssert.Contains(text, "## 上一轮交接摘要");
+        StringAssert.Contains(text, "根因在 ServiceHost 静态构造");
+    }
+
+    [TestMethod]
+    public void Compose_交接摘要排在待办指令之后且空白视为无()
+    {
+        var text = AgentPromptComposer.Compose("BASE", null, "TODO", null, null, true, null, "上一轮进展")!;
+        Assert.IsTrue(text.IndexOf("TODO", StringComparison.Ordinal) < text.IndexOf("## 上一轮交接摘要", StringComparison.Ordinal));
+
+        var blank = AgentPromptComposer.Compose("BASE", null, null, null, null, true, null, "   ");
+        Assert.AreEqual("BASE", blank, "空白摘要不得追加空段");
+    }
 }

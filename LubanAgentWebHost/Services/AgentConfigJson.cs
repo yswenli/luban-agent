@@ -388,6 +388,7 @@ public static class AgentConfigJson
         ("StageCheckpointToolCalls", 1, int.MaxValue),
         ("StageCheckpointRepeatToolCalls", 1, int.MaxValue),
         ("StageCheckpointMaxReminders", 0, 20),
+        ("NoEvidenceConvergeCalls", 1, int.MaxValue),
     ];
 
     /// <summary>
@@ -412,6 +413,7 @@ public static class AgentConfigJson
         "GrepGuardEnabled",
         "ToolResultTrimOldestFirst",
         "StageCheckpointEnabled",
+        "NoEvidenceConvergeEnabled",
     ];
 
     /// <summary>其他配置节的数值项范围表（会话 / 压缩 / 重试 / 编排）。</summary>

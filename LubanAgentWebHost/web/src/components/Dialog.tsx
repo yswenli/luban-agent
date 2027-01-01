@@ -46,8 +46,8 @@ export function Modal(props: {
       }}
     >
       <div
-        class={`dialog ${props.className ?? ''}`}
-        classList={{ wide: props.wide }}
+        // class 与 classList 同用时，class 重写会抹掉 classList 已加的类且差量机制不补回；className 是自由字符串无法并进 classList，故 wide 一并合入单一 class 表达式
+        class={`dialog${props.wide ? ' wide' : ''} ${props.className ?? ''}`}
         role="dialog"
         aria-modal="true"
       >
