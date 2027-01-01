@@ -1,7 +1,7 @@
 /**
  * 由 LubanAgentWebHost/I18n/tools/gen-keys.mjs 生成，请勿手改。
  *
- * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2872 条）：
+ * 键集合来自后端词表 I18n/locales/zh-CN.json（共 2881 条）：
  * 前端只保留类型，文案在启动时由 /i18n/locale 下发。
  */
 export type MessageKey =
@@ -455,6 +455,7 @@ export type MessageKey =
   | 'capability.importRules'
   | 'capability.importSkills'
   | 'capability.importSkillsDone'
+  | 'capability.market.search.stale'
   | 'capability.mcp.col.args'
   | 'capability.mcp.col.command'
   | 'capability.mcp.col.environment'
@@ -462,6 +463,7 @@ export type MessageKey =
   | 'capability.mcp.col.target'
   | 'capability.mcp.col.transport'
   | 'capability.mcp.col.url'
+  | 'capability.mcp.edit'
   | 'capability.mcp.empty'
   | 'capability.mcp.invalidJson'
   | 'capability.mcp.market.added'
@@ -493,6 +495,7 @@ export type MessageKey =
   | 'capability.mcp.market.previewTitle'
   | 'capability.mcp.market.saveAs'
   | 'capability.mcp.market.savePasted'
+  | 'capability.mcp.market.search.hint'
   | 'capability.mcp.market.search.ph'
   | 'capability.mcp.market.search.run'
   | 'capability.mcp.market.secretWarn'
@@ -509,6 +512,7 @@ export type MessageKey =
   | 'capability.mcp.new'
   | 'capability.mcp.sub'
   | 'capability.mcp.title'
+  | 'capability.mcp.view'
   | 'capability.owner.builtin'
   | 'capability.owner.self'
   | 'capability.owner.user'
@@ -517,19 +521,23 @@ export type MessageKey =
   | 'capability.rule.col.priority'
   | 'capability.rule.col.target'
   | 'capability.rule.col.trigger'
+  | 'capability.rule.edit'
   | 'capability.rule.empty'
   | 'capability.rule.new'
   | 'capability.rule.sub'
   | 'capability.rule.title'
+  | 'capability.rule.view'
   | 'capability.skill.col.category'
   | 'capability.skill.col.content'
   | 'capability.skill.col.files'
   | 'capability.skill.col.prompt'
   | 'capability.skill.col.triggerKeywords'
+  | 'capability.skill.edit'
   | 'capability.skill.empty'
   | 'capability.skill.new'
   | 'capability.skill.sub'
   | 'capability.skill.title'
+  | 'capability.skill.view'
   | 'capability.visibility.private'
   | 'capability.visibility.public'
   | 'capability.visibility.system'
@@ -893,6 +901,7 @@ export type MessageKey =
   | 'common.save'
   | 'common.saving'
   | 'common.status'
+  | 'common.view'
   | 'composer.mcpPill'
   | 'composer.skillPill'
   | 'connector.credential'
