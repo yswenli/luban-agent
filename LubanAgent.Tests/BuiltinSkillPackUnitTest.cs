@@ -26,8 +26,8 @@ using LubanAgentCore.Skills;
 [TestClass]
 public class BuiltinSkillPackUnitTest
 {
-    /// <summary>随程序集发布的内容快照：15 个技能 / 80 个文件（superpowers 7.0.2）。</summary>
-    private const int SnapshotFileCount = 80;
+    /// <summary>随程序集发布的内容快照：16 个技能 / 81 个文件（superpowers 7.0.2）。</summary>
+    private const int SnapshotFileCount = 81;
 
     private static string NewTempDirectory()
         => Path.Combine(Path.GetTempPath(), "luban-builtin-pack-" + Guid.NewGuid().ToString("N"));
@@ -66,7 +66,7 @@ public class BuiltinSkillPackUnitTest
         var files = BuiltinSkillPack.Files;
 
         Assert.AreEqual(SnapshotFileCount, files.Count, "内置技能包文件数应与快照一致");
-        Assert.AreEqual(15, BuiltinSkillPack.SkillIds.Count, "内置技能包应包含 15 个技能");
+        Assert.AreEqual(16, BuiltinSkillPack.SkillIds.Count, "内置技能包应包含 16 个技能");
 
         foreach (var id in new[]
                  {

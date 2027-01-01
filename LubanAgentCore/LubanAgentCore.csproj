@@ -45,9 +45,9 @@
 		<EmbeddedResource Include="Tools\VisualCompanion\Assets\helper.js" />
 	</ItemGroup>
 
-	<!-- 内置 superpowers 技能包：整树嵌入（15 个技能 / 80 个文件），运行期按工作区播种到
+	<!-- 内置 superpowers 技能包：整树嵌入（16 个技能 / 81 个文件），运行期按工作区播种到
 	     .luban-agent/skills。LogicalName 保留相对路径，由 BuiltinSkillPack 还原目录结构；
-	     上游为 MIT（见 Skills/LICENSE-superpowers.txt）。 -->
+	     上游为 MIT（见 Skills/LICENSE-superpowers.txt）。adding-mcp-server 为本仓新增内置技能。 -->
 	<ItemGroup>
 		<EmbeddedResource Include="Skills\Builtin\**\*" LogicalName="LubanAgentCore.Skills.Builtin/%(RecursiveDir)%(Filename)%(Extension)" />
 	</ItemGroup>
