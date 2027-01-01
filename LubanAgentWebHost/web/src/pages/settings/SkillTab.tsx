@@ -429,80 +429,80 @@ export function SkillTab() {
             <Show when={draftError()}>
               <div class="notice warn">{draftError()}</div>
             </Show>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.name')}</label>
-            <input
-              class="input"
-              value={draft()!.name}
-              onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.skill.col.category')}</label>
-            <input
-              class="input"
-              value={draft()!.category}
-              onInput={(event) => setDraft({ ...draft()!, category: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.skill.col.triggerKeywords')}</label>
-            <input
-              class="input"
-              placeholder='["keyword"]'
-              value={draft()!.triggerKeywords}
-              onInput={(event) => setDraft({ ...draft()!, triggerKeywords: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.skill.col.prompt')}</label>
-            <textarea
-              class="input"
-              rows={5}
-              value={draft()!.promptTemplate}
-              onInput={(event) => setDraft({ ...draft()!, promptTemplate: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.skill.col.content')}</label>
-            <textarea
-              class="input"
-              rows={5}
-              value={draft()!.content}
-              onInput={(event) => setDraft({ ...draft()!, content: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.visibility')}</label>
-            <select
-              class="input"
-              value={draft()!.visibility}
-              onChange={(event) =>
-                setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
-              }
-            >
-              <option value="private">{t('capability.visibility.private')}</option>
-              <option value="public">{t('capability.visibility.public')}</option>
-              <Show when={isAdmin()}>
-                <option value="system">{t('capability.visibility.system')}</option>
-              </Show>
-            </select>
-          </div>
-          <Show when={isAdmin()}>
             <div class="form-row">
-              <label class="form-label">{t('capability.col.owner')}</label>
+              <label class="form-label">{t('capability.col.name')}</label>
+              <input
+                class="input"
+                value={draft()!.name}
+                onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.skill.col.category')}</label>
+              <input
+                class="input"
+                value={draft()!.category}
+                onInput={(event) => setDraft({ ...draft()!, category: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.skill.col.triggerKeywords')}</label>
+              <input
+                class="input"
+                placeholder='["keyword"]'
+                value={draft()!.triggerKeywords}
+                onInput={(event) => setDraft({ ...draft()!, triggerKeywords: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.skill.col.prompt')}</label>
+              <textarea
+                class="input"
+                rows={5}
+                value={draft()!.promptTemplate}
+                onInput={(event) => setDraft({ ...draft()!, promptTemplate: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.skill.col.content')}</label>
+              <textarea
+                class="input"
+                rows={5}
+                value={draft()!.content}
+                onInput={(event) => setDraft({ ...draft()!, content: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.col.visibility')}</label>
               <select
                 class="input"
-                value={draft()!.ownerUserId}
-                onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+                value={draft()!.visibility}
+                onChange={(event) =>
+                  setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
+                }
               >
-                <option value="">{t('capability.owner.self')}</option>
-                <For each={owners() ?? []}>
-                  {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
-                </For>
+                <option value="private">{t('capability.visibility.private')}</option>
+                <option value="public">{t('capability.visibility.public')}</option>
+                <Show when={isAdmin()}>
+                  <option value="system">{t('capability.visibility.system')}</option>
+                </Show>
               </select>
             </div>
-          </Show>
+            <Show when={isAdmin()}>
+              <div class="form-row">
+                <label class="form-label">{t('capability.col.owner')}</label>
+                <select
+                  class="input"
+                  value={draft()!.ownerUserId}
+                  onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+                >
+                  <option value="">{t('capability.owner.self')}</option>
+                  <For each={owners() ?? []}>
+                    {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+                  </For>
+                </select>
+              </div>
+            </Show>
           </div>
         </Modal>
       </Show>

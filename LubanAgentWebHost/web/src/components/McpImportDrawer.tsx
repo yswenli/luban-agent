@@ -57,7 +57,7 @@ export function McpImportDrawer(props: {
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-  // ???????????????????????????????
+  /** 请求序号：只认最后一次请求的结果，避免翻页与重新搜索交叠时旧结果盖掉新结果。 */
   let requestSeq = 0;
 
   const load = async (cursor: string | null, q: string) => {

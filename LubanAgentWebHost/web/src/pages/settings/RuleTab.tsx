@@ -350,91 +350,91 @@ export function RuleTab() {
             <Show when={draftError()}>
               <div class="notice warn">{draftError()}</div>
             </Show>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.name')}</label>
-            <input
-              class="input"
-              value={draft()!.name}
-              onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.rule.col.trigger')}</label>
-            <input
-              class="input cell-mono"
-              placeholder="bash:*"
-              value={draft()!.actionTypePattern}
-              onInput={(event) => setDraft({ ...draft()!, actionTypePattern: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.rule.col.target')}</label>
-            <input
-              class="input cell-mono"
-              placeholder="git push"
-              value={draft()!.targetPattern}
-              onInput={(event) => setDraft({ ...draft()!, targetPattern: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.rule.col.action')}</label>
-            <input
-              class="input"
-              value={draft()!.action}
-              onInput={(event) => setDraft({ ...draft()!, action: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.rule.col.priority')}</label>
-            <input
-              class="input"
-              type="number"
-              value={draft()!.priority}
-              onInput={(event) => setDraft({ ...draft()!, priority: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.visibility')}</label>
-            <select
-              class="input"
-              value={draft()!.visibility}
-              onChange={(event) =>
-                setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
-              }
-            >
-              <option value="private">{t('capability.visibility.private')}</option>
-              <option value="public">{t('capability.visibility.public')}</option>
-              <Show when={isAdmin()}>
-                <option value="system">{t('capability.visibility.system')}</option>
-              </Show>
-            </select>
-          </div>
-          <Show when={isAdmin()}>
             <div class="form-row">
-              <label class="form-label">{t('capability.col.owner')}</label>
+              <label class="form-label">{t('capability.col.name')}</label>
+              <input
+                class="input"
+                value={draft()!.name}
+                onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.rule.col.trigger')}</label>
+              <input
+                class="input cell-mono"
+                placeholder="bash:*"
+                value={draft()!.actionTypePattern}
+                onInput={(event) => setDraft({ ...draft()!, actionTypePattern: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.rule.col.target')}</label>
+              <input
+                class="input cell-mono"
+                placeholder="git push"
+                value={draft()!.targetPattern}
+                onInput={(event) => setDraft({ ...draft()!, targetPattern: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.rule.col.action')}</label>
+              <input
+                class="input"
+                value={draft()!.action}
+                onInput={(event) => setDraft({ ...draft()!, action: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.rule.col.priority')}</label>
+              <input
+                class="input"
+                type="number"
+                value={draft()!.priority}
+                onInput={(event) => setDraft({ ...draft()!, priority: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.col.visibility')}</label>
               <select
                 class="input"
-                value={draft()!.ownerUserId}
-                onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+                value={draft()!.visibility}
+                onChange={(event) =>
+                  setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
+                }
               >
-                <option value="">{t('capability.owner.self')}</option>
-                <For each={owners() ?? []}>
-                  {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
-                </For>
+                <option value="private">{t('capability.visibility.private')}</option>
+                <option value="public">{t('capability.visibility.public')}</option>
+                <Show when={isAdmin()}>
+                  <option value="system">{t('capability.visibility.system')}</option>
+                </Show>
               </select>
             </div>
-          </Show>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.enabled')}</label>
-            <label class="checkbox">
-              <input
-                type="checkbox"
-                checked={draft()!.enabled}
-                onChange={(event) => setDraft({ ...draft()!, enabled: event.currentTarget.checked })}
-              />
-              <span>{t('capability.col.enabled')}</span>
-            </label>
-          </div>
+            <Show when={isAdmin()}>
+              <div class="form-row">
+                <label class="form-label">{t('capability.col.owner')}</label>
+                <select
+                  class="input"
+                  value={draft()!.ownerUserId}
+                  onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+                >
+                  <option value="">{t('capability.owner.self')}</option>
+                  <For each={owners() ?? []}>
+                    {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+                  </For>
+                </select>
+              </div>
+            </Show>
+            <div class="form-row">
+              <label class="form-label">{t('capability.col.enabled')}</label>
+              <label class="checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft()!.enabled}
+                  onChange={(event) => setDraft({ ...draft()!, enabled: event.currentTarget.checked })}
+                />
+                <span>{t('capability.col.enabled')}</span>
+              </label>
+            </div>
           </div>
         </Modal>
       </Show>

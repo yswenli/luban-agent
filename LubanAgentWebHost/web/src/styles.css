@@ -13853,6 +13853,7 @@ a.nav-item {
   display: flex;
   gap: 8px;
   align-items: center;
+  white-space: nowrap;
 }
 
 .badge {
@@ -13882,10 +13883,6 @@ a.nav-item {
   display: inline-flex;
   align-items: center;
   gap: 4px;
-  white-space: nowrap;
-}
-
-.cell-actions {
   white-space: nowrap;
 }
 

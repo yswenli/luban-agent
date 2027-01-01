@@ -379,116 +379,116 @@ export function McpTab() {
             <Show when={draftError()}>
               <div class="notice warn">{draftError()}</div>
             </Show>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.name')}</label>
-            <input
-              class="input"
-              value={draft()!.name}
-              onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.mcp.col.transport')}</label>
-            <select
-              class="input"
-              value={draft()!.transport}
-              onChange={(event) => setDraft({ ...draft()!, transport: event.currentTarget.value })}
-            >
-              <option value="stdio">stdio</option>
-              <option value="http">http</option>
-              <option value="sse">sse</option>
-            </select>
-          </div>
-          <Show when={draft()!.transport === 'stdio'}>
             <div class="form-row">
-              <label class="form-label">{t('capability.mcp.col.command')}</label>
+              <label class="form-label">{t('capability.col.name')}</label>
               <input
-                class="input cell-mono"
-                value={draft()!.command}
-                onInput={(event) => setDraft({ ...draft()!, command: event.currentTarget.value })}
+                class="input"
+                value={draft()!.name}
+                onInput={(event) => setDraft({ ...draft()!, name: event.currentTarget.value })}
               />
             </div>
-          </Show>
-          <Show when={draft()!.transport !== 'stdio'}>
             <div class="form-row">
-              <label class="form-label">{t('capability.mcp.col.url')}</label>
-              <input
-                class="input cell-mono"
-                value={draft()!.url}
-                onInput={(event) => setDraft({ ...draft()!, url: event.currentTarget.value })}
-              />
-            </div>
-          </Show>
-          <div class="form-row">
-            <label class="form-label">{t('capability.mcp.col.args')}</label>
-            <textarea
-              class="input cell-mono"
-              rows={3}
-              value={draft()!.args}
-              onInput={(event) => setDraft({ ...draft()!, args: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.mcp.col.headers')}</label>
-            <textarea
-              class="input cell-mono"
-              rows={3}
-              value={draft()!.headers}
-              onInput={(event) => setDraft({ ...draft()!, headers: event.currentTarget.value })}
-            />
-            <div class="form-hint">{t('capability.mcp.maskedHint')}</div>
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.mcp.col.environment')}</label>
-            <textarea
-              class="input cell-mono"
-              rows={3}
-              value={draft()!.environment}
-              onInput={(event) => setDraft({ ...draft()!, environment: event.currentTarget.value })}
-            />
-          </div>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.visibility')}</label>
-            <select
-              class="input"
-              value={draft()!.visibility}
-              onChange={(event) =>
-                setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
-              }
-            >
-              <option value="private">{t('capability.visibility.private')}</option>
-              <option value="public">{t('capability.visibility.public')}</option>
-              <Show when={isAdmin()}>
-                <option value="system">{t('capability.visibility.system')}</option>
-              </Show>
-            </select>
-          </div>
-          <Show when={isAdmin()}>
-            <div class="form-row">
-              <label class="form-label">{t('capability.col.owner')}</label>
+              <label class="form-label">{t('capability.mcp.col.transport')}</label>
               <select
                 class="input"
-                value={draft()!.ownerUserId}
-                onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+                value={draft()!.transport}
+                onChange={(event) => setDraft({ ...draft()!, transport: event.currentTarget.value })}
               >
-                <option value="">{t('capability.owner.self')}</option>
-                <For each={owners() ?? []}>
-                  {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
-                </For>
+                <option value="stdio">stdio</option>
+                <option value="http">http</option>
+                <option value="sse">sse</option>
               </select>
             </div>
-          </Show>
-          <div class="form-row">
-            <label class="form-label">{t('capability.col.enabled')}</label>
-            <label class="checkbox">
-              <input
-                type="checkbox"
-                checked={draft()!.enabled}
-                onChange={(event) => setDraft({ ...draft()!, enabled: event.currentTarget.checked })}
+            <Show when={draft()!.transport === 'stdio'}>
+              <div class="form-row">
+                <label class="form-label">{t('capability.mcp.col.command')}</label>
+                <input
+                  class="input cell-mono"
+                  value={draft()!.command}
+                  onInput={(event) => setDraft({ ...draft()!, command: event.currentTarget.value })}
+                />
+              </div>
+            </Show>
+            <Show when={draft()!.transport !== 'stdio'}>
+              <div class="form-row">
+                <label class="form-label">{t('capability.mcp.col.url')}</label>
+                <input
+                  class="input cell-mono"
+                  value={draft()!.url}
+                  onInput={(event) => setDraft({ ...draft()!, url: event.currentTarget.value })}
+                />
+              </div>
+            </Show>
+            <div class="form-row">
+              <label class="form-label">{t('capability.mcp.col.args')}</label>
+              <textarea
+                class="input cell-mono"
+                rows={3}
+                value={draft()!.args}
+                onInput={(event) => setDraft({ ...draft()!, args: event.currentTarget.value })}
               />
-              <span>{t('capability.col.enabled')}</span>
-            </label>
-          </div>
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.mcp.col.headers')}</label>
+              <textarea
+                class="input cell-mono"
+                rows={3}
+                value={draft()!.headers}
+                onInput={(event) => setDraft({ ...draft()!, headers: event.currentTarget.value })}
+              />
+              <div class="form-hint">{t('capability.mcp.maskedHint')}</div>
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.mcp.col.environment')}</label>
+              <textarea
+                class="input cell-mono"
+                rows={3}
+                value={draft()!.environment}
+                onInput={(event) => setDraft({ ...draft()!, environment: event.currentTarget.value })}
+              />
+            </div>
+            <div class="form-row">
+              <label class="form-label">{t('capability.col.visibility')}</label>
+              <select
+                class="input"
+                value={draft()!.visibility}
+                onChange={(event) =>
+                  setDraft({ ...draft()!, visibility: event.currentTarget.value as CapabilityVisibilityValue })
+                }
+              >
+                <option value="private">{t('capability.visibility.private')}</option>
+                <option value="public">{t('capability.visibility.public')}</option>
+                <Show when={isAdmin()}>
+                  <option value="system">{t('capability.visibility.system')}</option>
+                </Show>
+              </select>
+            </div>
+            <Show when={isAdmin()}>
+              <div class="form-row">
+                <label class="form-label">{t('capability.col.owner')}</label>
+                <select
+                  class="input"
+                  value={draft()!.ownerUserId}
+                  onChange={(event) => setDraft({ ...draft()!, ownerUserId: event.currentTarget.value })}
+                >
+                  <option value="">{t('capability.owner.self')}</option>
+                  <For each={owners() ?? []}>
+                    {(owner) => <option value={owner.userId}>{owner.displayName || owner.userId}</option>}
+                  </For>
+                </select>
+              </div>
+            </Show>
+            <div class="form-row">
+              <label class="form-label">{t('capability.col.enabled')}</label>
+              <label class="checkbox">
+                <input
+                  type="checkbox"
+                  checked={draft()!.enabled}
+                  onChange={(event) => setDraft({ ...draft()!, enabled: event.currentTarget.checked })}
+                />
+                <span>{t('capability.col.enabled')}</span>
+              </label>
+            </div>
           </div>
         </Modal>
       </Show>
@@ -507,7 +507,9 @@ export function McpTab() {
           existing={items()}
           onClose={() => setImportOpen(false)}
           onImported={(saved) => {
-            // 抽屉自己决定关不关（市场导入会关，粘贴导入留在原地继续加下一个）
+            // 先关导入抽屉再开编辑弹窗，避免两个 Modal 叠加导致一次 Esc 连关两层
+            setImportOpen(false);
+            setNotice(t('capability.mcp.market.added', { name: saved.name }));
             void reload().then(() => openEdit(saved));
           }}
         />

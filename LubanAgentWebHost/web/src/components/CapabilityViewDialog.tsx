@@ -1,5 +1,6 @@
 import { Show } from 'solid-js';
 import { Modal } from './Dialog';
+import { Icon } from './Icons';
 import { t, type MessageKey } from '../i18n';
 import type { CapabilityItem, CapabilityKind } from '../lib/types';
 import { VisibilityBadge } from '../pages/settings/VisibilityBadge';
@@ -126,10 +127,7 @@ export function CapabilityViewDialog(props: { kind: CapabilityKind; item: Capabi
           </Show>
           <div class="form-row">
             <label class="form-label">{t('capability.mcp.col.headers')}</label>
-            <div>
-              <pre class="view-pre">{preText(extra().headers) || '—'}</pre>
-              <div class="form-hint">{t('capability.mcp.maskedHint')}</div>
-            </div>
+            <pre class="view-pre">{preText(extra().headers) || '—'}</pre>
           </div>
           <div class="form-row">
             <label class="form-label">{t('capability.mcp.col.environment')}</label>
@@ -137,6 +135,10 @@ export function CapabilityViewDialog(props: { kind: CapabilityKind; item: Capabi
           </div>
         </Show>
 
+        <div class="form-row">
+          <label class="form-label">{t('common.description')}</label>
+          <div class="view-value">{textOrDash(item().description)}</div>
+        </div>
         <div class="form-row">
           <label class="form-label">{t('capability.col.visibility')}</label>
           <div class="view-value">
@@ -150,7 +152,9 @@ export function CapabilityViewDialog(props: { kind: CapabilityKind; item: Capabi
         <div class="form-row">
           <label class="form-label">{t('capability.col.enabled')}</label>
           <div class="view-value">
-            <Show when={item().enabled} fallback={<span class="muted">{t('common.off')}</span>}>✓</Show>
+            <Show when={item().enabled} fallback={<span class="muted">{t('common.off')}</span>}>
+              <Icon name="check" size={14} />
+            </Show>
           </div>
         </div>
       </div>
