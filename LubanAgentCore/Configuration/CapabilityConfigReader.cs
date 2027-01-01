@@ -27,6 +27,7 @@ public class CapabilityConfigReader : IAppConfigReader
     private readonly string _currentUserId;
     private readonly bool _isAdmin;
     private readonly IConnectorAssetStore? _connectors;
+    private readonly DbCapabilitySkillMaterializer _materializer;
 
     /// <summary>
     /// 构造装饰器。
@@ -36,18 +37,21 @@ public class CapabilityConfigReader : IAppConfigReader
     /// <param name="currentUserId">当前用户 id。</param>
     /// <param name="isAdmin">当前用户是否管理员。</param>
     /// <param name="connectors">连接器资产存储；未注入时沿用内层声明。</param>
+    /// <param name="materializer">技能物化器；未注入时用默认缓存目录。</param>
     public CapabilityConfigReader(
         IAppConfigReader inner,
         ICapabilityStore store,
         string currentUserId,
         bool isAdmin,
-        IConnectorAssetStore? connectors = null)
+        IConnectorAssetStore? connectors = null,
+        DbCapabilitySkillMaterializer? materializer = null)
     {
         _inner = inner;
         _store = store;
         _currentUserId = currentUserId;
         _isAdmin = isAdmin;
         _connectors = connectors;
+        _materializer = materializer ?? new DbCapabilitySkillMaterializer();
     }
 
     /// <inheritdoc />
@@ -62,8 +66,14 @@ public class CapabilityConfigReader : IAppConfigReader
         ToSkillConfig);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// 内置规则带判定逻辑，运行时始终由代码内置提供；表里的内置行只用于个人中心展示与启停，
+    /// 不能当 <c>CustomRule</c> 再跑一遍（否则会出现「空动作规则」重复命中）。
+    /// </remarks>
     public List<CustomRuleConfig> CustomRules => Map(
-        _store.ListAsync(CapabilityKind.Rule, _currentUserId, _isAdmin, null, desensitize: false).GetAwaiter().GetResult(),
+        _store.ListAsync(CapabilityKind.Rule, _currentUserId, _isAdmin, null, desensitize: false).GetAwaiter().GetResult()
+            .Where(x => !IsBuiltinSource(x))
+            .ToList(),
         ToRuleConfig);
 
     /// <inheritdoc />
@@ -105,13 +115,38 @@ public class CapabilityConfigReader : IAppConfigReader
     }
 
     /// <inheritdoc />
-    public List<string> DisabledBuiltinSkills => _inner.DisabledBuiltinSkills;
+    /// <remarks>
+    /// 内置条目的启停以数据表为准（<c>Source=builtin</c> 且 <c>Enabled=false</c> 的条目名）；
+    /// 旧 <c>config.json</c> 的禁用清单仅在迁移期由 <see cref="CapabilityMigrator"/> 折算成行状态。
+    /// </remarks>
+    public List<string> DisabledBuiltinSkills => BuiltinDisabledNames(CapabilityKind.Skill);
 
     /// <inheritdoc />
-    public List<string> DisabledBuiltinRules => _inner.DisabledBuiltinRules;
+    public List<string> DisabledBuiltinRules => BuiltinDisabledNames(CapabilityKind.Rule);
 
     /// <inheritdoc />
     public List<string> DisabledBuiltinMcpClients => _inner.DisabledBuiltinMcpClients;
+
+    private List<string> BuiltinDisabledNames(string kind)
+    {
+        try
+        {
+            var items = _store.ListAsync(kind, _currentUserId, _isAdmin, null).GetAwaiter().GetResult();
+            return items
+                .Where(x => string.Equals(AsString(x, "source"), CapabilityAssetSource.Builtin, StringComparison.OrdinalIgnoreCase)
+                            && !x.Enabled)
+                // 框架按内置 Id（规则 Id / 技能 Id）比对停用清单，不是展示名；seed 时 AssetKey 即内置 Id
+                .Select(x => AsString(x, "assetKey") ?? x.Name)
+                .Where(x => !string.IsNullOrWhiteSpace(x))
+                .Select(x => x!)
+                .ToList();
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"读取内置 {kind} 停用清单失败，按无停用处理：{ex.Message}");
+            return [];
+        }
+    }
 
     /// <summary>
     /// 只转换启用中的条目；停用条目等同于不存在。
@@ -131,16 +166,27 @@ public class CapabilityConfigReader : IAppConfigReader
         Enabled = item.Enabled
     };
 
-    private static CustomSkillConfig ToSkillConfig(CapabilityListItem item) => new()
+    private CustomSkillConfig ToSkillConfig(CapabilityListItem item)
     {
-        Id = item.Id.ToString(),
-        Name = item.Name,
-        Description = item.Description ?? string.Empty,
-        Category = AsString(item, "category") ?? "custom",
-        PromptTemplate = AsString(item, "promptTemplate") ?? string.Empty,
-        TriggerKeywords = AsStringList(item, "triggerKeywords"),
-        Examples = AsStringList(item, "examples")
-    };
+        var assetKey = AsString(item, "assetKey");
+        var contentHash = AsString(item, "contentHash");
+        var sourceDirectory = _materializer.Materialize(
+            item.Id, assetKey, contentHash, item.OwnerUserId);
+
+        return new()
+        {
+            Id = string.IsNullOrWhiteSpace(assetKey) ? item.Id.ToString() : assetKey!,
+            Name = item.Name,
+            Description = item.Description ?? string.Empty,
+            Category = AsString(item, "category") ?? "custom",
+            PromptTemplate = AsString(item, "promptTemplate") ?? string.Empty,
+            Content = AsString(item, "content"),
+            SourceDirectory = sourceDirectory,
+            IsBuiltin = IsBuiltinSource(item),
+            TriggerKeywords = AsStringList(item, "triggerKeywords"),
+            Examples = AsStringList(item, "examples")
+        };
+    }
 
     private static McpServerConfig ToMcpConfig(CapabilityListItem item) => new()
     {
@@ -154,6 +200,9 @@ public class CapabilityConfigReader : IAppConfigReader
         Environment = AsStringMap(item, "environment"),
         Enabled = item.Enabled
     };
+
+    private static bool IsBuiltinSource(CapabilityListItem item)
+        => string.Equals(AsString(item, "source"), CapabilityAssetSource.Builtin, StringComparison.OrdinalIgnoreCase);
 
     private static string? AsString(CapabilityListItem item, string key)
         => item.Extra.TryGetValue(key, out var v) ? v?.ToString() : null;

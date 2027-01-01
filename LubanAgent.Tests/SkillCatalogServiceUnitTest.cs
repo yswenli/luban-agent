@@ -4,17 +4,17 @@
 *机器名称：WALLE
 *命名空间：LubanAgent.Tests
 *文件名：SkillCatalogServiceUnitTest
-*版本号：V1.0.0.0
-*唯一标识：新建
+*版本号：V1.1.0.0
+*唯一标识：改写
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/23
-*描述：三端 `@` 技能候选取数口径单测——锁死数据源语义：
+*修改时间：2026/12/30
+*描述：`@` 技能候选取数口径单测——能力资产以数据表为唯一真源：
 *
-*      1) 传 sessionId 时按“会话绑定工作区”加载，不能混入其他工作区的技能；
-*      2) sessionId 缺失 / 查不到时只保留全局来源（不再回退进程级“当前工作区”）；
-*      3) 结果带 IsBuiltin 标记，供三端区分内置与文件技能。
+*      1) 取数只读注册表的 config 桶（表），会话 / 工作区差异不再影响清单；
+*      2) 内置标记按表里 Source=builtin 判定（Config 模式下代码内置不进注册表）。
 *
 *****************************************************************************/
 
@@ -23,208 +23,132 @@ namespace LubanAgent.Tests;
 [TestClass]
 public class SkillCatalogServiceUnitTest
 {
-    private string _root = string.Empty;
-    private string _workspaceA = string.Empty;
-    private string _workspaceB = string.Empty;
-    private string _unboundWorkspace = string.Empty;
-    private string _skillA = string.Empty;
-    private string _skillB = string.Empty;
-    private string _unboundSkill = string.Empty;
-    private SkillCatalogService _service = null!;
-
-    [TestInitialize]
-    public void Setup()
+    [TestMethod]
+    public async Task ListAvailableAsync_ReturnsTableSkills_ForAnySession()
     {
-        _root = Path.Combine(Path.GetTempPath(), "luban-skill-catalog-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(_root);
+        var service = NewService();
 
-        _skillA = UniqueId("ws-a");
-        _skillB = UniqueId("ws-b");
-        _unboundSkill = UniqueId("ws-unbound");
-
-        _workspaceA = NewWorkspace(_skillA);
-        _workspaceB = NewWorkspace(_skillB);
-        _unboundWorkspace = NewWorkspace(_unboundSkill);
-
-        var workspaces = new FakeWorkspaceManager();
-        workspaces.ById["ws-a"] = new WorkspaceInfo { WorkspaceId = "ws-a", RootPath = _workspaceA };
-        workspaces.ById["ws-b"] = new WorkspaceInfo { WorkspaceId = "ws-b", RootPath = _workspaceB };
-
-        var sessions = new FakeSessionWorkspaceQuery
+        foreach (var sessionId in new[] { null, "", "sess-a", "sess-unknown" })
         {
-            WorkspaceBySession =
-            {
-                ["sess-a"] = "ws-a",
-                ["sess-b"] = "ws-b",
-            },
-        };
-
-        var registry = new SkillRegistry([new StubBuiltinSkill()], configReader: null);
-        _service = new SkillCatalogService(registry, workspaces, sessions, new StubUserContext());
-    }
-
-    [TestCleanup]
-    public void Cleanup()
-    {
-        try { Directory.Delete(_root, recursive: true); } catch { /* 临时目录清理失败不影响断言 */ }
-    }
-
-    [TestMethod]
-    public async Task ListAvailableAsync_UsesSessionWorkspace()
-    {
-        var items = await _service.ListAvailableAsync("sess-a");
-
-        var ids = items.Select(s => s.Id).ToList();
-        CollectionAssert.Contains(ids, _skillA, "必须包含会话工作区里的文件技能");
-        Assert.IsFalse(ids.Contains(_skillB, StringComparer.OrdinalIgnoreCase),
-            "不得混入其他工作区的技能");
-        Assert.IsFalse(ids.Contains(_unboundSkill, StringComparer.OrdinalIgnoreCase),
-            "会话已绑定工作区时不得混入未绑定工作区的技能");
-    }
-
-    [TestMethod]
-    public async Task ListAvailableAsync_SwitchesWithSessionWorkspace()
-    {
-        var items = await _service.ListAvailableAsync("sess-b");
-
-        var ids = items.Select(s => s.Id).ToList();
-        CollectionAssert.Contains(ids, _skillB);
-        Assert.IsFalse(ids.Contains(_skillA, StringComparer.OrdinalIgnoreCase),
-            "同一注册表按新会话重新加载后不得残留上一个工作区的技能");
-    }
-
-    [TestMethod]
-    public async Task ListAvailableAsync_UnboundSession_OnlyReturnsGlobal()
-    {
-        foreach (var sessionId in new[] { null, "", "  ", "sess-unknown" })
-        {
-            var items = await _service.ListAvailableAsync(sessionId);
-
+            var items = await service.ListAvailableAsync(sessionId);
             var ids = items.Select(s => s.Id).ToList();
-            CollectionAssert.Contains(ids, "stub-builtin",
-                $"sessionId={sessionId ?? "<null>"} 未绑定工作区时仍应返回内置技能");
-            Assert.IsFalse(ids.Contains(_unboundSkill, StringComparer.OrdinalIgnoreCase),
-                $"sessionId={sessionId ?? "<null>"} 未绑定工作区时不得回退到任何工作区技能");
+
+            CollectionAssert.Contains(ids, "table-skill",
+                $"sessionId={sessionId ?? "<null>"} 应返回表内技能（与会话无关）");
+            CollectionAssert.Contains(ids, "stub-builtin", "表内内置技能同样可见");
         }
     }
 
     [TestMethod]
-    public async Task ListAvailableAsync_MarksBuiltinAndFileSkills()
+    public async Task ListAvailableAsync_MarksBuiltinByTableSource()
     {
-        var items = await _service.ListAvailableAsync("sess-a");
+        var items = await NewService().ListAvailableAsync("sess-a");
 
-        Assert.IsTrue(items.Single(s => s.Id == "stub-builtin").IsBuiltin, "内置技能应标记 IsBuiltin");
-        Assert.IsFalse(items.Single(s => s.Id == _skillA).IsBuiltin, "文件技能不应标记内置");
-        Assert.AreEqual("Stub 内置技能", items.Single(s => s.Id == "stub-builtin").Name);
+        Assert.IsTrue(items.Single(s => s.Id == "stub-builtin").IsBuiltin, "Source=builtin 的行应标记 IsBuiltin");
+        Assert.IsFalse(items.Single(s => s.Id == "table-skill").IsBuiltin, "用户来源的技能不应标记内置");
     }
 
-    private string UniqueId(string prefix) => $"{prefix}-{Guid.NewGuid():N}";
-
-    /// <summary>创建带一个工作区级 SKILL.md 的工作区根目录。</summary>
-    private string NewWorkspace(string skillId)
+    private static SkillCatalogService NewService()
     {
-        var root = Path.Combine(_root, skillId);
-        var dir = Path.Combine(root, ".luban-agent", "skills", skillId);
-        Directory.CreateDirectory(dir);
-        File.WriteAllText(
-            Path.Combine(dir, "SKILL.md"),
-            "---" + Environment.NewLine
-            + $"name: {skillId}" + Environment.NewLine
-            + "description: 工作区技能" + Environment.NewLine
-            + "category: 测试" + Environment.NewLine
-            + "---" + Environment.NewLine
-            + "正文");
-        return root;
+        var reader = new StubConfigReader();
+        reader.Skills.Add(new CustomSkillConfig
+        {
+            Id = "stub-builtin",
+            Name = "Stub 内置技能",
+            Description = "测试用内置技能",
+            Category = "测试",
+            PromptTemplate = "正文"
+        });
+        reader.Skills.Add(new CustomSkillConfig
+        {
+            Id = "table-skill",
+            Name = "表内用户技能",
+            Description = "用户来源",
+            Category = "custom",
+            PromptTemplate = "正文"
+        });
+
+        var registry = new SkillRegistry([], reader);
+
+        var store = new StubCapabilityStore();
+        store.Items.Add(new CapabilityListItem
+        {
+            Id = 1,
+            Kind = CapabilityKind.Skill,
+            Name = "Stub 内置技能",
+            Enabled = true,
+            Extra = new Dictionary<string, object?>
+            {
+                ["source"] = CapabilityAssetSource.Builtin,
+                ["assetKey"] = "stub-builtin"
+            }
+        });
+        store.Items.Add(new CapabilityListItem
+        {
+            Id = 2,
+            Kind = CapabilityKind.Skill,
+            Name = "表内用户技能",
+            Enabled = true,
+            Extra = new Dictionary<string, object?>
+            {
+                ["source"] = CapabilityAssetSource.User,
+                ["assetKey"] = "table-skill"
+            }
+        });
+
+        return new SkillCatalogService(registry, new StubUserContext(), store);
     }
 
-    private sealed class FakeSessionWorkspaceQuery : ISessionWorkspaceQuery
+    private sealed class StubCapabilityStore : ICapabilityStore
     {
-        public Dictionary<string, string> WorkspaceBySession { get; } = new(StringComparer.Ordinal);
+        public List<CapabilityListItem> Items { get; } = [];
 
-        public Task<List<DbSession>> GetByWorkspaceAsync(string workspaceId, string userId)
-            => throw new NotSupportedException("候选查询只用到会话 → 工作区的单点映射");
+        public Task<List<CapabilityListItem>> ListAsync(
+            string kind, string currentUserId, bool isAdmin, string? ownerFilter,
+            CancellationToken ct = default, bool desensitize = true)
+            => Task.FromResult(Items.Where(x => x.Kind == kind).ToList());
 
-        public Task<string?> GetSessionWorkspaceIdAsync(string sessionId, string userId)
-            => Task.FromResult<string?>(
-                WorkspaceBySession.TryGetValue(sessionId, out var id) ? id : null);
+        public Task<CapabilityListItem?> GetAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<CapabilityListItem> SaveAsync(string kind, CapabilitySaveRequest request, string currentUserId, bool isAdmin, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task DeleteAsync(string kind, long id, string currentUserId, bool isAdmin, CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task<List<CapabilityOwnerInfo>> ListOwnersAsync(CancellationToken ct = default)
+            => throw new NotSupportedException();
+
+        public Task SaveSkillFilesAsync(long skillId, IReadOnlyList<CapabilitySkillFileInput> files, CancellationToken ct = default)
+            => throw new NotSupportedException();
     }
 
-    private sealed class FakeWorkspaceManager : IWorkspaceManager
+    private sealed class StubConfigReader : IAppConfigReader
     {
-        public Dictionary<string, WorkspaceInfo> ById { get; } = new(StringComparer.OrdinalIgnoreCase);
+        public List<CustomSkillConfig> Skills { get; } = [];
 
-        public Task<WorkspaceInfo?> GetWorkspaceAsync(string workspaceId)
-            => Task.FromResult(ById.TryGetValue(workspaceId, out var ws) ? ws : null);
+        public List<ProviderConfigData> Providers => [];
 
-        public Task<WorkspaceInfo> CreateWorkspaceAsync(
-            string rootPath,
-            string? name = null,
-            string type = "Normal",
-            string? groupName = null,
-            bool isPublic = false)
-            => throw new NotSupportedException();
+        public string? SelectedModel => null;
 
-        public Task TouchAsync(string workspaceId) => throw new NotSupportedException();
+        public List<CustomSkillConfig> CustomSkills => Skills;
 
-        public Task<IEnumerable<WorkspaceInfo>> GetUserWorkspacesAsync() => throw new NotSupportedException();
+        public List<CustomRuleConfig> CustomRules => [];
 
-        public Task<IReadOnlyList<WorkspaceInfo>> GetListedWorkspacesAsync() => throw new NotSupportedException();
+        public List<McpServerConfig> McpServers => [];
 
-        public Task<WorkspaceInfo?> SetWorkspaceVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
-            => throw new NotSupportedException();
+        public List<ConnectorConfig> Connectors => [];
 
-        public Task<WorkspaceInfo?> GetByRootPathAsync(string rootPath) => throw new NotSupportedException();
+        public List<string> DisabledBuiltinSkills => [];
 
-        public Task<bool> IsRootPathUsedByAnyUserAsync(string rootPath) => throw new NotSupportedException();
+        public List<string> DisabledBuiltinRules => [];
 
-        public Task<IReadOnlyList<WorkspaceInfo>> SearchByNameAsync(string keyword) => throw new NotSupportedException();
-
-        public Task<bool> EnsureAuthorizedAsync(WorkspaceInfo workspace) => throw new NotSupportedException();
-
-        public Task EnsureConfigDirectoryAsync(WorkspaceInfo workspace) => throw new NotSupportedException();
-
-        public Task<bool> DeleteWorkspaceAsync(string workspaceId) => throw new NotSupportedException();
-
-        public Task<bool> RenameWorkspaceAsync(string workspaceId, string name) => throw new NotSupportedException();
-
-        public string? GetKnownRootPath(string? workspaceId) => null;
-
-        public Task<WorkspaceInfo?> GetVisibleWorkspaceAsync(string workspaceId)
-            => GetWorkspaceAsync(workspaceId);
-
-        public Task<IReadOnlyList<WorkspaceInfo>> GetVisibleLlmWikisAsync()
-            => throw new NotSupportedException();
-
-        public Task<WorkspaceInfo?> UpdateLlmWikiGroupAsync(string workspaceId, string groupName)
-            => throw new NotSupportedException();
-
-        public Task<WorkspaceInfo?> SetLlmWikiVisibilityAsync(string workspaceId, bool isPublic, bool isAdmin)
-            => throw new NotSupportedException();
-
-        public Task<int> RenameLlmWikiGroupAsync(string fromGroup, string toGroup)
-            => throw new NotSupportedException();
+        public List<string> DisabledBuiltinMcpClients => [];
     }
 
     private sealed class StubUserContext : LuBan.AIAgent.Abstractions.IUserContext
     {
         public string? UserId => "unit-test-user";
-    }
-
-    private sealed class StubBuiltinSkill : ISkill
-    {
-        public string Id => "stub-builtin";
-
-        public string Name => "Stub 内置技能";
-
-        public string Description => "测试用内置技能";
-
-        public string Category => "测试";
-
-        public IEnumerable<string> Examples => Array.Empty<string>();
-
-        public IEnumerable<string> TriggerKeywords => Array.Empty<string>();
-
-        public Task<SkillResult> ExecuteAsync(SkillContext context, string input)
-            => Task.FromResult(new SkillResult { Success = true });
     }
 }

@@ -100,6 +100,10 @@ public class LlmWikiAgentProfile : AgentProfileBase
     public override string? RetrievalMode => "auto";
 
     /// <inheritdoc/>
+    /// <remarks>能力资产以数据表为唯一真源：技能不再从工作区 / 全局文件桶加载（文件只作导入导出来源）。</remarks>
+    protected override bool LoadCapabilityFromFiles => false;
+
+    /// <inheritdoc/>
     protected override ToolGroupOptions BuildToolOptions() => new()
     {
         Browser = { Headless = false },

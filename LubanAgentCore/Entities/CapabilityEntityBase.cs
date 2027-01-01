@@ -50,4 +50,29 @@ public abstract class CapabilityEntityBase : EntityBase
     /// </summary>
     [SugarColumn(Length = 512, IsNullable = true)]
     public string? Description { get; set; }
+
+    /// <summary>
+    /// 资产来源：builtin / user / import。系统内置条目为 builtin；导入条目为 import。
+    /// </summary>
+    [SugarColumn(Length = 16)]
+    public string Source { get; set; } = Models.CapabilityAssetSource.User;
+
+    /// <summary>
+    /// 稳定外部标识（技能 slug / MCP 名称小写化 / 规则为空）。
+    /// 运行时 <c>CustomSkill.Id</c> 取它，保证 <c>@</c> 面板、UseSkill 与工具写入的 Id 一致。
+    /// </summary>
+    [SugarColumn(Length = 128, IsNullable = true)]
+    public string? AssetKey { get; set; }
+
+    /// <summary>
+    /// 技能内容哈希（目录树全部文件按路径排序后计算），用于物化缓存增量更新。
+    /// </summary>
+    [SugarColumn(Length = 64, IsNullable = true)]
+    public string? ContentHash { get; set; }
+
+    /// <summary>
+    /// 内置条目的 seed 版本（产品版本串）。宿主升级时据此判断是否需要刷新内容，不覆盖 Enabled。
+    /// </summary>
+    [SugarColumn(Length = 32, IsNullable = true)]
+    public string? SeedVersion { get; set; }
 }

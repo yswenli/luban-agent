@@ -21,7 +21,7 @@ namespace LubanAgentCore.Services.Management;
 /// </summary>
 /// <remarks>
 /// 数据源是会话 / 工作区作用域的 <see cref="IMcpManagementService"/> 合并视图：
-/// 只返回「已启用且已连接」的 MCP 服务器，与设置页的数据库资产视图口径不同。
+/// 只返回「已启用」的 MCP 服务器并附带连接状态，与设置页的数据库资产视图口径不同。
 /// </remarks>
 public interface IMcpCatalogService
 {
@@ -35,7 +35,7 @@ public interface IMcpCatalogService
     /// 草稿会话所属工作区；<paramref name="sessionId"/> 为空时按它解析工作区根目录。
     /// </param>
     /// <param name="ct">取消令牌。</param>
-    /// <returns>已启用且已连接的 MCP 服务器清单。</returns>
+    /// <returns>已启用的 MCP 服务器清单（含连接状态）。</returns>
     Task<IReadOnlyList<AvailableMcpItem>> ListLoadedAsync(
         string? sessionId = null,
         string? workspaceId = null,

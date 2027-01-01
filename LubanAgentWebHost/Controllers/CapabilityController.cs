@@ -10,8 +10,8 @@
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/12/16
-*修改时间：2026/12/21
-*描述：能力接口（条目型 capability/* 与技能动作 skill/*）
+*修改时间：2026/12/30
+*描述：能力接口（条目型 capability/* 与技能动作 skill/*）；内置技能/规则已 seed 进表，随普通条目返回
 *
 *****************************************************************************/
 
@@ -25,13 +25,16 @@ namespace LubanAgentWebHost.Controllers;
 /// <see cref="ICapabilityStore"/>，本控制器只负责取当前用户身份、管理员判定与错误码映射。
 /// </description></item>
 /// <item><description>
-/// 技能 / MCP 动作（<c>skill/*</c>、<c>mcp/loaded</c>）：<c>skill/loaded</c> 供输入 <c>@</c> 时列出当前会话可用技能，
-/// <c>skill/import</c> 导入技能 ZIP 包（<see cref="WebSkillService"/>）；<c>mcp/loaded</c> 列出可手动引用的 MCP 服务器（<see cref="WebMcpService"/>）。
+/// 技能 / 规则 / MCP 动作（<c>skill/*</c>、<c>rule/*</c>、<c>mcp/*</c>）：<c>skill/loaded</c> 供输入 <c>@</c> 时列出当前会话可用技能，
+/// <c>skill/import</c> / <c>skill/export</c> 技能 ZIP 导入导出、<c>rule/import</c> / <c>rule/export</c> 规则 JSON 导入导出、
+/// <c>mcp/import</c> / <c>mcp/export</c> MCP 声明导入导出（<see cref="CapabilityPackageService"/>）；
+/// <c>mcp/loaded</c> 列出可手动引用的 MCP 服务器（<see cref="WebMcpService"/>）。
 /// </description></item>
 /// </list>
 /// <para>
 /// 文件型条目的读写端点（原 <c>asset/*</c>，按 <c>kind</c> 分派到技能/规则/MCP 的
-/// <c>Web*Service</c>）已随 <c>CapabilityStore</c> 条目化下线，保留的写入口只有技能导入。
+/// <c>Web*Service</c>）已随 <c>CapabilityStore</c> 条目化下线；写入口只剩技能 / 规则 / MCP 的导入导出
+/// （文件只作搬运载体，落点仍是能力表，见 <see cref="CapabilityPackageService"/>）。
 /// </para>
 /// </summary>
 public sealed class CapabilityController : Controller
@@ -53,6 +56,8 @@ public sealed class CapabilityController : Controller
         var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
         var store = new CapabilityStore();
         var items = await store.ListAsync(kind, WebApi.UserId, isAdmin, owner).ConfigureAwait(false);
+
+        // 内置技能/规则已由启动时 seed 进表（Source=builtin），随普通条目一起返回，不再拼接只读投影。
         return WebApi.OkJson(new { items, isAdmin, currentUserId = WebApi.UserId });
     });
 
@@ -70,6 +75,7 @@ public sealed class CapabilityController : Controller
 
         var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
         var item = await new CapabilityStore().GetAsync(kind, id, WebApi.UserId, isAdmin).ConfigureAwait(false);
+
         return item is null ? WebApi.FailJson(404, "条目不存在") : WebApi.OkJson(item);
     });
 
@@ -90,8 +96,37 @@ public sealed class CapabilityController : Controller
             return WebApi.FailJson(400, "请求体格式错误");
         }
 
+        if (request!.Id < 0)
+        {
+            // 负值主键只代表内置条目：没有写入口，按「新增」落库会把内置能力复制成用户条目
+            return WebApi.FailJson(400, "内置条目不可修改");
+        }
+
         var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
-        var saved = await new CapabilityStore().SaveAsync(kind, request!, WebApi.UserId, isAdmin).ConfigureAwait(false);
+
+        // 内置条目：管理员只能改启停（Enabled 全局生效），普通用户只读；内容一律保留原值。
+        var existing = request.Id > 0
+            ? await new CapabilityStore().GetAsync(kind, request.Id, WebApi.UserId, isAdmin).ConfigureAwait(false)
+            : null;
+
+        if (existing is not null && string.Equals(
+                existing.Extra.TryGetValue("source", out var source) ? source?.ToString() : null,
+                CapabilityAssetSource.Builtin, StringComparison.OrdinalIgnoreCase))
+        {
+            if (!isAdmin)
+            {
+                return WebApi.FailJson(403, "内置条目只读，仅管理员可调整启停");
+            }
+
+            request.Name = existing.Name;
+            request.Description = existing.Description;
+            request.Visibility = existing.Visibility;
+            request.OwnerUserId = existing.OwnerUserId;
+            request.Extra = existing.Extra.ToDictionary(x => x.Key, x => x.Value?.ToString());
+        }
+
+        var saved = await new CapabilityStore().SaveAsync(kind, request, WebApi.UserId, isAdmin).ConfigureAwait(false);
+        await NotifyChangeAsync(kind, saved.Name).ConfigureAwait(false);
         return WebApi.OkJson(saved);
     });
 
@@ -107,8 +142,23 @@ public sealed class CapabilityController : Controller
             return WebApi.FailJson(400, "未知的能力类别");
         }
 
+        if (id < 0)
+        {
+            return WebApi.FailJson(400, "内置条目不可删除");
+        }
+
         var isAdmin = await WebApi.RequireAdminAsync().ConfigureAwait(false);
+
+        var existing = await new CapabilityStore().GetAsync(kind, id, WebApi.UserId, isAdmin).ConfigureAwait(false);
+        if (existing is not null && string.Equals(
+                existing.Extra.TryGetValue("source", out var source) ? source?.ToString() : null,
+                CapabilityAssetSource.Builtin, StringComparison.OrdinalIgnoreCase))
+        {
+            return WebApi.FailJson(400, "内置条目不可删除，如需停用请关闭启用开关");
+        }
+
         await new CapabilityStore().DeleteAsync(kind, id, WebApi.UserId, isAdmin).ConfigureAwait(false);
+        await NotifyChangeAsync(kind, existing?.Name).ConfigureAwait(false);
         return WebApi.OkJson(new { id });
     });
 
@@ -154,10 +204,10 @@ public sealed class CapabilityController : Controller
     public Task<ActionResult> SkillLoaded(string? sessionId, string? workspaceId) =>
         WebSkillService.LoadedAsync(sessionId, workspaceId);
 
-    /// <summary>列出输入 <c>@</c> 时可选的 MCP 服务器（当前会话可用，已启用且已连接）。</summary>
+    /// <summary>列出输入 <c>@</c> 时可选的 MCP 服务器（当前会话可用，已启用）。</summary>
     /// <param name="sessionId">会话标识；草稿会话为空，此时按 <paramref name="workspaceId"/> 或当前工作区解析。</param>
     /// <param name="workspaceId">草稿会话所属工作区；<paramref name="sessionId"/> 为空时使用。</param>
-    /// <returns>已启用且已连接的 MCP 服务器数组。</returns>
+    /// <returns>已启用 MCP 服务器数组（connected 仅作状态提示，未连接也可见可提及）。</returns>
     [HttpGet("mcp/loaded")]
     public Task<ActionResult> McpLoaded(string? sessionId, string? workspaceId) =>
         WebMcpService.LoadedAsync(sessionId, workspaceId);
@@ -167,4 +217,43 @@ public sealed class CapabilityController : Controller
     /// <returns>导入与跳过的目录名。</returns>
     [HttpPost("skill/import")]
     public Task<ActionResult> SkillImport(string payload) => WebSkillService.ImportAsync(payload);
+
+    /// <summary>导出当前用户的全部技能为 ZIP（Base64）。</summary>
+    /// <returns>ZIP 内容的 Base64 与建议文件名。</returns>
+    [HttpGet("skill/export")]
+    public Task<ActionResult> SkillExport() => WebSkillService.ExportAsync();
+
+    /// <summary>导入 MCP 声明 JSON（<c>mcpServers</c> 结构或数组）。</summary>
+    /// <param name="payload">包装后的 <c>{ json }</c>。</param>
+    /// <returns>已导入与被改名的条目。</returns>
+    [HttpPost("mcp/import")]
+    public Task<ActionResult> McpImport(string payload) => WebMcpService.ImportAsync(payload);
+
+    /// <summary>导出当前用户的 MCP 声明（<c>mcpServers</c> 结构）。</summary>
+    /// <returns>JSON 文本与建议文件名。</returns>
+    [HttpGet("mcp/export")]
+    public Task<ActionResult> McpExport() => WebMcpService.ExportAsync();
+
+    /// <summary>导入规则 JSON（<c>{"rules":[...]}</c> 或数组）。</summary>
+    /// <param name="payload">包装后的 <c>{ json }</c>。</param>
+    /// <returns>已导入与被改名的条目。</returns>
+    [HttpPost("rule/import")]
+    public Task<ActionResult> RuleImport(string payload) => WebRuleService.ImportAsync(payload);
+
+    /// <summary>导出当前用户的规则（不含内置规则）。</summary>
+    /// <returns>JSON 文本与建议文件名。</returns>
+    [HttpGet("rule/export")]
+    public Task<ActionResult> RuleExport() => WebRuleService.ExportAsync();
+
+    /// <summary>写表成功后刷新已加载会话（免重启热生效）。</summary>
+    private static async Task NotifyChangeAsync(string kind, string? name)
+    {
+        if (kind is not (CapabilityKind.Skill or CapabilityKind.Rule or CapabilityKind.Mcp))
+        {
+            return;
+        }
+
+        await using var scope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        scope.GetService<ICapabilityChangeNotifier>()?.Notify(kind, name);
+    }
 }

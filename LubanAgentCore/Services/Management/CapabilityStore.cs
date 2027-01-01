@@ -175,7 +175,9 @@ public class CapabilityStore : ICapabilityStore
                 ["targetPattern"] = r.TargetPattern,
                 ["action"] = r.Action,
                 ["priority"] = r.Priority,
-                ["content"] = r.Content
+                ["content"] = r.Content,
+                ["source"] = r.Source,
+                ["assetKey"] = r.AssetKey
             }
         }).ToList();
     }
@@ -222,7 +224,16 @@ public class CapabilityStore : ICapabilityStore
                 ["promptTemplate"] = r.PromptTemplate,
                 ["examples"] = r.Examples,
                 ["content"] = r.Content,
-                ["fileCount"] = counts.GetValueOrDefault(r.Id, 0)
+                ["fileCount"] = counts.GetValueOrDefault(r.Id, 0),
+                ["source"] = r.Source,
+                ["assetKey"] = r.AssetKey,
+                ["contentHash"] = r.ContentHash,
+                ["seedVersion"] = r.SeedVersion,
+                ["origin"] = r.Origin,
+                ["originRepo"] = r.OriginRepo,
+                ["originPath"] = r.OriginPath,
+                ["originRef"] = r.OriginRef,
+                ["originInstalledAt"] = r.OriginInstalledAt
             }
         }).ToList();
     }
@@ -270,7 +281,9 @@ public class CapabilityStore : ICapabilityStore
             ["url"] = r.Url,
             ["args"] = r.ArgsJson,
             ["headers"] = desensitize ? Desensitize(r.HeadersJson) : r.HeadersJson,
-            ["environment"] = desensitize ? Desensitize(r.EnvironmentJson) : r.EnvironmentJson
+            ["environment"] = desensitize ? Desensitize(r.EnvironmentJson) : r.EnvironmentJson,
+            ["source"] = r.Source,
+            ["assetKey"] = r.AssetKey
         };
 
     internal static Dictionary<string, object?> BuildMcpExtraForTest(DbCapabilityMcp r, bool desensitize)
@@ -300,6 +313,7 @@ public class CapabilityStore : ICapabilityStore
         if (existing is null)
         {
             entity.OwnerUserId = owner;
+            entity.Source = GetExtra(request, "source") ?? CapabilityAssetSource.User;
         }
 
         await (existing is null
@@ -330,9 +344,22 @@ public class CapabilityStore : ICapabilityStore
         entity.PromptTemplate = GetExtra(request, "promptTemplate");
         entity.Examples = GetExtra(request, "examples");
         entity.Content = GetExtra(request, "content");
+        entity.AssetKey = GetExtra(request, "assetKey")
+                          ?? existing?.AssetKey
+                          ?? BuildAssetKey(request.Name);
+        entity.ContentHash = GetExtra(request, "contentHash") ?? existing?.ContentHash;
+
+        // 上游来源：编辑普通技能时不传这些键 → 保留原值，不会因为一次改名把来源抹掉
+        entity.Origin = GetExtra(request, "origin") ?? existing?.Origin;
+        entity.OriginRepo = GetExtra(request, "originRepo") ?? existing?.OriginRepo;
+        entity.OriginPath = GetExtra(request, "originPath") ?? existing?.OriginPath;
+        entity.OriginRef = GetExtra(request, "originRef") ?? existing?.OriginRef;
+        entity.OriginInstalledAt = GetExtra(request, "originInstalledAt") ?? existing?.OriginInstalledAt;
         if (existing is null)
         {
             entity.OwnerUserId = owner;
+            entity.Source = GetExtra(request, "source") ?? CapabilityAssetSource.User;
+            entity.SeedVersion = GetExtra(request, "seedVersion");
         }
 
         await (existing is null
@@ -365,9 +392,14 @@ public class CapabilityStore : ICapabilityStore
         entity.ArgsJson = RestoreSecret(request, "args", existing?.ArgsJson);
         entity.HeadersJson = RestoreSecret(request, "headers", existing?.HeadersJson);
         entity.EnvironmentJson = RestoreSecret(request, "environment", existing?.EnvironmentJson);
+        entity.AssetKey = GetExtra(request, "assetKey")
+                          ?? existing?.AssetKey
+                          ?? entity.Name.ToLowerInvariant();
         if (existing is null)
         {
             entity.OwnerUserId = owner;
+            entity.Source = GetExtra(request, "source") ?? CapabilityAssetSource.User;
+            entity.SeedVersion = GetExtra(request, "seedVersion");
         }
 
         await (existing is null
@@ -560,5 +592,51 @@ public class CapabilityStore : ICapabilityStore
                 }
                 break;
         }
+    }
+
+    /// <summary>
+    /// 读取技能附件原始行（含二进制 Base64 内容），供物化与内容哈希使用。
+    /// </summary>
+    /// <param name="skillId">技能主键。</param>
+    /// <param name="ct">取消令牌。</param>
+    internal static async Task<List<DbCapabilitySkillFile>> ListSkillFileRowsAsync(long skillId, CancellationToken ct = default)
+    {
+        var repo = new CapabilitySkillFileRepository();
+        return await repo.Context.Queryable<DbCapabilitySkillFile>()
+            .Where(x => x.SkillId == skillId)
+            .OrderBy(x => x.RelativePath)
+            .ToListAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// 由名称生成稳定的资产标识（小写 ASCII 字母/数字/下划线/中划线）。
+    /// 非 ASCII 名称（如中文）无法转写时退回 <c>skill-&lt;哈希前 12 位&gt;</c>，保证跨端稳定。
+    /// </summary>
+    /// <param name="name">条目名称。</param>
+    /// <returns>资产标识。</returns>
+    internal static string BuildAssetKey(string? name)
+    {
+        var raw = (name ?? "").Trim().ToLowerInvariant();
+        var sb = new StringBuilder(raw.Length);
+        foreach (var ch in raw)
+        {
+            if (char.IsAsciiLetterOrDigit(ch) || ch is '_' or '-')
+            {
+                sb.Append(ch);
+            }
+            else if (char.IsWhiteSpace(ch) || ch is '.' or '/' or '\\')
+            {
+                if (sb.Length > 0 && sb[^1] != '-') sb.Append('-');
+            }
+        }
+
+        var key = sb.ToString().Trim('-');
+        if (key.Length is > 0 and <= 128 && key.Any(char.IsAsciiLetterOrDigit))
+        {
+            return key;
+        }
+
+        var hash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(raw))).ToLowerInvariant();
+        return $"asset-{hash[..12]}";
     }
 }

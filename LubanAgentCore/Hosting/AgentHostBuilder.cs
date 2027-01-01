@@ -21,6 +21,7 @@
 *
 *****************************************************************************/
 
+using LuBan.AIAgent.Capabilities;
 using LuBan.AIAgent.Tools.Todo;
 namespace LubanAgentCore.Hosting;
 
@@ -125,6 +126,10 @@ public static class AgentHostBuilder
 
         services.AddLuBanAgentDefaults(configuration);
         services.AddLuBanAgentHost();
+
+        // 能力资产以数据表为唯一真源：代码内置技能/规则只作 seed 定义源，运行期从表读取。
+        // 放在 defaults 之后追加，Configure 回调按注册顺序覆盖，宿主无需改 appsettings。
+        services.Configure<LuBanAgentOptions>(o => o.CapabilitySource = CapabilitySource.Config);
 
         // ── 视觉伴侣：产品内置的浏览器可视化面板 ────────────────────────
         // 默认实现是本地 node 服务（CLI/桌面）；Web 宿主用自身 HTTP 端口出页面，另行替换注册。
@@ -250,6 +255,21 @@ public static class AgentHostBuilder
         // 能力配置改由数据表提供：只覆盖规则/技能/MCP 三类集合，供应商与模型仍走 ConfigManager。
         // isAdmin 传 false：运行时只需读到「本人 + 公开 + 系统」的条目，管理员跨用户视角只在 Web 接口层使用。
         services.AddScoped<ICapabilityStore, CapabilityStore>();
+        // 能力资产写入缝的产品实现：工具写入技能 / MCP 落表（覆盖框架 TryAdd 的文件实现，后注册者生效）
+        services.AddScoped<DbCapabilitySkillMaterializer>();
+        services.AddScoped<ICapabilityChangeNotifier, CapabilityChangeNotifier>();
+        services.AddScoped<CapabilityPackageService>();
+        services.AddScoped<ICapabilityWriter>(sp => new DbCapabilityWriter(
+            sp.GetRequiredService<ICapabilityStore>(),
+            sp.GetRequiredService<IUserContext>(),
+            sp.GetRequiredService<ICapabilityChangeNotifier>(),
+            sp.GetRequiredService<DbCapabilitySkillMaterializer>(),
+            sp.GetService<LuBan.AIAgent.Skills.SkillRegistry>(),
+            sp.GetService<LuBan.AIAgent.MCP.MCPRegistry>()));
+        // 内置能力 seed：启动时幂等写表（内置包 + 代码内置技能 + 代码内置规则）
+        services.AddScoped<CapabilitySeeder>(sp => new CapabilitySeeder(
+            sp.GetService<BuiltinSkillCatalog>(),
+            sp.GetService<BuiltinRuleCatalog>()));
         services.AddScoped<IConnectorAssetStore, ConnectorAssetStore>();
         services.AddScoped<IAppConfigReader>(sp => new CapabilityConfigReader(
             sp.GetRequiredService<ConfigManager>(),

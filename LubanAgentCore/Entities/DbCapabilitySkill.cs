@@ -51,4 +51,34 @@ public class DbCapabilitySkill : CapabilityEntityBase
     /// </summary>
     [SugarColumn(ColumnDataType = "TEXT", IsNullable = true)]
     public string? Content { get; set; }
+
+    /// <summary>
+    /// 上游来源标记（如 <c>skills.sh</c>）；本地新建/导入为空。
+    /// </summary>
+    [SugarColumn(Length = 32, IsNullable = true)]
+    public string? Origin { get; set; }
+
+    /// <summary>
+    /// 上游仓库 <c>owner/repo</c>。
+    /// </summary>
+    [SugarColumn(Length = 160, IsNullable = true)]
+    public string? OriginRepo { get; set; }
+
+    /// <summary>
+    /// 上游仓库内技能目录（如 <c>skills/find-skills</c>）。
+    /// </summary>
+    [SugarColumn(Length = 256, IsNullable = true)]
+    public string? OriginPath { get; set; }
+
+    /// <summary>
+    /// 安装时的上游 commit sha，用于判断是否有更新。
+    /// </summary>
+    [SugarColumn(Length = 64, IsNullable = true)]
+    public string? OriginRef { get; set; }
+
+    /// <summary>
+    /// 安装 / 最近一次更新的时间（ISO8601）。
+    /// </summary>
+    [SugarColumn(Length = 32, IsNullable = true)]
+    public string? OriginInstalledAt { get; set; }
 }

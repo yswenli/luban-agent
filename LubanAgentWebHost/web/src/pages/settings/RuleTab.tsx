@@ -3,7 +3,7 @@ import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
-import { capabilityApi } from '../../lib/capability';
+import { capabilityApi, downloadText } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
 import { OwnerBadge } from './OwnerBadge';
@@ -49,7 +49,10 @@ export function RuleTab() {
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
   const [error, setError] = createSignal('');
+  const [notice, setNotice] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
   const [reloadKey, setReloadKey] = createSignal(0);
+  let importInput!: HTMLInputElement;
 
   const [list, { refetch }] = createResource(() => reloadKey(), () => capabilityApi.list('rule'));
 
@@ -64,13 +67,80 @@ export function RuleTab() {
     await refetch();
   };
 
+  const isBuiltin = (item: CapabilityItem) => String(item.extra.source ?? '') === 'builtin';
+
+  const reportError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
+
+  const importRules = async (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await capabilityApi.importRules(await file.text());
+      setNotice(t('capability.importRuleDone', {
+        imported: result.imported.length,
+        renamed: result.renamed.length,
+      }));
+      await reload();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportRules = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await capabilityApi.exportRules();
+      downloadText(result.fileName, result.content);
+      setNotice(t('capability.exportDone'));
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 内置规则全局生效：管理员只改启停。 */
+  const toggleBuiltin = async (item: CapabilityItem) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await capabilityApi.save('rule', {
+        id: item.id,
+        name: item.name,
+        description: item.description ?? null,
+        visibility: item.visibility,
+        enabled: !item.enabled,
+        ownerUserId: item.ownerUserId,
+        extra: {},
+      });
+      await reload();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openCreate = () => {
     setEditingId(0);
     setDraft(emptyDraft());
     setError('');
+    setNotice('');
   };
 
   const openEdit = (item: CapabilityItem) => {
+    if (isBuiltin(item)) return;
     setEditingId(item.id);
     setDraft({
       name: item.name,
@@ -137,6 +207,19 @@ export function RuleTab() {
     <div class="settings-section">
       <div class="section-head">
         <div class="section-actions">
+          <input
+            ref={importInput}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={(event) => void importRules(event)}
+          />
+          <button class="btn ghost" disabled={busy()} onClick={() => importInput.click()}>
+            {t('capability.importRules')}
+          </button>
+          <button class="btn ghost" disabled={busy()} onClick={() => void exportRules()}>
+            {t('capability.exportRules')}
+          </button>
           <button class="btn" onClick={openCreate}>
             <Icon name="plus" size={15} />
             {t('capability.rule.new')}
@@ -146,6 +229,10 @@ export function RuleTab() {
 
       <Show when={error()}>
         <div class="notice warn">{error()}</div>
+      </Show>
+
+      <Show when={notice()}>
+        <div class="notice ok">{notice()}</div>
       </Show>
 
       <AsyncState
@@ -194,15 +281,34 @@ export function RuleTab() {
               </span>
               <span class="cell-actions">
                 <Show
-                  when={item.canWrite}
-                  fallback={<span class="muted">{t('capability.readonly')}</span>}
+                  when={isBuiltin(item)}
+                  fallback={
+                    <Show
+                      when={item.canWrite}
+                      fallback={<span class="muted">{t('capability.readonly')}</span>}
+                    >
+                      <button class="link" onClick={() => openEdit(item)}>
+                        {t('common.edit')}
+                      </button>
+                      <button class="link danger" onClick={() => setPendingDelete(item)}>
+                        {t('common.delete')}
+                      </button>
+                    </Show>
+                  }
                 >
-                  <button class="link" onClick={() => openEdit(item)}>
-                    {t('common.edit')}
-                  </button>
-                  <button class="link danger" onClick={() => setPendingDelete(item)}>
-                    {t('common.delete')}
-                  </button>
+                  <Show
+                    when={isAdmin()}
+                    fallback={<span class="muted">{t('capability.builtin.readonly')}</span>}
+                  >
+                    <button
+                      class="link"
+                      disabled={busy()}
+                      title={t('capability.builtin.hint')}
+                      onClick={() => void toggleBuiltin(item)}
+                    >
+                      {item.enabled ? t('capability.builtin.disable') : t('capability.builtin.enable')}
+                    </button>
+                  </Show>
                 </Show>
               </span>
             </div>

@@ -300,6 +300,23 @@ public sealed class AgentWebRuntime : IAsyncDisposable, IScheduleRuntime
 
         await PluginBootstrap.InitializeAsync(scope, Log, PluginRoots());
 
+        // 内置能力 seed：内置技能包 / 代码内置技能 / 代码内置规则写进能力表（幂等、保留启停状态）
+        try
+        {
+            var seeder = scope.GetService<CapabilitySeeder>();
+            if (seeder is not null)
+            {
+                foreach (var message in await seeder.RunAsync())
+                {
+                    Log(message);
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Log("内置能力 seed 失败（继续启动，个人中心将只显示表内既有条目）：" + ex.Message);
+        }
+
         // 插件页面镜像：输出目录可能被重建或覆盖，启动时整棵重建（幂等）
         try
         {

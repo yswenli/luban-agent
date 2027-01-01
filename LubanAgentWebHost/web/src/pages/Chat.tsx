@@ -3293,6 +3293,9 @@ export function ChatPage(props: { sessionId: string }) {
                         >
                           <span class="command-name">@{mcp.id}</span>
                           <span class="command-desc">{mcp.description || mcp.name}</span>
+                          <Show when={mcp.connected === false}>
+                            <span class="command-tag">{t('agents.cap.disconnected')}</span>
+                          </Show>
                           <Show when={mcp.isBuiltin}>
                             <span class="command-tag">{t('chat.builtinSkill')}</span>
                           </Show>

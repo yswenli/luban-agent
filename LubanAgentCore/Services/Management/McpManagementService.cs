@@ -64,10 +64,11 @@ public sealed class McpManagementService : IMcpManagementService
     /// <inheritdoc />
     public Task<IReadOnlyList<McpInfo>> ListAsync(string? workspaceRoot = null, CancellationToken ct = default)
     {
-        // 工作区 MCP 不在构造函数里加载：调用方带根时按需并入，空根仍只合并全局与 config。
-        // LoadFromWorkspace 幂等，配置未变的客户端会被复用。
+        // 能力资产以数据表为唯一真源：注册表的 config 桶来自能力表，不再按工作区扫描 mcps 目录。
         if (!string.IsNullOrWhiteSpace(workspaceRoot))
-            _registry.LoadFromWorkspace(workspaceRoot);
+        {
+            Logger.Debug($"MCP 列表忽略工作区文件桶（数据库为唯一真源）: {workspaceRoot}");
+        }
 
         // 框架 DI 直接注入的客户端 = 真·内置；注册表里其余「硬编码」项来自插件 / 连接器的运行期注册
         var frameworkNames = new HashSet<string>(

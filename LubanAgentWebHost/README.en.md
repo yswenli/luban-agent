@@ -256,7 +256,7 @@ Action types use tool action names (e.g. `Git.Push`), targets use wildcards (e.g
 
 ![Skills](../images/web-profile-skill.png)
 
-Skills are grouped by category; edit name, category, description, triggers and body. Typing `@` in the composer lists the skills available now.
+Skills are grouped by category; edit name, category, description, triggers and body. Typing `@` in the composer lists the skills available now. Built-in skills (shipped with the host) and built-in rules are listed too: their owner shows as Built-in and they are read-only.
 
 ### Git credentials and connectors
 

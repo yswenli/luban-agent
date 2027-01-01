@@ -22,7 +22,7 @@ namespace LubanAgentCore.Services.Management;
 /// <remarks>
 /// 工作区根解析与 <see cref="SkillCatalogService"/> 同口径：草稿态按显式工作区，
 /// 其余只认会话绑定的工作区，解析不到返回 null（只保留全局来源）。
-/// 取数后仅保留「已启用且已连接」的 MCP 服务器。
+/// 取数后只按「已启用」过滤；连接状态作为 <c>Connected</c> 标志随条目返回（未连接也可选）。
 /// </remarks>
 public sealed class McpCatalogService(
     IMcpManagementService mcps,
@@ -45,7 +45,9 @@ public sealed class McpCatalogService(
         var items = new List<AvailableMcpItem>();
         foreach (var mcp in allMcps)
         {
-            if (!mcp.IsEnabled || !mcp.IsConnected)
+            // 只按启用过滤：未连接的条目仍要出现在 @ 候选里（第一阶段只做可见 + 文本提及），
+            // 是否连上通过 Connected 标志透出，由前端决定是否提示。
+            if (!mcp.IsEnabled)
             {
                 continue;
             }
@@ -54,7 +56,8 @@ public sealed class McpCatalogService(
                 mcp.Name,
                 mcp.Name,
                 mcp.Description,
-                mcp.IsBuiltin));
+                mcp.IsBuiltin,
+                mcp.IsConnected));
         }
 
         return items;

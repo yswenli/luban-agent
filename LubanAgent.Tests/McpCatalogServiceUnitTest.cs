@@ -12,7 +12,7 @@
 *创建时间：2026/12/25
 *描述：三端 `@` MCP 候选取数口径单测——锁死数据源语义：
 *
-*      1) 只列出「已启用且已连接」的 MCP 服务器；
+*      1) 只列出「已启用」的 MCP 服务器，连接状态通过 Connected 标志透出（未连接也可见）；
 *      2) 传 sessionId 时按会话绑定工作区取数，不混入其他工作区；
 *      3) sessionId 缺失 / 查不到时只保留全局来源；
 *      4) 结果带 IsBuiltin 标记。
@@ -61,15 +61,17 @@ public class McpCatalogServiceUnitTest
     }
 
     [TestMethod]
-    public async Task ListLoadedAsync_OnlyIncludesEnabledAndConnected()
+    public async Task ListLoadedAsync_OnlyFiltersDisabled_KeepsConnectedFlag()
     {
         var items = await _service.ListLoadedAsync(null);
 
         var ids = items.Select(m => m.Id).ToList();
-        CollectionAssert.AreEqual(new[] { "mcp-on" }, ids, "必须排除未连接与已禁用的 MCP");
-        var on = items.Single();
+        CollectionAssert.AreEqual(new[] { "mcp-on", "mcp-disconnected" }, ids, "只排除已停用的 MCP，未连接项应保留并带连接状态");
+        var on = items.Single(m => m.Id == "mcp-on");
         Assert.IsTrue(on.IsBuiltin);
+        Assert.IsTrue(on.Connected);
         Assert.AreEqual("已启用且已连接", on.Description);
+        Assert.IsFalse(items.Single(m => m.Id == "mcp-disconnected").Connected, "未连接项应透出 Connected=false");
     }
 
     [TestMethod]
@@ -92,8 +94,8 @@ public class McpCatalogServiceUnitTest
             var items = await _service.ListLoadedAsync(sessionId);
 
             var ids = items.Select(m => m.Id).ToList();
-            CollectionAssert.AreEqual(new[] { "mcp-on" }, ids,
-                $"sessionId={sessionId ?? "<null>"} 未绑定工作区时只应返回全局已连接 MCP");
+            CollectionAssert.AreEqual(new[] { "mcp-on", "mcp-disconnected" }, ids,
+                $"sessionId={sessionId ?? "<null>"} 未绑定工作区时只应返回全局已启用 MCP");
             Assert.IsNull(_mcps.LastRoot);
         }
     }

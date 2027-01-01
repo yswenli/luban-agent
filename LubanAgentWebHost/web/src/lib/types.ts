@@ -653,13 +653,15 @@ export interface AvailableSkill {
   isBuiltin: boolean;
 }
 
-/** 输入 `@` 时可选的 MCP 服务器（当前会话可用，只含已启用且已连接项）。 */
+/** 输入 `@` 时可选的 MCP 服务器（当前会话可见且已启用；未连接项带 connected=false）。 */
 export interface AvailableMcp {
   /** MCP 标识：选中后插入输入框的文本。 */
   id: string;
   name: string;
   description: string;
   isBuiltin: boolean;
+  /** 当前会话作用域内是否已连接；未连接仍可选中（仅作文本提及）。 */
+  connected?: boolean;
 }
 
 export interface SkillFile {

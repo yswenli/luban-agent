@@ -105,7 +105,7 @@ public class CapabilityConfigReaderTests
     }
 
     /// <summary>
-    /// 供应商、选中模型、三组禁用清单必须原样转发，否则模型客户端构建不出来。
+    /// 供应商、选中模型必须原样转发；内置停用清单改由能力表提供（空表即空清单），MCP 停用清单仍转发。
     /// </summary>
     [TestMethod]
     public void 非能力成员原样转发()
@@ -116,8 +116,8 @@ public class CapabilityConfigReaderTests
         Assert.AreEqual(inner.Providers.Count, reader.Providers.Count);
         Assert.AreEqual(inner.Providers[0].Name, reader.Providers[0].Name);
         Assert.AreEqual(inner.SelectedModel, reader.SelectedModel);
-        CollectionAssert.AreEqual(inner.DisabledBuiltinSkills, reader.DisabledBuiltinSkills);
-        CollectionAssert.AreEqual(inner.DisabledBuiltinRules, reader.DisabledBuiltinRules);
+        Assert.AreEqual(0, reader.DisabledBuiltinSkills.Count, "内置技能停用清单以能力表为准");
+        Assert.AreEqual(0, reader.DisabledBuiltinRules.Count, "内置规则停用清单以能力表为准");
         CollectionAssert.AreEqual(inner.DisabledBuiltinMcpClients, reader.DisabledBuiltinMcpClients);
     }
 
@@ -228,6 +228,44 @@ public class CapabilityConfigReaderTests
 
         Assert.AreEqual(inner.Connectors.Count, reader.Connectors.Count);
         Assert.AreEqual("Shared", reader.Connectors[0].Name);
+    }
+
+    /// <summary>
+    /// 内置停用清单按 AssetKey（=内置 Id）返回，不能用展示名，否则框架比对不到、停用不生效。
+    /// </summary>
+    [TestMethod]
+    public void 内置停用清单按资产键返回()
+    {
+        var store = new FakeCapabilityStore();
+        store.Items.Add(new CapabilityListItem
+        {
+            Id = 11,
+            Kind = CapabilityKind.Rule,
+            Name = "路径访问规则",
+            Enabled = false,
+            Extra = new Dictionary<string, object?>
+            {
+                ["source"] = CapabilityAssetSource.Builtin,
+                ["assetKey"] = "path-access"
+            }
+        });
+        store.Items.Add(new CapabilityListItem
+        {
+            Id = 12,
+            Kind = CapabilityKind.Skill,
+            Name = "头脑风暴",
+            Enabled = false,
+            Extra = new Dictionary<string, object?>
+            {
+                ["source"] = CapabilityAssetSource.Builtin,
+                ["assetKey"] = "brainstorming"
+            }
+        });
+
+        var reader = new CapabilityConfigReader(new FakeInnerReader(), store, "alice", false);
+
+        CollectionAssert.AreEqual(new[] { "path-access" }, reader.DisabledBuiltinRules);
+        CollectionAssert.AreEqual(new[] { "brainstorming" }, reader.DisabledBuiltinSkills);
     }
 
     private sealed class FakeConnectorStore : IConnectorAssetStore

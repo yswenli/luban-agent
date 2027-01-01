@@ -27,15 +27,14 @@ namespace LubanAgentCore.Services.Management;
 /// 当前会话可用技能查询实现。
 /// </summary>
 /// <remarks>
-/// 与 Agent 构建时的口径一致：先 <see cref="SkillRegistry.LoadFromWorkspace"/>
-/// （方法内部会重建合并视图，可重复调用），再读 <see cref="SkillRegistry.GetAll"/>。
-/// 因此结果天然排除已禁用的内置 / 自定义技能，并包含工作区与用户级文件技能。
+/// 能力资产以数据表为唯一真源：只读 <see cref="SkillRegistry.GetAll"/>（config 桶来自能力表），
+/// 不再扫描工作区 / 全局技能目录（文件只作导入导出来源）。
+/// 内置标记按表里的 <c>Source=builtin</c> 判定，因为 Config 模式下代码内置已不进入注册表。
 /// </remarks>
 public sealed class SkillCatalogService(
     SkillRegistry registry,
-    IWorkspaceManager workspaces,
-    ISessionWorkspaceQuery sessionWorkspaceQuery,
-    IUserContext userContext) : ISkillCatalogService
+    IUserContext userContext,
+    ICapabilityStore store) : ISkillCatalogService
 {
     /// <inheritdoc />
     public async Task<IReadOnlyList<AvailableSkillItem>> ListAvailableAsync(
@@ -45,12 +44,24 @@ public sealed class SkillCatalogService(
     {
         ct.ThrowIfCancellationRequested();
 
-        var workspaceRoot = await ResolveWorkspaceRootAsync(sessionId, workspaceId, ct).ConfigureAwait(false);
-
-        // 无工作区时只保留 config 自定义 + 内置技能（与 SkillRegistry 构造后的初始状态一致）
-        if (!string.IsNullOrWhiteSpace(workspaceRoot))
+        var builtinKeys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        try
         {
-            registry.LoadFromWorkspace(workspaceRoot);
+            var rows = await store.ListAsync(CapabilityKind.Skill, userContext.UserId ?? "", false, null, ct).ConfigureAwait(false);
+            foreach (var row in rows)
+            {
+                if (!string.Equals(AsString(row, "source"), CapabilityAssetSource.Builtin, StringComparison.OrdinalIgnoreCase))
+                {
+                    continue;
+                }
+
+                var key = AsString(row, "assetKey");
+                builtinKeys.Add(string.IsNullOrWhiteSpace(key) ? row.Name : key!);
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Warn($"读取内置技能标记失败（按代码内置判定）: {ex.Message}");
         }
 
         var items = new List<AvailableSkillItem>();
@@ -61,52 +72,13 @@ public sealed class SkillCatalogService(
                 skill.Name,
                 skill.Description,
                 skill.Category,
-                registry.IsBuiltin(skill.Id)));
+                registry.IsBuiltin(skill.Id) || builtinKeys.Contains(skill.Id)));
         }
 
         return items;
     }
 
-    /// <summary>
-    /// 解析本次查询应使用的工作区根目录：草稿态按显式工作区，其余只认会话绑定的工作区，解析不到返回 null（只保留全局来源）。
-    /// </summary>
-    private async Task<string?> ResolveWorkspaceRootAsync(string? sessionId, string? workspaceId, CancellationToken ct)
-    {
-        // 草稿会话服务端尚不存在：优先按显式工作区（仅本人可见且非只读）解析根目录
-        if (!string.IsNullOrWhiteSpace(workspaceId))
-        {
-            var visible = await workspaces.GetVisibleWorkspaceAsync(workspaceId.Trim()).ConfigureAwait(false);
-            if (visible is not null && !visible.IsReadOnly && !string.IsNullOrWhiteSpace(visible.RootPath))
-            {
-                return visible.RootPath;
-            }
-        }
+    private static string? AsString(CapabilityListItem item, string key)
+        => item.Extra.TryGetValue(key, out var value) ? value?.ToString() : null;
 
-        if (!string.IsNullOrWhiteSpace(sessionId))
-        {
-            try
-            {
-                var boundWorkspaceId = await sessionWorkspaceQuery
-                    .GetSessionWorkspaceIdAsync(sessionId.Trim(), userContext.ResolveUserKey())
-                    .ConfigureAwait(false);
-
-                if (!string.IsNullOrWhiteSpace(boundWorkspaceId))
-                {
-                    var workspace = await workspaces.GetWorkspaceAsync(boundWorkspaceId).ConfigureAwait(false);
-                    if (!string.IsNullOrWhiteSpace(workspace?.RootPath))
-                    {
-                        return workspace.RootPath;
-                    }
-                }
-            }
-            catch (Exception ex) when (ex is not OperationCanceledException)
-            {
-                // 会话工作区解析失败不应让 @ 弹层整体失败：按未绑定处理，只返回全局技能
-                Logger.Warn($"解析会话工作区失败（sessionId={sessionId}），按未绑定处理: {ex.Message}");
-            }
-        }
-
-        ct.ThrowIfCancellationRequested();
-        return null;
-    }
 }

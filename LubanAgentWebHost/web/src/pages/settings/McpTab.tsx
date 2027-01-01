@@ -4,7 +4,7 @@ import { ConfirmActionDialog } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
 import { McpImportDrawer } from '../../components/McpImportDrawer';
-import { capabilityApi } from '../../lib/capability';
+import { capabilityApi, downloadText } from '../../lib/capability';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../../lib/types';
 import { t } from '../../i18n';
 import { OwnerBadge } from './OwnerBadge';
@@ -53,8 +53,11 @@ export function McpTab() {
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
   const [error, setError] = createSignal('');
+  const [notice, setNotice] = createSignal('');
+  const [busy, setBusy] = createSignal(false);
   const [reloadKey, setReloadKey] = createSignal(0);
   const [importOpen, setImportOpen] = createSignal(false);
+  let importInput!: HTMLInputElement;
 
   const [list, { refetch }] = createResource(() => reloadKey(), () => capabilityApi.list('mcp'));
 
@@ -69,13 +72,80 @@ export function McpTab() {
     await refetch();
   };
 
+  const isBuiltin = (item: CapabilityItem) => String(item.extra.source ?? '') === 'builtin';
+
+  const reportError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
+
+  const importMcp = async (event: Event) => {
+    const input = event.currentTarget as HTMLInputElement;
+    const file = input.files?.[0];
+    input.value = '';
+    if (!file) return;
+
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await capabilityApi.importMcp(await file.text());
+      setNotice(t('capability.importMcpDone', {
+        imported: result.imported.length,
+        renamed: result.renamed.length,
+      }));
+      await reload();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const exportMcp = async () => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await capabilityApi.exportMcp();
+      downloadText(result.fileName, result.content);
+      setNotice(t('capability.exportDone'));
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 内置 MCP（如后续 seed 进表）全局生效：管理员只改启停。 */
+  const toggleBuiltin = async (item: CapabilityItem) => {
+    setBusy(true);
+    setError('');
+    setNotice('');
+    try {
+      await capabilityApi.save('mcp', {
+        id: item.id,
+        name: item.name,
+        description: item.description ?? null,
+        visibility: item.visibility,
+        enabled: !item.enabled,
+        ownerUserId: item.ownerUserId,
+        extra: {},
+      });
+      await reload();
+    } catch (err) {
+      reportError(err);
+    } finally {
+      setBusy(false);
+    }
+  };
+
   const openCreate = () => {
     setEditingId(0);
     setDraft(emptyDraft());
     setError('');
+    setNotice('');
   };
 
   const openEdit = (item: CapabilityItem) => {
+    if (isBuiltin(item)) return;
     setEditingId(item.id);
     setDraft({
       name: item.name,
@@ -162,6 +232,19 @@ export function McpTab() {
     <div class="settings-section">
       <div class="section-head">
         <div class="section-actions">
+          <input
+            ref={importInput}
+            type="file"
+            accept=".json,application/json"
+            style={{ display: 'none' }}
+            onChange={(event) => void importMcp(event)}
+          />
+          <button class="btn ghost" disabled={busy()} onClick={() => importInput.click()}>
+            {t('capability.importMcp')}
+          </button>
+          <button class="btn ghost" disabled={busy()} onClick={() => void exportMcp()}>
+            {t('capability.exportMcp')}
+          </button>
           <button class="btn primary" onClick={() => setImportOpen(true)}>
             <Icon name="mcp" size={15} />
             {t('capability.mcp.market.open')}
@@ -175,6 +258,10 @@ export function McpTab() {
 
       <Show when={error()}>
         <div class="notice warn">{error()}</div>
+      </Show>
+
+      <Show when={notice()}>
+        <div class="notice ok">{notice()}</div>
       </Show>
 
       <AsyncState
@@ -223,15 +310,34 @@ export function McpTab() {
               </span>
               <span class="cell-actions">
                 <Show
-                  when={item.canWrite}
-                  fallback={<span class="muted">{t('capability.readonly')}</span>}
+                  when={isBuiltin(item)}
+                  fallback={
+                    <Show
+                      when={item.canWrite}
+                      fallback={<span class="muted">{t('capability.readonly')}</span>}
+                    >
+                      <button class="link" onClick={() => openEdit(item)}>
+                        {t('common.edit')}
+                      </button>
+                      <button class="link danger" onClick={() => setPendingDelete(item)}>
+                        {t('common.delete')}
+                      </button>
+                    </Show>
+                  }
                 >
-                  <button class="link" onClick={() => openEdit(item)}>
-                    {t('common.edit')}
-                  </button>
-                  <button class="link danger" onClick={() => setPendingDelete(item)}>
-                    {t('common.delete')}
-                  </button>
+                  <Show
+                    when={isAdmin()}
+                    fallback={<span class="muted">{t('capability.builtin.readonly')}</span>}
+                  >
+                    <button
+                      class="link"
+                      disabled={busy()}
+                      title={t('capability.builtin.hint')}
+                      onClick={() => void toggleBuiltin(item)}
+                    >
+                      {item.enabled ? t('capability.builtin.disable') : t('capability.builtin.enable')}
+                    </button>
+                  </Show>
                 </Show>
               </span>
             </div>
@@ -371,6 +477,7 @@ export function McpTab() {
           onClose={() => setPendingDelete(null)}
         />
       </Show>
+
       <Show when={importOpen()}>
         <McpImportDrawer
           existing={items()}

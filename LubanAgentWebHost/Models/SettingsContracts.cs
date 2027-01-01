@@ -30,7 +30,7 @@ public sealed record AvailableSkillDto(string Id, string Name, string Descriptio
 /// <param name="Name">展示名。</param>
 /// <param name="Description">描述。</param>
 /// <param name="IsBuiltin">是否内置客户端。</param>
-public sealed record AvailableMcpDto(string Id, string Name, string Description, bool IsBuiltin);
+public sealed record AvailableMcpDto(string Id, string Name, string Description, bool IsBuiltin, bool Connected = false);
 
 /// <summary>导入技能 ZIP 包。</summary>
 public sealed record SkillImportRequest

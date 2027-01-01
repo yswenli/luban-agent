@@ -567,6 +567,72 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("创建能力资产表失败", ex);
+            return;
+        }
+
+        EnsureCapabilityColumns();
+    }
+
+    /// <summary>
+    /// 为既有能力资产表补充新增列：来源 / 资产标识 / 内容哈希 / seed 版本。
+    /// </summary>
+    /// <remarks>
+    /// CodeFirst 在超阈值库上不会补列，这里按实体映射后的真实列名幂等补齐，
+    /// 避免「新库正常、老库缺列静默报错」。
+    /// </remarks>
+    private static void EnsureCapabilityColumns()
+    {
+        var context = new ManagedAgentRepository().Context;
+        foreach (var (table, type) in new (string, Type)[]
+                 {
+                     ("ai_capability_rule", typeof(DbCapabilityRule)),
+                     ("ai_capability_skill", typeof(DbCapabilitySkill)),
+                     ("ai_capability_mcp", typeof(DbCapabilityMcp))
+                 })
+        {
+            try
+            {
+                var existing = context.Ado.SqlQuery<string>($"SELECT name FROM pragma_table_info('{table}')");
+                if (existing.Count == 0)
+                {
+                    continue;
+                }
+
+                var names = ResolveColumnNames(context, type, table);
+                if (names is null) continue;
+
+                EnsureColumn(context, table, existing, names, nameof(CapabilityEntityBase.Source), "TEXT NOT NULL DEFAULT 'user'");
+                EnsureColumn(context, table, existing, names, nameof(CapabilityEntityBase.AssetKey), "TEXT NULL");
+                EnsureColumn(context, table, existing, names, nameof(CapabilityEntityBase.ContentHash), "TEXT NULL");
+                EnsureColumn(context, table, existing, names, nameof(CapabilityEntityBase.SeedVersion), "TEXT NULL");
+            }
+            catch (Exception ex)
+            {
+                Logger.Error($"为 {table} 补充能力资产列失败", ex);
+            }
+        }
+
+        // 技能的上游来源列（技能市场引入用），只在技能表上补
+        try
+        {
+            const string skillTable = "ai_capability_skill";
+            var existing = context.Ado.SqlQuery<string>($"SELECT name FROM pragma_table_info('{skillTable}')");
+            if (existing.Count > 0)
+            {
+                var names = ResolveColumnNames(context, typeof(DbCapabilitySkill), skillTable);
+                if (names is not null)
+                {
+                    EnsureColumn(context, skillTable, existing, names, nameof(DbCapabilitySkill.Origin), "TEXT NULL");
+                    EnsureColumn(context, skillTable, existing, names, nameof(DbCapabilitySkill.OriginRepo), "TEXT NULL");
+                    EnsureColumn(context, skillTable, existing, names, nameof(DbCapabilitySkill.OriginPath), "TEXT NULL");
+                    EnsureColumn(context, skillTable, existing, names, nameof(DbCapabilitySkill.OriginRef), "TEXT NULL");
+                    EnsureColumn(context, skillTable, existing, names, nameof(DbCapabilitySkill.OriginInstalledAt), "TEXT NULL");
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("为 ai_capability_skill 补充来源列失败", ex);
         }
     }
 

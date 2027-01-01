@@ -134,7 +134,7 @@ public class McpConnectorManagementUnitTest
     }
 
     [TestMethod]
-    public void Mcp_ListAsync_工作区JSON只在传入根时可见()
+    public void Mcp_ListAsync_不再加载工作区JSON文件()
     {
         var svc = NewListMcpService();
 
@@ -150,11 +150,11 @@ public class McpConnectorManagementUnitTest
             """);
 
         var before = svc.ListAsync().GetAwaiter().GetResult();
-        Assert.IsFalse(before.Any(x => x.Name == "workspace-only"), "空根不能并入任何工作区的 MCP");
+        Assert.IsFalse(before.Any(x => x.Name == "workspace-only"), "未传根时不并入工作区 MCP");
 
         var after = svc.ListAsync(_workspaceRoot).GetAwaiter().GetResult();
-        var item = after.Single(x => x.Name == "workspace-only");
-        Assert.IsTrue(item.IsEnabled, "工作区 JSON 未启用时不会进合并视图");
+        Assert.IsFalse(after.Any(x => x.Name == "workspace-only"),
+            "能力资产以数据表为唯一真源：传入工作区根也不再扫描 .luban-agent/mcps 文件");
     }
 
     // ---------------- 连接器探测（TestAsync 早退分支） ----------------

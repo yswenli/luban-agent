@@ -265,16 +265,26 @@ public class CapabilityMigrator
             var content = files.FirstOrDefault(x => x.RelativePath.Equals("SKILL.md", StringComparison.OrdinalIgnoreCase))?.Content
                           ?? files.FirstOrDefault()?.Content;
 
+            // 迁移进表后运行时不再读文件：必须同时写 AssetKey 与 ContentHash，
+            // 否则物化器拿不到内容哈希、该技能的 references/scripts 目录不可用。
+            var contentHash = CapabilityContentHash.Compute(files.Select(f => (
+                f.RelativePath,
+                f.IsBinary ? Convert.FromBase64String(f.Content ?? "") : Encoding.UTF8.GetBytes(f.Content ?? ""))));
+
+            var skillName = Path.GetFileName(dir.Path);
             var saved = await _store.SaveAsync(CapabilityKind.Skill, new CapabilitySaveRequest
             {
-                Name = Path.GetFileName(dir.Path),
+                Name = skillName,
                 Description = $"{dir.Path}（{files.Count} 个文件）",
                 Visibility = CapabilityVisibility.System,
                 Enabled = true,
                 OwnerUserId = options.SystemOwnerUserId,
                 Extra = new Dictionary<string, string?>
                 {
-                    ["content"] = content
+                    ["content"] = content,
+                    ["promptTemplate"] = content,
+                    ["assetKey"] = CapabilityStore.BuildAssetKey(skillName),
+                    ["contentHash"] = contentHash
                 }
             }, options.SystemOwnerUserId, true, ct).ConfigureAwait(false);
 

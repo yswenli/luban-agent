@@ -1,23 +1,30 @@
 /****************************************************************************
+  _           ____                ______                     __          __        _
+ | |         |  _ \              |  ____|                    \ \        / /       | |
+ | |     _   _| |_) | __ _ _ __   | |__ _ __ __ _ _ __ ___   __\ \  /\  / /__ _ __| | __
+ | |    | | | |  _ < / _` | '_ \  |  __| '__/ _` | '_ ` _ \ / _ \ \/  \/ / _ \| '__| |/ /
+ | |___ | |_| | |_) | (_| | | | |_| |  | | | (_| | | | | | |  __/\  /\  / (_) | |  |   <
+ |______\__,_|____/ \__,_|_| |_(_)_|  |_|  \__,_|_| |_| |_|\___| \/  \/ \___/|_|  |_|\_\
+
 *Copyright @ yswenli All Rights Reserved.
 *CLR版本：.net10.0
 *机器名称：WALLE
 *命名空间：LubanAgentWebHost.Services
 *文件名：WebSkillService
-*版本号：V1.1.0.0
+*版本号：V1.2.0.0
 *唯一标识：精简
 *当前的用户域：WALLE
 *创建人：yswenli
 *电子邮箱：yswenli@outlook.com
 *创建时间：2026/11/10
-*修改时间：2026/12/21
-*描述：技能设置业务（浏览器端，仅保留输入联想与 ZIP 导入）
+*修改时间：2026/12/30
+*描述：技能设置业务（浏览器端，仅保留输入联想与 ZIP 导入导出）
 *
 *****************************************************************************/
 
 namespace LubanAgentWebHost.Services;
 
-using LubanAgentCore.Infrastructure.Settings;
+using LubanAgentCore.Services.Management;
 
 using Microsoft.Extensions.DependencyInjection;
 
@@ -25,9 +32,10 @@ using Microsoft.Extensions.DependencyInjection;
 /// 技能设置业务。
 /// </summary>
 /// <remarks>
-/// 只剩两个动作：<c>skill/loaded</c> 的输入 <c>@</c> 联想与 <c>skill/import</c> 的 ZIP 导入。
-/// 文件型条目的列表 / 读取 / 保存 / 删除端点（原 <c>asset/*</c>）已下线，条目的增删改查统一走
+/// 只剩三个动作：<c>skill/loaded</c> 的输入 <c>@</c> 联想、<c>skill/import</c> 的 ZIP 导入与导出。
+/// 文件型条目的列表 / 读取 / 保存 / 删除端点（原 <c>asset/*</c>）已下线，条目统一走
 /// <c>CapabilityStore</c>（<c>CapabilityController</c> 的 <c>capability/*</c>）。
+/// 导入落在能力表（<see cref="CapabilityPackageService"/>），不再写工作区 / 全局技能目录。
 /// </remarks>
 public static class WebSkillService
 {
@@ -49,9 +57,9 @@ public static class WebSkillService
         return WebApi.OkJson(new { items });
     });
 
-    /// <summary>导入技能 ZIP 包。</summary>
+    /// <summary>导入技能 ZIP 包（解析标准目录结构后写入能力表，不覆盖同名条目）。</summary>
     /// <param name="payload">包装后的 <see cref="SkillImportRequest"/> JSON。</param>
-    /// <returns>已导入、被拒与未落盘（非 SKILL.md）的条目。</returns>
+    /// <returns>已导入、被改名、被跳过的条目。</returns>
     public static Task<ActionResult> ImportAsync(string payload) => WebApi.RunGuardedAsync(async () =>
     {
         if (!WebApi.TryReadPayload<SkillImportRequest>(payload, out var input) || input is null)
@@ -75,24 +83,14 @@ public static class WebSkillService
         }
 
         await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
-        var (root, error) = await SettingsScope
-            .ResolveAsync(requestScope.GetRequiredService<IWorkspaceManager>(), input.Scope)
-            .ConfigureAwait(false);
-        if (error is not null)
-        {
-            return error;
-        }
-
-        if (root is null && !await WebApi.RequireAdminAsync())
-        {
-            return WebApi.FailJson(403, "需要管理员权限");
-        }
 
         using var stream = new MemoryStream(bytes, writable: false);
-        SkillImportResult result;
+        CapabilityImportResult result;
         try
         {
-            result = requestScope.GetRequiredService<ISkillManagementService>().ImportZip(stream, root);
+            result = await requestScope.GetRequiredService<CapabilityPackageService>()
+                .ImportSkillsZipAsync(stream, WebApi.UserId)
+                .ConfigureAwait(false);
         }
         catch (InvalidDataException)
         {
@@ -100,36 +98,31 @@ public static class WebSkillService
         }
         catch (InvalidOperationException ex)
         {
-            // 条目数 / 解压总大小超限：属用户输入问题
             return WebApi.FailJson(400, ex.Message);
         }
 
-        Mirror(requestScope, input.Scope, root);
-
-        return WebApi.OkJson(new { imported = result.Imported, skipped = result.Skipped, ignored = result.Ignored });
+        return WebApi.OkJson(new
+        {
+            imported = result.Imported,
+            renamed = result.Renamed,
+            skipped = result.Skipped,
+            ignored = result.Ignored
+        });
     });
 
-    /// <summary>全局作用域写文件后把目录内容镜像到设置表（工作区只写 <c>@&lt;id&gt;</c> 镜像）。</summary>
-    private static void Mirror(IServiceProvider services, string? scope, string? root)
+    /// <summary>导出当前用户的全部技能为 ZIP（Base64 返回）。</summary>
+    /// <returns>ZIP 内容的 Base64 与建议文件名。</returns>
+    public static Task<ActionResult> ExportAsync() => WebApi.RunGuardedAsync(async () =>
     {
-        var store = services.GetService<ISettingStore>();
-        if (store is null) return;
+        await using var requestScope = WebApi.Runtime.CreateRequestScope(WebApi.UserId);
+        var bytes = await requestScope.GetRequiredService<CapabilityPackageService>()
+            .ExportSkillsZipAsync(WebApi.UserId)
+            .ConfigureAwait(false);
 
-        if (root is null)
+        return WebApi.OkJson(new
         {
-            // 全局：镜像失败必须让保存请求失败，Projector 已留标记避免启动时旧库覆盖新文件
-            SettingsProjector.MirrorGlobal(store, SettingsProjector.SkillKey, WebApi.UserId);
-            return;
-        }
-
-        try
-        {
-            SettingsProjector.MirrorWorkspace(store, SettingsProjector.SkillKey, root, scope!.Trim(), WebApi.UserId);
-        }
-        catch (Exception ex)
-        {
-            // 工作区：文件本身已是真源，镜像失败只影响服务端副本，下次读取会重试
-            Logger.Warn($"镜像工作区技能设置失败：{ex.Message}");
-        }
-    }
+            fileName = $"skills-{DateTime.Now:yyyyMMdd-HHmmss}.zip",
+            contentBase64 = Convert.ToBase64String(bytes)
+        });
+    });
 }
