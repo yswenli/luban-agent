@@ -14,6 +14,7 @@
 *
 *****************************************************************************/
 
+using System.Runtime.Versioning;
 using LubanAgentCore.Infrastructure;
 
 namespace LubanAgent.Tests;
@@ -89,6 +90,7 @@ public class AgentHomeUnitTest
     }
 
     [TestMethod]
+    [UnsupportedOSPlatform("windows")]
     public void ApplyPrivatePermissions_OnUnix_SetsOwnerOnly()
     {
         if (OperatingSystem.IsWindows())

@@ -12,6 +12,7 @@
 *
 *****************************************************************************/
 
+using System.Runtime.CompilerServices;
 using LubanAgentCore.Infrastructure;
 using LubanAgentWebHost.Services;
 using Microsoft.VisualStudio.TestTools.UnitTesting;
@@ -705,7 +706,7 @@ public class TokenBudgetOptimizationUnitTest
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             LastMessages = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
             LastOptions = options;
@@ -733,7 +734,7 @@ public class TokenBudgetOptimizationUnitTest
         public async IAsyncEnumerable<ChatResponseUpdate> GetStreamingResponseAsync(
             IEnumerable<ChatMessage> messages,
             ChatOptions? options = null,
-            CancellationToken cancellationToken = default)
+            [EnumeratorCancellation] CancellationToken cancellationToken = default)
         {
             LastMessages = messages as IReadOnlyList<ChatMessage> ?? messages.ToList();
             LastOptions = options;

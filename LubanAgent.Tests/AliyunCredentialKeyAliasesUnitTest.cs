@@ -30,7 +30,7 @@ public class AliyunCredentialKeyAliasesUnitTest
         Assert.AreEqual("connector:yunxiao:organizationid", AliyunCredentialKeyAliases.DefaultOrganizationIdKey);
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("yunxiao_pat")]
     [DataRow("yunxiao:pat")]
     [DataRow("yunxiao_token")]
@@ -44,7 +44,7 @@ public class AliyunCredentialKeyAliasesUnitTest
         Assert.AreEqual(AliyunCredentialKeyAliases.DefaultTokenKey, Aliases.Resolve(legacy));
     }
 
-    [DataTestMethod]
+    [TestMethod]
     [DataRow("yunxiao_organization_id")]
     [DataRow("yunxiao_org_id")]
     [DataRow("yunxiao:org")]

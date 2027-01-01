@@ -78,7 +78,7 @@ public class WebAttachmentLimitsUnitTest
     public void 请求总量上限_覆盖单张图片上限()
     {
         // 单请求上限必须不小于单文件上限，否则单张大图会被总量校验抢先拒掉
-        Assert.IsTrue(WebAttachmentLimits.MaxRequestUploadBytes >= WebAttachmentLimits.MaxImageBytes);
+        Assert.IsGreaterThanOrEqualTo(WebAttachmentLimits.MaxImageBytes, WebAttachmentLimits.MaxRequestUploadBytes);
     }
 
     [TestMethod]

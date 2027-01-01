@@ -937,13 +937,15 @@ public class YunxiaoInitServiceUnitTest
         Assert.AreEqual(LibStatus.Done, lib1.Status);
         Assert.AreEqual("复用已有库", lib1.Detail);
         Assert.IsFalse(h.Codeup.CreateRepoRequests.Any(r => r.Name == "NEWX-Mixed"));
-        var reuseSend = h.Gateway.Sends.FirstOrDefault(s => s.Instruction.Contains("完成 NEWX-Mixed 的本地检出"));
-        Assert.IsNotNull(reuseSend, "复用库应发本地检出指令");
+        Assert.IsTrue(
+            h.Gateway.Sends.Any(s => s.Instruction.Contains("完成 NEWX-Mixed 的本地检出")),
+            "复用库应发本地检出指令");
+        var reuseSend = h.Gateway.Sends.First(s => s.Instruction.Contains("完成 NEWX-Mixed 的本地检出"));
         Assert.IsFalse(h.Gateway.Sends.Any(s => s.Instruction.Contains("完成 NEWX-Mixed 的复制初始化")));
         // approvedCommands 同源 = PlanLocalCheckout（clone + 两步 develop）
         var expectedCheckout = GitCommandPlanner.PlanLocalCheckout(
             root, "https://codeup.example.com/org-demo/newx-mixed.git", "NEWX-Mixed", "master");
-        CollectionAssert.AreEqual(expectedCheckout.Select(s => s.Command).ToList(), reuseSend!.Approved!.ToList());
+        CollectionAssert.AreEqual(expectedCheckout.Select(s => s.Command).ToList(), reuseSend.Approved!.ToList());
 
         // 他库继续：建库 + 复制初始化会话推进 done
         var lib2 = task.Libs.Single(l => l.Repo == "NEWX2-Mixed");
