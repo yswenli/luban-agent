@@ -126,4 +126,14 @@ public class SubAgentUsageRepository : AgentRepository<DbSubAgentUsage>
             row.TotalTokens,
             row.RequestCount)).ToList();
     }
+
+    /// <summary>
+    /// 物理删除指定会话集合的台账行（删除会话/工作区时级联清理）。
+    /// </summary>
+    /// <param name="sessionIds">会话标识集合。</param>
+    /// <returns>删除行数。</returns>
+    public Task<int> PurgeBySessionIdsAsync(IReadOnlyCollection<string> sessionIds)
+        => Context.Deleteable<DbSubAgentUsage>()
+            .Where(u => sessionIds.Contains(u.SessionId))
+            .ExecuteCommandAsync();
 }

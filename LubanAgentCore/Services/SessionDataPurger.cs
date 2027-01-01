@@ -29,6 +29,7 @@ internal sealed class SessionDataPurger
     private readonly SessionRepository _sessions;
     private readonly SessionMessageRepository _messages;
     private readonly WorktreeSessionRepository _worktrees;
+    private readonly SubAgentUsageRepository _subAgentUsages;
 
     /// <summary>
     /// 按默认仓储创建清理器。
@@ -44,14 +45,17 @@ internal sealed class SessionDataPurger
     /// <param name="sessions">会话仓储。</param>
     /// <param name="messages">会话消息仓储。</param>
     /// <param name="worktrees">worktree 会话仓储。</param>
+    /// <param name="subAgentUsages">子智能体用量台账仓储；为空时按默认仓储创建。</param>
     public SessionDataPurger(
         SessionRepository sessions,
         SessionMessageRepository messages,
-        WorktreeSessionRepository worktrees)
+        WorktreeSessionRepository worktrees,
+        SubAgentUsageRepository? subAgentUsages = null)
     {
         _sessions = sessions;
         _messages = messages;
         _worktrees = worktrees;
+        _subAgentUsages = subAgentUsages ?? new SubAgentUsageRepository();
     }
 
     /// <summary>
@@ -118,7 +122,7 @@ internal sealed class SessionDataPurger
     }
 
     /// <summary>
-    /// 按会话集合清理从属数据：消息与 worktree 登记。
+    /// 按会话集合清理从属数据：消息、worktree 登记与子智能体用量台账。
     /// </summary>
     /// <param name="sessionIds">会话标识集合。</param>
     private async Task PurgeChildrenAsync(IReadOnlyCollection<string> sessionIds)
@@ -127,5 +131,6 @@ internal sealed class SessionDataPurger
 
         await _messages.PurgeBySessionIdsAsync(sessionIds).ConfigureAwait(false);
         await _worktrees.PurgeBySessionIdsAsync(sessionIds).ConfigureAwait(false);
+        await _subAgentUsages.PurgeBySessionIdsAsync(sessionIds).ConfigureAwait(false);
     }
 }

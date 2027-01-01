@@ -62,7 +62,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
         _sessionRepo = new SessionRepository();
         _messageRepo = new SessionMessageRepository();
         _subAgentUsageRepo = new SubAgentUsageRepository();
-        _purger = new SessionDataPurger(_sessionRepo, _messageRepo, new WorktreeSessionRepository());
+        _purger = new SessionDataPurger(_sessionRepo, _messageRepo, new WorktreeSessionRepository(), _subAgentUsageRepo);
     }
 
     /// <summary>

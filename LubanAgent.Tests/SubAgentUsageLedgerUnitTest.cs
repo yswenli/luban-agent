@@ -134,6 +134,26 @@ public class SubAgentUsageLedgerUnitTest
     }
 
     [TestMethod]
+    public async Task 台账清理_按会话集合删除能翻译并执行()
+    {
+        // 生产仓储 PurgeBySessionIdsAsync 的同形状删除：会话级联清理不得留孤儿行
+        var turn = DateTime.Now;
+        await _db.Insertable(Row(1, "s1", "call-a", turn.Ticks, 1, 12_000)).ExecuteCommandAsync();
+        await _db.Insertable(Row(2, "s1", "call-b", turn.Ticks, 1, 6_000)).ExecuteCommandAsync();
+        await _db.Insertable(Row(3, "s2", "call-a", turn.Ticks, 1, 3_000)).ExecuteCommandAsync();
+
+        var sessionIds = new List<string> { "s1" };
+        var deleted = await _db.Deleteable<DbSubAgentUsage>()
+            .Where(u => sessionIds.Contains(u.SessionId))
+            .ExecuteCommandAsync();
+
+        Assert.AreEqual(2, deleted);
+        var remaining = await _db.Queryable<DbSubAgentUsage>().ToListAsync();
+        Assert.AreEqual(1, remaining.Count);
+        Assert.AreEqual("s2", remaining[0].SessionId);
+    }
+
+    [TestMethod]
     public void 单调保护_旧快照不回退新快照()
     {
         // 请求次数更多：允许覆盖

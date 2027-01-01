@@ -2075,14 +2075,18 @@ public class AgentRunHubUnitTest
     public async Task 中断轮次从台账合并子智能体用量()
     {
         // 台账是独立落库的权威来源（逐次上报）：收口强杀/崩溃场景下已完成轮次的消耗
-        // 按回合开始键取回，与内存明细并集合并——两侧任一缺失都不丢
+        // 按回合开始键取回，与内存明细并集合并——两侧任一缺失都不丢。
+        // 合并以内存为准、台账只补缺：台账写入异步可能滞后一笔，同键覆盖会用旧值
+        // 替换内存里的最新累计（2a 修掉的丢失会从收口强杀路径重新引入）
         var frameworkMetrics = new LuBan.AIAgent.Hosting.TurnMetrics();
         frameworkMetrics.BeginTurn();
-        var ledgerRow = new LuBan.AIAgent.Sessions.SubAgentUsageDetails(
+        var staleLedgerRow = new LuBan.AIAgent.Sessions.SubAgentUsageDetails(
+            "call-memory", "内存派发", 500, 400, 0, 100, 500, 1);
+        var ledgerOnlyRow = new LuBan.AIAgent.Sessions.SubAgentUsageDetails(
             "call-ledger", "台账派发", 3_000, 1_000, 0, 500, 3_500, 1);
         string? queriedSession = null;
         DateTime? queriedTurn = null;
-        var query = new FakeSubAgentUsageQuery([ledgerRow], (s, t) =>
+        var query = new FakeSubAgentUsageQuery([staleLedgerRow, ledgerOnlyRow], (s, t) =>
         {
             queriedSession = s;
             queriedTurn = t;
@@ -2111,6 +2115,12 @@ public class AgentRunHubUnitTest
             var callIds = store.Usage.SubAgents.Select(x => x.CallId).ToList();
             CollectionAssert.Contains(callIds, "call-memory");
             CollectionAssert.Contains(callIds, "call-ledger");
+            var memoryRow = store.Usage.SubAgents.First(x => x.CallId == "call-memory");
+            Assert.AreEqual(1_200, memoryRow.TotalTokens,
+                "同键冲突以内存为准：台账滞后的旧快照不得回退内存里的最新累计");
+            Assert.AreEqual(1, memoryRow.RequestCount);
+            var ledgerOnly = store.Usage.SubAgents.First(x => x.CallId == "call-ledger");
+            Assert.AreEqual(3_500, ledgerOnly.TotalTokens, "台账独有的派发必须补进明细");
             // 合并查询必须带会话归属与回合归属键
             Assert.AreEqual("s1", queriedSession);
             Assert.AreEqual(frameworkMetrics.TurnStartedAt, queriedTurn);
