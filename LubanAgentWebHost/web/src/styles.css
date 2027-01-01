@@ -14916,6 +14916,33 @@ a.nav-item {
   gap: 12px;
 }
 
+.market-searchbar {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  align-items: center;
+}
+
+.market-searchbar-field {
+  position: relative;
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+
+.market-searchbar-icon {
+  position: absolute;
+  left: 10px;
+  display: inline-flex;
+  color: var(--text-dim);
+  pointer-events: none;
+}
+
+.market-searchbar-field .input {
+  padding-left: 30px;
+  width: 100%;
+}
+
 .market-bar {
   display: grid;
   grid-template-columns: minmax(0, 1fr) auto;

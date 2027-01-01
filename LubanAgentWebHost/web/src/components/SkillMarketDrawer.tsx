@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, Show } from 'solid-js';
 
 import { Icon } from './Icons';
+import { MarketSearchBar } from './MarketSearchBar';
 import { Modal } from './Dialog';
 import { t } from '../i18n';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../lib/types';
@@ -191,22 +192,15 @@ export function SkillMarketDrawer(props: {
     >
       <Show when={view() === 'search'}>
         <div class="market-search">
-          <div class="market-bar">
-            <input
-              class="input"
-              value={query()}
-              placeholder={t('skillMarket.search.ph')}
-              onInput={(event) => setQuery(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.isComposing || event.keyCode === 229) return;
-                if (event.key === 'Enter') void runSearch();
-              }}
-            />
-            <button class="btn" disabled={searching() || query().trim().length < 2} onClick={() => void runSearch()}>
-              <Icon name="search" size={14} />
-              {t('skillMarket.search')}
-            </button>
-          </div>
+          <MarketSearchBar
+            value={query()}
+            placeholder={t('skillMarket.search.ph')}
+            busy={searching()}
+            submitText={t('skillMarket.search')}
+            canSubmit={query().trim().length >= 2 && !searching()}
+            onInput={setQuery}
+            onSubmit={() => void runSearch()}
+          />
           <div class="market-bar">
             <input
               class="input"

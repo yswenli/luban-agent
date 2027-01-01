@@ -1,6 +1,7 @@
 import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
 
 import { ConfirmActionDialog, Modal } from './Dialog';
+import { MarketSearchBar } from './MarketSearchBar';
 import { Icon } from './Icons';
 import { t } from '../i18n';
 import { capabilityApi } from '../lib/capability';
@@ -287,23 +288,16 @@ export function McpImportDrawer(props: {
       </Show>
 
       <Show when={tab() === 'search'}>
-        <div class="market-bar">
-          <input
-            ref={searchInput}
-            class="input"
-            value={query()}
-            placeholder={t('capability.mcp.market.search.ph')}
-            onInput={(event) => onQueryInput(event.currentTarget.value)}
-            onKeyDown={(event) => {
-              if (event.isComposing || event.keyCode === 229) return;
-              if (event.key === 'Enter') resetToFirstPage();
-            }}
-          />
-          <button class="btn" disabled={loading()} onClick={resetToFirstPage}>
-            <Icon name="search" size={14} />
-            {t('capability.mcp.market.search.run')}
-          </button>
-        </div>
+        <MarketSearchBar
+          value={query()}
+          placeholder={t('capability.mcp.market.search.ph')}
+          busy={loading()}
+          submitText={t('capability.mcp.market.search.run')}
+          canSubmit={!loading()}
+          onInput={onQueryInput}
+          onSubmit={resetToFirstPage}
+          autoFocus
+        />
 
         <div class="mcp-filters">
           <button
