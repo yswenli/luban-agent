@@ -254,6 +254,14 @@ public static class AgentHostBuilder
         services.AddScoped<IPendingUserMessageStore>(sp =>
             sp.GetRequiredService<ISessionManager>() as IPendingUserMessageStore
             ?? NullPendingUserMessageStore.Instance);
+        // 子智能体用量台账：逐次上报独立落库（整体替换），收口强杀/崩溃后已完成轮次仍可查；
+        // 本地会话管理器写库，HTTP 客户端侧不落台账（返回 null，装饰器自行跳过）
+        services.AddScoped<LuBan.AIAgent.Sessions.ISubAgentUsageRecorder>(sp =>
+            sp.GetRequiredService<ISessionManager>() as LuBan.AIAgent.Sessions.ISubAgentUsageRecorder
+            ?? NullSubAgentUsageLedger.Instance);
+        services.AddScoped<LuBan.AIAgent.Sessions.ISubAgentUsageQuery>(sp =>
+            sp.GetRequiredService<ISessionManager>() as LuBan.AIAgent.Sessions.ISubAgentUsageQuery
+            ?? NullSubAgentUsageLedger.Instance);
         services.AddScoped(sp => sp.GetRequiredService<UserContextRegistry>()
             .GetOrCreate(sp.GetRequiredService<IUserContext>().UserId).WorkspaceManager);
         // 能力配置改由数据表提供：只覆盖规则/技能/MCP 三类集合，供应商与模型仍走 ConfigManager。

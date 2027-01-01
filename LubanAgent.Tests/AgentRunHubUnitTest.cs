@@ -52,7 +52,8 @@ public class AgentRunHubUnitTest
         TimeSpan? shutdownTimeout = null,
         IInterruptedMessageStore? store = null,
         LubanAgentCore.Configuration.TokenBudgetOptions? budget = null,
-        LuBan.AIAgent.Hosting.TurnMetrics? frameworkMetrics = null)
+        LuBan.AIAgent.Hosting.TurnMetrics? frameworkMetrics = null,
+        LuBan.AIAgent.Sessions.ISubAgentUsageQuery? subAgentUsageQuery = null)
     {
         var services = new DiContainer().AddSingleton<IAgentHost>(new FakeAgentHost());
         if (store is not null)
@@ -68,6 +69,11 @@ public class AgentRunHubUnitTest
         if (frameworkMetrics is not null)
         {
             services.AddSingleton(frameworkMetrics);
+        }
+
+        if (subAgentUsageQuery is not null)
+        {
+            services.AddSingleton(subAgentUsageQuery);
         }
 
         var root = services.Build(validateScopes: false, validateOnBuild: false);
@@ -2062,6 +2068,70 @@ public class AgentRunHubUnitTest
         finally
         {
             await hub.DisposeAsync();
+        }
+    }
+
+    [TestMethod]
+    public async Task 中断轮次从台账合并子智能体用量()
+    {
+        // 台账是独立落库的权威来源（逐次上报）：收口强杀/崩溃场景下已完成轮次的消耗
+        // 按回合开始键取回，与内存明细并集合并——两侧任一缺失都不丢
+        var frameworkMetrics = new LuBan.AIAgent.Hosting.TurnMetrics();
+        frameworkMetrics.BeginTurn();
+        var ledgerRow = new LuBan.AIAgent.Sessions.SubAgentUsageDetails(
+            "call-ledger", "台账派发", 3_000, 1_000, 0, 500, 3_500, 1);
+        string? queriedSession = null;
+        DateTime? queriedTurn = null;
+        var query = new FakeSubAgentUsageQuery([ledgerRow], (s, t) =>
+        {
+            queriedSession = s;
+            queriedTurn = t;
+        });
+        var store = new FakeInterruptedStore();
+        var hub = NewHub(store: store, frameworkMetrics: frameworkMetrics, subAgentUsageQuery: query);
+        try
+        {
+            var gate = new TaskCompletionSource();
+            var handle = await hub.StartAsync("u", "s1", async (h, ct) =>
+            {
+                h.RunMetrics.ObserveRequest(1);
+                h.RunMetrics.ObserveTokens(50_000, 1_000, 40_000, 51_000);
+                frameworkMetrics.RecordSubAgentUsage(
+                    frameworkMetrics.TurnVersion, "run-1",
+                    new LuBan.AIAgent.Sessions.SubAgentUsageDetails(
+                        "call-memory", "内存派发", 1_000, 800, 0, 200, 1_200, 1));
+                h.Publish(TextDelta("跑到一半"));
+                await gate.Task.WaitAsync(ct);
+            });
+
+            Assert.IsTrue(hub.Cancel("u", "s1", handle.RunId));
+            await handle.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+
+            Assert.IsNotNull(store.Usage?.SubAgents, "台账合并后中断补账必须带子智能体明细");
+            var callIds = store.Usage.SubAgents.Select(x => x.CallId).ToList();
+            CollectionAssert.Contains(callIds, "call-memory");
+            CollectionAssert.Contains(callIds, "call-ledger");
+            // 合并查询必须带会话归属与回合归属键
+            Assert.AreEqual("s1", queriedSession);
+            Assert.AreEqual(frameworkMetrics.TurnStartedAt, queriedTurn);
+            // 总量仍取轮次级累计，不受明细合并影响
+            Assert.AreEqual(51_000, store.Tokens);
+        }
+        finally
+        {
+            await hub.DisposeAsync();
+        }
+    }
+
+    private sealed class FakeSubAgentUsageQuery(
+        IReadOnlyList<LuBan.AIAgent.Sessions.SubAgentUsageDetails> rows,
+        Action<string, DateTime>? onQuery = null) : LuBan.AIAgent.Sessions.ISubAgentUsageQuery
+    {
+        public Task<IReadOnlyList<LuBan.AIAgent.Sessions.SubAgentUsageDetails>> GetTurnUsagesAsync(
+            string sessionId, DateTime turnStartedAt)
+        {
+            onQuery?.Invoke(sessionId, turnStartedAt);
+            return Task.FromResult(rows);
         }
     }
 

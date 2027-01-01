@@ -19,7 +19,7 @@ namespace LubanAgentCore.Services;
 /// <summary>
 /// Session 管理服务实现 - 使用 SQLite 数据库
 /// </summary>
-public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAgent.Sessions.ISessionUsageStore, ICurrentSessionNotifier, IWorkspaceSessionCleaner, IInterruptedMessageStore, IPendingUserMessageStore
+public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAgent.Sessions.ISessionUsageStore, LuBan.AIAgent.Sessions.ISubAgentUsageRecorder, LuBan.AIAgent.Sessions.ISubAgentUsageQuery, ICurrentSessionNotifier, IWorkspaceSessionCleaner, IInterruptedMessageStore, IPendingUserMessageStore
 {
     /// <summary>
     /// 「发送即落库」但尚未收尾的用户消息状态值。
@@ -32,8 +32,12 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
 
     private readonly SessionRepository _sessionRepo;
     private readonly SessionMessageRepository _messageRepo;
+    private readonly SubAgentUsageRepository _subAgentUsageRepo;
     private readonly SessionDataPurger _purger;
     private readonly string _userId;
+
+    /// <summary>台账写入串行化：同一用户的上报 fire-and-forget 并发到达时按顺序整体替换。</summary>
+    private readonly SemaphoreSlim _subAgentUsageLock = new(1, 1);
 
     /// <summary>
     /// 当前活动会话（进程级「活动会话」指针）。
@@ -57,6 +61,7 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
         _userId = string.IsNullOrWhiteSpace(userId) ? LubanAgentCore.Hosting.LocalUserDefaults.DefaultUserId : userId;
         _sessionRepo = new SessionRepository();
         _messageRepo = new SessionMessageRepository();
+        _subAgentUsageRepo = new SubAgentUsageRepository();
         _purger = new SessionDataPurger(_sessionRepo, _messageRepo, new WorktreeSessionRepository());
     }
 
@@ -218,6 +223,38 @@ public class SessionManager : LuBan.AIAgent.Sessions.ISessionManager, LuBan.AIAg
         => interrupt is null
             ? null
             : JsonSerializer.Serialize(interrupt, SubAgentUsageJsonOptions);
+
+    /// <summary>
+    /// 子智能体用量台账写入：整体替换为最新累计值（单调保护）。
+    /// </summary>
+    /// <param name="record">用量快照（累计值）。</param>
+    /// <remarks>
+    /// 会话归属从回合作用域解析（TokenBudgetScope 的 AsyncLocal 在上报调用链上可达）；
+    /// 无会话归属或无调用标识时忽略。写入失败向上抛由调用方记日志，不打断模型调用链。
+    /// </remarks>
+    public async Task RecordAsync(LuBan.AIAgent.Sessions.SubAgentUsageRecord record)
+    {
+        var sessionId = Infrastructure.TokenBudgetScope.SessionId;
+        if (string.IsNullOrWhiteSpace(sessionId) || string.IsNullOrWhiteSpace(record.CallId)) return;
+
+        await _subAgentUsageLock.WaitAsync().ConfigureAwait(false);
+        try
+        {
+            await _subAgentUsageRepo.UpsertAsync(sessionId, record).ConfigureAwait(false);
+        }
+        finally
+        {
+            _subAgentUsageLock.Release();
+        }
+    }
+
+    /// <summary>
+    /// 取归属指定回合的子智能体用量明细（台账），供收尾落库合并。
+    /// </summary>
+    /// <param name="sessionId">会话标识。</param>
+    /// <param name="turnStartedAt">回合开始时刻（与写入侧同源值）。</param>
+    public async Task<IReadOnlyList<LuBan.AIAgent.Sessions.SubAgentUsageDetails>> GetTurnUsagesAsync(string sessionId, DateTime turnStartedAt)
+        => await _subAgentUsageRepo.GetByTurnAsync(sessionId, turnStartedAt).ConfigureAwait(false);
 
     /// <summary>
     /// 发送即落库：写入本轮用户提问，标记为「待收尾」。

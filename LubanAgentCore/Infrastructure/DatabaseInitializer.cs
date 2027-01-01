@@ -14,6 +14,8 @@
 *
 *****************************************************************************/
 
+using LubanAgentCore.Utils;
+
 namespace LubanAgentCore.Infrastructure;
 
 /// <summary>
@@ -76,6 +78,7 @@ public static class DatabaseInitializer
         EnsureAuthTables();
         EnsureGitCredentialTable();
         EnsureAuxUsageTable();
+        EnsureSubAgentUsageTable();
         EnsurePetTable(messages);
         EnsureSettingTables();
         EnsureAgentTables();
@@ -111,13 +114,13 @@ public static class DatabaseInitializer
 
                 if (fi.Length > SkipInitThresholdBytes)
                 {
-                    messages.Add($"检测到现有数据库 {Path.GetFileName(dbPath)}（{fi.Length / 1024.0:F1}KB），跳过初始化库、表、种子、视图。");
+                    messages.Add($"检测到现有数据库 {Path.GetFileName(dbPath)}（{ByteSize.Format(fi.Length)}），跳过初始化库、表、种子、视图。");
                     LuBanOrm.IsInitTableAndDataComplete = true;
                     return true;
                 }
                 else
                 {
-                    messages.Add($"检测到现有数据库 {Path.GetFileName(dbPath)}（{fi.Length / 1024.0:F1}KB），小于阈值 100KB，将执行初始化。");
+                    messages.Add($"检测到现有数据库 {Path.GetFileName(dbPath)}（{ByteSize.Format(fi.Length)}），小于阈值 {ByteSize.Format(SkipInitThresholdBytes)}，将执行初始化。");
                 }
             }
             catch (Exception ex)
@@ -535,6 +538,22 @@ public static class DatabaseInitializer
         catch (Exception ex)
         {
             Logger.Error("初始化项目辅助调用用量表失败", ex);
+        }
+    }
+
+    /// <summary>
+    /// 确保子智能体用量台账表存在。
+    /// 现有数据库超过阈值时会跳过 CodeFirst 建表，故此处显式建表（幂等）。
+    /// </summary>
+    private static void EnsureSubAgentUsageTable()
+    {
+        try
+        {
+            new SubAgentUsageRepository().Context.CodeFirst.InitTables<DbSubAgentUsage>();
+        }
+        catch (Exception ex)
+        {
+            Logger.Error("初始化子智能体用量台账表失败", ex);
         }
     }
 

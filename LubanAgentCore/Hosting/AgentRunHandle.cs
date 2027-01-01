@@ -729,7 +729,7 @@ public sealed class AgentRunHandle
 
             // 断流/中断同样要记账：真实消耗发生在模型调用上，不因收尾方式不同而消失。
             // 没有正文与段落但确实发过请求时也要写，否则这一轮的消耗在面板里完全不可见。
-            var usage = BuildInterruptedUsage();
+            var usage = await BuildInterruptedUsageAsync().ConfigureAwait(false);
             if (string.IsNullOrWhiteSpace(text) && segments.Count == 0 && usage is null)
             {
                 return;
@@ -769,11 +769,13 @@ public sealed class AgentRunHandle
     /// 两个来源合并后落库，否则「收口/中断 + 在途子智能体」组合会把子智能体消耗丢光。
     /// 两者都拿不到用量时返回 null，由调用方保持旧行为（不写入伪造的 0 用量）。
     /// </remarks>
-    private LuBan.AIAgent.Sessions.TurnUsageDetails? BuildInterruptedUsage()
+    private async Task<LuBan.AIAgent.Sessions.TurnUsageDetails?> BuildInterruptedUsageAsync()
     {
         var run = RunMetrics;
         if (run.MeasuredRequests > 0 && run.TotalTokens > 0)
         {
+            var subAgents = await MergeSubAgentUsagesFromLedgerAsync(
+                TryGetFrameworkMetrics(), TryGetFrameworkSubAgentUsages() ?? []).ConfigureAwait(false);
             return new LuBan.AIAgent.Sessions.TurnUsageDetails(
                 ToTokenInt(run.InputTokens),
                 ToTokenInt(run.CachedTokens),
@@ -781,18 +783,18 @@ public sealed class AgentRunHandle
                 ToTokenInt(run.OutputTokens),
                 LastInputTokens: ToTokenInt(run.LastInputTokens),
                 RequestCount: run.Requests,
-                SubAgents: TryGetFrameworkSubAgentUsages());
+                SubAgents: subAgents.Count > 0 ? subAgents : null);
         }
 
         try
         {
-            var metrics = _services.GetService<LuBan.AIAgent.Hosting.TurnMetrics>();
+            var metrics = TryGetFrameworkMetrics();
             if (metrics is not { HasUsage: true })
             {
                 return null;
             }
 
-            var subAgents = metrics.SubAgentUsages;
+            var subAgents = await MergeSubAgentUsagesFromLedgerAsync(metrics, metrics.SubAgentUsages).ConfigureAwait(false);
             return new LuBan.AIAgent.Sessions.TurnUsageDetails(
                 ToTokenInt(metrics.InputTokens),
                 ToTokenInt(metrics.CachedInputTokens),
@@ -806,6 +808,69 @@ public sealed class AgentRunHandle
         {
             // 作用域已释放：拿不到宿主侧采集器时不影响收尾
             return null;
+        }
+    }
+
+    /// <summary>解析框架侧回合采集器；作用域已释放或未注册时为 null。</summary>
+    private LuBan.AIAgent.Hosting.TurnMetrics? TryGetFrameworkMetrics()
+    {
+        try
+        {
+            return _services.GetService<LuBan.AIAgent.Hosting.TurnMetrics>();
+        }
+        catch (ObjectDisposedException)
+        {
+            return null;
+        }
+    }
+
+    /// <summary>
+    /// 合并框架侧内存明细与台账明细：按调用标识并集，台账覆盖同键条目。
+    /// </summary>
+    /// <param name="metrics">框架侧回合采集器（提供回合归属键）；为 null 时不查台账。</param>
+    /// <param name="inMemory">内存明细（回合采集器累积）。</param>
+    /// <returns>合并后的明细。</returns>
+    /// <remarks>
+    /// 台账逐次上报独立落库：收口强杀/崩溃后已完成轮次的消耗仍可查；
+    /// 收尾补账按回合开始键取台账，与内存视图并集合并，内存条目不被台账回退覆盖
+    /// （内存是同步累加的最新视图，台账可能滞后一笔）。
+    /// </remarks>
+    private async Task<IReadOnlyList<LuBan.AIAgent.Sessions.SubAgentUsageDetails>> MergeSubAgentUsagesFromLedgerAsync(
+        LuBan.AIAgent.Hosting.TurnMetrics? metrics,
+        IReadOnlyList<LuBan.AIAgent.Sessions.SubAgentUsageDetails> inMemory)
+    {
+        try
+        {
+            var query = _services.GetService<LuBan.AIAgent.Sessions.ISubAgentUsageQuery>();
+            if (query is null || metrics is null || metrics.TurnStartedAt == DateTime.MinValue)
+            {
+                return inMemory;
+            }
+
+            var ledgerRows = await query.GetTurnUsagesAsync(SessionId, metrics.TurnStartedAt).ConfigureAwait(false);
+            if (ledgerRows.Count == 0) return inMemory;
+
+            var byCallId = inMemory.Where(x => !string.IsNullOrEmpty(x.CallId))
+                .ToDictionary(x => x.CallId!, StringComparer.Ordinal);
+            // 无调用标识的内存条目原样保留，避免被台账合并吞掉
+            var merged = inMemory.Where(x => string.IsNullOrEmpty(x.CallId)).ToList();
+            foreach (var row in ledgerRows)
+            {
+                if (string.IsNullOrEmpty(row.CallId)) continue;
+                byCallId[row.CallId] = row;
+            }
+
+            merged.AddRange(byCallId.Values);
+            return merged;
+        }
+        catch (ObjectDisposedException)
+        {
+            return inMemory;
+        }
+        catch (Exception ex)
+        {
+            _log($"子智能体用量台账查询失败，退回内存明细：run={RunId} {ex.Message}");
+            return inMemory;
         }
     }
 
