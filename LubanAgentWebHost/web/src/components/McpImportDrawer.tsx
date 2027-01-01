@@ -1,7 +1,8 @@
-import { createMemo, createSignal, For, onCleanup, onMount, Show } from 'solid-js';
+import { createMemo, createSignal, For, Show } from 'solid-js';
 
 import { ConfirmActionDialog, Modal } from './Dialog';
 import { MarketSearchBar } from './MarketSearchBar';
+import { canRunMcpSearch, isSearchStale } from '../lib/marketSearch';
 import { Icon } from './Icons';
 import { t } from '../i18n';
 import { capabilityApi } from '../lib/capability';
@@ -14,9 +15,6 @@ type Tab = 'search' | 'paste';
 
 /** 一页 30 条：和注册表默认一致，抽屉一屏能读完，不做无限加载。 */
 const PAGE_SIZE = 30;
-
-/** 搜索框防抖：输入停顿 300ms 再查，避免每敲一个字打一次上游。 */
-const SEARCH_DEBOUNCE_MS = 300;
 
 /**
  * 从 MCP 市场导入的右侧抽屉。
@@ -38,6 +36,7 @@ export function McpImportDrawer(props: {
   const [tab, setTab] = createSignal<Tab>('search');
 
   const [query, setQuery] = createSignal('');
+  const [submittedQuery, setSubmittedQuery] = createSignal('');
   const [filterStdio, setFilterStdio] = createSignal(false);
   const [filterRemote, setFilterRemote] = createSignal(false);
   const [filterNoAuth, setFilterNoAuth] = createSignal(false);
@@ -58,18 +57,15 @@ export function McpImportDrawer(props: {
 
   const message = (err: unknown): string => (err instanceof Error ? err.message : String(err));
 
-  /** 请求序号：只认最后一次检索的结果，避免防抖/翻页交叠时旧结果盖掉新结果。 */
+  // ???????????????????????????????
   let requestSeq = 0;
 
-  /** 打开抽屉就把焦点放进搜索框：多数人是来搜的，不是来贴的。 */
-  let searchInput: HTMLInputElement | undefined;
-
-  const load = async (cursor: string | null) => {
+  const load = async (cursor: string | null, q: string) => {
     const seq = ++requestSeq;
     setLoading(true);
     setError('');
     try {
-      const page = await searchMcpMarket({ q: query().trim(), limit: PAGE_SIZE, cursor });
+      const page = await searchMcpMarket({ q, limit: PAGE_SIZE, cursor });
       if (seq !== requestSeq) return;
       setItems(page.items ?? []);
       setNextCursor(page.nextCursor ?? null);
@@ -85,32 +81,14 @@ export function McpImportDrawer(props: {
     }
   };
 
-  onMount(() => {
-    searchInput?.focus();
-    void load(null);
-  });
-
-  let debounce: number | undefined;
-  onCleanup(() => {
-    if (debounce) window.clearTimeout(debounce);
-  });
-
-  /** 检索词变化：清游标栈回到第一页，防抖后再查。 */
-  const onQueryInput = (value: string) => {
-    setQuery(value);
-    if (debounce) window.clearTimeout(debounce);
-    debounce = window.setTimeout(() => {
-      setCursors([null]);
-      void load(null);
-    }, SEARCH_DEBOUNCE_MS);
-  };
-
   const resetToFirstPage = () => {
+    const q = query().trim();
+    setSubmittedQuery(q);
     setCursors([null]);
-    void load(null);
+    setOpenId('');
+    void load(null, q);
   };
 
-  /** 筛选只对当前页生效：注册表没有服务端过滤参数。 */
   const visible = createMemo(() => items().filter((item) => {
     if (filterStdio() && item.transport !== 'stdio') return false;
     if (filterRemote() && item.transport === 'stdio') return false;
@@ -128,7 +106,7 @@ export function McpImportDrawer(props: {
     const stack = cursors().slice(0, -1);
     setCursors(stack);
     setOpenId('');
-    void load(stack[stack.length - 1]);
+    void load(stack[stack.length - 1], submittedQuery());
   };
 
   const goNext = () => {
@@ -136,7 +114,7 @@ export function McpImportDrawer(props: {
     if (!cursor || loading()) return;
     setCursors([...cursors(), cursor]);
     setOpenId('');
-    void load(cursor);
+    void load(cursor, submittedQuery());
   };
 
   /** 落库名：注册表全名最后一段，去掉非法字符。 */
@@ -293,8 +271,8 @@ export function McpImportDrawer(props: {
           placeholder={t('capability.mcp.market.search.ph')}
           busy={loading()}
           submitText={t('capability.mcp.market.search.run')}
-          canSubmit={!loading()}
-          onInput={onQueryInput}
+          canSubmit={canRunMcpSearch(loading())}
+          onInput={setQuery}
           onSubmit={resetToFirstPage}
           autoFocus
         />
@@ -329,7 +307,7 @@ export function McpImportDrawer(props: {
 
         <Show when={!loading() && error()}>
           <div class="market-hint">
-            <button class="link" onClick={() => void load(cursors()[cursors().length - 1])}>
+            <button class="link" onClick={() => void load(cursors()[cursors().length - 1], submittedQuery())}>
               {t('common.retry')}
             </button>
           </div>
@@ -436,10 +414,19 @@ export function McpImportDrawer(props: {
           </For>
         </div>
 
+        <Show when={!searched() && !loading()}>
+          <div class="market-hint">{t('capability.mcp.market.search.hint')}</div>
+        </Show>
+
+        <Show when={searched() && isSearchStale(query(), submittedQuery())}>
+          <div class="market-hint">{t('capability.market.search.stale')}</div>
+        </Show>
+
         <Show when={!loading() && searched() && visible().length === 0 && !error()}>
           <div class="market-hint">{t('capability.mcp.market.empty')}</div>
         </Show>
 
+        <Show when={searched()}>
         <div class="mcp-pager">
           <button class="btn ghost" disabled={!hasPrev() || loading()} onClick={goPrev}>
             {t('capability.mcp.market.prev')}
@@ -451,6 +438,7 @@ export function McpImportDrawer(props: {
             {t('capability.mcp.market.next')}
           </button>
         </div>
+        </Show>
       </Show>
 
       <Show when={tab() === 'paste'}>

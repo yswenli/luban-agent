@@ -2,6 +2,7 @@ import { createMemo, createSignal, For, Show } from 'solid-js';
 
 import { Icon } from './Icons';
 import { MarketSearchBar } from './MarketSearchBar';
+import { canRunSkillSearch, isSearchStale } from '../lib/marketSearch';
 import { Modal } from './Dialog';
 import { t } from '../i18n';
 import type { CapabilityItem, CapabilityVisibilityValue } from '../lib/types';
@@ -33,6 +34,7 @@ export function SkillMarketDrawer(props: {
 
   const [view, setView] = createSignal<View>('search');
   const [query, setQuery] = createSignal('');
+  const [submittedQuery, setSubmittedQuery] = createSignal('');
   const [hits, setHits] = createSignal<SkillSearchHit[]>([]);
   const [searched, setSearched] = createSignal(false);
   const [searching, setSearching] = createSignal(false);
@@ -76,6 +78,7 @@ export function SkillMarketDrawer(props: {
     try {
       const items = await skillMarketApi.search(keyword);
       setHits(items);
+      setSubmittedQuery(keyword);
       setSearched(true);
     } catch (err) {
       setHits([]);
@@ -197,7 +200,7 @@ export function SkillMarketDrawer(props: {
             placeholder={t('skillMarket.search.ph')}
             busy={searching()}
             submitText={t('skillMarket.search')}
-            canSubmit={query().trim().length >= 2 && !searching()}
+            canSubmit={canRunSkillSearch(query(), searching())}
             onInput={setQuery}
             onSubmit={() => void runSearch()}
           />
@@ -229,6 +232,10 @@ export function SkillMarketDrawer(props: {
           </Show>
           <Show when={searching()}>
             <div class="market-loading">{t('skillMarket.searching')}</div>
+          </Show>
+
+          <Show when={searched() && isSearchStale(query(), submittedQuery())}>
+            <div class="market-hint">{t('capability.market.search.stale')}</div>
           </Show>
 
           <div class="market-hits">
