@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { CapabilityViewDialog } from '../../components/CapabilityViewDialog';
-import { ConfirmActionDialog } from '../../components/Dialog';
+import { ConfirmActionDialog, Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
 import { SkillMarketDrawer } from '../../components/SkillMarketDrawer';
@@ -57,7 +57,9 @@ export function SkillTab() {
   const [marketOpen, setMarketOpen] = createSignal(false);
   /** 刚装/刚更新的行做一次性高亮，让用户看到落到哪。 */
   const [highlightId, setHighlightId] = createSignal(0);
-  const [error, setError] = createSignal('');
+  const [listError, setListError] = createSignal('');
+  const [draftError, setDraftError] = createSignal('');
+  const [submitting, setSubmitting] = createSignal(false);
   const [notice, setNotice] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [reloadKey, setReloadKey] = createSignal(0);
@@ -90,7 +92,7 @@ export function SkillTab() {
 
   /** 市场抽屉装完：列一条提示、刷新列表、高亮新行。 */
   const onInstalled = (result: { id: number; name: string; renamed: boolean; overwritten: boolean }) => {
-    setError('');
+    setListError('');
     setNotice(
       result.overwritten
         ? t('skillMarket.notice.overwritten', { name: result.name })
@@ -108,7 +110,7 @@ export function SkillTab() {
     if (!target) return;
     setPendingUpdate(null);
     setBusy(true);
-    setError('');
+    setListError('');
     setNotice('');
     try {
       const result = await skillMarketApi.update(target.id);
@@ -122,7 +124,7 @@ export function SkillTab() {
     }
   };
 
-  const reportError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
+  const reportError = (err: unknown) => setListError(err instanceof Error ? err.message : String(err));
 
   const importSkills = async (event: Event) => {
     const input = event.currentTarget as HTMLInputElement;
@@ -131,7 +133,7 @@ export function SkillTab() {
     if (!file) return;
 
     setBusy(true);
-    setError('');
+    setListError('');
     setNotice('');
     try {
       const result = await capabilityApi.importSkills(await readFileBase64(file));
@@ -150,7 +152,7 @@ export function SkillTab() {
 
   const exportSkills = async () => {
     setBusy(true);
-    setError('');
+    setListError('');
     setNotice('');
     try {
       const result = await capabilityApi.exportSkills();
@@ -166,7 +168,7 @@ export function SkillTab() {
   /** 内置条目全局生效：管理员只改启停，内容字段由后端强制保留原值。 */
   const toggleBuiltin = async (item: CapabilityItem) => {
     setBusy(true);
-    setError('');
+    setListError('');
     setNotice('');
     try {
       await capabilityApi.save('skill', {
@@ -189,7 +191,7 @@ export function SkillTab() {
   const openCreate = () => {
     setEditingId(0);
     setDraft(emptyDraft());
-    setError('');
+    setDraftError('');
     setNotice('');
   };
 
@@ -209,19 +211,21 @@ export function SkillTab() {
       enabled: item.enabled,
       ownerUserId: item.ownerUserId,
     });
-    setError('');
+    setDraftError('');
   };
 
   const closeDraft = () => {
     setDraft(null);
     setEditingId(0);
+    setDraftError('');
   };
 
   const submit = async () => {
     const current = draft();
-    if (!current) return;
+    if (!current || submitting()) return;
 
-    setError('');
+    setSubmitting(true);
+    setDraftError('');
     try {
       await capabilityApi.save('skill', {
         id: editingId(),
@@ -241,7 +245,9 @@ export function SkillTab() {
       closeDraft();
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setDraftError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -254,7 +260,7 @@ export function SkillTab() {
       await capabilityApi.remove('skill', target.id);
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setListError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -289,8 +295,8 @@ export function SkillTab() {
         </div>
       </div>
 
-      <Show when={error()}>
-        <div class="notice warn">{error()}</div>
+      <Show when={listError()}>
+        <div class="notice warn">{listError()}</div>
       </Show>
 
       <Show when={notice()}>
@@ -403,7 +409,26 @@ export function SkillTab() {
       </div>
 
       <Show when={draft()}>
-        <div class="inline-form">
+        <Modal
+          title={editingId() ? t('capability.skill.edit') : t('capability.skill.new')}
+          subtitle={draft()!.name || undefined}
+          busy={busy() || submitting()}
+          onClose={closeDraft}
+          footer={
+            <>
+              <button class="btn ghost" disabled={submitting()} onClick={closeDraft}>
+                {t('common.cancel')}
+              </button>
+              <button class="btn" disabled={submitting()} onClick={() => void submit()}>
+                {t('common.save')}
+              </button>
+            </>
+          }
+        >
+          <div class="cap-form">
+            <Show when={draftError()}>
+              <div class="notice warn">{draftError()}</div>
+            </Show>
           <div class="form-row">
             <label class="form-label">{t('capability.col.name')}</label>
             <input
@@ -478,15 +503,8 @@ export function SkillTab() {
               </select>
             </div>
           </Show>
-          <div class="form-actions">
-            <button class="btn" onClick={submit}>
-              {t('common.save')}
-            </button>
-            <button class="btn ghost" onClick={closeDraft}>
-              {t('common.cancel')}
-            </button>
           </div>
-        </div>
+        </Modal>
       </Show>
 
       <Show when={pendingDelete()}>
