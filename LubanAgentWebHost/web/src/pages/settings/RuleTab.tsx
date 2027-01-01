@@ -1,7 +1,7 @@
 import { createMemo, createResource, createSignal, For, Show } from 'solid-js';
 
 import { CapabilityViewDialog } from '../../components/CapabilityViewDialog';
-import { ConfirmActionDialog } from '../../components/Dialog';
+import { ConfirmActionDialog, Modal } from '../../components/Dialog';
 import { Icon } from '../../components/Icons';
 import { AsyncState, LoadingMask } from '../../components/LoadingMask';
 import { capabilityApi, downloadText } from '../../lib/capability';
@@ -50,7 +50,9 @@ export function RuleTab() {
   const [editingId, setEditingId] = createSignal<number>(0);
   const [pendingDelete, setPendingDelete] = createSignal<CapabilityItem | null>(null);
   const [viewing, setViewing] = createSignal<CapabilityItem | null>(null);
-  const [error, setError] = createSignal('');
+  const [listError, setListError] = createSignal('');
+  const [draftError, setDraftError] = createSignal('');
+  const [submitting, setSubmitting] = createSignal(false);
   const [notice, setNotice] = createSignal('');
   const [busy, setBusy] = createSignal(false);
   const [reloadKey, setReloadKey] = createSignal(0);
@@ -71,7 +73,7 @@ export function RuleTab() {
 
   const isBuiltin = (item: CapabilityItem) => String(item.extra.source ?? '') === 'builtin';
 
-  const reportError = (err: unknown) => setError(err instanceof Error ? err.message : String(err));
+  const reportError = (err: unknown) => setListError(err instanceof Error ? err.message : String(err));
 
   const importRules = async (event: Event) => {
     const input = event.currentTarget as HTMLInputElement;
@@ -80,7 +82,7 @@ export function RuleTab() {
     if (!file) return;
 
     setBusy(true);
-    setError('');
+    setListError('');
     setNotice('');
     try {
       const result = await capabilityApi.importRules(await file.text());
@@ -98,7 +100,7 @@ export function RuleTab() {
 
   const exportRules = async () => {
     setBusy(true);
-    setError('');
+    setListError('');
     setNotice('');
     try {
       const result = await capabilityApi.exportRules();
@@ -114,7 +116,7 @@ export function RuleTab() {
   /** 内置规则全局生效：管理员只改启停。 */
   const toggleBuiltin = async (item: CapabilityItem) => {
     setBusy(true);
-    setError('');
+    setListError('');
     setNotice('');
     try {
       await capabilityApi.save('rule', {
@@ -137,7 +139,7 @@ export function RuleTab() {
   const openCreate = () => {
     setEditingId(0);
     setDraft(emptyDraft());
-    setError('');
+    setDraftError('');
     setNotice('');
   };
 
@@ -156,19 +158,21 @@ export function RuleTab() {
       enabled: item.enabled,
       ownerUserId: item.ownerUserId,
     });
-    setError('');
+    setDraftError('');
   };
 
   const closeDraft = () => {
     setDraft(null);
     setEditingId(0);
+    setDraftError('');
   };
 
   const submit = async () => {
     const current = draft();
-    if (!current) return;
+    if (!current || submitting()) return;
 
-    setError('');
+    setSubmitting(true);
+    setDraftError('');
     try {
       await capabilityApi.save('rule', {
         id: editingId(),
@@ -188,7 +192,9 @@ export function RuleTab() {
       closeDraft();
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setDraftError(err instanceof Error ? err.message : String(err));
+    } finally {
+      setSubmitting(false);
     }
   };
 
@@ -201,7 +207,7 @@ export function RuleTab() {
       await capabilityApi.remove('rule', target.id);
       await reload();
     } catch (err) {
-      setError(err instanceof Error ? err.message : String(err));
+      setListError(err instanceof Error ? err.message : String(err));
     }
   };
 
@@ -229,8 +235,8 @@ export function RuleTab() {
         </div>
       </div>
 
-      <Show when={error()}>
-        <div class="notice warn">{error()}</div>
+      <Show when={listError()}>
+        <div class="notice warn">{listError()}</div>
       </Show>
 
       <Show when={notice()}>
@@ -324,7 +330,26 @@ export function RuleTab() {
       </div>
 
       <Show when={draft()}>
-        <div class="inline-form">
+        <Modal
+          title={editingId() ? t('capability.rule.edit') : t('capability.rule.new')}
+          subtitle={draft()!.name || undefined}
+          busy={busy() || submitting()}
+          onClose={closeDraft}
+          footer={
+            <>
+              <button class="btn ghost" disabled={submitting()} onClick={closeDraft}>
+                {t('common.cancel')}
+              </button>
+              <button class="btn" disabled={submitting()} onClick={() => void submit()}>
+                {t('common.save')}
+              </button>
+            </>
+          }
+        >
+          <div class="cap-form">
+            <Show when={draftError()}>
+              <div class="notice warn">{draftError()}</div>
+            </Show>
           <div class="form-row">
             <label class="form-label">{t('capability.col.name')}</label>
             <input
@@ -410,15 +435,8 @@ export function RuleTab() {
               <span>{t('capability.col.enabled')}</span>
             </label>
           </div>
-          <div class="form-actions">
-            <button class="btn" onClick={submit}>
-              {t('common.save')}
-            </button>
-            <button class="btn ghost" onClick={closeDraft}>
-              {t('common.cancel')}
-            </button>
           </div>
-        </div>
+        </Modal>
       </Show>
 
       <Show when={pendingDelete()}>
