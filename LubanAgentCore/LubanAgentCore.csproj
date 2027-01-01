@@ -8,15 +8,17 @@
 	<ItemGroup>
 		<!-- 框架包走 nexus3 私有源，版本人工控制。
 		     这四个包必须同版本（避免「新 AIAgent + 旧 Common」混装）。 -->
-		<PackageReference Include="LuBan.AIAgent" Version="2026.12.29.2" />
-		<PackageReference Include="LuBan.Common" Version="2026.12.29.2" />
-		<PackageReference Include="LuBan.Logging" Version="2026.12.29.2" />
-		<PackageReference Include="LuBan.Orm" Version="2026.12.29.2" />
+		<PackageReference Include="LuBan.AIAgent" Version="2027.1.1.1" />
+		<PackageReference Include="LuBan.Common" Version="2027.1.1.1" />
+		<PackageReference Include="LuBan.Logging" Version="2027.1.1.1" />
+		<PackageReference Include="LuBan.Orm" Version="2027.1.1.1" />
 		<!-- 产品侧厂商连接器（云效）已并入本程序集（Connectors/AliyunDevOps/），不再独立成程序集；
 		     宿主仍显式注册（AgentHostBuilder → AddAliyunDevOpsConnector），ALC 回落语义不变。 -->
 		<!-- Microsoft.Extensions.DependencyInjection / Options / Configuration / AI
 		     不再显式声明：统一由 LuBan.AIAgent / Common / Logging 传递提供（10.0.13 / 10.11.0）。
 		     显式钉低版本会触发 NU1605 包降级（NuGet 直接引用最近者优先）。 -->
+		<!-- 框架已清零 ASP.NET Core 依赖：AddEnvironmentVariables 扩展原先由共享框架提供，现显式声明 -->
+		<PackageReference Include="Microsoft.Extensions.Configuration.EnvironmentVariables" Version="11.0.1" />
 		<PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.32.0" />
 		<PackageReference Include="Microsoft.ML.Tokenizers" Version="3.0.0" />
 		<!-- System.Security.Cryptography.Pkcs 由 LuBan.Orm 传递提供（11.0.1）；

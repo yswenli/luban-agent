@@ -367,6 +367,8 @@ public static class Program
                 // SAEA 会把 Root 里的路径分隔符全部去掉再拼到 exe 目录的父级下，
                 // 所以这里只能给相对单段目录名，绝对路径必然 404
                 Root = "wwwroot",
+                // SAEA.MVC 27 起 Urls 为 null 时不回退 Port；空数组才按 Port 监听
+                Urls = [],
                 // 长回合 SSE 由动作内部流式写出，动作本身要阻塞到流结束，必须远大于默认 180s
                 Timeout = settings.TimeoutSeconds,
                 IsDebug = settings.Debug,

@@ -31,7 +31,7 @@
 
 	<ItemGroup>
 		<!-- SAEA.MVC 只按 /{controller}/{action} 派发，控制器必须与宿主同程序集 -->
-		<PackageReference Include="SAEA.MVC" Version="26.12.10.1" />
+		<PackageReference Include="SAEA.MVC" Version="27.1.1.1" />
 	</ItemGroup>
 
 	<ItemGroup>
