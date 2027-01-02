@@ -5303,12 +5303,13 @@ button.attachment-chip:focus-visible {
   background: var(--green-border);
 }
 
-.model-cabin-signal {
+.model-cabin .model-cabin-signal {
   display: inline-flex;
   align-items: flex-end;
   gap: 2px;
   height: 12px;
   flex: none;
+  margin-right: 6px;
 }
 
 .model-cabin-signal i {
