@@ -30,8 +30,8 @@ pwsh -File ./build-image.ps1 -SaveTo release
 ```powershell
 dotnet publish ..\LubanAgentWebHost.csproj -c Release -r linux-x64 --self-contained false `
     -o ..\bin\docker-publish\linux-x64 -p:DebugType=None -p:DebugSymbols=false
-docker build -f Dockerfile -t luban-agent-webhost:3.26.12.251 ..\bin\docker-publish\linux-x64
-docker save -o ..\..\artifacts\release\luban-agent-webhost-3.26.12.251.tar luban-agent-webhost:3.26.12.251
+docker build -f Dockerfile -t luban-agent-webhost:3.27.1.21 ..\bin\docker-publish\linux-x64
+docker save -o ..\..\artifacts\release\luban-agent-webhost-3.27.1.21.tar luban-agent-webhost:3.27.1.21
 ```
 
 ARM 宿主加 `-Runtime linux-arm64` 重新发布打镜像。
@@ -44,7 +44,7 @@ ARM 宿主加 `-Runtime linux-arm64` 重新发布打镜像。
 
 ```bash
 mkdir -p ~/luban && cd ~/luban
-scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\artifacts\release\luban-agent-webhost-3.26.12.251.tar' user@server:~/luban/
+scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\artifacts\release\luban-agent-webhost-3.27.1.21.tar' user@server:~/luban/
 scp -P 22 'D:\WorkBench\Walle\luban\luban-agent\LubanAgentWebHost\Docker\{install.sh,docker-compose.yml,.env.example}' user@server:~/luban/
 ```
 
@@ -61,8 +61,8 @@ sudo bash install.sh --port 8080                       # 换宿主端口
 sudo bash install.sh --password 'YourPass123'          # 指定管理员密码
 sudo bash install.sh --data-dir /data/luba-agent       # 换外挂目录（不要放 /tmp 或 tmpfs）
 sudo bash install.sh --image ~/luban/xxx.tar           # 显式指定镜像包（默认自动找同目录 tar）
-sudo bash install.sh --image harbor.example.com/devops/luban-agent-webhost:3.26.12.251   # 直接指定镜像名
-sudo bash install.sh --registry registry.example.com/luban/luban-agent-webhost:3.26.12.251
+sudo bash install.sh --image harbor.example.com/devops/luban-agent-webhost:3.27.1.21   # 直接指定镜像名
+sudo bash install.sh --registry registry.example.com/luban/luban-agent-webhost:3.27.1.21
 ```
 
 `--image` 两种都收：路径指向文件就 `docker load` 导入；写镜像名/镜像 ID 就直接用本机那份（本机没有时先 `docker pull`，例如 Harbor 流水线已经推好、服务器 `docker images` 里能看到的场景）。`--registry` 则强制先 pull。
@@ -165,8 +165,8 @@ sudo docker compose down
 sudo docker compose up -d
 
 # 升级到新版本：导入新 tar 后重建容器
-sudo docker load -i luban-agent-webhost-3.27.0.1.tar
-sudo bash install.sh --image luban-agent-webhost-3.27.0.1.tar
+sudo docker load -i luban-agent-webhost-3.27.1.21.tar
+sudo bash install.sh --image luban-agent-webhost-3.27.1.21.tar
 
 # 离线重置密码（先停容器；密码只打印一次）
 sudo docker compose stop

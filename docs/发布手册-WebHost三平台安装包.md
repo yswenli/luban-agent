@@ -5,16 +5,16 @@
 
 ## 1. 产出一览
 
-| 平台 | 文件名 | 大小（3.26.12.251 实测） | 安装形态 |
+| 平台 | 文件名 | 大小（3.27.1.21 实测） | 安装形态 |
 |---|---|---|---|
-| Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 128.5 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
-| Ubuntu 22.04+/Debian 12+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 123.7 MB | `/opt/luban-agent` + systemd 服务 |
-| macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 155.8 MB | 解包执行 `install.sh` |
+| Windows 10/11 x64 | `LubanAgentWebHost-<ver>-win-x64.msi` | 120.4 MB | perUser，装到 `%LOCALAPPDATA%\Programs\LubanAgent`，免 UAC |
+| Ubuntu 22.04+/Debian 12+ x64 | `luban-agent-webhost_<ver>_amd64.deb` | 116.7 MB | `/opt/luban-agent` + systemd 服务 |
+| macOS 12+ Apple Silicon | `LubanAgentWebHost-<ver>-osx-arm64.tar.gz` | 146.1 MB | 解包执行 `install.sh` |
 | 校验 | `SHA256SUMS` | — | `sha256sum -c` |
 | Release 正文 | `GitHub-Release-<ver>.md` | — | 直接粘贴到 Release 描述 |
 
 命名规则：Windows/macOS 用 `LubanAgentWebHost-<ver>-<rid>.<ext>`，Linux 遵循 Debian 规范 `包名_版本_架构.deb`。
-`<ver>` 是 csproj 的四段版本（当前 `3.26.12.251`）。
+`<ver>` 是 csproj 的四段版本（当前 `3.27.1.21`）。
 
 ## 2. 下次发布：五步
 
@@ -61,9 +61,10 @@ dotnet publish LubanAgentWebHost/LubanAgentWebHost.csproj -c Release -r <rid> --
   [-p:PlatformTarget=AnyCPU]      # 仅 osx-* / linux-arm* 需要
 ```
 
-体积构成（3.26.12.251 实测，win-x64）：自包含发布 499 MB，其中 SkiaSharp PDB 96 MB、
-Playwright 驱动 109 MB（含 node.exe 95 MB）、嵌入模型 52 MB、onnxruntime `.lib` 21 MB；
-剔除后 273 MB，MSI 压缩到 126 MB。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
+体积构成（3.27.1.21 实测）：剔除 pdb / 原生 `.lib` / 卫星语言包 / Playwright 驱动后的 stage 为
+win-x64 256.5 MB、linux-x64 270.9 MB、osx-arm64 308.3 MB；压缩后 MSI 120.4 MB、deb 116.7 MB、tar.gz 146.1 MB。
+剔除项的大头（3.0.11.28 时的构成）：SkiaSharp PDB 96 MB、Playwright 驱动 109 MB（含 node.exe 95 MB）、
+onnxruntime `.lib` 21 MB；包内保留 52 MB 嵌入模型。**模型保留在包里**（离线可用检索），Docker 镜像仍按需下载。
 
 ## 4. 三平台安装包内部结构
 
@@ -116,19 +117,22 @@ LubanAgentWebHost-<ver>-osx-arm64/
 
 ## 6. 验证清单
 
-发布前至少过一遍（3.26.12.251 全部通过）：
+发布前至少过一遍（3.27.1.21 全部通过）：
 
 ```powershell
 # ① MSI 安装/卸载/快捷方式
-msiexec /i artifacts\release\LubanAgentWebHost-3.26.12.251-win-x64.msi /qn /norestart
+msiexec /i artifacts\release\LubanAgentWebHost-3.27.1.21-win-x64.msi /qn /norestart
 Test-Path "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe"
 Get-ChildItem "$env:APPDATA\Microsoft\Windows\Start Menu\Programs\Luban Agent"
-msiexec /x artifacts\release\LubanAgentWebHost-3.26.12.251-win-x64.msi /qn /norestart
+msiexec /x artifacts\release\LubanAgentWebHost-3.27.1.21-win-x64.msi /qn /norestart
 
 # ② 打包产物能否真跑（用临时数据根，不污染 ~/.luban-agent）
+# 先确认端口真的没人监听，否则健康检查会打到别的实例（见 §8-19）
+Get-NetTCPConnection -LocalPort 18311 -State Listen -ErrorAction SilentlyContinue   # 必须为空
 $env:LUBAN_AGENT_HOME="$env:TEMP\luban-smoke\home"
-& "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe" --http --port 18099 --no-trust-cert
-Invoke-WebRequest http://127.0.0.1:18099/system/health -UseBasicParsing   # 期望 200 且 version 匹配
+& "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe" --http --port 18311 --no-trust-cert
+Invoke-WebRequest http://127.0.0.1:18311/system/health -UseBasicParsing   # 期望 200 且 version 匹配
+& "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe" --status
 & "$env:LOCALAPPDATA\Programs\LubanAgent\LubanAgentWebHost.exe" --stop
 
 # ③ deb 结构与脚本
@@ -183,6 +187,7 @@ gh release create "v$VER" \
 16. **仓库开了 `core.autocrlf=true`，`.sh` 会在 git 触碰工作区时变成 CRLF**：`git stash push`/`pop`、`git checkout -- <file>` 之后，`unix-build.sh`、`install.sh` 等工作区文件被重写成 CRLF，WSL 里执行直接报 `set: pipefail: invalid option name`，打包在 deb 环节中断（MSI 已经出来了，容易误以为整条链路没问题）。规避：改完 `.sh` 用 `bash -n` 验语法；发生过 stash/checkout 就把行尾转回 LF（`$t.Replace("\r\n","\n")` 后以 UTF-8 无 BOM 写回）。**根治手段已落地**：仓库根已加 `.gitattributes`，对 `*.sh`、`Packaging/linux/DEBIAN/*`、`Packaging/linux/luban-agent-webhost`、`.service`/`.default`、macOS `.plist`、`Dockerfile`、`docker-compose.yml` 等强制 `eol=lf`；`pack.ps1` 等 PowerShell 脚本不受影响（仍为 CRLF）。新增 Unix 侧脚本后用 `git check-attr eol -- <file>` 确认返回 `lf`，索引里用 `git show :<file>` 按字节确认 `CR=0`。
 17. **`-Rids a,b` 经 `pwsh -File` 传入会变成单个字符串**：日志里看到 `publish linux-x64,osx-arm64` 就是踩了这个，`dotnet publish` 因 RID 非法直接失败。改用 `pwsh -NoProfile -Command "& '...\pack.ps1' -SkipWindows -Rids linux-x64,osx-arm64"`，参数才会按数组展开。
 18. **只重出 Unix 包**：MSI 成功后 Unix 环节失败时，不用整条重跑；`-SkipWindows -Rids linux-x64,osx-arm64` 即可，SHA256SUMS 会把已存在的 MSI 一并纳入。
+19. **冒烟测试的端口可能已被 WSL / Docker 的端口转发占着，健康检查会打到旧实例上**：3.27.1.21 这轮选了 18098，`GET /system/health` 返回 200，但 `version` 是上一版 `3.26.12.251`，`--status` 又说「没有运行中的实例」——原因是 18098 已被 `wslrelay.exe`（WSL）与 `com.docker.backend.exe`（Docker Desktop）转发，应答来自 WSL/Docker 里跑的旧容器。判据有两条：数据根里没有 `webhost` 目录、`--status` 认不到实例。**测之前必须 `Get-NetTCPConnection -LocalPort <port> -State Listen` 为空**，并核对 `health.data.version` 与本次版本号一致（`--version` 只验程序自身，验不出端口被占）。
 
 ## 9. 后续可优化（按收益排序）
 
