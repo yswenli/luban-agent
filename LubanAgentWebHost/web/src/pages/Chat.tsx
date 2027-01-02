@@ -1,5 +1,6 @@
 import { createEffect, createMemo, createSignal, For, Index, Match, on, onCleanup, onMount, Show, Switch, untrack } from 'solid-js';
 
+import lubanAgentMarkUrl from '../asserts/lubanagent-mark.png';
 import { AnchorDock } from '../components/AnchorDock';
 import { AttachmentChip, attachmentImageUrl } from '../components/AttachmentChip';
 import { ComposerEditor, type ComposerAnchor, type ComposerAttachment, type ComposerEditorHandle, type MentionToken } from '../components/ComposerEditor';
@@ -4434,7 +4435,12 @@ function ChatRow(props: {
             <div class="msg msg-assistant" data-msg-role="assistant" data-msg-time={item().time}>
               <Index each={assistantSections()}>
                 {(section, index) => (
-                  <Switch>
+                  <div class="assistant-section" classList={{ 'has-brand-mark': index === 0 }}>
+                    <Show when={index === 0}>
+                      <img class="assistant-brand-mark" src={lubanAgentMarkUrl} alt="" aria-hidden="true" />
+                    </Show>
+                    <div class="assistant-section-content">
+                      <Switch>
                     <Match when={section().kind === 'text'}>
                       <div class="assistant-text">
                         {/* 流式正文同样会被上游按帧补空行，渲染前收拢（历史干净数据经该函数原样返回） */}
@@ -4466,7 +4472,9 @@ function ChatRow(props: {
                         live={item().streaming && index === assistantSections().length - 1}
                       />
                     </Match>
-                  </Switch>
+                      </Switch>
+                    </div>
+                  </div>
                 )}
               </Index>
 

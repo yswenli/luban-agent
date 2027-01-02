@@ -3128,6 +3128,32 @@ button.attachment-chip:focus-visible {
   margin: 0 2px;
 }
 
+/* 每轮助手回复首段左侧的品牌图标：非首段不参与 flex 布局，保持原排版间距 */
+.assistant-section,
+.assistant-section-content {
+  display: contents;
+}
+
+.assistant-section.has-brand-mark {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.assistant-section.has-brand-mark .assistant-section-content {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+
+.assistant-brand-mark {
+  width: 18px;
+  height: 18px;
+  flex-shrink: 0;
+  margin-top: 8px;
+  border-radius: 4px;
+}
+
 .assistant-text {
   word-break: break-word;
 }

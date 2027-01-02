@@ -228,9 +228,33 @@ public sealed class AuxChatInvoker(
                        attribution.UserId,
                        attribution.WorkspaceId))
             {
-                response = await client
-                    .GetResponseAsync(request.Messages, chatOptions, timeoutCts.Token)
-                    .ConfigureAwait(false);
+                try
+                {
+                    response = await client
+                        .GetResponseAsync(request.Messages, chatOptions, timeoutCts.Token)
+                        .ConfigureAwait(false);
+                }
+                catch (Exception ex) when (CanRetryWithTemperatureFallback(ex, chatOptions, timeoutCts))
+                {
+                    var fallback = TryParseAllowedTemperature(ex);
+                    chatOptions.Temperature = fallback;
+                    Logger.Warn(
+                        $"辅助模型调用参数降级重试：purpose={request.Purpose}, model={chosenModel}, " +
+                        $"temperature={(fallback.HasValue ? fallback.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unset")}, " +
+                        $"error={ex.Message}");
+                    using (TokenBudgetScope.Enter(
+                               attribution.SessionId,
+                               null,
+                               request.Purpose,
+                               null,
+                               attribution.UserId,
+                               attribution.WorkspaceId))
+                    {
+                        response = await client
+                            .GetResponseAsync(request.Messages, chatOptions, timeoutCts.Token)
+                            .ConfigureAwait(false);
+                    }
+                }
             }
 
             var usage = AuxUsageMapper.FromUsage(response?.Usage, chosenModel);
