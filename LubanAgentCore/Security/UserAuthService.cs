@@ -39,7 +39,7 @@ public sealed class UserAuthService
     public const string BuiltInAdminDisplayName = "管理员";
 
     /// <summary>密码最小长度。</summary>
-    public const int MinPasswordLength = 8;
+    public const int MinPasswordLength = 6;
 
     /// <summary>显示名最大长度（列宽 128，这里收紧，避免顶栏与列表被超长文本撑破）。</summary>
     public const int MaxDisplayNameLength = 64;

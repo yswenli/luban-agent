@@ -4,7 +4,7 @@
 
 | 文件 | 作用 |
 |---|---|
-| `Dockerfile` | 运行时镜像：`aspnet:10.0` + git/libgomp1/curl/tzdata/python3，非 root `app` 用户（uid 1654），`HEALTHCHECK` 探 `/system/health` |
+| `Dockerfile` | 运行时镜像：`runtime:10.0`（SAEA.MVC 只需 Microsoft.NETCore.App）+ git/libgomp1/curl/tzdata/python3，非 root `app` 用户（uid 1654），`HEALTHCHECK` 探 `/system/health` |
 | `.dockerignore` | 剔除 Playwright 驱动（252 MB）、嵌入模型包（52 MB）与调试符号，构建时由脚本复制到发布目录根部 |
 | `build-image.ps1` | 一步完成 `dotnet publish` + `docker build`，镜像标签取 csproj `<Version>`，`-SaveTo` 可顺带导出 tar |
 | `docker-compose.yml` | 单容器编排：`.env` 注入、宿主目录外挂到 `/data`、端口、30s 停止宽限期 |
@@ -22,7 +22,7 @@
 # 在 LubanAgentWebHost/Docker 目录下
 pwsh -File ./build-image.ps1 -SaveTo release
 # 产物：镜像 luban-agent-webhost:<csproj 版本> 与 latest
-#       artifacts/release/luban-agent-webhost-<版本>.tar（约 460 MB）
+#       artifacts/release/luban-agent-webhost-<版本>.tar（约 478 MB）
 ```
 
 脚本实际执行三步，等价命令：
@@ -36,7 +36,7 @@ docker save -o ..\..\artifacts\release\luban-agent-webhost-3.27.1.21.tar luban-a
 
 ARM 宿主加 `-Runtime linux-arm64` 重新发布打镜像。
 
-**为什么不在 Ubuntu 上直接 `docker compose build`**：`LubanAgentCore` 依赖的 `LuBan.*` 框架包发布在私有 nexus 源，仓库里的 `NuGet.Config` 只声明 nuget.org，且当前版本（如 `2026.12.10.1`）尚未同步到公开源。把 nexus 账号密码通过 `--build-arg` 传进构建，会留在镜像层历史里，所以统一走「本机发布 + tar 交付」。
+**为什么不在 Ubuntu 上直接 `docker compose build`**：`LubanAgentCore` 依赖的 `LuBan.*` 框架包发布在私有 nexus 源，仓库里的 `NuGet.Config` 只声明 nuget.org，且当前版本（如 `2027.1.2.1`）尚未同步到公开源。把 nexus 账号密码通过 `--build-arg` 传进构建，会留在镜像层历史里，所以统一走「本机发布 + tar 交付」。
 
 ## 部署到 Ubuntu
 
@@ -90,8 +90,8 @@ docker compose logs -f
 | `LUBAN_WEBHOST_PORT` / `LUBAN_WEBHOST_TAG` | 宿主端口（容器内固定 18080）、镜像标签 |
 | `LUBAN_WEBHOST_IMAGE` | 完整镜像地址，`install.sh --registry` 时由脚本写入；不填则用 `luban-agent-webhost:<TAG>` |
 | `LUBAN_AGENT_HOME=/data` | 数据根：SQLite 库、模型、仓库、工作区、JWT 密钥、插件 |
-| `HOME=/data` | 框架级 `~/.luban-agent`（skills/rules/mcps）与 git 凭据跟随它，必须也是 `/data` 才随挂载保留 |
-| `LuBanLoggingOptions__Directory=/data/logs` | 滚动日志目录；镜像内默认是进程目录下的 `logs`（`/app` 对 `app` 用户只读） |
+| `HOME=/data` | 框架级 `~/.luban-agent`（skills/rules/mcps）与 git 凭据跟随它；镜像已默认设为 `/data`，随挂载保留 |
+| `LuBanLoggingOptions__Directory=/data/logs` | 滚动日志目录，随挂载卷保留；镜像内默认是进程目录下的 `logs`（`/app/logs`，`app` 用户可写但不随卷保留） |
 | `LuBanLoggingOptions__EnableConsole=true` | 镜像内默认 `false`；打开后 `docker logs` 才能看到框架日志 |
 | `LuBanAgent__Tools__Retrieval__DownloadUrl` | 嵌入模型包地址，首启下载到 `/data/models`；留空则离线启动、检索功能自动禁用 |
 | `LuBanAgent__Tools__Script__PythonPath=python3` | 脚本工具解释器；Debian 只有 `python3`，没有 `python` |
@@ -178,4 +178,4 @@ sudo docker compose start
 du -sh ~/workspace/docker-data/luba-agent/*
 ```
 
-镜像约 461 MB（`docker images` 显示值，未压缩）；构建上下文约 143 MiB，已剔除 Playwright 驱动与模型包。
+镜像约 478 MB（`docker images` 显示值，未压缩）；构建上下文约 143 MiB，已剔除 Playwright 驱动与模型包。
