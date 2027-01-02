@@ -105,6 +105,7 @@ import {
   setPermissionModeKey,
   loadSessionGeneration,
   refreshProviderModels,
+  refreshProviders,
   readonlyWikiWorkspaceIds,
   refreshSessions,
   reloadSessionGenerations,
@@ -299,20 +300,23 @@ export function ChatPage(props: { sessionId: string }) {
   // 未发送就离开草稿页：直接销毁本地草稿实例，服务端不产生任何记录
   onCleanup(() => {
     if (isDraftSessionId(props.sessionId)) dropChat(props.sessionId);
+    window.clearTimeout(hoverPanelTimer);
   });
 
   const [input, setInput] = createSignal(chat.composerDraft());
   const [plusMenu, setPlusMenu] = createSignal<{ x: number; y: number } | null>(null);
-  const [effortMenu, setEffortMenu] = createSignal<{ x: number; y: number } | null>(null);
   const [permissionMenu, setPermissionMenu] = createSignal<{ x: number; y: number } | null>(null);
-  const [ctxMenu, setCtxMenu] = createSignal<{ x: number; y: number } | null>(null);
-  /** 上下文窗口菜单：与设置页「模型能力」的窗口下拉同源，改的是当前会话模型的档案。 */
-  const [windowMenu, setWindowMenu] = createSignal<{ x: number; y: number } | null>(null);
-  const [windowProfile, setWindowProfile] = createSignal<ModelProfile | null>(null);
-  const [windowBusy, setWindowBusy] = createSignal(false);
-  /** 上次打开上下文预算菜单的锚点：菜单里切到窗口菜单时复用同一位置。 */
-  let ctxMenuAnchor: DOMRect | null = null;
   const [modelMenu, setModelMenu] = createSignal<{ x: number; y: number } | null>(null);
+  /** 右侧参数面板当前绑定的模型（光标悬停的模型项）；null 表示只展示模型列表。 */
+  const [hoverModel, setHoverModel] = createSignal<{ providerId: string; modelId: string; providerName: string } | null>(null);
+  /** 右侧面板目标模型的能力档案（档位与窗口预设）。 */
+  const [panelModelProfile, setPanelModelProfile] = createSignal<ModelProfile | null>(null);
+  const [windowBusy, setWindowBusy] = createSignal(false);
+  const [budgetOpen, setBudgetOpen] = createSignal(false);
+  let modelMenuAnchor: DOMRect | null = null;
+  let hoverPanelTimer: number | undefined;
+  /** PopMenu 捕获阶段的外部点击会先触发 onClose；据此区分「再次点舱关闭」与「打开」。 */
+  let modelMenuClosedAt = 0;
   const [modelsLoading, setModelsLoading] = createSignal(false);
   /** 模型菜单顶部搜索框的关键词：即时筛选下方模型列表。 */
   const [modelQuery, setModelQuery] = createSignal('');
@@ -973,22 +977,26 @@ export function ChatPage(props: { sessionId: string }) {
     }
     void saveSessionGeneration(props.sessionId, effort, tier);
   }
-  /** 上下文 pill 的展示值：多档显示选中档位，单档（窗口 < 300K）显示窗口本身。 */
-  const contextPillValue = () => {
+  /** 一体舱上下文窗口：直接展示窗口大小，不混用「跟随模型」预算文案。 */
+  const cabinWindowLabel = () => {
+    const win = tierWindow();
+    if (win > 0) return formatTier(win);
     const tiers = tierOptions();
-    return tiers.length > 1 ? (currentTier() ?? Math.max(...tiers)) : (tierWindow() || tiers[0] || 0);
+    return tiers.length > 0 ? formatTier(Math.max(...tiers)) : '';
   };
-  /** 多档 pill 文案：选中末档显示「跟随模型」，其余显示具体档位刻度。 */
-  const contextPillText = () => {
-    const current = currentTier();
-    return current != null && current === followTier() ? t('effort.followModel') : formatTier(contextPillValue());
+
+  /** 思考档位对应的递增信号格数（1..3）。 */
+  const effortBarCount = (value: string, options: string[]) => {
+    const index = options.indexOf(value);
+    if (index < 0 || options.length === 0) return 1;
+    return Math.max(1, Math.ceil(((index + 1) / options.length) * 3));
   };
-  /** 菜单顺序：跟随模型（窗口末档）置顶，其余档位升序；显示名相同的项合并，避免自定义窗口与预设刻度重复。 */
+
+  /** 预算档位菜单项：末档（跟随模型）置顶，其余升序，按格式化标签去重。 */
   const ctxMenuTiers = () => {
     const tiers = tierOptions();
     const follow = followTier();
     if (follow == null) return [];
-
     const seen = new Set<string>();
     const items: number[] = [];
     for (const tier of [follow, ...tiers.filter((value) => value !== follow)]) {
@@ -1000,56 +1008,109 @@ export function ChatPage(props: { sessionId: string }) {
     return items;
   };
 
-  /**
-   * 打开上下文窗口菜单。
-   *
-   * 与设置页「模型能力」的窗口下拉同源：改的是当前会话模型的上下文窗口，
-   * 不是会话预算档位；保存后该模型的所有会话共用新窗口。
-   */
-  async function openWindowMenu(rect: DOMRect | null): Promise<void> {
-    if (!rect) return;
-    setWindowProfile(null);
-    setWindowMenu(
-      menuAt(rect, { width: 230, height: 96 + (WINDOW_PRESETS.length + 3) * 34, gap: 6, align: 'start' }),
-    );
-    const model = sessionModel(props.sessionId);
-    if (!model?.providerId || !model.modelId) return;
-    try {
-      setWindowProfile(await settingsApi.getModelProfile(model.providerId, model.modelId));
-    } catch {
-      /* 档案读不到时仍可展示预设，保存前会再读一次 */
-    }
+  function closeModelPopover(): void {
+    window.clearTimeout(hoverPanelTimer);
+    setModelMenu(null);
+    setHoverModel(null);
+    setPanelModelProfile(null);
+    setBudgetOpen(false);
+    modelMenuClosedAt = Date.now();
   }
 
-  /**
-   * 写入模型上下文窗口。
-   *
-   * 服务端按整体替换保存档案，只改窗口时必须把原思考档位登记原样带回，
-   * 否则会把「可发档位」清成未知。
-   */
-  async function saveContextWindow(value: number): Promise<void> {
-    if (windowBusy()) return;
-    const model = sessionModel(props.sessionId);
-    if (!model?.providerId || !model.modelId) {
+  function schedulePanelClose(): void {
+    window.clearTimeout(hoverPanelTimer);
+    hoverPanelTimer = window.setTimeout(() => {
+      setHoverModel(null);
+      setPanelModelProfile(null);
+      setBudgetOpen(false);
+      layoutModelMenu(false);
+    }, 180);
+  }
+
+  /** 按右侧是否展开计算弹层宽度与位置：右缘越出视口时整体左移，不压缩面板。 */
+  function layoutModelMenu(expanded: boolean, anchorRect?: DOMRect): void {
+    const rect = anchorRect ?? modelMenuAnchor;
+    if (!rect) return;
+    const width = Math.min(expanded ? 555 : 288, window.innerWidth - 16);
+    const pos = menuAt(rect, { width, height: 420, gap: 6, align: 'start' });
+    setModelMenu((prev) => (prev && prev.x === pos.x && prev.y === pos.y ? prev : pos));
+  }
+
+  /** 光标进入（或键盘上下移动高亮）某个模型行：右侧展开该模型的参数面板。 */
+  function activatePanelModel(target: { providerId: string; modelId: string; providerName: string }): void {
+    window.clearTimeout(hoverPanelTimer);
+    const prev = hoverModel();
+    setHoverModel(target);
+    if (prev?.providerId !== target.providerId || prev?.modelId !== target.modelId) {
+      setPanelModelProfile(null);
+      setBudgetOpen(false);
+      void settingsApi.getModelProfile(target.providerId, target.modelId).then((profile) => {
+        const current = hoverModel();
+        if (current?.providerId === target.providerId && current?.modelId === target.modelId) {
+          setPanelModelProfile(profile);
+        }
+      }).catch(() => {
+        /* 档案暂读不到时窗口预设仍可选，保存时会重读 */
+      });
+    }
+    layoutModelMenu(true);
+  }
+
+  const panelIsSessionModel = () => {
+    const target = hoverModel();
+    const current = sessionModel(props.sessionId);
+    return !!target && current?.providerId === target.providerId && current?.modelId === target.modelId;
+  };
+
+  /** 思考档位候选：当前会话模型读生效档位；预览其他模型读其档案登记（未登记时回退当前列表）。 */
+  const panelEffortOptions = () => {
+    if (panelIsSessionModel()) return effortOptions();
+    const efforts = panelModelProfile()?.reasoningEfforts;
+    return efforts && efforts.length > 0 ? efforts : effortWindowOptionsFallback();
+  };
+  const effortWindowOptionsFallback = () => (effortOptions().length > 0 ? effortOptions() : []);
+
+  const panelEffortValue = () => (panelIsSessionModel() ? currentEffort() : '');
+
+  async function applyPanelEffort(option: string): Promise<void> {
+    const target = hoverModel();
+    if (!target) return;
+    if (!panelIsSessionModel()) {
+      await switchSessionModel(target.providerId, target.modelId, { silentEffortFallback: true });
+      // 确认已切到目标模型后再写档位；预算不沿用旧模型的 tier，按新模型窗口收敛
+      if (panelIsSessionModel()) applySessionGeneration(option, followTier());
+      return;
+    }
+    applySessionGeneration(option, currentTier());
+  }
+
+  const panelWindowSize = () => (panelIsSessionModel() ? tierWindow() : (panelModelProfile()?.contextWindow ?? 0));
+
+  async function savePanelWindow(value: number | null): Promise<void> {
+    const target = hoverModel();
+    if (!target) {
       showToast(t('app.modelUnselected'), 'error');
       return;
     }
+    if (windowBusy()) return;
 
     setWindowBusy(true);
     try {
+      const cached = panelModelProfile();
       const profile =
-        windowProfile() ?? (await settingsApi.getModelProfile(model.providerId, model.modelId));
-      await settingsApi.saveModelProfile({
-        providerId: model.providerId,
-        modelId: model.modelId,
+        cached && cached.providerId === target.providerId && cached.modelId === target.modelId
+          ? cached
+          : await settingsApi.getModelProfile(target.providerId, target.modelId);
+      const saved = await settingsApi.saveModelProfile({
+        providerId: target.providerId,
+        modelId: target.modelId,
         reasoningEfforts: profile.reasoningEfforts ?? null,
         contextWindow: value,
       });
-      setWindowMenu(null);
-      setWindowProfile(null);
-      // 配置已落盘：重建 Agent 并重拉会话参数，pill 与预算档位立即按新窗口刷新
+      setPanelModelProfile(saved);
       await resetAgent();
       await reloadSessionGenerations();
+      await refreshProviders();
       showToast(t('model.profileSaved'), 'success');
     } catch (error) {
       showToast((error as Error).message, 'error');
@@ -1058,9 +1119,12 @@ export function ChatPage(props: { sessionId: string }) {
     }
   }
 
-  /** 自定义窗口：数值校验与设置页一致，只接受正整数。 */
-  function promptContextWindow(): void {
-    const current = tierWindow();
+  function applyPanelTier(tier: number | null): void {
+    if (panelIsSessionModel()) applySessionGeneration(currentEffort(), tier);
+  }
+
+  function promptPanelWindow(): void {
+    const current = panelWindowSize();
     const input = window.prompt(t('model.windowSection'), current > 0 ? String(current) : '');
     if (input === null) return;
     const value = Number(input.trim());
@@ -1068,7 +1132,7 @@ export function ChatPage(props: { sessionId: string }) {
       showToast(t('model.windowInvalid'), 'error');
       return;
     }
-    void saveContextWindow(value);
+    void savePanelWindow(value);
   }
 
   const commandQuery = createMemo(() => {
@@ -1566,13 +1630,15 @@ export function ChatPage(props: { sessionId: string }) {
     void loadSessionGeneration(props.sessionId);
   });
 
-  // 模型菜单每次打开：搜索框清空并聚焦，直接输入即可过滤
+  // 模型菜单每次打开（关闭 → 打开）时聚焦搜索框；展开右侧面板只改坐标，不触发本 effect
   createEffect(
-    on(modelMenu, (menu) => {
-      if (!menu) return;
-      setModelQuery('');
-      queueMicrotask(() => modelSearchEl?.focus());
-    }),
+    on(
+      () => !!modelMenu(),
+      (open) => {
+        if (!open) return;
+        queueMicrotask(() => modelSearchEl?.focus());
+      },
+    ),
   );
 
   createEffect(() => {
@@ -1978,7 +2044,11 @@ export function ChatPage(props: { sessionId: string }) {
     if (!agentMenuAllowed()) closeAgentMenu();
   });
 
-  async function switchSessionModel(providerId: string, modelId: string): Promise<void> {
+  async function switchSessionModel(
+    providerId: string,
+    modelId: string,
+    options?: { silentEffortFallback?: boolean },
+  ): Promise<void> {
     if (isDraft()) {
       // 草稿会话尚无会话级设置：先切全局默认模型，建会话后按全局默认生效
       await selectModel(providerId, modelId);
@@ -1986,12 +2056,15 @@ export function ChatPage(props: { sessionId: string }) {
     }
     const before = currentEffort();
     await selectSessionModel(props.sessionId, providerId, modelId);
+    // 切换失败（会话模型未变）时不误判为「档位不支持」
+    const now = sessionModel(props.sessionId);
+    if (now?.providerId !== providerId || now.modelId !== modelId) return;
     const after = currentEffort();
     // 换模型可能把原有档位判为不支持；服务端已回落为「跟随模型」，这里明确告知而不是静默
     if (before && before !== after) {
       // 落库值对新模型无效：顺手清掉思考强度，档位保持不变（窗口会由后端按新模型收敛）
       await saveSessionGeneration(props.sessionId, '', currentTier());
-      showToast(t('chat.effortUnsupported'), 'info');
+      if (!options?.silentEffortFallback) showToast(t('chat.effortUnsupported'), 'info');
     }
   }
 
@@ -2335,15 +2408,28 @@ export function ChatPage(props: { sessionId: string }) {
 
   /** 展开模型下拉：缓存为空时按供应商补齐一次列表（有 API Key 才会真正请求远端）。 */
   function openModelMenu(event: MouseEvent) {
+    // PopMenu 在 window 捕获阶段监听 mousedown：外部点击会先触发 onClose，紧接着按钮 onClick 又执行。
+    // 400ms 内刚关闭过说明本次点击就是「再点一次关闭」，不再重开。
+    if (Date.now() - modelMenuClosedAt < 400) return;
+
     setModelQuery('');
+    setHoverModel(null);
+    setPanelModelProfile(null);
+    setBudgetOpen(false);
     const rect = (event.currentTarget as HTMLElement).getBoundingClientRect();
-    setModelMenu(menuAt(rect, { width: 320, height: 420, gap: 6, align: 'start' }));
+    modelMenuAnchor = rect;
+    const pos = menuAt(rect, { width: Math.min(288, window.innerWidth - 16), height: 420, gap: 6, align: 'start' });
+    const aboveY = rect.top - 420 - 6;
+    if (aboveY >= 8) pos.y = aboveY;
+    setModelMenu(pos);
+    void refreshModelListOnce();
+  }
 
+  function refreshModelListOnce() {
     const pending = (bootstrap()?.providers ?? []).filter((provider) => provider.models.length === 0);
-    if (pending.length === 0) return;
-
+    if (pending.length === 0) return Promise.resolve();
     setModelsLoading(true);
-    void Promise.all(pending.map((provider) => refreshProviderModels(provider.id))).finally(() =>
+    return Promise.all(pending.map((provider) => refreshProviderModels(provider.id))).finally(() =>
       setModelsLoading(false),
     );
   }
@@ -3133,14 +3219,40 @@ export function ChatPage(props: { sessionId: string }) {
               </button>
 
               <button
-                class="pill-btn value"
+                class="model-cabin"
+                classList={{ open: !!modelMenu() }}
                 title={t('chat.switchModel')}
+                aria-haspopup="dialog"
+                aria-expanded={!!modelMenu()}
                 disabled={optimizing() || unassigned()}
                 onClick={onModelPillClick}
               >
-                <Icon name="brain" size={14} />
-                <span class="model-name">{sessionModelLabel(props.sessionId)}</span>
-                <Icon name="chevron-down" size={13} />
+                <span class="model-cabin-name model-name">{sessionModelLabel(props.sessionId)}</span>
+                <Show when={currentEffort() && effortLabel(currentEffort())}>
+                  {(label) => (
+                    <>
+                      <span class="model-cabin-sep" aria-hidden="true" />
+                      <span class="model-cabin-signal" aria-hidden="true">
+                        {[1, 2, 3].map((level) => (
+                          <i
+                            style={{ height: `${4 + level * 3}px` }}
+                            classList={{ on: level <= effortBarCount(currentEffort(), effortOptions()) }}
+                          />
+                        ))}
+                      </span>
+                      <span class="model-cabin-effort">{label()}</span>
+                    </>
+                  )}
+                </Show>
+                <Show when={cabinWindowLabel()}>
+                  {(win) => (
+                    <>
+                      <span class="model-cabin-sep" aria-hidden="true" />
+                      <span class="model-cabin-win">{win()}</span>
+                    </>
+                  )}
+                </Show>
+                <Icon name="chevron-down" size={12} />
               </button>
 
               <button
@@ -3158,55 +3270,6 @@ export function ChatPage(props: { sessionId: string }) {
                 {permissionModeLabel()}
                 <Icon name="chevron-down" size={13} />
               </button>
-
-              <Show when={effortOptions().length > 1}>
-                <button
-                  class="pill-btn value"
-                  title={t('chat.effortTitle')}
-                  disabled={optimizing() || unassigned()}
-                  onClick={(event) => {
-                    const rect = event.currentTarget.getBoundingClientRect();
-                    setEffortMenu(menuAt(rect, { width: 170, height: 190, gap: 6, align: 'start' }));
-                  }}
-                >
-                  <Icon name="lightbulb" size={14} />
-                  {effortLabel(currentEffort())}
-                </button>
-              </Show>
-
-              {/* 上下文预算：窗口未知（无档位）不显示；单档模型点开是模型上下文窗口本身 */}
-              <Show when={tierOptions().length > 0}>
-                <Show
-                  when={tierOptions().length > 1}
-                  fallback={
-                    <button
-                      class="pill-btn value"
-                      title={t('chat.ctxWindowTitle')}
-                      disabled={optimizing() || unassigned()}
-                      onClick={(event) => void openWindowMenu(event.currentTarget.getBoundingClientRect())}
-                    >
-                      <Icon name="layers" size={13} />
-                      {t('chat.ctxLabel', { tier: formatTier(contextPillValue()) })}
-                      <Icon name="chevron-down" size={13} />
-                    </button>
-                  }
-                >
-                  <button
-                    class="pill-btn value"
-                    title={t('chat.ctxTitle')}
-                    disabled={optimizing() || unassigned()}
-                    onClick={(event) => {
-                      const rect = event.currentTarget.getBoundingClientRect();
-                      ctxMenuAnchor = rect;
-                      setCtxMenu(menuAt(rect, { width: 230, height: 98 + (ctxMenuTiers().length + 1) * 34, gap: 6, align: 'start' }));
-                    }}
-                  >
-                    <Icon name="layers" size={13} />
-                    {t('chat.ctxLabel', { tier: contextPillText() })}
-                    <Icon name="chevron-down" size={13} />
-                  </button>
-                </Show>
-              </Show>
 
               <div class="spacer" />
 
@@ -3504,31 +3567,337 @@ export function ChatPage(props: { sessionId: string }) {
         )}
       </Show>
 
-      <Show when={effortMenu()}>
-        {(menu) => (
-          <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '170px' }} onClose={() => setEffortMenu(null)}>
-            <For each={effortOptions()}>
-              {(option) => (
-                <button
-                  class="menu-item"
-                  classList={{ active: currentEffort() === option }}
-                  onClick={() => {
-                    setEffortMenu(null);
-                    // 档位按整体替换提交：带上当前档位，避免切换思考强度时把它清掉
-                    applySessionGeneration(option, currentTier());
-                  }}
-                >
-                  {effortLabel(option)}
-                  <div class="spacer" />
-                  <Show when={currentEffort() === option}>
-                    <Icon name="check" size={15} />
+      <Show when={modelMenu()}>
+        {(menu) => {
+          const target = () => hoverModel();
+          const currentWindow = () => panelWindowSize();
+          const effortOpts = () => panelEffortOptions();
+          const activeEffort = () => panelEffortValue();
+          /** 当前选中窗口是否为「跟随模型」（未登记用户自定义窗口） */
+          const isFollowWindow = () => {
+            const target = hoverModel();
+            if (!target) return false;
+            const profile = panelModelProfile();
+            if (profile && profile.providerId === target.providerId && profile.modelId === target.modelId) {
+              return profile.contextWindow == null;
+            }
+            return false;
+          };
+          const winItems = () => {
+            const list: Array<{ value: number; label: string }> = [];
+            for (const preset of WINDOW_PRESETS) {
+              if (!list.some((item) => item.value === preset.value)) {
+                list.push({ value: preset.value, label: preset.label });
+              }
+            }
+            return list;
+          };
+          return (
+            <PopMenu
+              style={{
+                left: `${menu().x}px`,
+                top: `${menu().y}px`,
+                width: target() ? 'min(555px, calc(100vw - 16px))' : 'min(288px, calc(100vw - 16px))',
+                padding: '0',
+                'max-height': '420px',
+                display: 'flex',
+                'flex-direction': 'row',
+                overflow: 'hidden',
+              }}
+              onClose={() => closeModelPopover()}
+            >
+              <div
+                class="model-col-left"
+                onMouseEnter={() => window.clearTimeout(hoverPanelTimer)}
+                onMouseLeave={() => schedulePanelClose()}
+              >
+                <div class="menu-search">
+                  <Icon name="search" size={14} />
+                  <input
+                    ref={modelSearchEl}
+                    type="search"
+                    value={modelQuery()}
+                    placeholder={t('model.searchPlaceholder')}
+                    aria-label={t('model.searchPlaceholder')}
+                    autocomplete="off"
+                    spellcheck={false}
+                    onInput={(event) => {
+                      setModelQuery(event.currentTarget.value);
+                      setHoverModel(null);
+                      setPanelModelProfile(null);
+                      layoutModelMenu(false);
+                    }}
+                    onKeyDown={(event) => {
+                  if (event.key === 'Escape') {
+                    event.stopPropagation();
+                    closeModelPopover();
+                    return;
+                  }
+                  if (event.key !== 'ArrowDown' && event.key !== 'ArrowUp') return;
+                  const options = filteredModelGroups().flatMap((provider) =>
+                    provider.models.map((model) => ({ providerId: provider.id, providerName: provider.displayName, modelId: model })),
+                  );
+                  if (options.length === 0) return;
+                  event.preventDefault();
+                  const current = hoverModel();
+                  const index = current
+                    ? options.findIndex((item) => item.providerId === current.providerId && item.modelId === current.modelId)
+                    : -1;
+                  const nextIndex =
+                    index < 0
+                      ? event.key === 'ArrowDown'
+                        ? 0
+                        : options.length - 1
+                      : (index + (event.key === 'ArrowDown' ? 1 : -1) + options.length) % options.length;
+                  const next = options[nextIndex];
+                  activatePanelModel(next);
+                  const rows = document.querySelectorAll('.model-panel-list .menu-row');
+                  rows[nextIndex]?.scrollIntoView({ block: 'nearest' });
+                }}
+                  />
+                  <Show when={modelQuery()}>
+                    <button
+                      class="icon-btn menu-search-clear"
+                      title={t('sessionList.searchClear')}
+                      onClick={() => {
+                        setModelQuery('');
+                        setHoverModel(null);
+                        setPanelModelProfile(null);
+                        layoutModelMenu(false);
+                        modelSearchEl?.focus();
+                      }}
+                    >
+                      <Icon name="close" size={13} />
+                    </button>
                   </Show>
-                </button>
-              )}
-            </For>
-          </PopMenu>
-        )}
+                </div>
+                <div class="menu-scroll model-panel-list" role="listbox" aria-label={t('chat.switchModel')}>
+                  <For each={filteredModelGroups()}>
+                    {(provider) => (
+                      <>
+                        <div class="menu-section">{provider.displayName}</div>
+                        <For each={provider.models}>
+                          {(model) => {
+                            const active = () =>
+                              sessionModel(props.sessionId)?.providerId === provider.id &&
+                              sessionModel(props.sessionId)?.modelId === model;
+                            const hovered = () =>
+                              hoverModel()?.providerId === provider.id && hoverModel()?.modelId === model;
+                            const enterRow = () =>
+                              activatePanelModel({ providerId: provider.id, modelId: model, providerName: provider.displayName });
+                            return (
+                              <div
+                                class="menu-row"
+                                classList={{ active: active(), 'panel-hover': hovered() }}
+                                role="option"
+                                aria-selected={active()}
+                                onMouseEnter={enterRow}
+                              >
+                                <button
+                                  class="menu-row-pick"
+                                  onClick={() => {
+                                    activatePanelModel({
+                                      providerId: provider.id,
+                                      modelId: model,
+                                      providerName: provider.displayName,
+                                    });
+                                    void switchSessionModel(provider.id, model);
+                                  }}
+                                >
+                                  <span class="mono">{model}</span>
+                                  <div class="spacer" />
+                                  <Show when={active()}>
+                                    <Icon name="check" size={15} />
+                                  </Show>
+                                </button>
+                              </div>
+                            );
+                          }}
+                        </For>
+                      </>
+                    )}
+                  </For>
+                  <Show when={(bootstrap()?.providers ?? []).length === 0}>
+                    <div class="menu-item faint">{t('chat.noProviders')}</div>
+                  </Show>
+                  <Show when={modelsLoading()}>
+                    <div class="menu-item faint">{t('chat.loadingModels')}</div>
+                  </Show>
+                  <Show when={!modelsLoading() && hasAnyModel() && filteredModelGroups().length === 0}>
+                    <div class="menu-item faint">{t('model.searchEmpty')}</div>
+                  </Show>
+                </div>
+              </div>
+
+              <Show when={target()}>
+                {(hovered) => (
+                  <div
+                    class="model-col-right"
+                    onMouseEnter={() => window.clearTimeout(hoverPanelTimer)}
+                    onMouseLeave={() => schedulePanelClose()}
+                  >
+                    <div class="model-panel-head">
+                      <div class="model-panel-head-text">
+                        <div class="model-panel-title">{hovered().modelId}</div>
+                        <div class="model-panel-sub">{hovered().providerName}</div>
+                      </div>
+                      <button
+                        type="button"
+                        class="model-panel-gear"
+                        title={t('model.profileTitle')}
+                        aria-label={`${t('model.profileTitle')} ${hovered().modelId}`}
+                        onClick={() => {
+                          closeModelPopover();
+                          // 管理员进个人中心前先锁定本人视角，否则模型页会停在「请选择用户」空态
+                          const user = currentUser();
+                          if (user?.isAdmin) setProfileViewUserId(user.userId);
+                          requestModelProfile(hovered().providerId, hovered().modelId);
+                          openProfile('model');
+                        }}
+                      >
+                        <Icon name="settings" size={15} />
+                      </button>
+                    </div>
+                    <Show when={!panelIsSessionModel()}>
+                      <div class="model-preview-banner">
+                        {t('model.previewEffortHint', { model: hovered().modelId })}
+                      </div>
+                    </Show>
+                    <div class="model-panel-scroll">
+                      <div class="model-panel-sec">
+                        <span>{t('model.effortsSection')}</span>
+                        <span class="model-panel-tag">{t('model.scopeSession')}</span>
+                      </div>
+                      <div class="model-efforts" role="radiogroup" aria-label={t('model.effortsSection')}>
+                        <button
+                          type="button"
+                          class="model-effort-btn"
+                          classList={{ on: !activeEffort() }}
+                          role="radio"
+                          aria-checked={!activeEffort()}
+                          onClick={() => void applyPanelEffort('')}
+                        >
+                          {t('effort.followModel')}
+                        </button>
+                        <For each={effortOpts()}>
+                          {(option) => (
+                            <button
+                              type="button"
+                              class="model-effort-btn"
+                              classList={{ on: activeEffort() === option }}
+                              role="radio"
+                              aria-checked={activeEffort() === option}
+                              onClick={() => void applyPanelEffort(option)}
+                            >
+                              {effortLabel(option)}
+                            </button>
+                          )}
+                        </For>
+                      </div>
+                      <div class="model-panel-sec">
+                        <span>{t('model.windowSection')}</span>
+                        <span class="model-panel-tag">{t('model.profileTitle')}</span>
+                      </div>
+                      <div class="model-panel-note">{t('model.sharedNote')}</div>
+                      <div class="model-win-list">
+                        <Show when={panelModelProfile()?.builtinContextWindow}>
+                          {(builtin) => (
+                            <button
+                              type="button"
+                              class="model-win-item"
+                              classList={{ on: isFollowWindow() }}
+                              disabled={windowBusy()}
+                              onClick={() => void savePanelWindow(null)}
+                            >
+                              <span class="wk">{t('model.windowFollow')}</span>
+                              <div class="spacer" />
+                              <span class="model-budget-hint">{formatTier(builtin())}</span>
+                              <Show when={isFollowWindow()}>
+                                <Icon name="check" size={13} />
+                              </Show>
+                            </button>
+                          )}
+                        </Show>
+                        <For each={winItems()}>
+                          {(item) => (
+                            <button
+                              type="button"
+                              class="model-win-item"
+                              classList={{ on: !isFollowWindow() && currentWindow() === item.value }}
+                              disabled={windowBusy()}
+                              onClick={() => void savePanelWindow(item.value)}
+                            >
+                              <span class="wk">{item.label}</span>
+                              <div class="spacer" />
+                              <Show when={!isFollowWindow() && currentWindow() === item.value}>
+                                <Icon name="check" size={13} />
+                              </Show>
+                            </button>
+                          )}
+                        </For>
+                        <button type="button" class="model-win-item" disabled={windowBusy()} onClick={promptPanelWindow}>
+                          <span class="wk">{t('model.custom')}</span>
+                          <div class="spacer" />
+                          <Icon name="chevron-right" size={13} />
+                        </button>
+                      </div>
+                      <Show when={panelIsSessionModel() && ctxMenuTiers().length > 0}>
+                        <div class="model-budget-box">
+                          <button
+                            type="button"
+                            class="model-budget-toggle"
+                            aria-expanded={budgetOpen()}
+                            onClick={() => setBudgetOpen(!budgetOpen())}
+                          >
+                            <span>{t('chat.ctxMenuTitle')}</span>
+                            <span class="model-budget-val">
+                              {currentTier() != null && currentTier() === followTier()
+                                ? t('chat.ctxFollowWindow', { window: formatTier(followTier() ?? 0) })
+                                : formatTier(currentTier() ?? 0)}
+                            </span>
+                            <Icon name={budgetOpen() ? 'chevron-down' : 'chevron-right'} size={13} />
+                          </button>
+                          <Show when={budgetOpen()}>
+                            <div class="model-budget-list">
+                              <For each={ctxMenuTiers()}>
+                                {(tier) => {
+                                  const isFollow = tier === followTier();
+                                  return (
+                                    <button
+                                      type="button"
+                                      class="model-win-item"
+                                      classList={{ on: currentTier() === tier }}
+                                      onClick={() => {
+                                        void applyPanelTier(tier);
+                                      }}
+                                    >
+                                      <span class="wk">
+                                        {isFollow ? t('chat.ctxFollowWindow', { window: formatTier(tier) }) : formatTier(tier)}
+                                      </span>
+                                      <span class="model-budget-hint">
+                                        {isFollow ? t('chat.tierDefault') : t('chat.tierEarly')}
+                                      </span>
+                                      <div class="spacer" />
+                                      <Show when={currentTier() === tier}>
+                                        <Icon name="check" size={13} />
+                                      </Show>
+                                    </button>
+                                  );
+                                }}
+                              </For>
+                            </div>
+                          </Show>
+                        </div>
+                      </Show>
+                    </div>
+                  </div>
+                )}
+              </Show>
+            </PopMenu>
+          );
+        }}
       </Show>
+
 
       <Show when={permissionMenu()}>
         {(menu) => (
@@ -3551,234 +3920,6 @@ export function ChatPage(props: { sessionId: string }) {
                 </button>
               )}
             </For>
-          </PopMenu>
-        )}
-      </Show>
-
-      <Show when={ctxMenu()}>
-        {(menu) => (
-          <PopMenu style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '230px' }} onClose={() => setCtxMenu(null)}>
-            <div class="menu-ctx standalone">
-              <div class="menu-ctx-head">
-                {t('chat.ctxMenuTitle')}
-                <Show when={tierWindow() > 0}>
-                  <span class="win">
-                    {t('chat.windowLabel')} <b>{formatTier(tierWindow())}</b>
-                  </span>
-                </Show>
-              </div>
-              <div class="menu-ctx-note">{t('chat.ctxNote')}</div>
-              <For each={ctxMenuTiers()}>
-                {(tier) => {
-                  const isFollow = tier === followTier();
-                  return (
-                    <button
-                      class="menu-item"
-                      classList={{ active: currentTier() === tier }}
-                      title={isFollow ? t('chat.ctxNote') : t('chat.ctxTierTitle')}
-                      onClick={() => {
-                        setCtxMenu(null);
-                        // 档位按整体替换提交：带上当前思考强度，避免切档位时把它清掉
-                        applySessionGeneration(currentEffort(), tier);
-                      }}
-                    >
-                      <span class="tier">
-                        {isFollow ? t('chat.ctxFollowWindow', { window: formatTier(tier) }) : formatTier(tier)}
-                      </span>
-                      <span class="hint-role">{isFollow ? t('chat.tierDefault') : t('chat.tierEarly')}</span>
-                      <div class="spacer" />
-                      <Show when={currentTier() === tier}>
-                        <Icon name="check" size={15} />
-                      </Show>
-                    </button>
-                  );
-                }}
-              </For>
-              {/* 预算档位之外单独给出模型窗口入口：窗口是模型能力，改完所有会话共用 */}
-              <div class="menu-ctx" />
-              <button
-                class="menu-item"
-                onClick={() => {
-                  const anchor = ctxMenuAnchor;
-                  setCtxMenu(null);
-                  void openWindowMenu(anchor);
-                }}
-              >
-                <span class="tier">{t('chat.ctxWindowEdit')}</span>
-                <span class="hint-role">{formatTier(tierWindow())}</span>
-                <div class="spacer" />
-                <Icon name="chevron-right" size={14} />
-              </button>
-            </div>
-          </PopMenu>
-        )}
-      </Show>
-
-      <Show when={windowMenu()}>
-        {(menu) => (
-          <PopMenu
-            style={{ left: `${menu().x}px`, top: `${menu().y}px`, 'min-width': '230px' }}
-            onClose={() => {
-              setWindowMenu(null);
-              setWindowProfile(null);
-            }}
-          >
-            <div class="menu-ctx standalone">
-              <div class="menu-ctx-head">
-                {t('chat.ctxWindowTitle')}
-                <Show when={tierWindow() > 0}>
-                  <span class="win">
-                    {t('chat.windowLabel')} <b>{formatTier(tierWindow())}</b>
-                  </span>
-                </Show>
-              </div>
-              <div class="menu-ctx-note">{t('chat.ctxWindowNote')}</div>
-              <Show when={windowProfile()?.builtinContextWindow}>
-                {(builtin) => (
-                  <button
-                    class="menu-item"
-                    classList={{ active: tierWindow() === builtin() }}
-                    disabled={windowBusy()}
-                    onClick={() => void saveContextWindow(builtin())}
-                  >
-                    <span class="tier">{t('model.windowFollow')}</span>
-                    <span class="hint-role">{formatTier(builtin())}</span>
-                    <div class="spacer" />
-                    <Show when={tierWindow() === builtin()}>
-                      <Icon name="check" size={15} />
-                    </Show>
-                  </button>
-                )}
-              </Show>
-              <For each={WINDOW_PRESETS}>
-                {(preset) => (
-                  <button
-                    class="menu-item"
-                    classList={{ active: tierWindow() === preset.value }}
-                    disabled={windowBusy()}
-                    onClick={() => void saveContextWindow(preset.value)}
-                  >
-                    <span class="tier">{preset.label}</span>
-                    <div class="spacer" />
-                    <Show when={tierWindow() === preset.value}>
-                      <Icon name="check" size={15} />
-                    </Show>
-                  </button>
-                )}
-              </For>
-              <button class="menu-item" disabled={windowBusy()} onClick={promptContextWindow}>
-                <span class="tier">{t('model.custom')}</span>
-                <div class="spacer" />
-                <Icon name="chevron-right" size={14} />
-              </button>
-            </div>
-          </PopMenu>
-        )}
-      </Show>
-
-      <Show when={modelMenu()}>
-        {(menu) => (
-          <PopMenu
-            style={{
-              left: `${menu().x}px`,
-              top: `${menu().y}px`,
-              width: '320px',
-              'max-height': '420px',
-              display: 'flex',
-              'flex-direction': 'column',
-              overflow: 'hidden',
-            }}
-            onClose={() => setModelMenu(null)}
-          >
-            <div class="menu-search">
-              <Icon name="search" size={14} />
-              <input
-                ref={modelSearchEl}
-                type="search"
-                value={modelQuery()}
-                placeholder={t('model.searchPlaceholder')}
-                aria-label={t('model.searchPlaceholder')}
-                autocomplete="off"
-                spellcheck={false}
-                onInput={(event) => setModelQuery(event.currentTarget.value)}
-                onKeyDown={(event) => {
-                  if (event.key === 'Escape') {
-                    event.stopPropagation();
-                    setModelMenu(null);
-                  }
-                }}
-              />
-              <Show when={modelQuery()}>
-                <button
-                  class="icon-btn menu-search-clear"
-                  title={t('sessionList.searchClear')}
-                  onClick={() => {
-                    setModelQuery('');
-                    modelSearchEl?.focus();
-                  }}
-                >
-                  <Icon name="close" size={13} />
-                </button>
-              </Show>
-            </div>
-            <div class="menu-scroll">
-              <For each={filteredModelGroups()}>
-                {(provider) => (
-                  <>
-                    <div class="menu-section">{provider.displayName}</div>
-                    <For each={provider.models}>
-                      {(model) => {
-                        const active = () =>
-                          sessionModel(props.sessionId)?.providerId === provider.id &&
-                          sessionModel(props.sessionId)?.modelId === model;
-                        return (
-                          <div class="menu-row" classList={{ active: active() }}>
-                            <button
-                              class="menu-row-pick"
-                              onClick={() => {
-                                setModelMenu(null);
-                                void switchSessionModel(provider.id, model);
-                              }}
-                            >
-                              <span class="mono">{model}</span>
-                              <div class="spacer" />
-                              <Show when={active()}>
-                                <Icon name="check" size={15} />
-                              </Show>
-                            </button>
-                            <button
-                              class="menu-row-gear"
-                              title={t('model.profileTitle')}
-                              aria-label={`${t('model.profileTitle')} ${model}`}
-                              onClick={(event) => {
-                                event.stopPropagation();
-                                setModelMenu(null);
-                                // 管理员进个人中心前先锁定本人视角，否则模型页会停在「请选择用户」空态
-                                const user = currentUser();
-                                if (user?.isAdmin) setProfileViewUserId(user.userId);
-                                requestModelProfile(provider.id, model);
-                                openProfile('model');
-                              }}
-                            >
-                              <Icon name="settings" size={14} />
-                            </button>
-                          </div>
-                        );
-                      }}
-                    </For>
-                  </>
-                )}
-              </For>
-              <Show when={(bootstrap()?.providers ?? []).length === 0}>
-                <div class="menu-item faint">{t('chat.noProviders')}</div>
-              </Show>
-              <Show when={modelsLoading()}>
-                <div class="menu-item faint">{t('chat.loadingModels')}</div>
-              </Show>
-              <Show when={!modelsLoading() && hasAnyModel() && filteredModelGroups().length === 0}>
-                <div class="menu-item faint">{t('model.searchEmpty')}</div>
-              </Show>
-            </div>
           </PopMenu>
         )}
       </Show>

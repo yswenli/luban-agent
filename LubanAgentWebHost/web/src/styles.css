@@ -5128,7 +5128,7 @@ button.attachment-chip:focus-visible {
   text-transform: uppercase;
 }
 
-/* 模型菜单：列表独立滚动，底部的上下文预算区固定不随列表滚走 */
+/* 模型弹层：左侧列表独立滚动 */
 .menu-scroll {
   flex: 1 1 auto;
   min-height: 0;
@@ -5229,7 +5229,7 @@ button.attachment-chip:focus-visible {
   height: 22px;
 }
 
-/* 模型行：主选择 + 仅图标设置按钮（避免 button 嵌套） */
+/* 模型行：只保留模型名与选中勾选，参数与模型能力设置统一在右侧参数面板 */
 .menu-row {
   display: flex;
   align-items: center;
@@ -5238,8 +5238,13 @@ button.attachment-chip:focus-visible {
 }
 
 .menu-row:hover,
-.menu-row.active {
+.menu-row.active,
+.menu-row.panel-hover {
   background: var(--surface-2);
+}
+
+.menu-row.active.panel-hover {
+  background: var(--green-soft);
 }
 
 .menu-row-pick {
@@ -5254,33 +5259,298 @@ button.attachment-chip:focus-visible {
   font-size: 13.5px;
 }
 
-.menu-row-gear {
+
+/* 模型一体舱：名称 | 思考档位 | 上下文窗口；权限模式仍是右侧独立胶囊 */
+.model-cabin {
+  display: inline-flex;
+  align-items: center;
+  gap: 0;
+  height: 30px;
+  max-width: min(360px, 62vw);
+  padding: 0 10px;
+  border-radius: 999px;
+  border: 1px solid var(--green-border);
+  background: var(--green-soft);
+  color: var(--text);
+  font-size: 12.5px;
+  white-space: nowrap;
+  transition: border-color 0.15s ease, background 0.15s ease;
+}
+
+.model-cabin:hover:not(:disabled),
+.model-cabin.open {
+  border-color: var(--accent);
+}
+
+.model-cabin:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
+.model-cabin-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Consolas, monospace);
+  font-size: 12.5px;
+}
+
+.model-cabin-sep {
+  flex: none;
+  width: 1px;
+  height: 13px;
+  margin: 0 8px;
+  background: var(--green-border);
+}
+
+.model-cabin-signal {
+  display: inline-flex;
+  align-items: flex-end;
+  gap: 2px;
+  height: 12px;
+  flex: none;
+}
+
+.model-cabin-signal i {
+  display: block;
+  width: 3px;
+  border-radius: 1px;
+  background: var(--green-border);
+}
+
+.model-cabin-signal i.on {
+  background: var(--accent);
+}
+
+.model-cabin-effort,
+.model-cabin-win {
+  font-size: 12px;
+  color: var(--text-dim);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.model-cabin > svg:last-child {
+  flex: none;
+  margin-left: 6px;
+  color: var(--text-faint);
+}
+
+.model-col-left {
+  display: flex;
+  flex-direction: column;
+  width: 288px;
+  flex: 1 1 288px;
+  max-height: 420px;
+  padding: 6px;
+  min-width: 0;
+}
+
+.model-panel-list {
+  min-height: 120px;
+}
+
+.model-col-right {
+  display: flex;
+  flex-direction: column;
+  width: 266px;
+  flex: 1 1 266px;
+  max-height: 420px;
+  border-left: 1px solid var(--border);
+  background: var(--surface);
+  min-width: 0;
+}
+
+.model-panel-head {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 10px 12px 8px;
+  border-bottom: 1px solid var(--border);
+  flex: none;
+}
+
+.model-panel-head-text {
+  flex: 1;
+  min-width: 0;
+}
+
+.model-panel-title {
+  font-size: 13px;
+  font-weight: 600;
+  color: var(--text);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-panel-sub {
+  font-size: 11px;
+  color: var(--text-faint);
+  margin-top: 1px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.model-panel-gear {
   flex: none;
   display: inline-flex;
   align-items: center;
   justify-content: center;
   width: 28px;
   height: 28px;
-  margin-right: 2px;
   border-radius: var(--radius-sm);
-  color: var(--text-faint);
-  /* 平时隐藏，保留占位避免行高跳动；悬浮/选中/键盘聚焦才显示 */
-  opacity: 0;
-  pointer-events: none;
-  transition: background 0.15s ease, color 0.15s ease, opacity 0.15s ease;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  color: var(--text-dim);
+  cursor: pointer;
 }
 
-.menu-row:hover .menu-row-gear,
-.menu-row.active .menu-row-gear,
-.menu-row:focus-within .menu-row-gear,
-.menu-row-gear:focus-visible {
-  opacity: 1;
-  pointer-events: auto;
+.model-panel-gear:hover {
+  color: var(--accent);
+  border-color: var(--green-border);
+  background: var(--green-soft);
 }
 
-.menu-row-gear:hover {
-  background: var(--surface-3);
+.model-preview-banner {
+  margin: 8px 12px 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  background: var(--green-soft);
+  color: var(--accent);
+  font-size: 11.5px;
+  line-height: 1.45;
+}
+
+.model-panel-scroll {
+  overflow-y: auto;
+  padding: 4px 8px 10px;
+  min-height: 0;
+}
+
+.model-panel-sec {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  padding: 8px 4px 4px;
+  font-size: 12px;
+  font-weight: 600;
   color: var(--text);
+}
+
+.model-panel-tag {
+  font-size: 10.5px;
+  font-weight: 400;
+  color: var(--text-faint);
+}
+
+.model-panel-note {
+  padding: 0 4px 5px;
+  font-size: 11px;
+  color: var(--text-faint);
+}
+
+.model-efforts {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  padding: 2px 4px 6px;
+}
+
+.model-effort-btn {
+  flex: 1 1 0;
+  min-width: 46px;
+  height: 28px;
+  padding: 0 6px;
+  border-radius: 7px;
+  border: 1px solid var(--border);
+  background: var(--surface-2);
+  font-size: 12px;
+  color: var(--text-dim);
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.model-effort-btn:hover {
+  border-color: var(--border-strong);
+  color: var(--text);
+}
+
+.model-effort-btn.on {
+  background: var(--green-soft);
+  color: var(--accent);
+  border-color: var(--green-border);
+  font-weight: 600;
+}
+
+.model-win-list {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+}
+
+.model-win-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 29px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  font-size: 12.5px;
+  text-align: left;
+  color: var(--text);
+  cursor: pointer;
+}
+
+.model-win-item:hover:not(:disabled) {
+  background: var(--surface-2);
+}
+
+.model-win-item.on {
+  color: var(--accent);
+}
+
+.model-win-item .wk {
+  font-variant-numeric: tabular-nums;
+}
+
+.model-budget-box {
+  margin-top: 8px;
+  padding-top: 6px;
+  border-top: 1px solid var(--border);
+}
+
+.model-budget-toggle {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  width: 100%;
+  padding: 5px 4px;
+  font-size: 12px;
+  color: var(--text-dim);
+  text-align: left;
+  cursor: pointer;
+}
+
+.model-budget-toggle:hover {
+  color: var(--text);
+}
+
+.model-budget-val {
+  margin-left: auto;
+  font-size: 11.5px;
+  color: var(--text-faint);
+}
+
+.model-budget-list {
+  padding-top: 2px;
+}
+
+.model-budget-hint {
+  font-size: 11px;
+  color: var(--text-faint);
 }
 
 .menu-item .tier {
