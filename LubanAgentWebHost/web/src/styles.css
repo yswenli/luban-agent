@@ -7733,8 +7733,10 @@ button.attachment-chip:focus-visible {
 }/* ── 补充：输入框、导航链接、模型名 ─────────────────────────────────── */
 
 /* 单行输入的统一外观。.input 供能力页与市场抽屉的 input/select/textarea 共用，
-   与 .text-input 同一副声明，避免两套观感漂移 */
-.input,
+   与 .text-input 同一副声明，避免两套观感漂移；限定到表单标签，避免命中同名的动态状态类 */
+input.input,
+select.input,
+textarea.input,
 .text-input {
   width: 100%;
   height: 40px;
@@ -7747,11 +7749,14 @@ button.attachment-chip:focus-visible {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
-.input::placeholder {
+input.input::placeholder,
+textarea.input::placeholder {
   color: var(--text-faint);
 }
 
-.input:focus,
+input.input:focus,
+select.input:focus,
+textarea.input:focus,
 .text-input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
@@ -7785,7 +7790,8 @@ textarea.input {
 }
 
 /* 只读输入（如内置供应商的标识 / 基址）：与可编辑态区分，但仍可选中复制 */
-.input[readonly],
+input.input[readonly],
+textarea.input[readonly],
 .text-input[readonly] {
   background: var(--surface-3);
   color: var(--text-dim);
