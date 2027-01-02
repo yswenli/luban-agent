@@ -2835,6 +2835,8 @@
     "skillMarket.entry": "从 skills.sh 引入",
     "skillMarket.title": "引入第三方技能",
     "skillMarket.sub": "检索 skills.sh，或粘贴 GitHub 仓库地址",
+    "skillMarket.tab.search": "市场搜索",
+    "skillMarket.tab.paste": "粘贴导入",
     "skillMarket.search": "搜索",
     "skillMarket.search.ph": "搜索技能名，如 pdf、review、excel",
     "skillMarket.search.hint": "至少输入 2 个字符。检索结果来自 skills.sh，与实际仓库内容以预览为准。",

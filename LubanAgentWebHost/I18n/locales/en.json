@@ -2835,6 +2835,8 @@
         "skillMarket.entry": "Add from skills.sh",
         "skillMarket.title": "Add a third-party skill",
         "skillMarket.sub": "Search skills.sh, or paste a GitHub repository",
+        "skillMarket.tab.search": "Market search",
+        "skillMarket.tab.paste": "Paste import",
         "skillMarket.search": "Search",
         "skillMarket.search.ph": "Search skills, e.g. pdf, review, excel",
         "skillMarket.search.hint": "Enter at least 2 characters. Results come from skills.sh; the preview shows what will actually be installed.",

@@ -336,6 +336,13 @@ a {
   font-size: 12px;
 }
 
+/* 方形图标按钮：只放图标，宽高相等；搜索栏的提交按钮用 */
+.btn.sq {
+  width: 34px;
+  padding: 0;
+  justify-content: center;
+}
+
 /* 分段选择：一组互斥按钮，选中项用强调色底 + 描边区分 */
 .segmented {
   display: flex;
@@ -7411,6 +7418,9 @@ button.attachment-chip:focus-visible {
   }
 }/* ── 补充：输入框、导航链接、模型名 ─────────────────────────────────── */
 
+/* 单行输入的统一外观。.input 供能力页与市场抽屉的 input/select/textarea 共用，
+   与 .text-input 同一副声明，避免两套观感漂移 */
+.input,
 .text-input {
   width: 100%;
   height: 40px;
@@ -7418,13 +7428,39 @@ button.attachment-chip:focus-visible {
   border-radius: var(--radius-sm);
   border: 1px solid var(--border-strong);
   background: var(--surface);
+  color: var(--text);
   outline: none;
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 
+.input::placeholder {
+  color: var(--text-faint);
+}
+
+.input:focus,
 .text-input:focus {
   border-color: var(--accent);
   box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+/* select 去掉原生外观，自绘下拉箭头（颜色取中性灰，深浅主题都可读） */
+select.input {
+  appearance: none;
+  padding-right: 30px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6' viewBox='0 0 10 6'%3E%3Cpath d='M1 1l4 4 4-4' fill='none' stroke='%238a919c' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+}
+
+/* 多行输入沿用 .text-area 的内边距与行高；覆盖 .cell-mono 的 nowrap/ellipsis */
+textarea.input {
+  height: auto;
+  padding: 9px 12px;
+  line-height: 1.6;
+  white-space: pre-wrap;
+  overflow: auto;
+  resize: vertical;
 }
 
 /* 宠物名字：2–10 个字，宽度约为整行的 1/3，避免长输入框占满一行 */
@@ -7435,6 +7471,7 @@ button.attachment-chip:focus-visible {
 }
 
 /* 只读输入（如内置供应商的标识 / 基址）：与可编辑态区分，但仍可选中复制 */
+.input[readonly],
 .text-input[readonly] {
   background: var(--surface-3);
   color: var(--text-dim);
@@ -13749,7 +13786,7 @@ a.nav-item {
 .usage-chart-empty {
   margin: 8px 0 0;
   font-size: 12px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   opacity: 0.75;
 }
 
@@ -13798,7 +13835,7 @@ a.nav-item {
 .usage-model-percent {
   text-align: right;
   font-variant-numeric: tabular-nums;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   opacity: 0.7;
 }
 
@@ -13834,9 +13871,9 @@ a.nav-item {
 }
 
 .table-head {
-  background: var(--bg-subtle, var(--border));
+  background: var(--surface-2);
   font-weight: 600;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .table-row + .table-row {
@@ -13871,7 +13908,7 @@ a.nav-item {
   border-radius: 999px;
   border: 1px solid var(--border);
   font-size: 11px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   white-space: nowrap;
 }
 
@@ -13905,7 +13942,7 @@ a.nav-item {
   padding: 8px 10px;
   border: 1px solid var(--border);
   border-radius: 8px;
-  background: var(--bg-subtle, var(--border));
+  background: var(--surface-2);
   font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, monospace);
   font-size: 11.5px;
   white-space: pre-wrap;
@@ -13923,14 +13960,14 @@ a.nav-item {
 
 .form-label {
   font-size: 12px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   padding-top: 7px;
 }
 
 .form-hint {
   grid-column: 2;
   font-size: 11px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   opacity: 0.75;
 }
 
@@ -13962,7 +13999,7 @@ a.nav-item {
 
 .section-sub {
   font-size: 12px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   opacity: 0.8;
 }
 
@@ -13981,7 +14018,7 @@ a.nav-item {
 }
 
 .kv dt {
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .kv dd {
@@ -14009,7 +14046,7 @@ a.nav-item {
 
 .usage-toolbar-label {
   font-size: 12px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .usage-toolbar .btn {
@@ -14023,7 +14060,7 @@ a.nav-item {
   justify-content: center;
   gap: 6px;
   padding: 48px 16px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   text-align: center;
 }
 
@@ -14049,7 +14086,7 @@ a.nav-item {
 }
 
 .usage-session-table .usage-session-row > :nth-child(4) {
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   font-size: 12px;
   white-space: nowrap;
 }
@@ -14065,7 +14102,7 @@ a.nav-item {
 }
 
 .tag-owner-builtin {
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .tag-owner-user {
@@ -14115,7 +14152,7 @@ a.nav-item {
   border-radius: 999px;
   border: 1px solid var(--border);
   font-size: 11px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
   white-space: nowrap;
 }
 
@@ -14940,13 +14977,28 @@ a.nav-item {
   position: absolute;
   left: 10px;
   display: inline-flex;
-  color: var(--text-dim);
+  color: var(--text-faint);
   pointer-events: none;
+  transition: color 0.13s ease;
 }
 
+/* 填充式搜索：无描边 + --surface-2 底，聚焦转 --surface 底 + 强边框（与左栏 .side-search 同观感） */
 .market-searchbar-field .input {
-  padding-left: 30px;
   width: 100%;
+  height: 34px;
+  padding-left: 30px;
+  border-color: transparent;
+  background: var(--surface-2);
+}
+
+.market-searchbar-field .input:focus {
+  border-color: var(--border-strong);
+  background: var(--surface);
+  box-shadow: none;
+}
+
+.market-searchbar-field:focus-within .market-searchbar-icon {
+  color: var(--text-dim);
 }
 
 .market-bar {
@@ -14954,6 +15006,11 @@ a.nav-item {
   grid-template-columns: minmax(0, 1fr) auto;
   gap: 8px;
   align-items: center;
+}
+
+/* 抽屉里的速填行（粘贴地址 + 打开）：与搜索框同为 34px 的轻量控件，不和 40px 的表单输入混高 */
+.market-bar .input {
+  height: 34px;
 }
 
 .market-loading,
@@ -15026,13 +15083,13 @@ a.nav-item {
 .market-desc {
   font-size: 12.5px;
   line-height: 1.6;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .market-section-title {
   font-size: 12px;
   font-weight: 600;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .market-candidates {
@@ -15102,7 +15159,7 @@ a.nav-item {
   gap: 6px;
   padding-top: 7px;
   font-size: 12.5px;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .market-conflict {
@@ -15187,7 +15244,7 @@ a.nav-item {
 .market-done-desc {
   font-size: 12.5px;
   line-height: 1.6;
-  color: var(--text-secondary, var(--text));
+  color: var(--text-dim);
 }
 
 .market-done-actions {
@@ -15235,13 +15292,14 @@ a.nav-item {
   max-width: 640px;
 }
 
-.mcp-tabs {
+/* 抽屉内的双路径切换（市场搜索 / 粘贴导入）：MCP 与技能引入抽屉共用同一套 */
+.drawer-tabs {
   display: flex;
   gap: 4px;
   border-bottom: 1px solid var(--border);
 }
 
-.mcp-tab {
+.drawer-tab {
   padding: 6px 12px;
   border: none;
   border-bottom: 2px solid transparent;
@@ -15251,11 +15309,11 @@ a.nav-item {
   cursor: pointer;
 }
 
-.mcp-tab:hover {
+.drawer-tab:hover {
   color: var(--text);
 }
 
-.mcp-tab.active {
+.drawer-tab.active {
   color: var(--green-deep);
   border-bottom-color: var(--green-deep);
   font-weight: 600;

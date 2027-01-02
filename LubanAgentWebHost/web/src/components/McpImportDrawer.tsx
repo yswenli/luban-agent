@@ -241,16 +241,20 @@ export function McpImportDrawer(props: {
       onClose={props.onClose}
       footer={footer()}
     >
-      <div class="mcp-tabs">
+      <div class="drawer-tabs" role="tablist" aria-label={t('capability.mcp.market.title')}>
         <button
-          class="mcp-tab"
+          class="drawer-tab"
+          role="tab"
+          aria-selected={tab() === 'search'}
           classList={{ active: tab() === 'search' }}
           onClick={() => setTab('search')}
         >
           {t('capability.mcp.market.tab.search')}
         </button>
         <button
-          class="mcp-tab"
+          class="drawer-tab"
+          role="tab"
+          aria-selected={tab() === 'paste'}
           classList={{ active: tab() === 'paste' }}
           onClick={() => setTab('paste')}
         >

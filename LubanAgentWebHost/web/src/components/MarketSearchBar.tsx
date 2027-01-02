@@ -2,7 +2,7 @@ import { onMount } from 'solid-js';
 import type { JSX } from 'solid-js';
 import { Icon } from './Icons';
 
-/** 市场搜索栏：内嵌搜索图标的输入框 + 带图标的搜索按钮 */
+/** 市场搜索栏：填充式搜索框（内嵌图标）+ 方形图标提交按钮 */
 export function MarketSearchBar(props: {
   value: string;
   placeholder: string;
@@ -42,12 +42,13 @@ export function MarketSearchBar(props: {
         />
       </div>
       <button
-        class="btn"
+        class="btn ghost sq"
+        title={props.submitText}
+        aria-label={props.submitText}
         disabled={props.busy || !props.canSubmit}
         onClick={props.onSubmit}
       >
         <Icon name="search" size={14} />
-        {props.submitText}
       </button>
     </div>
   );

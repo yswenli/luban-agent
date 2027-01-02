@@ -31,8 +31,10 @@ export function SkillMarketDrawer(props: {
   onInstalled: (result: SkillInstallResult) => void;
 }) {
   type View = 'search' | 'preview' | 'done';
+  type Tab = 'search' | 'paste';
 
   const [view, setView] = createSignal<View>('search');
+  const [tab, setTab] = createSignal<Tab>('search');
   const [query, setQuery] = createSignal('');
   const [submittedQuery, setSubmittedQuery] = createSignal('');
   const [hits, setHits] = createSignal<SkillSearchHit[]>([]);
@@ -155,6 +157,7 @@ export function SkillMarketDrawer(props: {
 
   const reset = () => {
     setView('search');
+    setTab('search');
     setDetail(null);
     setPreview(null);
     setDone(null);
@@ -194,71 +197,102 @@ export function SkillMarketDrawer(props: {
       footer={footer()}
     >
       <Show when={view() === 'search'}>
-        <div class="market-search">
-          <MarketSearchBar
-            value={query()}
-            placeholder={t('skillMarket.search.ph')}
-            busy={searching()}
-            submitText={t('skillMarket.search')}
-            canSubmit={canRunSkillSearch(query(), searching())}
-            onInput={setQuery}
-            onSubmit={() => void runSearch()}
-          />
-          <div class="market-bar">
-            <input
-              class="input"
-              value={paste()}
-              placeholder={t('skillMarket.paste.ph')}
-              onInput={(event) => setPaste(event.currentTarget.value)}
-              onKeyDown={(event) => {
-                if (event.isComposing || event.keyCode === 229) return;
-                if (event.key === 'Enter') openPaste();
-              }}
-            />
-            <button class="btn ghost" disabled={!paste().trim() || loadingDetail()} onClick={openPaste}>
-              {t('skillMarket.open')}
-            </button>
-          </div>
-
-          <Show when={searchError()}>
-            <div class="notice warn">{searchError()}</div>
-          </Show>
-          <Show when={detailError()}>
-            <div class="notice warn">{detailError()}</div>
-          </Show>
-
-          <Show when={loadingDetail()}>
-            <div class="market-loading">{t('skillMarket.loadingDetail')}</div>
-          </Show>
-          <Show when={searching()}>
-            <div class="market-loading">{t('skillMarket.searching')}</div>
-          </Show>
-
-          <Show when={searched() && isSearchStale(query(), submittedQuery())}>
-            <div class="market-hint">{t('capability.market.search.stale')}</div>
-          </Show>
-
-          <div class="market-hits">
-            <For each={hits()}>
-              {(hit) => (
-                <button class="market-hit" onClick={() => openHit(hit)}>
-                  <span class="market-hit-name">{hit.name}</span>
-                  <span class="market-hit-meta">
-                    <span class="market-hit-repo">{hit.repo}</span>
-                    <span class="market-hit-installs">{t('skillMarket.installs', { n: formatInstalls(hit.installs) })}</span>
-                  </span>
-                </button>
-              )}
-            </For>
-          </div>
-
-          <Show when={!searching() && searched() && hits().length === 0 && !searchError()}>
-            <div class="market-hint">{t('skillMarket.search.empty')}</div>
-          </Show>
-          <Show when={!searched() && !searching()}>
-            <div class="market-hint">{t('skillMarket.search.hint')}</div>
-          </Show>
+        <div class="drawer-tabs" role="tablist" aria-label={t('skillMarket.title')}>
+          <button
+            class="drawer-tab"
+            role="tab"
+            aria-selected={tab() === 'search'}
+            classList={{ active: tab() === 'search' }}
+            onClick={() => setTab('search')}
+          >
+            {t('skillMarket.tab.search')}
+          </button>
+          <button
+            class="drawer-tab"
+            role="tab"
+            aria-selected={tab() === 'paste'}
+            classList={{ active: tab() === 'paste' }}
+            onClick={() => setTab('paste')}
+          >
+            {t('skillMarket.tab.paste')}
+          </button>
         </div>
+
+        <Show when={detailError()}>
+          <div class="notice warn">{detailError()}</div>
+        </Show>
+
+        <Show when={loadingDetail()}>
+          <div class="market-loading">{t('skillMarket.loadingDetail')}</div>
+        </Show>
+
+        <Show when={tab() === 'search'}>
+          <div class="market-search">
+            <MarketSearchBar
+              value={query()}
+              placeholder={t('skillMarket.search.ph')}
+              busy={searching()}
+              submitText={t('skillMarket.search')}
+              canSubmit={canRunSkillSearch(query(), searching())}
+              onInput={setQuery}
+              onSubmit={() => void runSearch()}
+              autoFocus
+            />
+
+            <Show when={searchError()}>
+              <div class="notice warn">{searchError()}</div>
+            </Show>
+
+            <Show when={searching()}>
+              <div class="market-loading">{t('skillMarket.searching')}</div>
+            </Show>
+
+            <Show when={searched() && isSearchStale(query(), submittedQuery())}>
+              <div class="market-hint">{t('capability.market.search.stale')}</div>
+            </Show>
+
+            <div class="market-hits">
+              <For each={hits()}>
+                {(hit) => (
+                  <button class="market-hit" onClick={() => openHit(hit)}>
+                    <span class="market-hit-name">{hit.name}</span>
+                    <span class="market-hit-meta">
+                      <span class="market-hit-repo">{hit.repo}</span>
+                      <span class="market-hit-installs">{t('skillMarket.installs', { n: formatInstalls(hit.installs) })}</span>
+                    </span>
+                  </button>
+                )}
+              </For>
+            </div>
+
+            <Show when={!searching() && searched() && hits().length === 0 && !searchError()}>
+              <div class="market-hint">{t('skillMarket.search.empty')}</div>
+            </Show>
+            <Show when={!searched() && !searching()}>
+              <div class="market-hint">{t('skillMarket.search.hint')}</div>
+            </Show>
+          </div>
+        </Show>
+
+        <Show when={tab() === 'paste'}>
+          <div class="market-search">
+            <div class="market-bar">
+              <input
+                class="input"
+                value={paste()}
+                placeholder={t('skillMarket.paste.ph')}
+                onInput={(event) => setPaste(event.currentTarget.value)}
+                onKeyDown={(event) => {
+                  if (event.isComposing || event.keyCode === 229) return;
+                  if (event.key === 'Enter') openPaste();
+                }}
+              />
+              <button class="btn ghost" disabled={!paste().trim() || loadingDetail()} onClick={openPaste}>
+                {t('skillMarket.open')}
+              </button>
+            </div>
+          </div>
+        </Show>
       </Show>
 
       <Show when={view() === 'preview'}>
