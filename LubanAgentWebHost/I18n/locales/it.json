@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "Preceduto da un nuovo turno",
         "chat.interruptKind.hostShutdown": "Spegnimento del servizio",
         "chat.interruptKind.unknown": "Motivo sconosciuto",
+        "chat.skillLoaded": "Caricato",
         "chat.interruptRemaining": "In sospeso",
         "chat.interruptProgress": "Completati {done}/{total}",
         "chat.replyDuration": "Durata della risposta",

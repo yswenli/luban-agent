@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "Przejęte przez nową turę",
         "chat.interruptKind.hostShutdown": "Wyłączanie usługi",
         "chat.interruptKind.unknown": "Nieznany powód",
+        "chat.skillLoaded": "Załadowano",
         "chat.interruptRemaining": "W toku",
         "chat.interruptProgress": "Ukończono {done}/{total}",
         "chat.replyDuration": "Czas odpowiedzi tej tury",

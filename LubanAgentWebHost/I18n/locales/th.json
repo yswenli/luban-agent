@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "ถูกแย่งโดยรอบใหม่",
         "chat.interruptKind.hostShutdown": "ปิดบริการ",
         "chat.interruptKind.unknown": "สาเหตุไม่ทราบ",
+        "chat.skillLoaded": "โหลดแล้ว",
         "chat.interruptRemaining": "ค้างอยู่",
         "chat.interruptProgress": "เสร็จแล้ว {done}/{total}",
         "chat.replyDuration": "เวลาตอบกลับรอบนี้",

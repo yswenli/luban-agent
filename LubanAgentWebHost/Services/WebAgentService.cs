@@ -106,6 +106,60 @@ public static class WebAgentService
         }
     }
 
+    /// <summary>读取会话中已落库的技能加载回执（role=skill 的 Id/Name）；失败返回空列表，不阻断对话。</summary>
+    private static async Task<List<(string Id, string Name)>> LoadSkillReceiptsAsync(
+        IServiceProvider services, string sessionId)
+    {
+        var result = new List<(string Id, string Name)>();
+        try
+        {
+            if (services.GetService(typeof(LuBan.AIAgent.Sessions.ISessionManager))
+                is not LuBan.AIAgent.Sessions.ISessionManager manager)
+            {
+                return result;
+            }
+
+            var messages = await manager.GetMessagesAsync(sessionId).ConfigureAwait(false);
+            foreach (var message in messages)
+            {
+                if (!string.Equals(message.Role, "skill", StringComparison.Ordinal)
+                    || string.IsNullOrWhiteSpace(message.Content))
+                {
+                    continue;
+                }
+
+                try
+                {
+                    using var doc = System.Text.Json.JsonDocument.Parse(message.Content);
+                    var root = doc.RootElement;
+                    if (root.ValueKind != System.Text.Json.JsonValueKind.Object) continue;
+                    var id = ReadJsonString(root, "Id") ?? ReadJsonString(root, "id");
+                    var name = ReadJsonString(root, "Name") ?? ReadJsonString(root, "name");
+                    if (!string.IsNullOrWhiteSpace(id))
+                    {
+                        result.Add((id, string.IsNullOrWhiteSpace(name) ? id : name));
+                    }
+                }
+                catch (System.Text.Json.JsonException)
+                {
+                    // 单条技能记录损坏不影响其余回执
+                }
+            }
+        }
+        catch (Exception ex)
+        {
+            AgentWebRuntime.Log($"读取技能加载回执失败：sessionId={sessionId} {ex.Message}");
+        }
+
+        return result;
+    }
+
+    private static string? ReadJsonString(System.Text.Json.JsonElement obj, string property)
+        => obj.TryGetProperty(property, out var value)
+           && value.ValueKind == System.Text.Json.JsonValueKind.String
+            ? value.GetString()
+            : null;
+
     /// <summary>用户明确要求停止本轮工具调用的措辞；这类轮次不注入收尾指令。</summary>
     private static readonly string[] StopRequestPhrases =
     [
@@ -1126,6 +1180,25 @@ public static class WebAgentService
         // 语言在进入流时定一次：长连接后续的续写不再持有请求上下文
         var locale = Localizer.Locale;
 
+        // 技能加载回执：进入流时记下已展示过的技能，首帧模型输出前只对本轮新落库的 role=skill 发回执
+        var emittedSkillIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var (id, _) in await LoadSkillReceiptsAsync(handle.Host.Services, resolution.SessionId)
+                     .ConfigureAwait(false))
+        {
+            emittedSkillIds.Add(id);
+        }
+        var skillReceiptSent = false;
+
+        async IAsyncEnumerable<AgentSseFrame> LoadNewSkillFramesAsync()
+        {
+            foreach (var (id, name) in await LoadSkillReceiptsAsync(handle.Host.Services, resolution.SessionId)
+                         .ConfigureAwait(false))
+            {
+                if (!emittedSkillIds.Add(id)) continue;
+                yield return AgentSseFrame.Create(AgentSseEventNames.SkillLoaded, new { id, name });
+            }
+        }
+
         // 取消帧：登记终态、标记错误帧已下发，按句柄上的中断分类带上原因、分类码与未完成待办。
         // 若本轮将被轮次中心自动续跑，原因里直接写明续跑序号，前端提示条据此区分「真停下」与「自动续跑」。
         AgentSseFrame CancelFrame()
@@ -1147,7 +1220,10 @@ public static class WebAgentService
                 reason,
                 interrupt?.KindCode,
                 runId,
-                remaining.Count > 0 ? remaining : null);
+                remaining.Count > 0 ? remaining : null,
+                interrupt?.Detail,
+                handle.TodoCompletedCount,
+                handle.TodoTotalCount);
         }
 
         var heartbeat = TimeSpan.FromSeconds(Math.Max(1, WebApi.Runtime.Settings.HeartbeatSeconds));
@@ -1237,7 +1313,10 @@ public static class WebAgentService
                         failure,
                         "failed",
                         runId,
-                        remaining.Count > 0 ? remaining : null);
+                        remaining.Count > 0 ? remaining : null,
+                        failureEx?.Message,
+                        handle.TodoCompletedCount,
+                        handle.TodoTotalCount);
                     break;
                 }
 
@@ -1265,6 +1344,19 @@ public static class WebAgentService
 
                 if (AgentEventProtocol.ToFrame(enumerator.Current) is { } frame)
                 {
+                    // 回执要落在首帧正文/工具之前：位置即技能加载处，后续内容跟着显示
+                    if (!skillReceiptSent
+                        && frame.Name is AgentSseEventNames.ThinkDelta
+                            or AgentSseEventNames.TextDelta
+                            or AgentSseEventNames.ToolStarted)
+                    {
+                        skillReceiptSent = true;
+                        await foreach (var skillFrame in LoadNewSkillFramesAsync().ConfigureAwait(false))
+                        {
+                            yield return skillFrame;
+                        }
+                    }
+
                     yield return AgentSseFrame.Create(frame.Name, frame.Payload);
                 }
             }

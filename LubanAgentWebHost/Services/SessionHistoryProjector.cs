@@ -14,6 +14,8 @@
 *
 *****************************************************************************/
 
+using System.Text.Json;
+
 namespace LubanAgentWebHost.Services;
 
 /// <summary>
@@ -38,15 +40,61 @@ internal static class SessionHistoryProjector
         var result = new List<SessionHistoryMessageDto>(messages.Count);
         foreach (var message in messages)
         {
-            // Skill 记录（role=skill）是喂模型的上下文元数据，不进入会话历史展示
+            // Skill 记录（role=skill）喂模型的正文是完整 PromptTemplate，不下发；
+            // Web 投影只留轻量「已加载」回执，供时间线按 @id 胶囊展示技能确实已生效
             if (string.Equals(message.Role, "skill", StringComparison.Ordinal))
+            {
+                if (!webView) continue;
+                var receipt = ProjectSkillReceipt(message.Content);
+                if (receipt is null) continue;
+                result.Add(new SessionHistoryMessageDto(
+                    message.Id,
+                    message.SessionId,
+                    message.Role,
+                    receipt,
+                    Thinking: null,
+                    ToolCalls: null,
+                    Segments: null,
+                    Attachments: null,
+                    Tokens: message.Tokens,
+                    DurationMs: message.DurationMs,
+                    Status: message.Status,
+                    CreatedAt: message.CreatedAt));
                 continue;
+            }
 
             result.Add(Project(message, webView));
         }
 
         return result;
     }
+
+    /// <summary>从 role=skill 的 SkillDetail JSON 中裁出回执字段（id/name）。</summary>
+    /// <param name="content">原始 SkillDetail JSON。</param>
+    /// <returns>轻量 JSON 字符串；无法解析时返回 null。</returns>
+    private static string? ProjectSkillReceipt(string? content)
+    {
+        if (string.IsNullOrWhiteSpace(content)) return null;
+        try
+        {
+            using var doc = JsonDocument.Parse(content);
+            var root = doc.RootElement;
+            if (root.ValueKind != JsonValueKind.Object) return null;
+            var id = ReadString(root, "Id") ?? ReadString(root, "id");
+            var name = ReadString(root, "Name") ?? ReadString(root, "name");
+            if (string.IsNullOrWhiteSpace(id)) return null;
+            return JsonSerializer.Serialize(new { id, name = string.IsNullOrWhiteSpace(name) ? id : name });
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
+    private static string? ReadString(JsonElement obj, string property)
+        => obj.TryGetProperty(property, out var value) && value.ValueKind == JsonValueKind.String
+            ? value.GetString()
+            : null;
 
     /// <summary>投影单条消息。</summary>
     /// <param name="message">消息。</param>

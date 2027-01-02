@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "Yeni tur tərəfindən ələ keçirildi",
         "chat.interruptKind.hostShutdown": "Xidmət bağlanır",
         "chat.interruptKind.unknown": "Naməlum səbəb",
+        "chat.skillLoaded": "Yükləndi",
         "chat.interruptRemaining": "Qalıq",
         "chat.interruptProgress": "Tamamlandı {done}/{total}",
         "chat.replyDuration": "Bu cavabın müddəti",

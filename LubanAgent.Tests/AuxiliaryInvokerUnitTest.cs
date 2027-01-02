@@ -251,6 +251,98 @@ public class AuxiliaryInvokerUnitTest
     }
 
     [TestMethod]
+    public async Task InvokeAsync_TemperatureMismatch_UsesAllowedTemperatureAndRetriesOnce()
+    {
+        var calls = 0;
+        var client = new FakeChatClient(_ =>
+        {
+            calls++;
+            if (calls == 1)
+            {
+                throw new HttpRequestException(
+                    "HTTP 400 bad request: {\"error\":\"invalid temperature: only 0.6 is allowed for this model\"}");
+            }
+
+            return Task.FromResult(Response("ok", new UsageDetails { InputTokenCount = 10, OutputTokenCount = 5 }));
+        });
+        var router = new FakeRouter(client);
+        var store = new FakeUsageStore();
+        var options = WithTask(AuxUsagePurposes.ToolSecurityReview, t => t.Temperature = 0);
+        var invoker = CreateInvoker(new FakeSelection(Model), router, options, store: store);
+
+        var result = await invoker.InvokeAsync(Request(AuxUsagePurposes.ToolSecurityReview));
+
+        Assert.IsTrue(result.Ok);
+        Assert.AreEqual("ok", result.Text);
+        Assert.AreEqual(2, calls);
+        Assert.AreEqual(0f, client.SeenOptions[0]!.Temperature);
+        Assert.AreEqual(0.6f, client.SeenOptions[1]!.Temperature);
+        Assert.AreEqual(1, router.Requested.Count, "降级重试不应重新选模型");
+        Assert.AreEqual(AuxUsagePurposes.ToolSecurityReview, client.SeenPurpose);
+        Assert.AreEqual(1, store.Rows.Count);
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_TemperatureMismatch_WithoutAllowedValue_StripsTemperature()
+    {
+        var calls = 0;
+        var client = new FakeChatClient(_ =>
+        {
+            calls++;
+            return calls == 1
+                ? throw new HttpRequestException("HTTP 400 invalid temperature for this model")
+                : Task.FromResult(Response("ok"));
+        });
+        var options = WithTask(AuxUsagePurposes.ToolSecurityReview, t => t.Temperature = 0);
+        var invoker = CreateInvoker(new FakeSelection(Model), new FakeRouter(client), options);
+
+        var result = await invoker.InvokeAsync(Request(AuxUsagePurposes.ToolSecurityReview));
+
+        Assert.IsTrue(result.Ok);
+        Assert.AreEqual(2, calls);
+        Assert.AreEqual(0f, client.SeenOptions[0]!.Temperature);
+        Assert.IsNull(client.SeenOptions[1]!.Temperature, "解析不到允许值时剥离 temperature 参数");
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_OtherHttpError_NoRetry()
+    {
+        var calls = 0;
+        var client = new FakeChatClient(_ =>
+        {
+            calls++;
+            throw new HttpRequestException("HTTP 500 internal server error");
+        });
+        var options = WithTask(AuxUsagePurposes.ToolSecurityReview, t => t.Temperature = 0);
+        var invoker = CreateInvoker(new FakeSelection(Model), new FakeRouter(client), options);
+
+        var result = await invoker.InvokeAsync(Request(AuxUsagePurposes.ToolSecurityReview));
+
+        Assert.IsFalse(result.Ok);
+        Assert.AreEqual(AuxFailureKind.Error, result.Failure);
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
+    public async Task InvokeAsync_TemperatureMismatch_NoTemperatureSet_NoRetry()
+    {
+        var calls = 0;
+        var client = new FakeChatClient(_ =>
+        {
+            calls++;
+            throw new HttpRequestException("HTTP 400 invalid temperature: only 0.6 is allowed for this model");
+        });
+        var options = WithTask(AuxUsagePurposes.ToolSecurityReview, t => t.Temperature = null);
+        var invoker = CreateInvoker(new FakeSelection(Model), new FakeRouter(client), options);
+
+        var result = await invoker.InvokeAsync(Request(AuxUsagePurposes.ToolSecurityReview));
+
+        Assert.IsFalse(result.Ok);
+        Assert.AreEqual(AuxFailureKind.Error, result.Failure);
+        Assert.AreEqual(1, calls);
+    }
+
+    [TestMethod]
     public async Task InvokeAsync_Auto_LocalHighConfidence_DoesNotCallLlmNorRecordUsage()
     {
         var local = new FakeLocalModel("local-sec", [AuxUsagePurposes.ToolSecurityReview], (_, _) =>
@@ -592,6 +684,8 @@ public class AuxiliaryInvokerUnitTest
 
         public ChatOptions? LastOptions { get; private set; }
 
+        public List<ChatOptions?> SeenOptions { get; } = [];
+
         public string? SeenPurpose { get; private set; }
 
         public string? SeenSessionId { get; private set; }
@@ -607,6 +701,7 @@ public class AuxiliaryInvokerUnitTest
         {
             LastMessages = messages.ToList();
             LastOptions = options;
+            SeenOptions.Add(options);
             SeenPurpose = TokenBudgetScope.Purpose;
             SeenSessionId = TokenBudgetScope.SessionId;
             SeenUserId = TokenBudgetScope.UserId;

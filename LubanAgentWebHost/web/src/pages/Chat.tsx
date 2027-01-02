@@ -4240,6 +4240,10 @@ function ChatRow(props: {
     const value = props.item();
     return value.kind === 'qa' ? value : null;
   };
+  const skillLoaded = () => {
+    const value = props.item();
+    return value.kind === 'skill-loaded' ? value : null;
+  };
 
   /** 用户消息文本 → 文本 / 技能胶囊 / 附件胶囊片段；技能表异步到位后会重新切分。 */
   const userSegments = createMemo<InlineSegment[]>(() => {
@@ -4425,6 +4429,22 @@ function ChatRow(props: {
             <div class="msg-meta" style={{ 'justify-content': 'flex-end' }}>
               {formatMessageTime(item().time)}
             </div>
+          </div>
+        )}
+      </Show>
+
+      <Show when={skillLoaded()}>
+        {(item) => (
+          <div
+            class="skill-loaded"
+            data-msg-role="skill-loaded"
+            data-msg-id={item().id}
+            data-msg-time={item().time}
+          >
+            <SkillChip
+              skill={props.skills.get(item().skillId) ?? { id: item().skillId, label: item().name }}
+            />
+            <span class="skill-loaded-text">{t('chat.skillLoaded')}</span>
           </div>
         )}
       </Show>

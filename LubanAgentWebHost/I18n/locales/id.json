@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "Digantikan putaran baru",
         "chat.interruptKind.hostShutdown": "Layanan dimatikan",
         "chat.interruptKind.unknown": "Alasan tidak diketahui",
+        "chat.skillLoaded": "Dimuat",
         "chat.interruptRemaining": "Tersisa",
         "chat.interruptProgress": "Selesai {done}/{total}",
         "chat.replyDuration": "Durasi balasan putaran ini",

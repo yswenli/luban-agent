@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "새 턴에 의해 선점됨",
         "chat.interruptKind.hostShutdown": "서비스 종료 중",
         "chat.interruptKind.unknown": "알 수 없는 이유",
+        "chat.skillLoaded": "불러옴",
         "chat.interruptRemaining": "남은 작업",
         "chat.interruptProgress": "완료 {done}/{total}",
         "chat.replyDuration": "이번 답변 소요 시간",

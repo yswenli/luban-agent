@@ -579,6 +579,13 @@ public sealed class AgentRunHandle
             .ToList()
         ?? [];
 
+    /// <summary>已完成待办数；中断错误帧与落库元数据共用。</summary>
+    public int TodoCompletedCount =>
+        TodoTruth?.Todos.Count(item => string.Equals(item.Status, "completed", StringComparison.OrdinalIgnoreCase)) ?? 0;
+
+    /// <summary>待办总数；中断错误帧与落库元数据共用。</summary>
+    public int TodoTotalCount => TodoTruth?.Todos.Count ?? 0;
+
     /// <summary>
     /// 本轮后台收尾任务：完成即表示作用域已释放、登记已移除。
     /// </summary>

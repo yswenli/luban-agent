@@ -68,14 +68,28 @@ public sealed record AgentSseFrame(string Name, string Data)
     /// <param name="code">中断分类码（如 <c>run-limit</c>/<c>user-cancel</c>/<c>failed</c>）；可空。</param>
     /// <param name="runId">本轮标识；可空。</param>
     /// <param name="todos">未完成待办清单；可空。</param>
+    /// <param name="detail">可选技术细节，与落库中断元数据一致；可空。</param>
+    /// <param name="completedCount">已完成待办数；可空。</param>
+    /// <param name="totalCount">待办总数；可空。</param>
     /// <returns>帧。</returns>
-    public static AgentSseFrame ForError(string message, string? reason = null, string? code = null, string? runId = null, object? todos = null)
+    public static AgentSseFrame ForError(
+        string message,
+        string? reason = null,
+        string? code = null,
+        string? runId = null,
+        object? todos = null,
+        string? detail = null,
+        int? completedCount = null,
+        int? totalCount = null)
     {
         var payload = new Dictionary<string, object?> { ["message"] = message };
         if (!string.IsNullOrWhiteSpace(reason)) payload["reason"] = reason;
         if (!string.IsNullOrWhiteSpace(code)) payload["code"] = code;
         if (!string.IsNullOrWhiteSpace(runId)) payload["runId"] = runId;
         if (todos is not null) payload["todos"] = todos;
+        if (!string.IsNullOrWhiteSpace(detail)) payload["detail"] = detail;
+        if (completedCount.HasValue) payload["completedCount"] = completedCount.Value;
+        if (totalCount.HasValue) payload["totalCount"] = totalCount.Value;
         return Create(AgentSseEventNames.Error, payload);
     }
 

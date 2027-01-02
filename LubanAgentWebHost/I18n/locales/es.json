@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "Antepuesto por una nueva ronda",
         "chat.interruptKind.hostShutdown": "Apagando el servicio",
         "chat.interruptKind.unknown": "Motivo desconocido",
+        "chat.skillLoaded": "Cargado",
         "chat.interruptRemaining": "Pendiente",
         "chat.interruptProgress": "Completado {done}/{total}",
         "chat.replyDuration": "Duración de la respuesta de este turno",

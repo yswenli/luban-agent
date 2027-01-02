@@ -123,6 +123,14 @@ export type ChatItem =
     }
   | { kind: 'notice'; id: string; text: string; tone: 'info' | 'warn' | 'error' | 'ok' }
   | {
+      /** 技能加载回执：在发生处显示 `@id` 已加载，证明技能指令确实注入了模型上下文。 */
+      kind: 'skill-loaded';
+      id: string;
+      skillId: string;
+      name: string;
+      time: string;
+    }
+  | {
       /** 上下文压缩分隔条（历史回放：`summary` 消息就是一次压缩的分界）。 */
       kind: 'divider';
       id: string;
@@ -691,10 +699,36 @@ function parseQaSegments(segments: string | null | undefined): { cancelled: bool
   }
 }
 
+/** 解析 role=skill 投影后的轻量回执（仅 id/name，不含 PromptTemplate）。 */
+function parseSkillReceipt(content: string | null | undefined): { id: string; name: string } | null {
+  if (!content) return null;
+  try {
+    const raw = JSON.parse(content) as { id?: unknown; name?: unknown };
+    const id = typeof raw.id === 'string' ? raw.id.trim() : '';
+    const name = typeof raw.name === 'string' ? raw.name.trim() : '';
+    return id ? { id, name: name || id } : null;
+  } catch {
+    return null;
+  }
+}
+
 function toHistoryItems(messages: SessionMessage[]): ChatItem[] {
+  const visible = messages.filter(
+    (message) => message.role !== 'skill' || parseSkillReceipt(message.content) !== null,
+  );
   return attachHistoryQa(
-    messages.map<ChatItem>((message) => {
+    visible.map<ChatItem>((message) => {
       const time = message.createdAt;
+      if (message.role === 'skill') {
+        const receipt = parseSkillReceipt(message.content)!;
+        return {
+          kind: 'skill-loaded',
+          id: `msg-${message.id}`,
+          skillId: receipt.id,
+          name: receipt.name,
+          time,
+        };
+      }
       if (message.role === 'user') {
         return {
           kind: 'user',
@@ -1734,21 +1768,64 @@ export function createChat(initialSessionId: string, initialHooks?: ChatBindHook
         return false;
       }
 
+      case 'skill.loaded': {
+        // 技能回执插在当前 assistant 气泡之前（用户消息之后），与历史时间线同位置
+        const skillId = String(payload.id ?? '');
+        const name = String(payload.name ?? skillId);
+        if (skillId) {
+          setItems((list) => {
+            const index = list.findIndex((entry) => entry.kind === 'assistant' && entry.id === assistantId);
+            const insertAt = index < 0 ? list.length : index;
+            // 只防同一轮回执重复：跨轮再次 @ 同一技能时，历史回放每条 role=skill 都会留回执
+            const prev = list[insertAt - 1];
+            if (prev?.kind === 'skill-loaded' && prev.skillId === skillId) return list;
+            const item: ChatItem = {
+              kind: 'skill-loaded',
+              id: `skill-${skillId}-${insertAt}`,
+              skillId,
+              name,
+              time: new Date().toISOString(),
+            };
+            return [...list.slice(0, insertAt), item, ...list.slice(insertAt)];
+          });
+        }
+        // 技能回执不入服务端 notices 快照（刷新后由历史 role=skill 投影恢复），不参与提示计数对齐
+        return false;
+      }
+
       case 'session.title':
         // 自动命名完成：重新拉一次会话列表，顶栏标签与首页列表一起更新
         void refreshSessions();
         return false;
 
       case 'error': {
-        // 快照回放（带 key）只还原历史提示，不再补响一次
+        // 中断/失败卡片就地插入当前 assistant 气泡：位置即发生处，自动续跑内容自然跟在后面；
+        // 与历史回放 parseSegments 的 interrupt 段保持同一口径，不再垫到消息列表末尾。
         roundErrored = true;
         const reason = String(payload.reason ?? payload.message ?? t('chat.chatFailed'));
-        const code = String(payload.code ?? '');
+        const code = String(payload.code ?? 'unknown');
         const failed = code === 'failed';
-        const tone = failed ? 'error' : 'warn';
+        const detail = payload.detail ? String(payload.detail) : null;
+        const completedCount = Math.max(0, Number(payload.completedCount ?? 0) || 0);
+        const totalCount = Math.max(0, Number(payload.totalCount ?? 0) || 0);
         const todos = Array.isArray(payload.todos) ? (payload.todos as string[]).filter(Boolean) : [];
-        const text = todos.length > 0 ? `${reason}\n${t('chat.interruptRemaining')}：${todos.join('；')}` : reason;
-        pushFrameNotice(text, tone, noticeKey);
+        updateAssistant(assistantId, (item) => {
+          closeThinking(item.blocks);
+          // 仅吞掉同一帧的重复投递；自动续跑后再次中断时中间已有新内容，应另插一块
+          const last = item.blocks[item.blocks.length - 1];
+          if (last?.kind === 'interrupt' && last.code === code && last.reason === reason) return;
+          item.blocks.push({
+            kind: 'interrupt',
+            code,
+            reason,
+            detail,
+            completedCount,
+            totalCount,
+            remainingTodos: todos,
+          });
+        });
+        // 与服务端 notices 快照的条数对齐（重连时跳过已实时渲染前缀）
+        if (noticeKey === undefined) renderedNotices += 1;
         if (noticeKey === undefined && failed) notify('error');
         return false;
       }

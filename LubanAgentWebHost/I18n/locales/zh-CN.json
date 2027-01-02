@@ -1309,6 +1309,7 @@
     "chat.interruptKind.preempted": "被新一轮任务抢占",
     "chat.interruptKind.hostShutdown": "服务关闭",
     "chat.interruptKind.unknown": "未知原因",
+    "chat.skillLoaded": "已加载",
     "chat.interruptRemaining": "未完成",
     "chat.interruptProgress": "已完成 {done}/{total}",
     "chat.replyDuration": "本轮回复耗时",

@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "被新一輪任務搶占",
         "chat.interruptKind.hostShutdown": "服務關閉",
         "chat.interruptKind.unknown": "未知原因",
+        "chat.skillLoaded": "已載入",
         "chat.interruptRemaining": "未完成",
         "chat.interruptProgress": "已完成 {done}/{total}",
         "chat.replyDuration": "本輪回覆耗時",

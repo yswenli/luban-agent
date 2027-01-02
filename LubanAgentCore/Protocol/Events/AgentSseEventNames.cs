@@ -93,4 +93,7 @@ public static class AgentSseEventNames
 
     /// <summary>会话标题变更（自动命名完成）；载荷 <c>{ sessionId, title }</c>。</summary>
     public const string SessionTitle = "session.title";
+
+    /// <summary>技能已加载回执；载荷 <c>{ id, name }</c>。</summary>
+    public const string SkillLoaded = "skill.loaded";
 }

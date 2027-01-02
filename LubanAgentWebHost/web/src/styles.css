@@ -3921,6 +3921,23 @@ button.attachment-chip:focus-visible {
   color: var(--ok);
 }
 
+/* 技能加载回执：紧贴发生处展示 @id 胶囊与「已加载」 */
+.skill-loaded {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px 12px;
+  border-radius: var(--radius-sm);
+  font-size: 12px;
+  border: 1px solid var(--ok-border);
+  background: var(--ok-soft);
+  color: var(--text-dim);
+}
+
+.skill-loaded-text {
+  color: var(--ok);
+}
+
 /* ── 中断原因块：为什么停、做到哪、还剩什么 ── */
 .interrupt-notice .notice-body {
   display: flex;

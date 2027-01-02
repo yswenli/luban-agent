@@ -237,7 +237,9 @@ public sealed class AuxChatInvoker(
                 catch (Exception ex) when (CanRetryWithTemperatureFallback(ex, chatOptions, timeoutCts))
                 {
                     var fallback = TryParseAllowedTemperature(ex);
-                    chatOptions.Temperature = fallback;
+                    // 使用全新 ChatOptions：避免就地改写已交给客户端审计/日志的对象引用
+                    var retryOptions = BuildChatOptions(request, task);
+                    retryOptions.Temperature = fallback;
                     Logger.Warn(
                         $"辅助模型调用参数降级重试：purpose={request.Purpose}, model={chosenModel}, " +
                         $"temperature={(fallback.HasValue ? fallback.Value.ToString(System.Globalization.CultureInfo.InvariantCulture) : "unset")}, " +
@@ -251,7 +253,7 @@ public sealed class AuxChatInvoker(
                                attribution.WorkspaceId))
                     {
                         response = await client
-                            .GetResponseAsync(request.Messages, chatOptions, timeoutCts.Token)
+                            .GetResponseAsync(request.Messages, retryOptions, timeoutCts.Token)
                             .ConfigureAwait(false);
                     }
                 }
@@ -289,6 +291,61 @@ public sealed class AuxChatInvoker(
                 $"辅助模型调用异常：purpose={request.Purpose}, model={chosenModel}, error={ex.Message}");
             return Fail(AuxFailureKind.Error, AuxBackendKind.Llm, chosenModel, ex.Message);
         }
+    }
+
+    /// <summary>只对显式携带 temperature 且明确报参数不兼容的失败做一次降级重试；取消/超时/其他错误不重试。</summary>
+    private static bool CanRetryWithTemperatureFallback(
+        Exception ex,
+        ChatOptions options,
+        CancellationTokenSource timeoutCts)
+        => options.Temperature.HasValue
+           && !timeoutCts.IsCancellationRequested
+           && IsTemperatureMismatch(ex);
+
+    private static bool IsTemperatureMismatch(Exception ex)
+    {
+        var text = CollectExceptionMessages(ex);
+        if (text.IndexOf("temperature", StringComparison.OrdinalIgnoreCase) < 0) return false;
+        return text.IndexOf("invalid", StringComparison.OrdinalIgnoreCase) >= 0
+               || text.IndexOf("only", StringComparison.OrdinalIgnoreCase) >= 0
+               || text.IndexOf("allowed", StringComparison.OrdinalIgnoreCase) >= 0
+               || text.IndexOf("unsupported", StringComparison.OrdinalIgnoreCase) >= 0
+               || text.IndexOf("not supported", StringComparison.OrdinalIgnoreCase) >= 0;
+    }
+
+    /// <summary>从错误信息中提取模型要求的固定温度（如 only 0.6 is allowed）；解析不到则返回 null 表示剥离该参数。</summary>
+    private static float? TryParseAllowedTemperature(Exception ex)
+    {
+        var match = System.Text.RegularExpressions.Regex.Match(
+            CollectExceptionMessages(ex),
+            @"only\s+(\d+(?:\.\d+)?)\s+is\s+allowed",
+            System.Text.RegularExpressions.RegexOptions.IgnoreCase);
+        if (!match.Success) return null;
+        return float.TryParse(
+            match.Groups[1].Value,
+            System.Globalization.NumberStyles.Float,
+            System.Globalization.CultureInfo.InvariantCulture,
+            out var value)
+            ? value
+            : null;
+    }
+
+    private static string CollectExceptionMessages(Exception ex)
+    {
+        var sb = new System.Text.StringBuilder();
+        for (var current = ex; current is not null; current = current.InnerException)
+        {
+            if (!string.IsNullOrWhiteSpace(current.Message)) sb.Append(current.Message).Append(' ');
+            if (current is AggregateException aggregate)
+            {
+                foreach (var inner in aggregate.InnerExceptions)
+                {
+                    if (!string.IsNullOrWhiteSpace(inner.Message)) sb.Append(inner.Message).Append(' ');
+                }
+            }
+        }
+
+        return sb.ToString();
     }
 
     private TimeSpan ResolveTimeout(AuxRequest request, AuxTaskOptions task)

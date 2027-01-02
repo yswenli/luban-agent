@@ -1309,6 +1309,7 @@
         "chat.interruptKind.preempted": "Preempted by a new round",
         "chat.interruptKind.hostShutdown": "Service shutting down",
         "chat.interruptKind.unknown": "Unknown reason",
+        "chat.skillLoaded": "Loaded",
         "chat.interruptRemaining": "Pending",
         "chat.interruptProgress": "Completed {done}/{total}",
         "chat.replyDuration": "Response time for this round",

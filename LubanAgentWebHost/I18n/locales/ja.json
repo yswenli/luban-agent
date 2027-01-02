@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "新しいターンによって割り込まれた",
         "chat.interruptKind.hostShutdown": "サービス停止中",
         "chat.interruptKind.unknown": "不明な理由",
+        "chat.skillLoaded": "読み込み済み",
         "chat.interruptRemaining": "未完了",
         "chat.interruptProgress": "完了 {done}/{total}",
         "chat.replyDuration": "この回の応答時間",

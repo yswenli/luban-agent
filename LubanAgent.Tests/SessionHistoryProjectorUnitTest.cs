@@ -74,6 +74,33 @@ public class SessionHistoryProjectorUnitTest
         Assert.AreEqual(message.Segments, dto.Segments);
     }
 
+    [TestMethod]
+    public void Skill消息Web投影裁成轻量回执且不下发PromptTemplate()
+    {
+        var prompt = new string('P', 9000);
+        var message = NewMessage("skill", $"{{\"Id\":\"frontend-design\",\"Name\":\"Frontend Design\",\"PromptTemplate\":\"{prompt}\"}}",
+            null, null, null);
+
+        var projected = SessionHistoryProjector.Project([message], webView: true);
+
+        Assert.AreEqual(1, projected.Count);
+        Assert.AreEqual("skill", projected[0].Role);
+        Assert.IsFalse(projected[0].Content!.Contains(prompt));
+        StringAssert.Contains(projected[0].Content, "\"id\":\"frontend-design\"");
+        StringAssert.Contains(projected[0].Content, "\"name\":\"Frontend Design\"");
+        Assert.IsNull(projected[0].Segments);
+    }
+
+    [TestMethod]
+    public void Skill消息Legacy视图仍过滤()
+    {
+        var message = NewMessage("skill", "{\"Id\":\"frontend-design\"}", null, null, null);
+
+        var projected = SessionHistoryProjector.Project([message], webView: false);
+
+        Assert.AreEqual(0, projected.Count);
+    }
+
     private static SessionMessage NewMessage(
         string role,
         string content,

@@ -1244,6 +1244,7 @@
         "chat.interruptKind.preempted": "Вытеснено новым раундом",
         "chat.interruptKind.hostShutdown": "Остановка службы",
         "chat.interruptKind.unknown": "Неизвестная причина",
+        "chat.skillLoaded": "Загружено",
         "chat.interruptRemaining": "В работе",
         "chat.interruptProgress": "Завершено {done}/{total}",
         "chat.replyDuration": "Время ответа в этом раунде",
